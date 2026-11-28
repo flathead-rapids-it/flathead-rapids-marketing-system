@@ -84,3 +84,84 @@ Each phase delivers something usable on its own. Later phases depend on earlier 
 | Phase 1 → 2 | Is the catalog populated and consent records in place? |
 | Phase 2 → 3 | Did organic campaigns run without issues? Ad spend requires higher confidence. |
 | Phase 3 → 4 | Is attribution working? Don't add channels until you can measure them. |
+
+---
+
+## Infrastructure cost by phase
+
+Estimates assume AWS us-west-2, light non-profit usage patterns (not a high-traffic commercial app). Ad spend is separate — these are system operating costs only.
+
+### Phase 1 — Foundation
+
+| Service | AWS resource | Est. monthly cost |
+|---------|-------------|------------------|
+| Media Ingest | Lambda (HTTP) + API Gateway | ~$0–2 |
+| Media Guard | Lambda (EventBridge trigger) + Rekognition | ~$1–5 (per 1,000 images: $0.001 Rekognition + Lambda near-free) |
+| Consent & Rights | ECS Fargate (scale-to-zero) | ~$0–3 |
+| Media Catalog | ECS Fargate (scale-to-zero) | ~$2–5 |
+| Identity adapter | ECS Fargate (scale-to-zero) | ~$0–2 |
+| PostgreSQL | Supabase free tier | $0 |
+| S3 storage | 50 GB media (photos + video) | ~$1–2 |
+| CloudFront | 10 GB egress/month | ~$1 |
+| Notifications | Lambda (EventBridge trigger) | ~$0 |
+| **Phase 1 total** | | **~$5–20/month** |
+
+### Phase 2 — Free Media Campaigns
+
+Adds Asset Studio and Channel Publisher (organic only).
+
+| Added resource | Est. monthly cost |
+|---------------|------------------|
+| Asset Studio | Lambda + FFmpeg layer + MediaConvert (minimal use) | ~$1–5 |
+| Campaign Planner | ECS Fargate (scale-to-zero) | ~$1–3 |
+| Channel Publisher | Lambda (timer + EventBridge) | ~$0–1 |
+| S3 growth (variants) | +20 GB | ~$0.50 |
+| **Phase 2 added** | | **~$3–10/month** |
+| **Running total** | | **~$8–30/month** |
+
+### Phase 3 — Paid Media + Analytics
+
+Adds Analytics service and heavier API polling from ad platforms.
+
+| Added resource | Est. monthly cost |
+|---------------|------------------|
+| Analytics | Lambda (timer polls + webhook receiver) | ~$1–3 |
+| RDS Aurora Serverless v2 | Upgrade from Supabase free tier when query load warrants | ~$0 (Supabase still fine) or ~$15–30 if migrated |
+| S3 + CloudFront growth | More variants, more served assets | ~$2–5 |
+| AWS Secrets Manager | Ad platform tokens (~10 secrets) | ~$0.50 |
+| **Phase 3 added** | | **~$3–8/month** |
+| **Running total** | | **~$11–38/month** |
+
+### Phase 4 — Full Channel Coverage
+
+Adds Amazon SES for email and Twilio for SMS (variable with send volume).
+
+| Added resource | Est. monthly cost |
+|---------------|------------------|
+| Amazon SES | 10,000 emails/month | ~$1 |
+| Twilio SMS | 500 SMS/month at $0.0079 | ~$4 |
+| TikTok + Amazon Ads publisher | Lambda additions | ~$0–1 |
+| **Phase 4 added** | | **~$5–6/month** |
+| **Running total** | | **~$16–44/month** |
+
+### Phase 5 — Intelligence & Automation
+
+Cost depends on AI usage volume; hard to predict without Phase 1–4 usage data.
+
+| Potential added resource | Est. range |
+|--------------------------|-----------|
+| Rekognition (increased tagging volume) | +$2–10 |
+| Aurora Serverless v2 (if not already migrated) | +$15–30 |
+| Lambda (more automation functions) | +$1–5 |
+| **Phase 5 added** | **~$18–45/month** |
+| **Running total** | **~$34–89/month** |
+
+---
+
+### Cost notes
+
+- **Ad spend is not included.** These are infrastructure costs only. Campaign budgets (Meta Ads, Google Ads, etc.) are separate and controlled entirely by the marketing manager per campaign.
+- **Supabase free tier** covers up to 500 MB database storage and 2 GB bandwidth — sufficient through Phase 3 for typical non-profit usage. Migration to Aurora Serverless is a one-time task when needed, not a Phase 1 concern.
+- **The biggest cost driver** is media storage and egress, not compute. Keep video files compressed on ingest; serve thumbnails by default and full-res only on explicit request.
+- **AWS non-profit credits**: AWS offers credits to qualifying 501(c)(3) organizations through the [AWS Imagine Grant](https://aws.amazon.com/government-education/nonprofits/aws-imagine-grant-program/) and [TechSoup](https://www.techsoup.org/amazon-web-services). These can cover Phase 1–3 costs entirely.
+
