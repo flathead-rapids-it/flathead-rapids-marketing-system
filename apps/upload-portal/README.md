@@ -54,6 +54,10 @@ Parents never need it. Team members can sign in so their files skip screening an
 6. Enterprise applications, Users and groups. Assign people or groups to a role.
 7. Put the tenant ID and client ID in this app's `.env.local`, and in the Terraform as `entra_tenant_id` and `entra_client_id`.
 
+### Check your sign-in setup
+
+With the Entra values in `.env.local`, run `npm run dev -w @frys/upload-portal` and open `http://localhost:3000/debug`. Sign in. The page runs eight checks on the sign-in (token version, audience, tenant, user ID, scope, team role, expiry) and says how to fix each failure. "Ask the ingest API" then asks the real service what it makes of you, which needs the ingest service and a database running. The page does not exist in production builds, and it never shows the token itself.
+
 ## Not built yet
 
 - **Resumable uploads.** Each file is one request, so a dropped connection restarts that file. Multipart upload would fix this for large videos.

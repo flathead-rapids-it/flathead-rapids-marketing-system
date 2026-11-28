@@ -28,11 +28,12 @@ const AuthContext = createContext<AuthState>({
 export const useAuth = () => useContext(AuthContext);
 
 // Next.js only inlines NEXT_PUBLIC_ variables written out in full like this.
-const config: PortalAuthConfig | null = readAuthConfig({
+export const portalAuthConfig: PortalAuthConfig | null = readAuthConfig({
   NEXT_PUBLIC_ENTRA_TENANT_ID: process.env.NEXT_PUBLIC_ENTRA_TENANT_ID,
   NEXT_PUBLIC_ENTRA_CLIENT_ID: process.env.NEXT_PUBLIC_ENTRA_CLIENT_ID,
   NEXT_PUBLIC_ENTRA_API_SCOPE: process.env.NEXT_PUBLIC_ENTRA_API_SCOPE,
 });
+const config = portalAuthConfig;
 
 export default function AuthProvider({ children }: { children: React.ReactNode }) {
   const msalRef = useRef<IPublicClientApplication | null>(null);
