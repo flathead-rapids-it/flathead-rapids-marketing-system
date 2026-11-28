@@ -2,8 +2,8 @@ import { notFound } from 'next/navigation';
 import AuthProvider from '../../components/AuthProvider';
 import DebugPanel from '../../components/DebugPanel';
 
-// Setup check for developers. It does not exist in production builds.
-export const dynamic = 'force-dynamic';
+// Setup check for developers. This file is page.dev.tsx, so next.config.mjs only treats it
+// as a page in `next dev`. It is not part of any production or exported build.
 
 export default function DebugPage() {
   if (process.env.NODE_ENV === 'production') notFound();
