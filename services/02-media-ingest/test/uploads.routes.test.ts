@@ -96,7 +96,7 @@ describe('POST /uploads/:id/files', () => {
 
   it('signed-in owner: returns a URL for the STAGING bucket', async () => {
     setDb({ session: userSession });
-    mockVerify.mockResolvedValue({ oid: OWNER_OID });
+    mockVerify.mockResolvedValue({ oid: OWNER_OID, roles: ['volunteer'] });
 
     const res = await request(app).post(`/uploads/${SESSION_ID}/files`).set('Authorization', 'Bearer good').send(body);
 
@@ -115,7 +115,7 @@ describe('POST /uploads/:id/files', () => {
 
   it('user-owned session with someone else\'s token: 403 (cannot bypass moderation)', async () => {
     setDb({ session: userSession });
-    mockVerify.mockResolvedValue({ oid: OTHER_OID });
+    mockVerify.mockResolvedValue({ oid: OTHER_OID, roles: ['volunteer'] });
 
     const res = await request(app).post(`/uploads/${SESSION_ID}/files`).set('Authorization', 'Bearer other').send(body);
 
@@ -198,7 +198,7 @@ describe('POST /uploads/:id/files/:fileId/complete', () => {
 
   it('signed-in owner: checks the staging bucket and publishes media.uploaded.authenticated with user_id', async () => {
     setDb({ session: userSession, file: fileRow() });
-    mockVerify.mockResolvedValue({ oid: OWNER_OID });
+    mockVerify.mockResolvedValue({ oid: OWNER_OID, roles: ['volunteer'] });
     mockS3Send.mockResolvedValue({ ContentLength: 1000 });
 
     const res = await request(app).post(url).set('Authorization', 'Bearer good');
@@ -266,11 +266,69 @@ describe('POST /uploads/:id/files/:fileId/complete', () => {
 
   it('enforces session ownership on complete too (403 for another user)', async () => {
     setDb({ session: userSession, file: fileRow() });
-    mockVerify.mockResolvedValue({ oid: OTHER_OID });
+    mockVerify.mockResolvedValue({ oid: OTHER_OID, roles: ['volunteer'] });
 
     const res = await request(app).post(url).set('Authorization', 'Bearer other');
 
     expect(res.status).toBe(403);
     expect(mockEbSend).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /uploads (create session)', () => {
+  // The fake database echoes the INSERT parameters back as the new row.
+  beforeEach(() => {
+    mockQuery.mockImplementation(async (sql: string, params: unknown[]) => {
+      if (sql.includes('INSERT INTO upload_sessions')) return { rows: [{ id: SESSION_ID, user_id: params[0], source: params[1], metadata: params[2] }] };
+      throw new Error('unexpected SQL: ' + sql);
+    });
+  });
+
+  const create = (token?: string, body: object = {}) => {
+    const r = request(app).post('/uploads');
+    return (token ? r.set('Authorization', `Bearer ${token}`) : r).send(body);
+  };
+
+  it('no token: anonymous session', async () => {
+    const res = await create();
+    expect(res.status).toBe(201);
+    expect(res.body.user_id).toBeNull();
+  });
+
+  it.each([['volunteer'], ['marketing_manager'], ['admin']])('valid token with the %s role: session belongs to the user', async (role) => {
+    mockVerify.mockResolvedValue({ oid: OWNER_OID, roles: [role] });
+    const res = await create('good');
+    expect(res.body.user_id).toBe(OWNER_OID);
+  });
+
+  it('valid token but NO team role: treated as anonymous, so files are still moderated', async () => {
+    mockVerify.mockResolvedValue({ oid: OWNER_OID, roles: [] });
+    const res = await create('good');
+    expect(res.status).toBe(201);
+    expect(res.body.user_id).toBeNull();
+  });
+
+  it('valid token with only an unknown role: treated as anonymous', async () => {
+    mockVerify.mockResolvedValue({ oid: OWNER_OID, roles: ['intern', 'Reader'] });
+    expect((await create('good')).body.user_id).toBeNull();
+  });
+
+  it('invalid token: anonymous, not an error', async () => {
+    const res = await create('forged');
+    expect(res.status).toBe(201);
+    expect(res.body.user_id).toBeNull();
+  });
+
+  it('ignores a client-supplied source and always records web', async () => {
+    const res = await create(undefined, { source: 'email' });
+    expect(res.body.source).toBe('web');
+  });
+
+  it('a no-role user cannot add files to a team session (403, no bypass)', async () => {
+    setDb({ session: userSession });
+    mockVerify.mockResolvedValue({ oid: OWNER_OID, roles: [] });
+    const res = await request(app).post(`/uploads/${SESSION_ID}/files`).set('Authorization', 'Bearer good').send({ name: 'a.jpg', mime_type: 'image/jpeg', size_bytes: 1000 });
+    expect(res.status).toBe(401);
+    expect(mockPresign).not.toHaveBeenCalled();
   });
 });

@@ -10,12 +10,13 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
+/** Sends a bearer token when given one. Without it the request is anonymous. */
+async function call<T>(path: string, body?: unknown, token?: string): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${BASE}${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(body ?? {}),
     });
   } catch {
@@ -26,7 +27,8 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
-export type UploadSession = { id: string };
+/** user_id is set when the session belongs to a signed-in team member. */
+export type UploadSession = { id: string; user_id: string | null };
 export type SignedUpload = {
   file_id: string;
   upload_url: string;
@@ -34,14 +36,17 @@ export type SignedUpload = {
   headers: Record<string, string>;
 };
 
-export const createSession = (metadata: Record<string, string>) =>
-  call<UploadSession>('/uploads', { source: 'web', metadata });
+export const createSession = (metadata: Record<string, string>, token?: string) =>
+  call<UploadSession>('/uploads', { source: 'web', metadata }, token);
 
-export const requestUpload = (sessionId: string, file: { name: string; mime_type: string; size_bytes: number }) =>
-  call<SignedUpload>(`/uploads/${sessionId}/files`, file);
+export const requestUpload = (
+  sessionId: string,
+  file: { name: string; mime_type: string; size_bytes: number },
+  token?: string
+) => call<SignedUpload>(`/uploads/${sessionId}/files`, file, token);
 
-export const completeUpload = (sessionId: string, fileId: string) =>
-  call<unknown>(`/uploads/${sessionId}/files/${fileId}/complete`);
+export const completeUpload = (sessionId: string, fileId: string, token?: string) =>
+  call<unknown>(`/uploads/${sessionId}/files/${fileId}/complete`, undefined, token);
 
 /** Send the file straight to S3. XHR (not fetch) because only XHR reports upload progress. */
 export function putToStorage(

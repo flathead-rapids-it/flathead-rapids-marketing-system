@@ -1,23 +1,29 @@
+import AccountBar from '../components/AccountBar';
+import AuthProvider from '../components/AuthProvider';
 import Uploader from '../components/Uploader';
 
 export default function Home() {
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-6 px-4 py-6 md:py-12">
-      <header className="flex flex-col gap-2">
-        <h1 className="text-2xl font-bold md:text-3xl">Share your photos and videos</h1>
-        <p className="text-base text-neutral-600 dark:text-neutral-400">
-          Got a great shot from a game or practice? Send it to Flathead Rapids Youth Soccer. No account needed.
-        </p>
-      </header>
+    <AuthProvider>
+      <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-6 px-4 py-6 md:py-12">
+        <header className="flex flex-col gap-2">
+          <h1 className="text-2xl font-bold md:text-3xl">Share your photos and videos</h1>
+          <p className="text-base text-neutral-600 dark:text-neutral-400">
+            Got a great shot from a game or practice? Send it to Flathead Rapids Youth Soccer. No account needed.
+          </p>
+        </header>
 
-      <Uploader />
+        <AccountBar />
 
-      <footer className="mt-auto pt-6 text-xs text-neutral-500">
-        <p>
-          By sending files you confirm you took them or have permission to share them. We screen every upload, and our
-          team decides what is shared.
-        </p>
-      </footer>
-    </main>
+        <Uploader />
+
+        <footer className="mt-auto pt-6 text-xs text-neutral-500">
+          <p>
+            By sending files you confirm you took them or have permission to share them. We screen uploads from the
+            public, and our team decides what is shared.
+          </p>
+        </footer>
+      </main>
+    </AuthProvider>
   );
 }

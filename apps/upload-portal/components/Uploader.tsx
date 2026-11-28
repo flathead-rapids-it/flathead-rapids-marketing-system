@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, completeUpload, createSession, putToStorage, requestUpload } from '../lib/api';
 import { MAX_FILES_PER_SESSION, checkFile, formatBytes } from '../lib/files';
+import { displayName } from '../lib/auth';
+import { useAuth } from './AuthProvider';
 
 type Status = 'queued' | 'uploading' | 'finishing' | 'done' | 'error';
 
@@ -27,6 +29,9 @@ export default function Uploader() {
   const [dragging, setDragging] = useState(false);
   const [event, setEvent] = useState('');
   const [note, setNote] = useState('');
+  // 'team': files skip screening. 'screened': signed in, but the account has no upload role.
+  const [sessionMode, setSessionMode] = useState<'team' | 'screened' | null>(null);
+  const { account, getToken } = useAuth();
 
   const filesRef = useRef(new Map<string, File>());
   const queueRef = useRef<string[]>([]);
@@ -34,8 +39,10 @@ export default function Uploader() {
   const sessionRef = useRef<{ id: string; files: number } | null>(null);
   const detailsRef = useRef({ event: '', note: '' });
   const previewUrlsRef = useRef<string[]>([]);
+  const getTokenRef = useRef(getToken);
 
   detailsRef.current = { event, note };
+  getTokenRef.current = getToken;
 
   const patch = useCallback((id: string, changes: Partial<Item>) => {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...changes } : it)));
@@ -46,8 +53,10 @@ export default function Uploader() {
     const metadata: Record<string, string> = {};
     if (detailsRef.current.event.trim()) metadata.event = detailsRef.current.event.trim();
     if (detailsRef.current.note.trim()) metadata.note = detailsRef.current.note.trim();
-    const created = await createSession(metadata);
+    const token = await getTokenRef.current();
+    const created = await createSession(metadata, token);
     sessionRef.current = { id: created.id, files: 0 };
+    setSessionMode(created.user_id ? 'team' : token ? 'screened' : null);
     return sessionRef.current;
   }, []);
 
@@ -67,10 +76,15 @@ export default function Uploader() {
           const check = checkFile(file.name, file.type, file.size);
           if (!check.ok) throw new ApiError(check.message, 400);
           try {
-            signed = await requestUpload(session.id, { name: file.name, mime_type: check.mimeType, size_bytes: file.size });
+            signed = await requestUpload(
+              session.id,
+              { name: file.name, mime_type: check.mimeType, size_bytes: file.size },
+              await getTokenRef.current()
+            );
             break;
           } catch (e) {
-            const replaceable = e instanceof ApiError && (e.status === 410 || e.status === 429);
+            // Also replace the session if it belonged to a sign-in that has since ended (401, 403).
+            const replaceable = e instanceof ApiError && [401, 403, 410, 429].includes(e.status);
             if (!replaceable || attempt > 0) throw e;
             sessionRef.current = null;
           }
@@ -79,7 +93,7 @@ export default function Uploader() {
 
         await putToStorage(signed, file, (fraction) => patch(id, { progress: fraction }));
         patch(id, { status: 'finishing', progress: 1 });
-        await completeUpload(session.id, signed.file_id);
+        await completeUpload(session.id, signed.file_id, await getTokenRef.current());
         patch(id, { status: 'done' });
       } catch (e) {
         const message = e instanceof ApiError ? e.message : 'Something went wrong. Please try again.';
@@ -241,6 +255,18 @@ export default function Uploader() {
       <div aria-live="polite" className="text-center text-base font-medium">
         {sending > 0 && (done === sending ? `✓ Received, thank you! (${done} sent)` : `Sending ${done} of ${sending}…`)}
       </div>
+
+      {sessionMode === 'team' && (
+        <p role="status" className="rounded-xl bg-brand/10 px-4 py-3 text-sm">
+          Sending as <strong>{displayName(account)}</strong>. Your files go straight to the team library.
+        </p>
+      )}
+      {sessionMode === 'screened' && (
+        <p role="status" className="rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          You are signed in, but your account does not have an upload role yet. Your files are screened like everyone
+          else&apos;s. Ask an admin to add you to the team.
+        </p>
+      )}
 
       {items.length > 0 && (
         <ul className="flex flex-col gap-3">
