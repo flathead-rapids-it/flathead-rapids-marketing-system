@@ -56,6 +56,8 @@ paths:
     get:
       tags: [uploads]
       summary: Get upload session status
+      description: Public. The unguessable session UUID acts as the access token for anonymous uploaders.
+      security: []
       parameters:
         - $ref: '#/components/parameters/UploadId'
       responses:
@@ -72,6 +74,8 @@ paths:
     get:
       tags: [uploads]
       summary: List files in an upload session
+      description: Public. The unguessable session UUID acts as the access token for anonymous uploaders.
+      security: []
       parameters:
         - $ref: '#/components/parameters/UploadId'
       responses:
@@ -179,9 +183,8 @@ components:
           type: string
           format: uuid
         user_id:
-          type: string
+          type: [string, 'null']
           format: uuid
-          nullable: true
         source:
           type: string
           enum: [web, email, sms, mobile]

@@ -214,13 +214,11 @@ components:
         scores:
           $ref: '#/components/schemas/ModerationScores'
         reviewed_by:
-          type: string
+          type: [string, 'null']
           format: uuid
-          nullable: true
         reviewed_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
 
     Error:
       type: object

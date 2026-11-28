@@ -61,7 +61,7 @@ The Campaign Planner checks consent status before allowing an asset into a campa
 
 ```
 POST /consent                        → create consent record (admin/marketing_manager)
-GET  /consent/:player_id             → get player's consent record
+GET  /players/:player_id/consent     → get player's consent record
 PATCH /consent/:id                   → update consent (revoke, extend, change uses)
 
 POST /assets/:asset_id/players       → link a player to an asset (staff confirms)

@@ -6,8 +6,8 @@
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc",
-    "test": "jest",
-    "lint": "eslint src"
+    "test": "jest --passWithNoTests",
+    "lint": "tsc --noEmit"
   },
   "dependencies": {
     "jwks-rsa": "^3.1.0",

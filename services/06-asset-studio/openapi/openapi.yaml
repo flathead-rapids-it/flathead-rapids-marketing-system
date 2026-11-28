@@ -295,14 +295,12 @@ components:
         status:
           $ref: '#/components/schemas/VariantStatus'
         download_url:
-          type: string
+          type: [string, 'null']
           format: uri
-          nullable: true
           description: Signed S3 URL; present only when status is complete
         template_id:
-          type: string
+          type: [string, 'null']
           format: uuid
-          nullable: true
         created_by:
           type: string
           format: uuid
@@ -320,9 +318,8 @@ components:
         platform:
           $ref: '#/components/schemas/Platform'
         template_id:
-          type: string
+          type: [string, 'null']
           format: uuid
-          nullable: true
 
     Template:
       type: object

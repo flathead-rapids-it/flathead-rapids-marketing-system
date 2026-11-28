@@ -387,8 +387,7 @@ components:
         media_type:
           $ref: '#/components/schemas/MediaType'
         budget_total:
-          type: number
-          nullable: true
+          type: [number, 'null']
         budget_spent:
           type: number
         flight_start:
@@ -423,9 +422,8 @@ components:
           type: string
           format: uuid
         approved_by:
-          type: string
+          type: [string, 'null']
           format: uuid
-          nullable: true
         created_at:
           type: string
           format: date-time
@@ -444,8 +442,7 @@ components:
         media_type:
           $ref: '#/components/schemas/MediaType'
         budget_total:
-          type: number
-          nullable: true
+          type: [number, 'null']
         flight_start:
           type: string
           format: date

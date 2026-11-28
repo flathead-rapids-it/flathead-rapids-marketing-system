@@ -239,8 +239,7 @@ components:
         conversion_type:
           type: string
         cost_per_conversion_usd:
-          type: number
-          nullable: true
+          type: [number, 'null']
         by_channel:
           type: array
           items:
@@ -286,9 +285,8 @@ components:
           type: string
           format: uuid
         variant_id:
-          type: string
+          type: [string, 'null']
           format: uuid
-          nullable: true
         total_impressions:
           type: integer
         avg_ctr:
@@ -339,12 +337,10 @@ components:
         source_channel:
           type: string
         campaign_id:
-          type: string
+          type: [string, 'null']
           format: uuid
-          nullable: true
         value_usd:
-          type: number
-          nullable: true
+          type: [number, 'null']
         occurred_at:
           type: string
           format: date-time
