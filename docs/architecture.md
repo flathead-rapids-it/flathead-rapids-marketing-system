@@ -44,22 +44,25 @@ Microsoft Entra ID (M365)
 | Pattern | Used for |
 |---------|----------|
 | REST API (HTTPS/JSON) | All synchronous service-to-service calls |
-| Event bus (e.g., Azure Service Bus or AWS EventBridge) | Async events: upload complete, consent updated, campaign launched |
+| AWS EventBridge | Async events: upload complete, consent updated, campaign launched |
 | Webhooks | Inbound from ad platforms (Meta, Google) for performance data |
 | JWT (Entra ID OIDC) | Auth on every authenticated call |
 
 ## Deployment Model
 
-Each service is a containerized application (Docker). Early phases can run on a single host; services split out as load warrants. Recommended hosting:
+Serverless-first on AWS. Microsoft Entra ID (Azure) is the only non-AWS dependency.
 
-- **Azure** (preferred — aligns with M365/Entra) or **AWS**
-- Container orchestration: Azure Container Apps or AWS ECS Fargate
-- Database: per-service (see Data Model)
-- Storage: Azure Blob Storage or AWS S3 for media files
-- CDN: Azure CDN or CloudFront for asset delivery
+- **Event-driven services** (Media Guard, Notifications, Channel Publisher, Analytics): AWS Lambda
+- **Long-running services** (Media Catalog, Campaign Planner, Identity adapter): AWS ECS Fargate with scale-to-zero
+- **Database**: PostgreSQL — Supabase (early phases) → AWS Aurora Serverless v2 (at scale)
+- **Media storage**: AWS S3 (two buckets: quarantine + library)
+- **CDN**: AWS CloudFront with signed URLs
+- **Secrets**: AWS Secrets Manager
+- **IaC**: Terraform
 
 ## Security Boundaries
 
 - Media files are never publicly accessible by direct URL; all access goes through the Media Catalog service, which enforces consent checks.
-- Paid media credentials (Meta token, Google Ads token, etc.) are stored in a secrets manager (Azure Key Vault or AWS Secrets Manager), never in environment variables or code.
-- Anonymous uploads are stored in a quarantine bucket until Media Guard clears them.
+- Paid media credentials (Meta token, Google Ads token, etc.) are stored in AWS Secrets Manager, never in environment variables or code.
+- Anonymous uploads are stored in the S3 quarantine bucket until Media Guard clears them.
+- GitHub Actions deploys to AWS via OIDC federation — no long-lived AWS keys stored in the repo.
