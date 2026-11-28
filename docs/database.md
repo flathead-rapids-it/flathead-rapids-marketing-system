@@ -60,4 +60,13 @@ Turn the Data API off as well (step 4). Then there are two locks, not one.
 
 ## Production
 
-The same Supabase project serves local testing and the first deploy. Terraform stores the connection string in AWS Secrets Manager and gives it to each service (`database_url`). For real use, create a separate project for production so test data never mixes with real children's records.
+Use **two projects**:
+
+| Project | Plan | Use |
+|---|---|---|
+| `frys-test` | Free ($0) | Local testing and the first deploy. Test data only. |
+| `frys-prod` | **Pro ($25/month)** | Real data, from the day real families are involved. |
+
+Why not Free for real data: Free projects **pause after 1 week of inactivity** and have **no automatic backups**. A paused database takes the whole system down, and a lost one cannot be recovered. Pro never pauses and keeps 7 days of daily backups. Point-in-time recovery is a further add-on ($100/month) and is probably not needed yet.
+
+Terraform stores the connection string in AWS Secrets Manager and gives it to each service (`database_url`). To go live, create `frys-prod`, run `npm run db:migrate` against it, and change `database_url`. Nothing else changes.

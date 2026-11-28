@@ -100,11 +100,12 @@ Estimates assume AWS us-west-2, light non-profit usage patterns (not a high-traf
 | Consent & Rights | ECS Fargate (scale-to-zero) | ~$0–3 |
 | Media Catalog | ECS Fargate (scale-to-zero) | ~$2–5 |
 | Identity adapter | ECS Fargate (scale-to-zero) | ~$0–2 |
-| PostgreSQL | Supabase free tier | $0 |
+| PostgreSQL | Supabase. Free for testing only (pauses after 1 week idle, no backups). **Pro for real data: $25** | $0 testing, **$25 live** |
 | S3 storage | 50 GB media (photos + video) | ~$1–2 |
 | CloudFront | 10 GB egress/month | ~$1 |
 | Notifications | Lambda (EventBridge trigger) | ~$0 |
-| **Phase 1 total** | | **~$5–20/month** |
+| **Phase 1 total, testing** | | **~$5–20/month** |
+| **Phase 1 total, with real data** | Adds Supabase Pro ($25), and the Fargate services if running (about $63) | **~$30–110/month** |
 
 ### Phase 2 — Free Media Campaigns
 
@@ -126,7 +127,7 @@ Adds Analytics service and heavier API polling from ad platforms.
 | Added resource | Est. monthly cost |
 |---------------|------------------|
 | Analytics | Lambda (timer polls + webhook receiver) | ~$1–3 |
-| RDS Aurora Serverless v2 | Upgrade from Supabase free tier when query load warrants | ~$0 (Supabase still fine) or ~$15–30 if migrated |
+| RDS Aurora Serverless v2 | Optional later move. It sits in a private network, so the Lambdas would need a VPC and a NAT gateway (about $32/month extra). Supabase Pro is cheaper until that is worth it. | ~$0 extra (stay on Supabase Pro) or ~$50+ if migrated |
 | S3 + CloudFront growth | More variants, more served assets | ~$2–5 |
 | AWS Secrets Manager | Ad platform tokens (~10 secrets) | ~$0.50 |
 | **Phase 3 added** | | **~$3–8/month** |
@@ -161,7 +162,7 @@ Cost depends on AI usage volume; hard to predict without Phase 1–4 usage data.
 ### Cost notes
 
 - **Ad spend is not included.** These are infrastructure costs only. Campaign budgets (Meta Ads, Google Ads, etc.) are separate and controlled entirely by the marketing manager per campaign.
-- **Supabase free tier** covers up to 500 MB database storage and 2 GB bandwidth — sufficient through Phase 3 for typical non-profit usage. Migration to Aurora Serverless is a one-time task when needed, not a Phase 1 concern.
+- **Supabase Free is for testing only.** Free projects pause after 1 week of inactivity, have no automatic backups, and are capped at 500 MB. This system will hold consent records for children, so use **Supabase Pro ($25/month)** for real data: it never pauses and keeps 7 days of daily backups. Size is not the issue (8 GB included); pausing and backups are. Keep a separate Free project for testing so test data never mixes with real records.
 - **The biggest cost driver** is media storage and egress, not compute. Keep video files compressed on ingest; serve thumbnails by default and full-res only on explicit request.
 - **AWS non-profit credits**: AWS offers credits to qualifying 501(c)(3) organizations through the [AWS Imagine Grant](https://aws.amazon.com/government-education/nonprofits/aws-imagine-grant-program/) and [TechSoup](https://www.techsoup.org/amazon-web-services). These can cover Phase 1–3 costs entirely.
 
