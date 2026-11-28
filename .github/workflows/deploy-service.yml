@@ -42,18 +42,27 @@ jobs:
           IMAGE_TAG: ${{ github.sha }}
           SERVICE: ${{ inputs.service }}
         run: |
-          docker build -t $ECR_REGISTRY/frys-$SERVICE:$IMAGE_TAG ./services/$SERVICE
-          docker push $ECR_REGISTRY/frys-$SERVICE:$IMAGE_TAG
+          IMAGE=$ECR_REGISTRY/frys-$SERVICE
+          docker build -t $IMAGE:$IMAGE_TAG -t $IMAGE:latest ./services/$SERVICE
+          docker push $IMAGE:$IMAGE_TAG
+          docker push $IMAGE:latest
 
       - name: Deploy to ECS Fargate
         env:
           SERVICE: ${{ inputs.service }}
-          IMAGE_TAG: ${{ github.sha }}
-          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
+          # Terraform names ECS services by short key (identity, ingest, ...)
+          case "$SERVICE" in
+            01-identity)       ECS_SERVICE=identity ;;
+            02-media-ingest)   ECS_SERVICE=ingest ;;
+            03-media-guard)    ECS_SERVICE=guard ;;
+            04-consent-rights) ECS_SERVICE=consent ;;
+            05-media-catalog)  ECS_SERVICE=catalog ;;
+            *) echo "No ECS service mapped for $SERVICE"; exit 1 ;;
+          esac
           aws ecs update-service \
             --cluster frys-$ENVIRONMENT \
-            --service frys-$SERVICE \
+            --service $ECS_SERVICE \
             --force-new-deployment \
             --region us-west-2
