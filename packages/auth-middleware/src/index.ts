@@ -51,6 +51,7 @@ export async function verifyToken(token: string, config: AuthConfig): Promise<Au
   const signingKey = key.getPublicKey();
 
   const payload = jwt.verify(token, signingKey, {
+    algorithms: ['RS256'], // Entra signs with RS256; pinning blocks algorithm-confusion attacks
     audience: clientId,
     issuer: [
       `https://login.microsoftonline.com/${tenantId}/v2.0`,
