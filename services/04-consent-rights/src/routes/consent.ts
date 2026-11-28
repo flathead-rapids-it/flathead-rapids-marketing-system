@@ -5,9 +5,13 @@ import type {
   ConsentGrantedEvent,
   ConsentRevokedEvent,
 } from '@frys/event-schemas';
+import { InvalidListError, jsonList } from '@frys/db';
 import { db } from '../db/client.js';
 
 export const consentRouter = Router();
+
+// What kinds of use a consent covers, for example ["website", "social", "print"].
+const USES_RULES = { label: 'allowed_uses', max: 20, maxLength: 50 } as const;
 
 const authConfig = {
   tenantId: process.env.ENTRA_TENANT_ID!,
@@ -55,12 +59,21 @@ consentRouter.post('/', requireAuth(authConfig, 'marketing_manager'), async (req
     return res.status(400).json({ code: 'BAD_REQUEST', message: 'player_id, form_version, granted required' });
   }
 
+  // Stored as JSONB, which accepts anything, so check the list before writing it.
+  let allowedUsesJson: string;
+  try {
+    allowedUsesJson = jsonList(allowed_uses, USES_RULES);
+  } catch (err) {
+    if (err instanceof InvalidListError) return res.status(400).json({ code: 'BAD_REQUEST', message: err.message });
+    throw err;
+  }
+
   const { rows } = await db.query(
     `INSERT INTO consent_records
        (player_id, form_version, granted, granted_at, expires_at, signed_by, signature_url, allowed_uses)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING *`,
-    [player_id, form_version, granted, granted_at ?? null, expires_at ?? null, req.user.oid, signature_url ?? null, allowed_uses]
+    [player_id, form_version, granted, granted_at ?? null, expires_at ?? null, req.user.oid, signature_url ?? null, allowedUsesJson]
   );
   const record = rows[0];
 
@@ -69,7 +82,7 @@ consentRouter.post('/', requireAuth(authConfig, 'marketing_manager'), async (req
     await publishEvent({
       source: 'frys.consent',
       'detail-type': 'consent.granted',
-      detail: { player_id, uses: allowed_uses },
+      detail: { player_id, uses: JSON.parse(allowedUsesJson) as string[] },
     } satisfies ConsentGrantedEvent);
   }
 
@@ -87,6 +100,17 @@ consentRouter.post('/', requireAuth(authConfig, 'marketing_manager'), async (req
 consentRouter.patch('/:id', requireAuth(authConfig, 'marketing_manager'), async (req: any, res) => {
   const { granted, expires_at, allowed_uses } = req.body ?? {};
 
+  // Only checked when the caller is changing it. null means "leave as it is".
+  let allowedUsesJson: string | null = null;
+  if (allowed_uses !== undefined && allowed_uses !== null) {
+    try {
+      allowedUsesJson = jsonList(allowed_uses, USES_RULES);
+    } catch (err) {
+      if (err instanceof InvalidListError) return res.status(400).json({ code: 'BAD_REQUEST', message: err.message });
+      throw err;
+    }
+  }
+
   const { rows: existing } = await db.query('SELECT * FROM consent_records WHERE id = $1', [req.params.id]);
   if (!existing[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Consent record not found' });
 
@@ -98,7 +122,7 @@ consentRouter.patch('/:id', requireAuth(authConfig, 'marketing_manager'), async 
          updated_at = NOW()
      WHERE id = $4
      RETURNING *`,
-    [granted ?? null, expires_at ?? null, allowed_uses ?? null, req.params.id]
+    [granted ?? null, expires_at ?? null, allowedUsesJson, req.params.id]
   );
   const updated = rows[0];
 

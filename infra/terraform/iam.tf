@@ -27,6 +27,10 @@ resource "aws_iam_role_policy_attachment" "lambda_logs" {
 # call Rekognition, announce the verdict.
 data "aws_iam_policy_document" "guard_lambda" {
   statement {
+    actions   = ["dsql:DbConnectAdmin"]
+    resources = [aws_dsql_cluster.main.arn]
+  }
+  statement {
     actions   = ["s3:GetObject", "s3:DeleteObject"]
     resources = ["${aws_s3_bucket.this["quarantine"].arn}/*"]
   }
@@ -52,6 +56,10 @@ resource "aws_iam_role_policy" "guard_lambda" {
 
 # Media Catalog: read staging, write the library, label with Rekognition.
 data "aws_iam_policy_document" "catalog_lambda" {
+  statement {
+    actions   = ["dsql:DbConnectAdmin"]
+    resources = [aws_dsql_cluster.main.arn]
+  }
   statement {
     actions   = ["s3:GetObject", "s3:DeleteObject"]
     resources = ["${aws_s3_bucket.this["staging"].arn}/*"]
@@ -105,7 +113,6 @@ data "aws_iam_policy_document" "ecs_execution_secrets" {
   statement {
     actions = ["secretsmanager:GetSecretValue"]
     resources = [
-      aws_secretsmanager_secret.database_url.arn,
       aws_secretsmanager_secret.entra_client_secret.arn,
       aws_secretsmanager_secret.cloudfront_private_key.arn,
       aws_secretsmanager_secret.ingest_webhook.arn,
@@ -133,6 +140,12 @@ data "aws_iam_policy_document" "task" {
   statement {
     actions   = ["events:PutEvents"]
     resources = [aws_cloudwatch_event_bus.main.arn]
+  }
+
+  # Every service can sign in to the database. See the TODO in dsql.tf about narrowing this.
+  statement {
+    actions   = ["dsql:DbConnectAdmin"]
+    resources = [aws_dsql_cluster.main.arn]
   }
 
   dynamic "statement" {

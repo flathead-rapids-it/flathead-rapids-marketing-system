@@ -1,6 +1,7 @@
 -- Migration 001: Create consent and rights management tables
--- Run this against the consent-rights service database
-
+-- Written for Aurora DSQL: no arrays, triggers, functions or partial indexes, and every
+-- index is CREATE INDEX ASYNC. The service sets updated_at itself in every UPDATE.
+-- Each statement is safe to run twice.
 
 -- Players (athletes / subjects of media)
 CREATE TABLE IF NOT EXISTS players (
@@ -26,7 +27,7 @@ CREATE TABLE IF NOT EXISTS consent_records (
   expires_at      TIMESTAMPTZ,
   signed_by       UUID,                          -- user ID of staff who recorded it
   signature_url   TEXT,
-  allowed_uses    TEXT[] NOT NULL DEFAULT '{}',  -- e.g. ['website', 'social', 'print']
+  allowed_uses    JSONB NOT NULL DEFAULT '[]',   -- list of text, e.g. ["website", "social", "print"]
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -51,7 +52,7 @@ CREATE TABLE IF NOT EXISTS consent_overrides (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Append-only audit log
+-- Append-only audit log. The service only ever INSERTs into it.
 CREATE TABLE IF NOT EXISTS consent_audit_log (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   entity_type     TEXT NOT NULL CHECK (entity_type IN ('player', 'consent_record', 'asset_link', 'override')),
@@ -70,22 +71,9 @@ CREATE TABLE IF NOT EXISTS consent_config (
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_consent_records_player_id ON consent_records(player_id);
-CREATE INDEX idx_consent_records_expires_at ON consent_records(expires_at) WHERE expires_at IS NOT NULL;
-CREATE INDEX idx_asset_consent_links_asset_id ON asset_consent_links(asset_id);
-CREATE INDEX idx_asset_consent_links_player_id ON asset_consent_links(player_id);
-CREATE INDEX idx_consent_audit_log_entity ON consent_audit_log(entity_type, entity_id);
-
-CREATE OR REPLACE FUNCTION set_updated_at()
-  RETURNS TRIGGER LANGUAGE plpgsql AS $$
-BEGIN
-  NEW.updated_at = NOW();
-  RETURN NEW;
-END;
-$$;
-
-CREATE TRIGGER players_updated_at
-  BEFORE UPDATE ON players FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-
-CREATE TRIGGER consent_records_updated_at
-  BEFORE UPDATE ON consent_records FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE INDEX ASYNC IF NOT EXISTS idx_consent_records_player_id ON consent_records(player_id);
+CREATE INDEX ASYNC IF NOT EXISTS idx_consent_records_expires_at ON consent_records(expires_at);
+CREATE INDEX ASYNC IF NOT EXISTS idx_asset_consent_links_asset_id ON asset_consent_links(asset_id);
+CREATE INDEX ASYNC IF NOT EXISTS idx_asset_consent_links_player_id ON asset_consent_links(player_id);
+CREATE INDEX ASYNC IF NOT EXISTS idx_consent_overrides_asset_id ON consent_overrides(asset_id);
+CREATE INDEX ASYNC IF NOT EXISTS idx_consent_audit_log_entity ON consent_audit_log(entity_type, entity_id);

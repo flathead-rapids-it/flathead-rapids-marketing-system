@@ -1,8 +1,4 @@
-import { Pool } from 'pg';
+import { createDb } from '@frys/db';
 
-export const db = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: true } : false,
-  max: 10,
-  idleTimeoutMillis: 30_000,
-});
+// Aurora DSQL on AWS (DSQL_ENDPOINT), or a plain Postgres URL for local work (DATABASE_URL).
+export const db = createDb();

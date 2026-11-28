@@ -31,7 +31,7 @@ moderationRouter.post('/queue/:id/approve', requireAuth(authConfig, 'marketing_m
   const { note } = req.body ?? {};
   const { rows } = await db.query(
     `UPDATE moderation_results
-     SET status = 'approved', reviewed_by = $1, review_note = $2, reviewed_at = NOW()
+     SET status = 'approved', reviewed_by = $1, review_note = $2, reviewed_at = NOW(), updated_at = NOW()
      WHERE id = $3 AND status = 'manual_review'
      RETURNING *`,
     [req.user.oid, note ?? null, req.params.id]
@@ -47,7 +47,7 @@ moderationRouter.post('/queue/:id/reject', requireAuth(authConfig, 'marketing_ma
 
   const { rows } = await db.query(
     `UPDATE moderation_results
-     SET status = 'rejected', reviewed_by = $1, review_note = $2, reviewed_at = NOW()
+     SET status = 'rejected', reviewed_by = $1, review_note = $2, reviewed_at = NOW(), updated_at = NOW()
      WHERE id = $3 AND status = 'manual_review'
      RETURNING *`,
     [req.user.oid, note, req.params.id]

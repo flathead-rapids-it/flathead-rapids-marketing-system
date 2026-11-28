@@ -1,6 +1,7 @@
 -- Migration 001: Create media catalog tables
--- Run this against the media-catalog service database
-
+-- Written for Aurora DSQL: no arrays, triggers, functions or GIN indexes, and every index is
+-- CREATE INDEX ASYNC. The service sets updated_at itself in every UPDATE.
+-- Each statement is safe to run twice.
 
 CREATE TABLE IF NOT EXISTS media_assets (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -10,7 +11,7 @@ CREATE TABLE IF NOT EXISTS media_assets (
   original_name   TEXT NOT NULL,
   mime_type       TEXT NOT NULL,
   size_bytes      BIGINT NOT NULL,
-  tags            TEXT[] NOT NULL DEFAULT '{}', -- auto-tags from Rekognition detectLabels
+  tags            JSONB NOT NULL DEFAULT '[]',  -- list of text; auto-tags from Rekognition plus manual ones
   title           TEXT,
   description     TEXT,
   uploaded_by     UUID,                         -- user_id; NULL for anonymous
@@ -37,21 +38,10 @@ CREATE TABLE IF NOT EXISTS events (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_media_assets_file_id ON media_assets(file_id);
-CREATE INDEX idx_media_assets_media_type ON media_assets(media_type);
-CREATE INDEX idx_media_assets_status ON media_assets(status);
-CREATE INDEX idx_media_assets_tags ON media_assets USING GIN(tags);
-CREATE INDEX idx_usage_records_asset_id ON usage_records(asset_id);
-CREATE INDEX idx_events_event_type ON events(event_type);
-CREATE INDEX idx_events_created_at ON events(created_at);
-
-CREATE OR REPLACE FUNCTION set_updated_at()
-  RETURNS TRIGGER LANGUAGE plpgsql AS $$
-BEGIN
-  NEW.updated_at = NOW();
-  RETURN NEW;
-END;
-$$;
-
-CREATE TRIGGER media_assets_updated_at
-  BEFORE UPDATE ON media_assets FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+-- file_id is already UNIQUE, which gives us its index.
+CREATE INDEX ASYNC IF NOT EXISTS idx_media_assets_media_type ON media_assets(media_type);
+CREATE INDEX ASYNC IF NOT EXISTS idx_media_assets_status ON media_assets(status);
+CREATE INDEX ASYNC IF NOT EXISTS idx_media_assets_created_at ON media_assets(created_at);
+CREATE INDEX ASYNC IF NOT EXISTS idx_usage_records_asset_id ON usage_records(asset_id);
+CREATE INDEX ASYNC IF NOT EXISTS idx_events_event_type ON events(event_type);
+CREATE INDEX ASYNC IF NOT EXISTS idx_events_created_at ON events(created_at);

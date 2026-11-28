@@ -89,6 +89,7 @@ locals {
     NODE_ENV            = "production"
     AWS_REGION          = var.aws_region
     AWS_EVENTBRIDGE_BUS = aws_cloudwatch_event_bus.main.name
+    DSQL_ENDPOINT       = local.dsql_endpoint
     ENTRA_TENANT_ID     = var.entra_tenant_id
     ENTRA_CLIENT_ID     = var.entra_client_id
   }
@@ -118,17 +119,14 @@ locals {
 
   service_secrets = {
     identity = {
-      DATABASE_URL        = aws_secretsmanager_secret.database_url.arn
       ENTRA_CLIENT_SECRET = aws_secretsmanager_secret.entra_client_secret.arn
     }
     ingest = {
-      DATABASE_URL          = aws_secretsmanager_secret.database_url.arn
       INGEST_WEBHOOK_SECRET = aws_secretsmanager_secret.ingest_webhook.arn
     }
-    guard   = { DATABASE_URL = aws_secretsmanager_secret.database_url.arn }
-    consent = { DATABASE_URL = aws_secretsmanager_secret.database_url.arn }
+    guard   = {}
+    consent = {}
     catalog = {
-      DATABASE_URL               = aws_secretsmanager_secret.database_url.arn
       AWS_CLOUDFRONT_PRIVATE_KEY = aws_secretsmanager_secret.cloudfront_private_key.arn
     }
   }

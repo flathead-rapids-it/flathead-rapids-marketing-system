@@ -14,7 +14,7 @@ import {
   DetectLabelsCommand,
 } from '@aws-sdk/client-rekognition';
 import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
-import { Pool } from 'pg';
+import { createDb } from '@frys/db';
 import type {
   MediaGuardApprovedEvent,
   MediaUploadedAuthenticatedEvent,
@@ -25,12 +25,8 @@ const s3 = new S3Client({ region: process.env.AWS_REGION });
 const rekognition = new RekognitionClient({ region: process.env.AWS_REGION });
 const eb = new EventBridgeClient({ region: process.env.AWS_REGION });
 
-const db = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: true } : false,
-  max: 2,
-  idleTimeoutMillis: 30_000,
-});
+// A function handles one event at a time, so it needs very few connections.
+const db = createDb({ ...process.env, DB_POOL_MAX: process.env.DB_POOL_MAX ?? '2' });
 
 const ASSETS_BUCKET = process.env.AWS_S3_ASSETS_BUCKET!;
 const STAGING_BUCKET = process.env.AWS_S3_STAGING_BUCKET!;
@@ -99,7 +95,7 @@ async function createAsset(params: {
       params.storageKey.split('/').pop() ?? params.fileId,
       params.mimeType,
       params.sizeBytes,
-      params.tags,
+      JSON.stringify(params.tags),
       params.userId,
     ]
   );

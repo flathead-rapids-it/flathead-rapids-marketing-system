@@ -3,16 +3,7 @@
 #
 # Note: values passed through Terraform variables are also stored in Terraform
 # state. Keep state private and encrypted (see versions.tf).
-
-resource "aws_secretsmanager_secret" "database_url" {
-  name                    = "${local.name}/database-url"
-  recovery_window_in_days = 7
-}
-
-resource "aws_secretsmanager_secret_version" "database_url" {
-  secret_id     = aws_secretsmanager_secret.database_url.id
-  secret_string = var.database_url
-}
+# The database needs no secret: services sign in to Aurora DSQL with their IAM role.
 
 resource "aws_secretsmanager_secret" "entra_client_secret" {
   name                    = "${local.name}/entra-client-secret"

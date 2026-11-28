@@ -1,6 +1,6 @@
 # Copy to terraform.tfvars (git-ignored) and fill in.
 # Prefer environment variables for secrets:
-#   export TF_VAR_database_url=...   export TF_VAR_entra_client_secret=...
+#   export TF_VAR_entra_client_secret=...
 
 environment = "staging"
 aws_region  = "us-west-2"
@@ -18,5 +18,4 @@ service_desired_count = 0
 create_github_oidc_provider = true
 
 # Secrets: set via TF_VAR_ environment variables, not in this file.
-# database_url
 # entra_client_secret

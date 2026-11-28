@@ -8,7 +8,7 @@ import {
   DetectModerationLabelsCommand,
 } from '@aws-sdk/client-rekognition';
 import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
-import { Pool } from 'pg';
+import { createDb } from '@frys/db';
 import type {
   MediaUploadedAnonymousEvent,
   MediaGuardApprovedEvent,
@@ -19,12 +19,8 @@ import type {
 const rekognition = new RekognitionClient({ region: process.env.AWS_REGION });
 const eb = new EventBridgeClient({ region: process.env.AWS_REGION });
 
-const db = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: true } : false,
-  max: 2,
-  idleTimeoutMillis: 30_000,
-});
+// A function handles one event at a time, so it needs very few connections.
+const db = createDb({ ...process.env, DB_POOL_MAX: process.env.DB_POOL_MAX ?? '2' });
 
 // Scores above this threshold require human review; above REJECT they are auto-rejected.
 const REVIEW_THRESHOLD = parseFloat(process.env.REKOGNITION_THRESHOLD ?? '50');

@@ -57,14 +57,6 @@ variable "allowed_redirect_uris" {
   default     = "http://localhost:3000"
 }
 
-# --- Database ---
-
-variable "database_url" {
-  description = "PostgreSQL connection string (Supabase early on, Aurora Serverless later)."
-  type        = string
-  sensitive   = true
-}
-
 # --- Compute ---
 
 variable "service_desired_count" {

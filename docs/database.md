@@ -1,72 +1,67 @@
-# Database (Supabase Postgres)
+# Database (Amazon Aurora DSQL)
 
-One Postgres database, free tier to start. Each service owns its own tables and never reads another service's tables. Migrations live in `services/<name>/src/db/migrations/`.
+One Aurora DSQL cluster holds every service's tables. Each service owns its own tables and never reads another's. DSQL is serverless Postgres-compatible SQL: no server to run, no network to set up, no password to store, and close to $0 when idle.
 
-## One-time setup
+## How services connect
 
-1. Create a free project at [supabase.com](https://supabase.com). Region: **West US (Oregon)**, to sit next to AWS `us-west-2`. Pick a long database password and save it in your password manager.
-2. In the project, click **Connect**, choose **Session pooler**, and copy the connection string. It looks like `postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres`.
-   - Use the **session pooler**, not "Direct connection". The direct address is IPv6 only, and our servers use IPv4.
-3. Save it to a private file. This keeps the password out of chat, shell history, and git:
-   ```bash
-   cd <repo>
-   mkdir -p .secrets && chmod 700 .secrets
-   read -rs "DBURL?Paste the connection string, then press Enter: " && printf '%s' "$DBURL" > .secrets/database_url && chmod 600 .secrets/database_url && unset DBURL
-   ```
-   If the password has special characters (`@ : / ? # %`), URL-encode them in the string first.
-4. In the Supabase project, open **Settings, Data API** and turn the Data API **off**. We never use it, and turning it off removes the public web API entirely.
-5. Create the tables:
-   ```bash
-   npm run db:migrate
-   ```
+```
+service (ECS task or Lambda)  --TLS-->  <cluster>.dsql.<region>.on.aws
+   its IAM role makes a 15-minute sign-in token for each new connection
+```
 
-## Day to day
+- On AWS, set `DSQL_ENDPOINT`. The shared client in `packages/db` signs in with the service's IAM role. Terraform sets this.
+- For local work, set `DATABASE_URL` to an ordinary Postgres (see below).
+- Both go through `createDb()` in `@frys/db`, so service code is the same either way.
 
-| Command | What it does |
-|---|---|
-| `npm run db:migrate` | Applies new migrations, then locks every table down. Safe to rerun. |
-| `npm run db:migrate -- --status` | Lists what is applied and what is pending. Changes nothing. |
-| `npm run db:migrate -- --check` | Fails if any table lacks row-level security. Changes nothing. |
-| `npm run test:scripts` | Runs every migration against an in-memory Postgres. No server needed. |
+## Create the tables
+
+You need AWS credentials (`aws login`) and the cluster address from Terraform (`dsql_endpoint`).
+
+```bash
+npm run db:migrate -- --dsql <endpoint>            # apply pending migrations
+npm run db:migrate -- --dsql <endpoint> --status   # list applied and pending, change nothing
+npm run db:migrate -- --lint                       # check the SQL against DSQL's limits, no database needed
+```
 
 To change a table, add a new numbered file (for example `002_add_column.sql`). Never edit one that has already run.
 
-## Try the sign-in against the real service, on your machine
+## Writing SQL for DSQL
 
-This proves our server accepts a real Microsoft sign-in. It needs the database only, not AWS.
+DSQL is not exactly Postgres. `npm run test:scripts` fails if a migration uses something it cannot run.
 
-Terminal 1, the ingest service (listens on this machine only):
+| Do not use | Use instead |
+|---|---|
+| Array columns (`TEXT[]`) | `JSONB` holding a list. Check the list with `jsonList()` from `@frys/db` before writing. |
+| Triggers, functions, `CREATE EXTENSION` | Set `updated_at = NOW()` in the service's `UPDATE`. `gen_random_uuid()` is built in. |
+| `CREATE INDEX` | `CREATE INDEX ASYNC IF NOT EXISTS` |
+| GIN, GiST, partial indexes | A plain index. For tag search, `tags ?| $1` on JSONB, no index, fine at our size. |
+| `TRUNCATE`, temp tables, sequences | `DELETE`, ordinary tables, UUID keys |
+| Two schema changes in one transaction | The tool sends one statement at a time. Write every statement so it is safe to run twice (`IF NOT EXISTS`). |
+
+**Write collisions.** DSQL never blocks. If two writes touch the same row at once, the later one fails with code `40001` and should be tried again. `@frys/db` retries a single statement up to 4 times. Code that runs several statements in one transaction must retry the whole transaction itself (none does today).
+
+## Local development
+
+You do not need AWS to run the tests: `npm test` mocks the database, and `npm run test:scripts` runs every migration against an in-memory Postgres.
+
+To run a service against a real database on your machine, use Postgres from Homebrew:
+
 ```bash
-cd <repo>
-npm run build -w @frys/auth-middleware -w @frys/event-schemas -w @frys/media-ingest
-DATABASE_URL="$(cat .secrets/database_url)" HOST=127.0.0.1 PORT=3002 \
-CORS_ALLOW_ORIGINS=http://localhost:3000 \
-ENTRA_TENANT_ID=<tenant id> ENTRA_CLIENT_ID=<client id> \
-node services/02-media-ingest/dist/index.js
+brew install postgresql@16 && brew services start postgresql@16
+createdb frys
+DATABASE_URL=postgresql://localhost/frys npm run db:migrate
 ```
 
-Terminal 2, the portal:
-```bash
-npm run dev -w @frys/upload-portal
-```
+Then start a service with `DATABASE_URL=postgresql://localhost/frys`. The migration tool turns `CREATE INDEX ASYNC` into the plain form for ordinary Postgres.
 
-Open `http://localhost:3000/debug`, sign in, and click **Ask the ingest API**. A team member sees a green "accepted as a team member" message. The test creates one empty upload session. Uploading a real file also needs the AWS storage, which comes with the deploy.
+Local Postgres is more forgiving than DSQL. The lint test is what keeps migrations DSQL-safe.
 
-## Why the lock-down matters
+## Still to do before real data
 
-Supabase exposes every table in its `public` schema through a web API that anyone holding the project's public key can call, unless row-level security is on. Our tables hold consent records for children. `db:migrate` turns row-level security on for every table, with no policies, and removes the web API roles' table rights. Our services connect as the database owner, so they are not affected. Tests prove both halves: the public roles can read everything before the lock-down and nothing after, and the owner can still read and write.
+1. **Per-service database roles.** Today every service connects as the DSQL `admin` role, so any service can read every table. Create one role per service with rights only on its own tables, using `AWS IAM GRANT`, and switch the IAM permission from `dsql:DbConnectAdmin` to `dsql:DbConnect`. Set `DSQL_USER` for each service.
+2. **Backups.** DSQL backups run through AWS Backup, which is not set up. Add a backup plan, and test a restore.
+3. **A separate production cluster.** Keep `staging` for testing with fake data. Production gets its own cluster with deletion protection (Terraform turns that on when `environment = "production"`).
 
-Turn the Data API off as well (step 4). Then there are two locks, not one.
+## Cost
 
-## Production
-
-Use **two projects**:
-
-| Project | Plan | Use |
-|---|---|---|
-| `frys-test` | Free ($0) | Local testing and the first deploy. Test data only. |
-| `frys-prod` | **Pro ($25/month)** | Real data, from the day real families are involved. |
-
-Why not Free for real data: Free projects **pause after 1 week of inactivity** and have **no automatic backups**. A paused database takes the whole system down, and a lost one cannot be recovered. Pro never pauses and keeps 7 days of daily backups. Point-in-time recovery is a further add-on ($100/month) and is probably not needed yet.
-
-Terraform stores the connection string in AWS Secrets Manager and gives it to each service (`database_url`). To go live, create `frys-prod`, run `npm run db:migrate` against it, and change `database_url`. Nothing else changes.
+Billed per use: the first 100,000 DPUs (units of database work) and 1 GB of storage each month are free, then per DPU and per GB ([AWS pricing](https://aws.amazon.com/rds/aurora/dsql/pricing/)). At this system's size, expect a few dollars a month at most. This is an estimate until a real bill arrives.
