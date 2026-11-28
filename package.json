@@ -9,7 +9,8 @@
   "scripts": {
     "build": "npm run build --workspaces",
     "test": "npm run test --workspaces",
-    "lint": "npm run lint --workspaces"
+    "lint": "npm run lint --workspaces",
+    "check:entra": "node scripts/check-entra.mjs"
   },
   "devDependencies": {
     "@types/jest": "^29.5.14",
