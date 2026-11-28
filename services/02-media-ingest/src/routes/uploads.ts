@@ -1,10 +1,12 @@
 import { Router } from 'express';
-import { S3Client } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
-import { requireAuth } from '@frys/auth-middleware';
+import { verifyToken } from '@frys/auth-middleware';
 import type { MediaUploadedAnonymousEvent, MediaUploadedAuthenticatedEvent } from '@frys/event-schemas';
 import { db } from '../db/client.js';
 import { randomUUID } from 'crypto';
+import { validateFile, safeFileName, isUuid, MAX_FILES_PER_SESSION } from '../validation.js';
 
 export const uploadsRouter = Router();
 
@@ -43,7 +45,6 @@ uploadsRouter.post('/', async (req, res) => {
   if (authHeader?.startsWith('Bearer ')) {
     // Try to validate; if it fails we still allow anonymous
     try {
-      const { verifyToken } = await import('@frys/auth-middleware');
       const user = await verifyToken(authHeader.slice(7), authConfig);
       userId = user.sub;
     } catch {
@@ -65,6 +66,7 @@ uploadsRouter.post('/', async (req, res) => {
 
 // GET /uploads/:id — get session by ID
 uploadsRouter.get('/:id', async (req, res) => {
+  if (!isUuid(req.params.id)) return res.status(404).json({ code: 'NOT_FOUND', message: 'Upload session not found' });
   const { rows } = await db.query('SELECT * FROM upload_sessions WHERE id = $1', [req.params.id]);
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Upload session not found' });
   res.json(rows[0]);
@@ -72,6 +74,7 @@ uploadsRouter.get('/:id', async (req, res) => {
 
 // GET /uploads/:id/files — list files in a session
 uploadsRouter.get('/:id/files', async (req, res) => {
+  if (!isUuid(req.params.id)) return res.status(404).json({ code: 'NOT_FOUND', message: 'Upload session not found' });
   // Verify session exists
   const { rows: sessions } = await db.query('SELECT id FROM upload_sessions WHERE id = $1', [req.params.id]);
   if (!sessions[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Upload session not found' });
@@ -81,6 +84,158 @@ uploadsRouter.get('/:id/files', async (req, res) => {
     [req.params.id]
   );
   res.json({ data: rows, total: rows.length });
+});
+
+// ---------------------------------------------------------------------------
+// File upload: the browser sends bytes straight to S3, never through this API.
+//   1. POST /uploads/:id/files                   -> signed PUT URL
+//   2. browser PUTs the file to that URL
+//   3. POST /uploads/:id/files/:fileId/complete  -> verify, then fire the event
+// ---------------------------------------------------------------------------
+
+const PRESIGN_SECONDS = 15 * 60;
+
+async function optionalUserId(req: any): Promise<string | undefined> {
+  const header: string | undefined = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) return undefined;
+  try {
+    return (await verifyToken(header.slice(7), authConfig)).sub;
+  } catch {
+    return undefined;
+  }
+}
+
+// Sessions that belong to a signed-in user skip moderation, so only that user
+// may add files to them. Otherwise anyone holding the session id could slip
+// unmoderated files in.
+async function loadSessionForUpload(req: any, res: any) {
+  if (!isUuid(req.params.id)) {
+    res.status(404).json({ code: 'NOT_FOUND', message: 'Upload session not found' });
+    return null;
+  }
+  const { rows } = await db.query('SELECT * FROM upload_sessions WHERE id = $1', [req.params.id]);
+  const session = rows[0];
+  if (!session) {
+    res.status(404).json({ code: 'NOT_FOUND', message: 'Upload session not found' });
+    return null;
+  }
+  if (session.status !== 'open' || new Date(session.expires_at) < new Date()) {
+    res.status(410).json({ code: 'SESSION_CLOSED', message: 'This upload session has expired. Start a new one.' });
+    return null;
+  }
+  if (session.user_id) {
+    const userId = await optionalUserId(req);
+    if (!userId) {
+      res.status(401).json({ code: 'UNAUTHORIZED', message: 'Sign in to add files to this session' });
+      return null;
+    }
+    if (userId !== session.user_id) {
+      res.status(403).json({ code: 'FORBIDDEN', message: 'This session belongs to another user' });
+      return null;
+    }
+  }
+  return session;
+}
+
+function bucketFor(session: { user_id: string | null }): string {
+  return session.user_id ? process.env.AWS_S3_STAGING_BUCKET! : process.env.AWS_S3_QUARANTINE_BUCKET!;
+}
+
+// POST /uploads/:id/files — register a file and get a signed upload URL
+uploadsRouter.post('/:id/files', async (req, res) => {
+  try {
+    const session = await loadSessionForUpload(req, res);
+    if (!session) return;
+
+    const { name, mime_type, size_bytes } = req.body ?? {};
+    const check = validateFile(mime_type, size_bytes);
+    if (!check.ok) return res.status(check.status).json({ code: check.code, message: check.message });
+
+    const { rows: counts } = await db.query('SELECT COUNT(*)::int AS n FROM uploaded_files WHERE session_id = $1', [session.id]);
+    if (counts[0].n >= MAX_FILES_PER_SESSION) {
+      return res.status(429).json({ code: 'TOO_MANY_FILES', message: `Up to ${MAX_FILES_PER_SESSION} files per upload. Start a new one.` });
+    }
+
+    const mime = String(mime_type).toLowerCase();
+    const fileId = randomUUID();
+    const key = `uploads/${session.id}/${fileId}/${safeFileName(name)}`;
+
+    await db.query(
+      `INSERT INTO uploaded_files (id, session_id, original_name, mime_type, size_bytes, storage_key, status)
+       VALUES ($1, $2, $3, $4, $5, $6, 'uploading')`,
+      [fileId, session.id, safeFileName(name), mime, size_bytes, key]
+    );
+
+    // ContentType and ContentLength are signed, so the PUT must match what was declared.
+    const uploadUrl = await getSignedUrl(
+      s3,
+      new PutObjectCommand({ Bucket: bucketFor(session), Key: key, ContentType: mime, ContentLength: size_bytes }),
+      { expiresIn: PRESIGN_SECONDS }
+    );
+
+    res.status(201).json({
+      file_id: fileId,
+      upload_url: uploadUrl,
+      method: 'PUT',
+      headers: { 'Content-Type': mime },
+      expires_in: PRESIGN_SECONDS,
+    });
+  } catch (err) {
+    console.error('create file upload failed', err);
+    res.status(500).json({ code: 'INTERNAL', message: 'Could not start the upload' });
+  }
+});
+
+// POST /uploads/:id/files/:fileId/complete — confirm the file landed, announce it
+uploadsRouter.post('/:id/files/:fileId/complete', async (req, res) => {
+  try {
+    const session = await loadSessionForUpload(req, res);
+    if (!session) return;
+    if (!isUuid(req.params.fileId)) return res.status(404).json({ code: 'NOT_FOUND', message: 'File not found' });
+
+    const { rows } = await db.query('SELECT * FROM uploaded_files WHERE id = $1 AND session_id = $2', [req.params.fileId, session.id]);
+    const file = rows[0];
+    if (!file) return res.status(404).json({ code: 'NOT_FOUND', message: 'File not found' });
+    if (file.status === 'complete') return res.json(file); // safe to call twice; no second event
+
+    const bucket = bucketFor(session);
+    let received: number | undefined;
+    try {
+      received = (await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: file.storage_key }))).ContentLength;
+    } catch {
+      return res.status(409).json({ code: 'NOT_RECEIVED', message: 'The file has not finished uploading' });
+    }
+    if (received !== Number(file.size_bytes)) {
+      await db.query("UPDATE uploaded_files SET status = 'failed' WHERE id = $1", [file.id]);
+      return res.status(409).json({ code: 'SIZE_MISMATCH', message: 'The uploaded file is incomplete. Please try again.' });
+    }
+
+    // Only the request that flips uploading -> complete publishes the event.
+    const { rows: updated } = await db.query(
+      `UPDATE uploaded_files SET status = 'complete', completed_at = NOW()
+       WHERE id = $1 AND status = 'uploading' RETURNING *`,
+      [file.id]
+    );
+    if (!updated[0]) return res.json(file);
+
+    const detail = {
+      file_id: file.id,
+      session_id: session.id,
+      storage_key: file.storage_key,
+      mime_type: file.mime_type,
+      size_bytes: Number(file.size_bytes),
+    };
+    if (session.user_id) {
+      await publishEvent({ source: 'frys.ingest', 'detail-type': 'media.uploaded.authenticated', detail: { ...detail, user_id: session.user_id } });
+    } else {
+      await publishEvent({ source: 'frys.ingest', 'detail-type': 'media.uploaded.anonymous', detail });
+    }
+
+    res.json(updated[0]);
+  } catch (err) {
+    console.error('complete file upload failed', err);
+    res.status(500).json({ code: 'INTERNAL', message: 'Could not finish the upload' });
+  }
 });
 
 // POST /uploads/email-ingest — webhook: receive a file from email parser

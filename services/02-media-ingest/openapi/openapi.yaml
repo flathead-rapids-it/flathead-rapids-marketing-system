@@ -31,13 +31,13 @@ paths:
             schema:
               type: object
               properties:
-                event_id:
+                source:
                   type: string
-                  format: uuid
-                  description: Optional — tag uploads to a specific event
-                note:
-                  type: string
-                  description: Optional free-text note from the uploader
+                  enum: [web]
+                  default: web
+                metadata:
+                  type: object
+                  description: Free-form details, for example an event name or a note from the uploader
       responses:
         '201':
           description: Upload session created
@@ -92,6 +92,151 @@ paths:
                       $ref: '#/components/schemas/UploadedFile'
         '404':
           $ref: '#/components/responses/NotFound'
+
+    post:
+      tags: [uploads]
+      operationId: createFileUpload
+      summary: Register a file and get a signed upload URL
+      description: |
+        The browser then sends the file bytes straight to S3 with `PUT upload_url`
+        (headers as returned), and calls `/complete`. Anonymous sessions upload to
+        quarantine and are moderated. A session owned by a signed-in user needs that
+        user's bearer token and uploads to staging.
+      security:
+        - BearerAuth: []
+        - {}
+      parameters:
+        - $ref: '#/components/parameters/UploadId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, mime_type, size_bytes]
+              properties:
+                name:
+                  type: string
+                mime_type:
+                  type: string
+                  enum: [image/jpeg, image/png, image/webp, image/heic, image/heif, video/mp4, video/quicktime, video/x-msvideo]
+                size_bytes:
+                  type: integer
+                  description: Photos up to 50 MB, videos up to 2 GB. Signed into the URL; the PUT must match.
+      responses:
+        '201':
+          description: Signed upload URL (valid 15 minutes)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  file_id:
+                    type: string
+                    format: uuid
+                  upload_url:
+                    type: string
+                    format: uri
+                  method:
+                    type: string
+                    enum: [PUT]
+                  headers:
+                    type: object
+                    additionalProperties:
+                      type: string
+                  expires_in:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Session belongs to a signed-in user and no valid token was sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Session belongs to a different user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '410':
+          description: Session expired or closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: File too large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Unsupported file type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: More than 20 files in this session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /uploads/{id}/files/{fileId}/complete:
+    post:
+      tags: [uploads]
+      operationId: completeFileUpload
+      summary: Confirm a file arrived and announce it
+      description: Checks the object exists in S3 with the declared size, then publishes the upload event. Safe to call twice; the event fires once.
+      security:
+        - BearerAuth: []
+        - {}
+      parameters:
+        - $ref: '#/components/parameters/UploadId'
+        - name: fileId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: File marked complete
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadedFile'
+        '401':
+          description: Session belongs to a signed-in user and no valid token was sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Session belongs to a different user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: File not received yet, or its size does not match
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: Session expired or closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /uploads/email-ingest:
     post:
