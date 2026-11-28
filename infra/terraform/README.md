@@ -27,7 +27,17 @@ Creates the AWS resources for services 01–05. Microsoft Entra ID is the only n
 
 ## First apply
 
-You need an AWS session (`aws login`) and Terraform 1.6 or newer.
+You need an AWS session (`aws login`) and Terraform 1.6 or newer. This uses AWS provider 6.x, which can read an `aws login` session (version 5 cannot).
+
+**Region.** Flathead Rapids' AWS organization only allows **us-east-2**. Every other region, including us-west-2 and us-east-1, is blocked by an organization policy. Certificates for CloudFront (which AWS requires in us-east-1), CloudFront itself, IAM and DNS still work.
+
+**Checked against the real account.** `terraform plan` ran cleanly: 119 resources to add, 0 errors, 0 warnings. Nothing has been applied. The account has no existing GitHub sign-in provider and no clashing names.
+
+**Import the database first.** The staging DSQL cluster was created by hand for the trial. Adopt it so Terraform does not make a second one (steps are in `docs/database.md`):
+
+```bash
+terraform import aws_dsql_cluster.main fzuirsh3m6z5mnxqctjzndnpey
+```
 
 ```bash
 cd infra/terraform

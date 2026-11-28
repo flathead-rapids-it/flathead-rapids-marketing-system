@@ -12,6 +12,7 @@
     "lint": "npm run lint --workspaces",
     "check:entra": "node scripts/check-entra.mjs",
     "db:migrate": "node scripts/migrate.mjs",
+    "db:smoke": "node scripts/dsql-smoke.mjs",
     "test:scripts": "node --test \"scripts/test/*.test.mjs\""
   },
   "devDependencies": {

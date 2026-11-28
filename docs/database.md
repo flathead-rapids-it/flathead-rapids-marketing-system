@@ -13,6 +13,30 @@ service (ECS task or Lambda)  --TLS-->  <cluster>.dsql.<region>.on.aws
 - For local work, set `DATABASE_URL` to an ordinary Postgres (see below).
 - Both go through `createDb()` in `@frys/db`, so service code is the same either way.
 
+## The staging cluster
+
+| | |
+|---|---|
+| Region | **us-east-2 (Ohio)**. Flathead Rapids' AWS organization blocks every other region, so everything lives here. |
+| Cluster id | `fzuirsh3m6z5mnxqctjzndnpey` |
+| Endpoint | `fzuirsh3m6z5mnxqctjzndnpey.dsql.us-east-2.on.aws` |
+| Account | `228729941513` |
+| Deletion protection | On |
+
+It was created by hand (AWS CLI) for the trial. Before the first `terraform apply`, hand it to Terraform so it does not make a second one:
+
+```bash
+cd infra/terraform
+terraform import aws_dsql_cluster.main fzuirsh3m6z5mnxqctjzndnpey
+```
+
+### What the trial proved (run against this real cluster)
+
+- All 5 migrations apply on the first try. 14 tables, all 19 indexes built in the background.
+- `npm run db:smoke` passes 15 of 15 checks: every kind of query the services run (JSON lists, tag search with `?|`, `COALESCE` updates, `ON CONFLICT DO NOTHING`, foreign keys and cascades, unique rules, check rules, the `NOW() + INTERVAL` default).
+- Write collisions are real and our retry handles them. With retries off, 2 of 4 simultaneous writes to one row failed with `40001 (OC000)`. Through `@frys/db`, all 4 landed.
+- The real ingest service started against the cluster with IAM sign-in and answered requests correctly.
+
 ## Create the tables
 
 You need AWS credentials (`aws login`) and the cluster address from Terraform (`dsql_endpoint`).
@@ -21,6 +45,7 @@ You need AWS credentials (`aws login`) and the cluster address from Terraform (`
 npm run db:migrate -- --dsql <endpoint>            # apply pending migrations
 npm run db:migrate -- --dsql <endpoint> --status   # list applied and pending, change nothing
 npm run db:migrate -- --lint                       # check the SQL against DSQL's limits, no database needed
+npm run db:smoke -- <endpoint> us-east-2           # run the services' real SQL against the cluster (writes and deletes a few test rows)
 ```
 
 To change a table, add a new numbered file (for example `002_add_column.sql`). Never edit one that has already run.

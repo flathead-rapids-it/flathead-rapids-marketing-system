@@ -4,8 +4,9 @@
 # Cost is per use, and about nothing while idle.
 
 resource "aws_dsql_cluster" "main" {
-  # Staging can be torn down. Production cannot be deleted by accident.
-  deletion_protection_enabled = var.environment == "production"
+  # On everywhere. A deleted cluster takes its data with it. To remove one on purpose,
+  # turn this off, apply, then destroy.
+  deletion_protection_enabled = true
 
   tags = {
     Name = "${local.name}-dsql"

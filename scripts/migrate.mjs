@@ -48,7 +48,7 @@ let label;
 if (dsqlEndpoint) {
   const region = value('--region') ?? process.env.AWS_REGION ?? dsqlEndpoint.match(/\.dsql(?:-[a-z0-9]+)?\.([a-z0-9-]+)\.on\.aws$/)?.[1];
   if (!region) {
-    console.error('Cannot tell the AWS region from the endpoint. Pass --region us-west-2.');
+    console.error('Cannot tell the AWS region from the endpoint. Pass --region us-east-2.');
     process.exit(2);
   }
   const { DsqlSigner } = await import('@aws-sdk/dsql-signer');

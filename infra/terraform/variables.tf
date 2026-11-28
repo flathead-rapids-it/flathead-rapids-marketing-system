@@ -1,7 +1,7 @@
 variable "aws_region" {
-  description = "AWS region for all resources."
+  description = "AWS region for all resources. Flathead Rapids' AWS organization only allows us-east-2, so keep this unless that policy changes."
   type        = string
-  default     = "us-west-2"
+  default     = "us-east-2"
 }
 
 variable "environment" {

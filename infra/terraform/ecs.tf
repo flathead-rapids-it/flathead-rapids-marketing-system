@@ -34,9 +34,8 @@ resource "aws_service_discovery_service" "service" {
     }
   }
 
-  health_check_custom_config {
-    failure_threshold = 1
-  }
+  # Custom health checks are reported by ECS. The old failure_threshold setting is no longer used by AWS.
+  health_check_custom_config {}
 }
 
 resource "aws_security_group" "vpc_link" {

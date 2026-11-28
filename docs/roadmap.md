@@ -89,7 +89,7 @@ Each phase delivers something usable on its own. Later phases depend on earlier 
 
 ## Infrastructure cost by phase
 
-Estimates assume AWS us-west-2, light non-profit usage patterns (not a high-traffic commercial app). Ad spend is separate — these are system operating costs only.
+Estimates assume AWS us-east-2, light non-profit usage patterns (not a high-traffic commercial app). Ad spend is separate — these are system operating costs only.
 
 ### Phase 1 — Foundation
 
