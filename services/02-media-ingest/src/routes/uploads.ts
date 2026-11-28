@@ -7,6 +7,7 @@ import type { MediaUploadedAnonymousEvent, MediaUploadedAuthenticatedEvent } fro
 import { db } from '../db/client.js';
 import { randomUUID } from 'crypto';
 import { validateFile, safeFileName, isUuid, MAX_FILES_PER_SESSION } from '../validation.js';
+import { requireWebhookSecret, validateInboundKey, type InboundChannel } from '../webhook.js';
 
 export const uploadsRouter = Router();
 
@@ -238,87 +239,112 @@ uploadsRouter.post('/:id/files/:fileId/complete', async (req, res) => {
   }
 });
 
-// POST /uploads/email-ingest — webhook: receive a file from email parser
-// Expects multipart or JSON body with { session_id?, from, subject, attachments: [{name, mime_type, size_bytes, s3_key}] }
-uploadsRouter.post('/email-ingest', async (req, res) => {
-  const { from, subject, attachments = [] } = req.body ?? {};
-  if (!Array.isArray(attachments) || attachments.length === 0) {
-    return res.status(400).json({ code: 'BAD_REQUEST', message: 'attachments array required' });
+// ---------------------------------------------------------------------------
+// Webhooks: email and SMS providers call these. Machine to machine, so they
+// need the shared secret (X-Webhook-Secret) instead of a user token.
+//
+// The provider first drops each file in the quarantine bucket under
+// inbound/<channel>/..., then tells us the key. We never trust the caller's
+// size or type: we read them from S3.
+// ---------------------------------------------------------------------------
+
+type InboundItem = { name?: unknown; mime_type?: unknown; s3_key?: unknown };
+type Rejected = { s3_key: unknown; reason: string };
+
+async function ingestInbound(channel: InboundChannel, metadata: Record<string, unknown>, items: InboundItem[]) {
+  const bucket = process.env.AWS_S3_QUARANTINE_BUCKET!;
+  const accepted: { name: string; mime: string; size: number; key: string }[] = [];
+  const rejected: Rejected[] = [];
+
+  for (const item of items.slice(0, MAX_FILES_PER_SESSION)) {
+    const keyCheck = validateInboundKey(item.s3_key, channel);
+    if (!keyCheck.ok) {
+      rejected.push({ s3_key: item.s3_key, reason: keyCheck.reason });
+      continue;
+    }
+    const key = item.s3_key as string;
+
+    let head;
+    try {
+      head = await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+    } catch {
+      rejected.push({ s3_key: key, reason: 'No such file in the quarantine bucket' });
+      continue;
+    }
+
+    const size = head.ContentLength ?? 0;
+    const mime = String(item.mime_type ?? head.ContentType ?? '').toLowerCase();
+    const check = validateFile(mime, size);
+    if (!check.ok) {
+      rejected.push({ s3_key: key, reason: check.message });
+      continue;
+    }
+
+    const { rows: existing } = await db.query('SELECT 1 FROM uploaded_files WHERE storage_key = $1', [key]);
+    if (existing.length > 0) {
+      rejected.push({ s3_key: key, reason: 'Already ingested' });
+      continue;
+    }
+
+    accepted.push({ name: safeFileName(item.name ?? key.split('/').pop()), mime, size, key });
   }
 
-  // Create a session for this email ingest
+  if (accepted.length === 0) return { status: 400 as const, body: { code: 'NOTHING_ACCEPTED', message: 'No files were accepted', rejected } };
+
   const { rows: sessions } = await db.query(
-    `INSERT INTO upload_sessions (source, metadata)
-     VALUES ('email', $1)
-     RETURNING *`,
-    [JSON.stringify({ from, subject })]
+    `INSERT INTO upload_sessions (source, metadata) VALUES ($1, $2) RETURNING *`,
+    [channel, JSON.stringify(metadata)]
   );
   const session = sessions[0];
 
-  const inserted: any[] = [];
-  for (const att of attachments) {
-    const { name, mime_type, size_bytes, s3_key } = att;
-    if (!s3_key) continue;
-
+  const files: unknown[] = [];
+  for (const a of accepted) {
     const { rows } = await db.query(
-      `INSERT INTO uploaded_files (session_id, original_name, mime_type, size_bytes, storage_key, status)
-       VALUES ($1, $2, $3, $4, $5, 'complete')
+      `INSERT INTO uploaded_files (session_id, original_name, mime_type, size_bytes, storage_key, status, completed_at)
+       VALUES ($1, $2, $3, $4, $5, 'complete', NOW())
        RETURNING *`,
-      [session.id, name ?? 'attachment', mime_type ?? 'application/octet-stream', size_bytes ?? 0, s3_key]
+      [session.id, a.name, a.mime, a.size, a.key]
     );
-    inserted.push(rows[0]);
+    files.push(rows[0]);
 
+    // Always the anonymous path: these files must be moderated.
     await publishEvent({
       source: 'frys.ingest',
       'detail-type': 'media.uploaded.anonymous',
-      detail: {
-        file_id: rows[0].id,
-        session_id: session.id,
-        storage_key: s3_key,
-        mime_type: mime_type ?? 'application/octet-stream',
-        size_bytes: size_bytes ?? 0,
-      },
+      detail: { file_id: rows[0].id, session_id: session.id, storage_key: a.key, mime_type: a.mime, size_bytes: a.size },
     } satisfies MediaUploadedAnonymousEvent);
   }
 
-  res.status(201).json({ session, files: inserted });
+  return { status: 201 as const, body: { session, files, rejected } };
+}
+
+const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, 200) : undefined);
+
+// POST /uploads/email-ingest
+// Body: { from, subject, attachments: [{ name, mime_type?, s3_key }] }
+uploadsRouter.post('/email-ingest', requireWebhookSecret(), async (req, res) => {
+  try {
+    const { from, subject, attachments } = req.body ?? {};
+    if (!Array.isArray(attachments) || attachments.length === 0) {
+      return res.status(400).json({ code: 'BAD_REQUEST', message: 'attachments array required' });
+    }
+    const result = await ingestInbound('email', { from: text(from), subject: text(subject) }, attachments);
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    console.error('email ingest failed', err);
+    res.status(500).json({ code: 'INTERNAL', message: 'Could not ingest the email' });
+  }
 });
 
-// POST /uploads/sms-ingest — webhook: receive a file from SMS/MMS gateway
-// Expects JSON: { from, media_url, mime_type, size_bytes, s3_key }
-uploadsRouter.post('/sms-ingest', async (req, res) => {
-  const { from, media_url, mime_type = 'application/octet-stream', size_bytes = 0, s3_key } = req.body ?? {};
-  if (!s3_key) {
-    return res.status(400).json({ code: 'BAD_REQUEST', message: 's3_key required' });
+// POST /uploads/sms-ingest
+// Body: { from, media_url?, mime_type?, s3_key }
+uploadsRouter.post('/sms-ingest', requireWebhookSecret(), async (req, res) => {
+  try {
+    const { from, media_url, mime_type, s3_key } = req.body ?? {};
+    const result = await ingestInbound('sms', { from: text(from), media_url: text(media_url) }, [{ name: 'sms-media', mime_type, s3_key }]);
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    console.error('sms ingest failed', err);
+    res.status(500).json({ code: 'INTERNAL', message: 'Could not ingest the message' });
   }
-
-  const { rows: sessions } = await db.query(
-    `INSERT INTO upload_sessions (source, metadata)
-     VALUES ('sms', $1)
-     RETURNING *`,
-    [JSON.stringify({ from, media_url })]
-  );
-  const session = sessions[0];
-
-  const { rows: files } = await db.query(
-    `INSERT INTO uploaded_files (session_id, original_name, mime_type, size_bytes, storage_key, status)
-     VALUES ($1, $2, $3, $4, $5, 'complete')
-     RETURNING *`,
-    [session.id, 'sms-media', mime_type, size_bytes, s3_key]
-  );
-  const file = files[0];
-
-  await publishEvent({
-    source: 'frys.ingest',
-    'detail-type': 'media.uploaded.anonymous',
-    detail: {
-      file_id: file.id,
-      session_id: session.id,
-      storage_key: s3_key,
-      mime_type,
-      size_bytes,
-    },
-  } satisfies MediaUploadedAnonymousEvent);
-
-  res.status(201).json({ session, file });
 });

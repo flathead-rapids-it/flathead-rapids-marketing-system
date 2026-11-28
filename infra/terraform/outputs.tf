@@ -50,3 +50,8 @@ output "github_deploy_role_arn" {
   description = "Save as the AWS_DEPLOY_ROLE_ARN secret in the matching GitHub environment."
   value       = aws_iam_role.github_deploy.arn
 }
+
+output "ingest_webhook_secret_name" {
+  description = "Secret the email and SMS providers must send as X-Webhook-Secret. Read it with aws secretsmanager get-secret-value."
+  value       = aws_secretsmanager_secret.ingest_webhook.name
+}

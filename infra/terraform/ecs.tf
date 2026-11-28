@@ -121,7 +121,10 @@ locals {
       DATABASE_URL        = aws_secretsmanager_secret.database_url.arn
       ENTRA_CLIENT_SECRET = aws_secretsmanager_secret.entra_client_secret.arn
     }
-    ingest  = { DATABASE_URL = aws_secretsmanager_secret.database_url.arn }
+    ingest = {
+      DATABASE_URL          = aws_secretsmanager_secret.database_url.arn
+      INGEST_WEBHOOK_SECRET = aws_secretsmanager_secret.ingest_webhook.arn
+    }
     guard   = { DATABASE_URL = aws_secretsmanager_secret.database_url.arn }
     consent = { DATABASE_URL = aws_secretsmanager_secret.database_url.arn }
     catalog = {

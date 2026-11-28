@@ -241,8 +241,13 @@ paths:
   /uploads/email-ingest:
     post:
       tags: [webhooks]
+      operationId: ingestEmail
       summary: Inbound email webhook
-      description: Internal endpoint. Called by the email provider when a message arrives at the ingest address. Extracts attachments and creates upload sessions.
+      description: |
+        Machine to machine. Requires the `X-Webhook-Secret` header. The email
+        provider first stores each attachment in the quarantine bucket under
+        `inbound/email/`, then calls this with the keys. Size and type are read
+        from S3, not from the request. Files always go through Media Guard.
       security:
         - WebhookSecret: []
       requestBody:
@@ -251,6 +256,7 @@ paths:
           application/json:
             schema:
               type: object
+              required: [attachments]
               properties:
                 from:
                   type: string
@@ -258,47 +264,98 @@ paths:
                   type: string
                 attachments:
                   type: array
+                  maxItems: 20
                   items:
                     type: object
+                    required: [s3_key]
                     properties:
-                      filename:
+                      name:
                         type: string
-                      content_type:
+                      mime_type:
                         type: string
-                      url:
+                      s3_key:
                         type: string
-                        format: uri
+                        description: Must start with `inbound/email/`
       responses:
-        '200':
-          description: Attachments accepted
+        '201':
+          description: At least one file accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InboundResult'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          description: No file accepted, or no attachments sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or wrong webhook secret
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The server has no webhook secret configured, so it refuses all requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /uploads/sms-ingest:
     post:
       tags: [webhooks]
-      summary: Twilio MMS webhook
-      description: Internal endpoint. Called by Twilio when an MMS arrives. Extracts media attachments.
+      operationId: ingestSms
+      summary: Inbound SMS or MMS webhook
+      description: |
+        Machine to machine. Requires the `X-Webhook-Secret` header. The SMS
+        provider first stores the media in the quarantine bucket under
+        `inbound/sms/`, then calls this with the key. Size and type are read
+        from S3. Files always go through Media Guard.
       security:
         - WebhookSecret: []
       requestBody:
         required: true
         content:
-          application/x-www-form-urlencoded:
+          application/json:
             schema:
               type: object
+              required: [s3_key]
               properties:
-                From:
+                from:
                   type: string
-                NumMedia:
+                media_url:
                   type: string
-                MediaUrl0:
+                mime_type:
                   type: string
-                MediaContentType0:
+                s3_key:
                   type: string
+                  description: Must start with `inbound/sms/`
       responses:
-        '200':
-          description: Media accepted
+        '201':
+          description: File accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InboundResult'
+        '400':
+          description: File not accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or wrong webhook secret
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The server has no webhook secret configured, so it refuses all requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
 components:
   securitySchemes:
@@ -369,6 +426,24 @@ components:
         created_at:
           type: string
           format: date-time
+
+    InboundResult:
+      type: object
+      properties:
+        session:
+          type: object
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/UploadedFile'
+        rejected:
+          type: array
+          items:
+            type: object
+            properties:
+              s3_key: {}
+              reason:
+                type: string
 
     Error:
       type: object

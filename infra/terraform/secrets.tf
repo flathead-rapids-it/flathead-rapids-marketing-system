@@ -24,6 +24,27 @@ resource "aws_secretsmanager_secret_version" "entra_client_secret" {
   secret_string = var.entra_client_secret
 }
 
+# Shared secret for the email and SMS ingest webhooks (X-Webhook-Secret header).
+# Generated here, injected into the ingest service, and read once by whoever
+# sets up the email or SMS provider:
+#   aws secretsmanager get-secret-value --secret-id <ingest_webhook_secret_name output> \
+#     --query SecretString --output text
+# Without it the ingest service refuses every webhook request.
+resource "random_password" "ingest_webhook" {
+  length  = 48
+  special = false
+}
+
+resource "aws_secretsmanager_secret" "ingest_webhook" {
+  name                    = "${local.name}/ingest-webhook-secret"
+  recovery_window_in_days = 7
+}
+
+resource "aws_secretsmanager_secret_version" "ingest_webhook" {
+  secret_id     = aws_secretsmanager_secret.ingest_webhook.id
+  secret_string = random_password.ingest_webhook.result
+}
+
 # The CloudFront private key is NOT managed here, so it never enters Terraform
 # state. Create the key pair locally, put the public half in
 # cloudfront_public_key_pem, then store the private half with:
