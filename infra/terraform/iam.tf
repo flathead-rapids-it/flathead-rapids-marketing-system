@@ -108,6 +108,7 @@ data "aws_iam_policy_document" "ecs_execution_secrets" {
       aws_secretsmanager_secret.database_url.arn,
       aws_secretsmanager_secret.entra_client_secret.arn,
       aws_secretsmanager_secret.cloudfront_private_key.arn,
+      aws_secretsmanager_secret.ingest_webhook.arn,
     ]
   }
 }
