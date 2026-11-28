@@ -1,7 +1,6 @@
 -- Migration 001: Create media catalog tables
 -- Run this against the media-catalog service database
 
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE TABLE IF NOT EXISTS media_assets (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),

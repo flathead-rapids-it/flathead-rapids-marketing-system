@@ -1,7 +1,6 @@
 -- Migration 001: Create upload_sessions and uploaded_files tables
 -- Run this against the media-ingest service database
 
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE TABLE IF NOT EXISTS upload_sessions (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),

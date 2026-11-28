@@ -1,7 +1,6 @@
 -- Migration 001: Create consent and rights management tables
 -- Run this against the consent-rights service database
 
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- Players (athletes / subjects of media)
 CREATE TABLE IF NOT EXISTS players (

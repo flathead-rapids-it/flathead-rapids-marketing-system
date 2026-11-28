@@ -1,7 +1,6 @@
 -- Migration 001: Create users table
 -- Run this against the identity service database
 
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE TABLE IF NOT EXISTS users (
   id           UUID PRIMARY KEY,            -- the Entra object ID (oid claim); same value in every service

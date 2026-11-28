@@ -27,6 +27,9 @@ jobs:
       - name: Run tests
         run: npm run test --workspaces --if-present
 
+      - name: Test database migrations (in-memory Postgres)
+        run: npm run test:scripts
+
       - name: Lint
         run: npm run lint --workspaces --if-present
 

@@ -1,7 +1,6 @@
 -- Migration 001: Create moderation_results table
 -- Run this against the media-guard service database
 
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE TABLE IF NOT EXISTS moderation_results (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
