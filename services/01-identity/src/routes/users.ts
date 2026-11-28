@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth, Role } from '@frys/auth-middleware';
+import { InvalidListError, jsonList } from '@frys/db';
 import { db } from '../db/client.js';
 
 export const usersRouter = Router();
@@ -29,10 +30,14 @@ usersRouter.get('/:id', requireAuth(authConfig), async (req, res) => {
 
 // PATCH /users/:id/roles — update roles (admin only)
 usersRouter.patch('/:id/roles', requireAuth(authConfig, 'admin'), async (req, res) => {
-  const { roles } = req.body as { roles: Role[] };
   const validRoles: Role[] = ['admin', 'marketing_manager', 'volunteer'];
-  if (!Array.isArray(roles) || roles.some(r => !validRoles.includes(r))) {
-    return res.status(400).json({ code: 'BAD_REQUEST', message: 'Invalid roles' });
+  // Roles are stored as JSONB, which accepts anything, so check the list before writing it.
+  let roles: string;
+  try {
+    roles = jsonList(req.body?.roles, { label: 'roles', allowed: validRoles, max: validRoles.length });
+  } catch (err) {
+    if (err instanceof InvalidListError) return res.status(400).json({ code: 'BAD_REQUEST', message: err.message });
+    throw err;
   }
 
   const { rows } = await db.query(

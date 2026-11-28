@@ -54,7 +54,7 @@ Serverless-first on AWS. Microsoft Entra ID (Azure) is the only non-AWS dependen
 
 - **Event-driven services** (Media Guard, Notifications, Channel Publisher, Analytics): AWS Lambda
 - **Long-running services** (Media Catalog, Campaign Planner, Identity adapter): AWS ECS Fargate with scale-to-zero
-- **Database**: PostgreSQL — Supabase (early phases) → AWS Aurora Serverless v2 (at scale)
+- **Database**: Amazon Aurora DSQL, reached over TLS with IAM sign-in (no database password)
 - **Media storage**: AWS S3 (two buckets: quarantine + library)
 - **CDN**: AWS CloudFront with signed URLs
 - **Secrets**: AWS Secrets Manager

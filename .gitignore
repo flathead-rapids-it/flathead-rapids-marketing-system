@@ -7,6 +7,9 @@ dist/
 coverage/
 .turbo/
 
+# Local secrets (database URL). Never commit.
+.secrets/
+
 # Terraform
 .terraform/
 *.tfstate

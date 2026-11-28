@@ -8,6 +8,7 @@ WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/auth-middleware/package.json packages/auth-middleware/
 COPY packages/event-schemas/package.json packages/event-schemas/
+COPY packages/db/package.json packages/db/
 COPY apps/upload-portal/package.json apps/upload-portal/
 COPY services/01-identity/package.json services/01-identity/
 COPY services/02-media-ingest/package.json services/02-media-ingest/
@@ -15,7 +16,7 @@ COPY services/03-media-guard/package.json services/03-media-guard/
 COPY services/04-consent-rights/package.json services/04-consent-rights/
 COPY services/05-media-catalog/package.json services/05-media-catalog/
 # Install only what this image needs (not the Next.js portal's dependencies).
-RUN npm ci --ignore-scripts -w @frys/auth-middleware -w @frys/event-schemas -w @frys/identity
+RUN npm ci --ignore-scripts -w @frys/auth-middleware -w @frys/event-schemas -w @frys/db -w @frys/identity
 
 # Source: shared packages plus this one service only.
 COPY packages ./packages
@@ -23,10 +24,10 @@ COPY services/01-identity ./services/01-identity
 
 # Shared packages first, then the service. Then reinstall production dependencies only
 # (npm prune would pull the other workspaces back in).
-RUN npm run build -w @frys/auth-middleware -w @frys/event-schemas \
+RUN npm run build -w @frys/auth-middleware -w @frys/event-schemas -w @frys/db \
  && npm run build -w @frys/identity \
  && rm -rf node_modules \
- && npm ci --omit=dev --ignore-scripts -w @frys/auth-middleware -w @frys/event-schemas -w @frys/identity
+ && npm ci --omit=dev --ignore-scripts -w @frys/auth-middleware -w @frys/event-schemas -w @frys/db -w @frys/identity
 
 FROM node:22-alpine AS runner
 ENV NODE_ENV=production

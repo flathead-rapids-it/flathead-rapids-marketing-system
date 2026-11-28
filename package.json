@@ -10,9 +10,13 @@
     "build": "npm run build --workspaces",
     "test": "npm run test --workspaces",
     "lint": "npm run lint --workspaces",
-    "check:entra": "node scripts/check-entra.mjs"
+    "check:entra": "node scripts/check-entra.mjs",
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:smoke": "node scripts/dsql-smoke.mjs",
+    "test:scripts": "node --test \"scripts/test/*.test.mjs\""
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@types/jest": "^29.5.14",
     "jest": "^29.7.0",
     "typescript": "^5.4.0"

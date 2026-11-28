@@ -3,6 +3,7 @@ import { S3Client, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
 import { requireAuth } from '@frys/auth-middleware';
 import type { CatalogAssetUpdatedEvent, CatalogAssetDeletedEvent } from '@frys/event-schemas';
+import { InvalidListError, jsonList } from '@frys/db';
 import { db } from '../db/client.js';
 
 export const assetsRouter = Router();
@@ -47,7 +48,8 @@ assetsRouter.get('/', requireAuth(authConfig), async (req, res) => {
   if (tags) {
     const tagArray = tags.split(',').map(t => t.trim()).filter(Boolean);
     params.push(tagArray);
-    conditions.push(`tags && $${params.length}`);
+    // tags is JSONB; ?| means "has any of these"
+    conditions.push(`tags ?| $${params.length}`);
   }
   if (q) {
     params.push(`%${q}%`);
@@ -83,8 +85,21 @@ assetsRouter.patch('/:id', requireAuth(authConfig, 'marketing_manager'), async (
   const fields = allowed.filter(k => req.body[k] !== undefined);
   if (fields.length === 0) return res.status(400).json({ code: 'BAD_REQUEST', message: 'No updatable fields provided' });
 
+  // metadata must be an object. (A list would be sent to the database as an array and fail.)
+  const meta = req.body.metadata;
+  if (fields.includes('metadata') && (meta === null || typeof meta !== 'object' || Array.isArray(meta))) {
+    return res.status(400).json({ code: 'BAD_REQUEST', message: 'metadata must be an object' });
+  }
+
   const sets = fields.map((k, i) => `${k} = $${i + 1}`).join(', ');
-  const values: unknown[] = fields.map(k => req.body[k]);
+  // tags is JSONB, which accepts anything, so check the list before writing it.
+  let values: unknown[];
+  try {
+    values = fields.map(k => (k === 'tags' ? jsonList(req.body.tags, { label: 'tags', max: 50, maxLength: 60 }) : req.body[k]));
+  } catch (err) {
+    if (err instanceof InvalidListError) return res.status(400).json({ code: 'BAD_REQUEST', message: err.message });
+    throw err;
+  }
   values.push(req.params.id);
 
   const { rows } = await db.query(

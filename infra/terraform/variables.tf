@@ -1,7 +1,7 @@
 variable "aws_region" {
-  description = "AWS region for all resources."
+  description = "AWS region for all resources. Flathead Rapids' AWS organization only allows us-east-2, so keep this unless that policy changes."
   type        = string
-  default     = "us-west-2"
+  default     = "us-east-2"
 }
 
 variable "environment" {
@@ -55,14 +55,6 @@ variable "allowed_redirect_uris" {
   description = "Comma-separated list of URLs the Identity service may redirect to after sign-in."
   type        = string
   default     = "http://localhost:3000"
-}
-
-# --- Database ---
-
-variable "database_url" {
-  description = "PostgreSQL connection string (Supabase early on, Aurora Serverless later)."
-  type        = string
-  sensitive   = true
 }
 
 # --- Compute ---

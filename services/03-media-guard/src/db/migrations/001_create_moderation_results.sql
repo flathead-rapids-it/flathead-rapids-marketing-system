@@ -1,7 +1,6 @@
 -- Migration 001: Create moderation_results table
--- Run this against the media-guard service database
-
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+-- Written for Aurora DSQL: no triggers or functions. The service sets updated_at itself
+-- in every UPDATE. Every index is CREATE INDEX ASYNC. Each statement is safe to run twice.
 
 CREATE TABLE IF NOT EXISTS moderation_results (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -21,18 +20,5 @@ CREATE TABLE IF NOT EXISTS moderation_results (
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_moderation_results_file_id ON moderation_results(file_id);
-CREATE INDEX idx_moderation_results_status ON moderation_results(status);
-
--- Auto-update updated_at
-CREATE OR REPLACE FUNCTION set_updated_at()
-  RETURNS TRIGGER LANGUAGE plpgsql AS $$
-BEGIN
-  NEW.updated_at = NOW();
-  RETURN NEW;
-END;
-$$;
-
-CREATE TRIGGER moderation_results_updated_at
-  BEFORE UPDATE ON moderation_results
-  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE INDEX ASYNC IF NOT EXISTS idx_moderation_results_file_id ON moderation_results(file_id);
+CREATE INDEX ASYNC IF NOT EXISTS idx_moderation_results_status ON moderation_results(status);

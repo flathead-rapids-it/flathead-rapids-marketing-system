@@ -23,7 +23,7 @@
 
 | Layer | Choice | Rationale |
 |-------|--------|-----------|
-| Primary DB | **PostgreSQL on Supabase** (early) → **AWS RDS Aurora Serverless v2** (at scale) | Supabase free tier covers early phases; Aurora Serverless pauses when idle |
+| Primary DB | **Amazon Aurora DSQL** | Serverless, Postgres-compatible, IAM sign-in (no passwords), no network setup, pay per use. See `docs/database.md` for the SQL rules. |
 | Media storage | **AWS S3** | Cheap, durable, CDN-ready; two buckets: quarantine + library |
 | CDN | **AWS CloudFront** | Serves assets fast; signed URLs enforce consent-gated access |
 | Search/tagging | **PostgreSQL full-text** (early) → **Typesense on EC2** (at scale) | Avoid Elasticsearch cost; Typesense is lightweight |

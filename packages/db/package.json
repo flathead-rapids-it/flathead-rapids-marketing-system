@@ -1,0 +1,21 @@
+{
+  "name": "@frys/db",
+  "version": "1.0.0",
+  "description": "Shared database client: Aurora DSQL with IAM sign-in, or a plain Postgres URL for local work",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "jest --passWithNoTests",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/dsql-signer": "^3.1179.0",
+    "pg": "^8.11.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/pg": "^8.11.0",
+    "typescript": "^5.4.0"
+  }
+}

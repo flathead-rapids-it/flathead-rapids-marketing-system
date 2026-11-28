@@ -49,7 +49,7 @@ playersRouter.patch('/:id', requireAuth(authConfig, 'marketing_manager'), async 
   values.push(req.params.id);
 
   const { rows } = await db.query(
-    `UPDATE players SET ${sets} WHERE id = $${fields.length + 1} RETURNING *`,
+    `UPDATE players SET ${sets}, updated_at = NOW() WHERE id = $${fields.length + 1} RETURNING *`,
     values
   );
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Player not found' });

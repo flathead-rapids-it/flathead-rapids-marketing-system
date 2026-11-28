@@ -4,7 +4,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.60"
+      version = "~> 6.0" # 6.x reads "aws login" sessions; aws_dsql_cluster needs 5.95 or newer
     }
     archive = {
       source  = "hashicorp/archive"
@@ -23,7 +23,7 @@ terraform {
   # backend "s3" {
   #   bucket       = "frys-terraform-state-<account-id>"
   #   key          = "marketing-system/terraform.tfstate"
-  #   region       = "us-west-2"
+  #   region       = "us-east-2"
   #   encrypt      = true
   #   use_lockfile = true
   # }

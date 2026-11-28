@@ -1,7 +1,6 @@
 -- Migration 001: Create upload_sessions and uploaded_files tables
--- Run this against the media-ingest service database
-
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+-- Written for Aurora DSQL: every index is CREATE INDEX ASYNC, no partial indexes.
+-- Each statement is safe to run twice.
 
 CREATE TABLE IF NOT EXISTS upload_sessions (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -28,7 +27,8 @@ CREATE TABLE IF NOT EXISTS uploaded_files (
   completed_at    TIMESTAMPTZ
 );
 
-CREATE INDEX idx_upload_sessions_user_id ON upload_sessions(user_id) WHERE user_id IS NOT NULL;
-CREATE INDEX idx_upload_sessions_status ON upload_sessions(status);
-CREATE INDEX idx_uploaded_files_session_id ON uploaded_files(session_id);
-CREATE INDEX idx_uploaded_files_status ON uploaded_files(status);
+CREATE INDEX ASYNC IF NOT EXISTS idx_upload_sessions_user_id ON upload_sessions(user_id);
+CREATE INDEX ASYNC IF NOT EXISTS idx_upload_sessions_status ON upload_sessions(status);
+CREATE INDEX ASYNC IF NOT EXISTS idx_uploaded_files_session_id ON uploaded_files(session_id);
+CREATE INDEX ASYNC IF NOT EXISTS idx_uploaded_files_status ON uploaded_files(status);
+CREATE INDEX ASYNC IF NOT EXISTS idx_uploaded_files_storage_key ON uploaded_files(storage_key);

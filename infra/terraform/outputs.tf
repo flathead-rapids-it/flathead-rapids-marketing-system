@@ -55,3 +55,12 @@ output "ingest_webhook_secret_name" {
   description = "Secret the email and SMS providers must send as X-Webhook-Secret. Read it with aws secretsmanager get-secret-value."
   value       = aws_secretsmanager_secret.ingest_webhook.name
 }
+
+output "dsql_endpoint" {
+  description = "Aurora DSQL address. Create the tables with: npm run db:migrate -- --dsql <this value>"
+  value       = local.dsql_endpoint
+}
+
+output "dsql_cluster_arn" {
+  value = aws_dsql_cluster.main.arn
+}
