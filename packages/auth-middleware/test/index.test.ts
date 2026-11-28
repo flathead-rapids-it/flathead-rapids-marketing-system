@@ -21,6 +21,7 @@ const config: AuthConfig = { tenantId: TENANT, clientId: CLIENT };
 const ISSUER_V2 = `https://login.microsoftonline.com/${TENANT}/v2.0`;
 const ISSUER_V1 = `https://sts.windows.net/${TENANT}/`;
 const KID = 'test-key-1';
+const OID = '3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
 
 function makeKeyPair() {
   return generateKeyPairSync('rsa', {
@@ -39,7 +40,7 @@ function sign(
 ): string {
   const { key = good.privateKey, ...signOpts } = opts;
   return jwt.sign(
-    { sub: 'oid-123', preferred_username: 'coach@flatheadrapids.com', name: 'Casey Coach', roles: ['volunteer'], ...claims },
+    { sub: 'pairwise-sub-for-this-app', oid: OID, tid: TENANT, preferred_username: 'coach@flatheadrapids.com', name: 'Casey Coach', roles: ['volunteer'], ...claims },
     key,
     { algorithm: 'RS256', keyid: KID, audience: CLIENT, issuer: ISSUER_V2, expiresIn: '1h', ...signOpts }
   );
@@ -55,12 +56,28 @@ describe('verifyToken', () => {
     const user = await verifyToken(sign(), config);
 
     expect(user).toMatchObject({
-      sub: 'oid-123',
+      oid: OID,
       email: 'coach@flatheadrapids.com',
       name: 'Casey Coach',
       roles: ['volunteer'],
     });
     expect(user.exp).toBeGreaterThan(user.iat);
+  });
+
+  it('returns the oid in lowercase', async () => {
+    const user = await verifyToken(sign({ oid: OID.toUpperCase() }), config);
+    expect(user.oid).toBe(OID);
+  });
+
+  it('identifies the user by oid, not by the per-app sub claim', async () => {
+    const a = await verifyToken(sign({ sub: 'sub-seen-by-app-A' }), config);
+    const b = await verifyToken(sign({ sub: 'sub-seen-by-app-B' }), config);
+    expect(a.oid).toBe(b.oid);
+    expect(a).not.toHaveProperty('sub');
+  });
+
+  it('accepts a token with no tid claim (the issuer check already pins the tenant)', async () => {
+    await expect(verifyToken(sign({ tid: undefined }), config)).resolves.toMatchObject({ oid: OID });
   });
 
   it('looks up the signing key by the token kid', async () => {
@@ -69,7 +86,7 @@ describe('verifyToken', () => {
   });
 
   it('accepts the v1 issuer (sts.windows.net)', async () => {
-    await expect(verifyToken(sign({}, { issuer: ISSUER_V1 }), config)).resolves.toMatchObject({ sub: 'oid-123' });
+    await expect(verifyToken(sign({}, { issuer: ISSUER_V1 }), config)).resolves.toMatchObject({ oid: OID });
   });
 
   it('falls back to the email claim when preferred_username is absent', async () => {
@@ -103,6 +120,18 @@ describe('verifyToken', () => {
 
     it('a token signed with the wrong private key', async () => {
       await expect(verifyToken(sign({}, { key: attacker.privateKey }), config)).rejects.toThrow(/signature/i);
+    });
+
+    it('a token with no oid claim', async () => {
+      await expect(verifyToken(sign({ oid: undefined }), config)).rejects.toThrow('Token has no valid oid claim');
+    });
+
+    it.each(['not-a-guid', '', '12345', "x' OR '1'='1", 42])('a token whose oid is %p (not a GUID)', async (bad) => {
+      await expect(verifyToken(sign({ oid: bad }), config)).rejects.toThrow('Token has no valid oid claim');
+    });
+
+    it('a token whose tid is a different tenant', async () => {
+      await expect(verifyToken(sign({ tid: '99999999-9999-9999-9999-999999999999' }), config)).rejects.toThrow('different tenant');
     });
 
     it('an HS256 token signed with the public key as the secret (algorithm confusion)', async () => {
@@ -204,7 +233,7 @@ describe('requireAuth', () => {
     const { req, res, next } = await run(`Bearer ${sign()}`);
     expect(next).toHaveBeenCalledTimes(1);
     expect(res.status).not.toHaveBeenCalled();
-    expect(req.user).toMatchObject({ sub: 'oid-123', roles: ['volunteer'] });
+    expect(req.user).toMatchObject({ oid: OID, roles: ['volunteer'] });
   });
 
   it('allows a user who holds the required role', async () => {

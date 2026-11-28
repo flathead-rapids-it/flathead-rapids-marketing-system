@@ -4,8 +4,7 @@
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE TABLE IF NOT EXISTS users (
-  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  entra_oid    TEXT NOT NULL UNIQUE,
+  id           UUID PRIMARY KEY,            -- the Entra object ID (oid claim); same value in every service
   email        TEXT NOT NULL UNIQUE,
   display_name TEXT NOT NULL,
   roles        TEXT[] NOT NULL DEFAULT '{}',
@@ -13,5 +12,4 @@ CREATE TABLE IF NOT EXISTS users (
   last_login   TIMESTAMPTZ
 );
 
-CREATE INDEX idx_users_entra_oid ON users(entra_oid);
 CREATE INDEX idx_users_email ON users(email);

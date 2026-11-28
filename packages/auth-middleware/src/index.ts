@@ -4,7 +4,12 @@ import jwksRsa from 'jwks-rsa';
 export type Role = 'admin' | 'marketing_manager' | 'volunteer';
 
 export interface AuthUser {
-  sub: string;       // Entra object ID
+  /**
+   * Entra object ID (the `oid` claim): an immutable GUID, lowercase, the same in
+   * every app for this user. This is THE user key; store it, never `sub`.
+   * (`sub` is pairwise per app registration, so it differs between our apps.)
+   */
+  oid: string;
   email: string;
   name: string;
   roles: Role[];
@@ -18,6 +23,8 @@ export interface AuthConfig {
   /** Cache TTL for JWKS keys in ms. Default: 3_600_000 (1 hour) */
   jwksCacheTtl?: number;
 }
+
+const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 let jwksClient: jwksRsa.JwksClient | null = null;
 
@@ -59,8 +66,17 @@ export async function verifyToken(token: string, config: AuthConfig): Promise<Au
     ],
   }) as jwt.JwtPayload;
 
+  // Defence in depth: the issuer check already pins the tenant.
+  if (typeof payload.tid === 'string' && payload.tid.toLowerCase() !== tenantId.toLowerCase()) {
+    throw new Error('Token is from a different tenant');
+  }
+
+  if (typeof payload.oid !== 'string' || !GUID_RE.test(payload.oid)) {
+    throw new Error('Token has no valid oid claim');
+  }
+
   return {
-    sub: payload.sub as string,
+    oid: payload.oid.toLowerCase(),
     email: (payload.preferred_username ?? payload.email ?? '') as string,
     name: (payload.name ?? '') as string,
     roles: (payload.roles ?? []) as Role[],

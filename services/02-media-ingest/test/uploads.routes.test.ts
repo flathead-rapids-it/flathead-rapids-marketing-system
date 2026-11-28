@@ -34,13 +34,15 @@ const app = express();
 app.use(express.json());
 app.use('/uploads', uploadsRouter);
 
+const OWNER_OID = 'a1b2c3d4-0000-4000-8000-00000000aaaa';
+const OTHER_OID = 'a1b2c3d4-0000-4000-8000-00000000bbbb';
 const SESSION_ID = '3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
 const FILE_ID = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
 const FUTURE = new Date(Date.now() + 3600_000).toISOString();
 
 type Session = { id: string; user_id: string | null; status: string; expires_at: string };
 const anonSession: Session = { id: SESSION_ID, user_id: null, status: 'open', expires_at: FUTURE };
-const userSession: Session = { ...anonSession, user_id: 'user-abc' };
+const userSession: Session = { ...anonSession, user_id: OWNER_OID };
 
 const fileRow = (over: Record<string, unknown> = {}) => ({
   id: FILE_ID,
@@ -94,7 +96,7 @@ describe('POST /uploads/:id/files', () => {
 
   it('signed-in owner: returns a URL for the STAGING bucket', async () => {
     setDb({ session: userSession });
-    mockVerify.mockResolvedValue({ sub: 'user-abc' });
+    mockVerify.mockResolvedValue({ oid: OWNER_OID });
 
     const res = await request(app).post(`/uploads/${SESSION_ID}/files`).set('Authorization', 'Bearer good').send(body);
 
@@ -113,7 +115,7 @@ describe('POST /uploads/:id/files', () => {
 
   it('user-owned session with someone else\'s token: 403 (cannot bypass moderation)', async () => {
     setDb({ session: userSession });
-    mockVerify.mockResolvedValue({ sub: 'someone-else' });
+    mockVerify.mockResolvedValue({ oid: OTHER_OID });
 
     const res = await request(app).post(`/uploads/${SESSION_ID}/files`).set('Authorization', 'Bearer other').send(body);
 
@@ -196,7 +198,7 @@ describe('POST /uploads/:id/files/:fileId/complete', () => {
 
   it('signed-in owner: checks the staging bucket and publishes media.uploaded.authenticated with user_id', async () => {
     setDb({ session: userSession, file: fileRow() });
-    mockVerify.mockResolvedValue({ sub: 'user-abc' });
+    mockVerify.mockResolvedValue({ oid: OWNER_OID });
     mockS3Send.mockResolvedValue({ ContentLength: 1000 });
 
     const res = await request(app).post(url).set('Authorization', 'Bearer good');
@@ -205,7 +207,7 @@ describe('POST /uploads/:id/files/:fileId/complete', () => {
     expect((mockS3Send.mock.calls[0][0] as any).input.Bucket).toBe('staging-bucket');
     const [event] = publishedEvents();
     expect(event.DetailType).toBe('media.uploaded.authenticated');
-    expect(JSON.parse(event.Detail).user_id).toBe('user-abc');
+    expect(JSON.parse(event.Detail).user_id).toBe(OWNER_OID);
   });
 
   it('returns 409 and publishes nothing when the file never arrived', async () => {
@@ -264,7 +266,7 @@ describe('POST /uploads/:id/files/:fileId/complete', () => {
 
   it('enforces session ownership on complete too (403 for another user)', async () => {
     setDb({ session: userSession, file: fileRow() });
-    mockVerify.mockResolvedValue({ sub: 'someone-else' });
+    mockVerify.mockResolvedValue({ oid: OTHER_OID });
 
     const res = await request(app).post(url).set('Authorization', 'Bearer other');
 

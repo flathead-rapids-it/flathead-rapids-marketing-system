@@ -59,7 +59,8 @@ authRouter.get('/callback', async (req, res) => {
 
 // GET /auth/me — return current user
 authRouter.get('/me', requireAuth(authConfig), (req: any, res) => {
-  res.json(req.user);
+  const { oid, email, name, roles } = req.user;
+  res.json({ id: oid, email, display_name: name, roles });
 });
 
 // POST /auth/logout

@@ -38,7 +38,7 @@ overridesRouter.post('/', requireAuth(authConfig, 'marketing_manager'), async (r
     `INSERT INTO consent_overrides (asset_id, granted_by, reason, expires_at)
      VALUES ($1, $2, $3, $4)
      RETURNING *`,
-    [asset_id, req.user.sub, reason, expires_at ?? null]
+    [asset_id, req.user.oid, reason, expires_at ?? null]
   );
 
   await eb.send(
@@ -49,7 +49,7 @@ overridesRouter.post('/', requireAuth(authConfig, 'marketing_manager'), async (r
           DetailType: 'consent.override.granted',
           Detail: JSON.stringify({
             asset_id,
-            granted_by: req.user.sub,
+            granted_by: req.user.oid,
             reason,
             expires_at: expires_at ?? null,
           } satisfies ConsentOverrideGrantedEvent['detail']),
@@ -62,7 +62,7 @@ overridesRouter.post('/', requireAuth(authConfig, 'marketing_manager'), async (r
   await db.query(
     `INSERT INTO consent_audit_log (entity_type, entity_id, action, actor_id, diff)
      VALUES ('override', $1, 'created', $2, $3)`,
-    [rows[0].id, req.user.sub, JSON.stringify({ asset_id, reason })]
+    [rows[0].id, req.user.oid, JSON.stringify({ asset_id, reason })]
   );
 
   res.status(201).json(rows[0]);
@@ -76,7 +76,7 @@ overridesRouter.delete('/:id', requireAuth(authConfig, 'admin'), async (req: any
   await db.query(
     `INSERT INTO consent_audit_log (entity_type, entity_id, action, actor_id, diff)
      VALUES ('override', $1, 'deleted', $2, $3)`,
-    [req.params.id, req.user.sub, JSON.stringify({})]
+    [req.params.id, req.user.oid, JSON.stringify({})]
   );
 
   res.status(204).send();

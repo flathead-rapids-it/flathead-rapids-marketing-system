@@ -210,8 +210,7 @@ components:
         id:
           type: string
           format: uuid
-        entra_oid:
-          type: string
+          description: Entra object ID (the oid claim). The same value identifies the user in every service.
         email:
           type: string
           format: email
