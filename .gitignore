@@ -6,3 +6,12 @@ dist/
 *.log
 coverage/
 .turbo/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.placeholder.zip
+crash.log

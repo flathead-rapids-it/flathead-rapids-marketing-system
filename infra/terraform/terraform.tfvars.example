@@ -1,0 +1,22 @@
+# Copy to terraform.tfvars (git-ignored) and fill in.
+# Prefer environment variables for secrets:
+#   export TF_VAR_database_url=...   export TF_VAR_entra_client_secret=...
+
+environment = "staging"
+aws_region  = "us-west-2"
+
+entra_tenant_id = "00000000-0000-0000-0000-000000000000"
+entra_client_id = "00000000-0000-0000-0000-000000000000"
+
+# Where the portals run. Used for CORS and sign-in redirects.
+allowed_redirect_uris = "http://localhost:3000"
+
+# Leave 0 until images are pushed to ECR, then set to 1.
+service_desired_count = 0
+
+# Set false if this AWS account already has the GitHub OIDC provider.
+create_github_oidc_provider = true
+
+# Secrets: set via TF_VAR_ environment variables, not in this file.
+# database_url
+# entra_client_secret
