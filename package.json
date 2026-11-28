@@ -2,9 +2,9 @@
   "name": "frys-marketing-system",
   "private": true,
   "workspaces": [
+    "packages/*",
     "services/*",
-    "apps/*",
-    "packages/*"
+    "apps/*"
   ],
   "scripts": {
     "build": "npm run build --workspaces",
