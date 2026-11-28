@@ -1,0 +1,67 @@
+import { Router } from 'express';
+import { requireAuth } from '@frys/auth-middleware';
+import { db } from '../db/client.js';
+
+export const moderationRouter = Router();
+
+const authConfig = {
+  tenantId: process.env.ENTRA_TENANT_ID!,
+  clientId: process.env.ENTRA_CLIENT_ID!,
+};
+
+// GET /moderation/queue — list items pending manual review
+moderationRouter.get('/queue', requireAuth(authConfig, 'marketing_manager'), async (_req, res) => {
+  const { rows } = await db.query(
+    `SELECT * FROM moderation_results
+     WHERE status = 'manual_review'
+     ORDER BY created_at ASC`
+  );
+  res.json({ data: rows, total: rows.length });
+});
+
+// GET /moderation/queue/:id — get a single moderation result
+moderationRouter.get('/queue/:id', requireAuth(authConfig, 'marketing_manager'), async (req, res) => {
+  const { rows } = await db.query('SELECT * FROM moderation_results WHERE id = $1', [req.params.id]);
+  if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Moderation result not found' });
+  res.json(rows[0]);
+});
+
+// POST /moderation/queue/:id/approve — approve a file in manual review
+moderationRouter.post('/queue/:id/approve', requireAuth(authConfig, 'marketing_manager'), async (req: any, res) => {
+  const { note } = req.body ?? {};
+  const { rows } = await db.query(
+    `UPDATE moderation_results
+     SET status = 'approved', reviewed_by = $1, review_note = $2, reviewed_at = NOW()
+     WHERE id = $3 AND status = 'manual_review'
+     RETURNING *`,
+    [req.user.sub, note ?? null, req.params.id]
+  );
+  if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Moderation result not found or not in manual review' });
+  res.json(rows[0]);
+});
+
+// POST /moderation/queue/:id/reject — reject a file
+moderationRouter.post('/queue/:id/reject', requireAuth(authConfig, 'marketing_manager'), async (req: any, res) => {
+  const { note } = req.body ?? {};
+  if (!note) return res.status(400).json({ code: 'BAD_REQUEST', message: 'note required when rejecting' });
+
+  const { rows } = await db.query(
+    `UPDATE moderation_results
+     SET status = 'rejected', reviewed_by = $1, review_note = $2, reviewed_at = NOW()
+     WHERE id = $3 AND status = 'manual_review'
+     RETURNING *`,
+    [req.user.sub, note, req.params.id]
+  );
+  if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Moderation result not found or not in manual review' });
+  res.json(rows[0]);
+});
+
+// GET /moderation/results/:fileId — look up moderation result by file ID
+moderationRouter.get('/results/:fileId', requireAuth(authConfig), async (req, res) => {
+  const { rows } = await db.query(
+    'SELECT * FROM moderation_results WHERE file_id = $1 ORDER BY created_at DESC LIMIT 1',
+    [req.params.fileId]
+  );
+  if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'No moderation result for this file' });
+  res.json(rows[0]);
+});
