@@ -1,0 +1,223 @@
+# Data Model
+
+Each service owns its own database. No service reads another's DB directly — it calls the owning service's API.
+
+---
+
+## Identity & Roles
+
+Sourced from Microsoft Entra ID. Local shadow record for app-level roles.
+
+```
+User
+  id              UUID (mirrors Entra object ID)
+  entra_oid       string  (Entra object ID)
+  email           string
+  display_name    string
+  roles           string[]  (marketing_manager | volunteer | admin | board)
+  created_at      timestamp
+  last_login      timestamp
+```
+
+---
+
+## Media Ingest
+
+```
+UploadSession
+  id              UUID
+  user_id         UUID | null  (null = anonymous)
+  source          enum(web | email | sms | mobile)
+  status          enum(pending | processing | complete | rejected)
+  files           UploadedFile[]
+  created_at      timestamp
+
+UploadedFile
+  id              UUID
+  session_id      UUID
+  original_name   string
+  mime_type       string
+  size_bytes      int
+  storage_key     string   (quarantine bucket path)
+  checksum        string   (SHA-256, for dedup)
+  guard_status    enum(pending | approved | rejected | manual_review)
+  created_at      timestamp
+```
+
+---
+
+## Media Guard
+
+```
+ModerationResult
+  id              UUID
+  file_id         UUID
+  model_version   string
+  scores          JSON     (e.g. { "explicit": 0.02, "violence": 0.01 })
+  verdict         enum(approved | rejected | manual_review)
+  reviewed_by     UUID | null
+  reviewed_at     timestamp | null
+  created_at      timestamp
+```
+
+---
+
+## Consent & Rights
+
+```
+ConsentRecord
+  id              UUID
+  player_id       UUID
+  player_name     string
+  guardian_name   string
+  guardian_email  string
+  consented_uses  string[]  (e.g. ["social_media", "paid_ads", "print"])
+  signed_at       timestamp
+  expires_at      timestamp | null
+  revoked_at      timestamp | null
+  document_url    string   (signed waiver PDF)
+
+AssetConsentLink
+  asset_id        UUID     (references MediaAsset)
+  player_id       UUID
+  verified_by     UUID     (staff member who confirmed)
+  verified_at     timestamp
+```
+
+---
+
+## Media Catalog
+
+```
+MediaAsset
+  id              UUID
+  file_id         UUID     (from Ingest)
+  title           string
+  description     string
+  media_type      enum(photo | video | document)
+  tags            string[]
+  ai_tags         string[]  (auto-generated)
+  event_id        UUID | null
+  captured_at     timestamp
+  uploaded_by     UUID | null
+  consent_status  enum(pending | cleared | blocked)
+  storage_url     string   (CDN URL after clearing quarantine)
+  created_at      timestamp
+  updated_at      timestamp
+
+UsageRecord
+  id              UUID
+  asset_id        UUID
+  used_in         enum(campaign | social_post | email | print | other)
+  reference_id    UUID     (campaign ID, post ID, etc.)
+  used_at         timestamp
+  used_by         UUID
+```
+
+---
+
+## Asset Studio
+
+```
+AssetVariant
+  id              UUID
+  source_asset_id UUID
+  platform        enum(meta_feed | meta_story | youtube_thumb | tiktok | google_display | email | print)
+  width           int
+  height          int
+  format          string   (jpg | mp4 | png | gif)
+  storage_url     string
+  template_id     UUID | null
+  created_by      UUID
+  created_at      timestamp
+
+Template
+  id              UUID
+  name            string
+  platform        string
+  thumbnail_url   string
+  config          JSON     (overlay positions, font choices, color tokens)
+  created_by      UUID
+  created_at      timestamp
+```
+
+---
+
+## Campaign Planner
+
+```
+Campaign
+  id              UUID
+  name            string
+  objective       enum(competitive_registration | rec_registration | tournament | donation | awareness)
+  status          enum(draft | pending_approval | approved | active | paused | complete)
+  media_type      enum(free | paid | both)
+  budget_total    decimal | null
+  budget_spent    decimal
+  flight_start    date
+  flight_end      date
+  target_audience JSON     (age range, geography, interests)
+  goal_metric     string   (e.g. "registrations", "donations_usd")
+  goal_value      decimal
+  created_by      UUID
+  approved_by     UUID | null
+  created_at      timestamp
+  updated_at      timestamp
+
+CampaignAsset
+  campaign_id     UUID
+  asset_variant_id UUID
+  added_by        UUID
+  added_at        timestamp
+```
+
+---
+
+## Channel Publisher
+
+```
+PublishedPost
+  id              UUID
+  campaign_id     UUID
+  channel         enum(meta | google | youtube | tiktok | amazon | email | sms)
+  channel_post_id string   (platform's own ID)
+  asset_variant_id UUID
+  status          enum(scheduled | published | failed)
+  scheduled_at    timestamp
+  published_at    timestamp | null
+  error           string | null
+
+ChannelCredential
+  id              UUID
+  channel         string
+  account_id      string
+  token_ref       string   (Key Vault secret name, never the token itself)
+  expires_at      timestamp | null
+  created_at      timestamp
+```
+
+---
+
+## Analytics & Reporting
+
+```
+PerformanceSnapshot
+  id              UUID
+  post_id         UUID
+  snapshot_at     timestamp
+  impressions     int
+  clicks          int
+  spend_usd       decimal
+  conversions     int
+  conversion_type string   (registration | donation | click)
+  revenue_usd     decimal | null
+  source          string   (platform API pull)
+
+CampaignGoalProgress
+  campaign_id     UUID
+  measured_at     timestamp
+  goal_metric     string
+  goal_value      decimal
+  actual_value    decimal
+  pct_complete    decimal
+```
