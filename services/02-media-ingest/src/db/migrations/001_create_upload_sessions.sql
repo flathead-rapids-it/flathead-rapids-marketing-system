@@ -5,7 +5,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE TABLE IF NOT EXISTS upload_sessions (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id         UUID,                        -- NULL for anonymous uploads
+  user_id         TEXT,                        -- Entra user id (a string, not a UUID); NULL for anonymous uploads
   status          TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'complete', 'expired')),
   source          TEXT NOT NULL CHECK (source IN ('web', 'email', 'sms')),
   metadata        JSONB NOT NULL DEFAULT '{}',
