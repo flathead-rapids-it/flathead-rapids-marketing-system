@@ -54,7 +54,7 @@ Publish an `auth-middleware` package (npm or PyPI, internal) that every other se
 ## Dependencies
 
 - Microsoft Entra ID tenant (M365)
-- Azure App Registration (one per environment: dev, staging, prod)
+- Entra App Registration (one per environment: dev, staging, prod) — this is the only Azure dependency in the stack
 
 ## Environment variables
 

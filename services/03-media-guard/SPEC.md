@@ -12,9 +12,9 @@ Listens for `media.uploaded.anonymous` events from Media Ingest.
 
 | Check | Tool | Threshold |
 |-------|------|-----------|
-| Explicit / adult content | Azure AI Content Safety | Reject if score > 0.5 |
-| Violence | Azure AI Content Safety | Reject if score > 0.6 |
-| Hate symbols | Azure AI Content Safety | Reject if score > 0.4 |
+| Explicit / adult content | AWS Rekognition | Reject if confidence > 50% |
+| Violence | AWS Rekognition | Reject if confidence > 40% |
+| Hate symbols / disturbing | AWS Rekognition | Reject if confidence > 40% |
 | Video: frame sampling | Extract 1 frame/5s, run image checks on each | Any frame rejection = video rejected |
 
 ## Verdicts
@@ -49,8 +49,8 @@ GET  /moderation/results/:file_id  → get moderation result for a file
 
 ## Dependencies
 
-- Azure AI Content Safety API
-- Event bus
+- AWS Rekognition (content moderation)
+- AWS EventBridge (event bus)
 - Media Ingest (source of files)
 - Identity service (reviewer auth)
 

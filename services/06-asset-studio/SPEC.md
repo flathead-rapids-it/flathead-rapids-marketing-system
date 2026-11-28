@@ -24,11 +24,11 @@ Specs are stored as configuration, not hardcoded, so new platforms can be added 
 
 | Operation | Tool |
 |-----------|------|
-| Resize / crop | Sharp (Node.js) |
+| Resize / crop | Sharp (Node.js) — runs in AWS Lambda |
 | Logo / text overlay | Sharp + custom compositing |
-| Video trimming | FFmpeg |
-| Video thumbnail extraction | FFmpeg |
-| Video transcode | FFmpeg |
+| Video trimming | FFmpeg Lambda layer (clips < 15 min) |
+| Video thumbnail extraction | FFmpeg Lambda layer |
+| Video transcode | AWS Elemental MediaConvert (longer / high-res video) |
 | Template application | Sharp + template config JSON |
 
 ## Templates
@@ -67,9 +67,11 @@ For designs beyond what templates support, the marketing manager can be handed o
 ## Dependencies
 
 - Media Catalog (source assets)
-- Sharp (npm)
-- FFmpeg
-- Azure Blob Storage / S3 (store variants)
+- Sharp (npm, runs in Lambda)
+- FFmpeg (Lambda layer)
+- AWS Elemental MediaConvert (long video transcode)
+- AWS S3 (store variants)
+- AWS EventBridge (event bus)
 - Identity service
 
 ## Phase

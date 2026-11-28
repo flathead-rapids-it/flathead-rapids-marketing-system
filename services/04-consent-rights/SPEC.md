@@ -104,8 +104,8 @@ Every change to a consent record is append-only logged: who changed it, when, an
 
 - Identity service
 - Media Catalog (assets reference player consent)
-- Event bus
-- Secure document storage (Azure Blob / S3, private bucket)
+- AWS EventBridge (event bus)
+- AWS S3 (secure document storage, private bucket for consent PDFs)
 
 ## Phase
 

@@ -22,6 +22,7 @@ A service-oriented marketing platform for Flathead Rapids Youth Soccer. Each ser
 - [Architecture Overview](./docs/architecture.md)
 - [Data Model](./docs/data-model.md)
 - [Tech Stack](./docs/tech-stack.md)
+- [UI/UX Spec](./docs/ui-ux.md)
 - [Build Roadmap](./docs/roadmap.md)
 - [ADRs](./docs/adr/) — Architecture Decision Records
 

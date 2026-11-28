@@ -14,7 +14,7 @@ Listens for:
 
 Each asset gets:
 - Manual tags (event name, team, season)
-- AI-generated tags (Azure AI Vision: "goalkeeper", "celebration", "team huddle", etc.)
+- AI-generated tags (AWS Rekognition: "goalkeeper", "celebration", "team huddle", etc.)
 - Consent status (computed from Consent & Rights service)
 - Usage history (every campaign, post, or email it has appeared in)
 
@@ -49,12 +49,12 @@ Scale path: Typesense.
 
 ## Storage
 
-Approved assets move from quarantine/staging to permanent storage: `frys-media-library` bucket.
-All access via signed URLs (time-limited); no public direct access.
+Approved assets move from quarantine/staging to permanent storage: `frys-media-library` (AWS S3).
+All access via CloudFront signed URLs (time-limited); no public direct S3 access.
 
 ## CDN
 
-Assets served through CDN (Azure CDN / CloudFront). The catalog service generates signed CDN URLs on request.
+Assets served through AWS CloudFront. The catalog service generates signed CloudFront URLs on request.
 
 ## Events emitted
 
@@ -68,10 +68,10 @@ Assets served through CDN (Azure CDN / CloudFront). The catalog service generate
 
 - Media Guard (approved events)
 - Consent & Rights (consent status per asset)
-- Azure AI Vision (auto-tagging)
-- Azure Blob Storage / S3
-- CDN
-- Event bus
+- AWS Rekognition (auto-tagging)
+- AWS S3 (`frys-media-library` bucket)
+- AWS CloudFront (CDN)
+- AWS EventBridge (event bus)
 
 ## Phase
 

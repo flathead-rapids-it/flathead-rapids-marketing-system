@@ -20,7 +20,7 @@ Deliver campaign assets to each channel — organic posts and paid ads. Manages 
 
 Each channel has a `ChannelCredential` record that stores:
 - Account / page / ad account IDs
-- A reference to the token in Azure Key Vault (never the token itself in the DB)
+- A reference to the token in AWS Secrets Manager (never the token itself in the DB)
 - Token expiry (publisher refreshes before expiry where possible)
 
 ## Publishing flow
@@ -29,7 +29,7 @@ Each channel has a `ChannelCredential` record that stores:
 2. Publisher receives event, reads campaign + assets
 3. For each channel in campaign scope:
    a. Fetch asset variant for that platform from Asset Studio
-   b. Retrieve credential from Key Vault
+   b. Retrieve credential from AWS Secrets Manager
    c. Call platform API to create post or ad
    d. Record `PublishedPost` with platform's returned ID
    e. Fire `channel.published` event
@@ -69,9 +69,9 @@ Each channel has a `ChannelCredential` record that stores:
 - Sponsored Products / Sponsored Display (less relevant for a soccer org; consider for event promotion on Amazon local)
 - DSP for broader awareness
 
-### Email (M365 / SendGrid)
+### Email (Amazon SES / M365)
+- Amazon SES for bulk sends ($0.10/1,000 emails); M365 for small targeted sends
 - Subscriber list managed externally (from registration system) or manually imported
-- SendGrid for bulk; M365 for smaller targeted sends
 
 ### SMS (Twilio)
 - Short message + link; link tracks clicks via Analytics
@@ -106,15 +106,15 @@ GET  /campaigns/:id/publish-status    → summary of publish status per channel
 - Campaign Planner
 - Asset Studio (variants)
 - Identity service
-- Azure Key Vault (credentials)
-- Event bus
+- AWS Secrets Manager (ad platform credentials)
+- AWS EventBridge (event bus)
 - Meta Marketing API
 - Google Ads API
 - YouTube Data API
 - TikTok Marketing API
 - Amazon Ads API
-- SendGrid or M365 Exchange
-- Twilio
+- Amazon SES (bulk email)
+- Twilio (SMS)
 
 ## Phase
 

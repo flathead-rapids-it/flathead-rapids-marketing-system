@@ -55,14 +55,14 @@ GET  /uploads/:id/files        → list files in a session
 
 ## Storage
 
-Quarantine bucket: `frys-media-quarantine` (Azure Blob or S3)
-Authenticated uploads land directly in: `frys-media-staging`
+Quarantine bucket: `frys-media-quarantine` (AWS S3)
+Authenticated uploads land directly in: `frys-media-staging` (AWS S3)
 
 ## Dependencies
 
 - Identity service (JWT validation for authenticated path)
-- Azure Blob Storage / S3
-- Event bus (Azure Service Bus / EventBridge)
+- AWS S3 (quarantine + staging buckets)
+- AWS EventBridge (event bus)
 - Twilio (SMS ingest)
 - Email provider (M365 ingest mailbox)
 
