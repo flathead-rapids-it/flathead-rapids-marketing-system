@@ -129,9 +129,8 @@ paths:
                   items:
                     type: string
                 event_id:
-                  type: string
+                  type: [string, 'null']
                   format: uuid
-                  nullable: true
       responses:
         '200':
           description: Updated asset
@@ -289,16 +288,14 @@ components:
           items:
             type: string
         event_id:
-          type: string
+          type: [string, 'null']
           format: uuid
-          nullable: true
         captured_at:
           type: string
           format: date-time
         uploaded_by:
-          type: string
+          type: [string, 'null']
           format: uuid
-          nullable: true
         consent_status:
           type: string
           enum: [pending, cleared, blocked]
@@ -307,9 +304,8 @@ components:
           format: uri
           description: Signed CloudFront URL (expires in 1 hour)
         thumbnail_url:
-          type: string
+          type: [string, 'null']
           format: uri
-          nullable: true
         created_at:
           type: string
           format: date-time

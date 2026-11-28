@@ -103,7 +103,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
-  /consent/{playerId}:
+  /players/{playerId}/consent:
     get:
       tags: [consent]
       summary: Get a player's consent record
@@ -153,13 +153,11 @@ paths:
                   items:
                     $ref: '#/components/schemas/UseType'
                 expires_at:
-                  type: string
+                  type: [string, 'null']
                   format: date-time
-                  nullable: true
                 revoked_at:
-                  type: string
+                  type: [string, 'null']
                   format: date-time
-                  nullable: true
       responses:
         '200':
           description: Updated consent record
@@ -248,9 +246,8 @@ paths:
                   type: string
                   description: Required written justification
                 expires_at:
-                  type: string
+                  type: [string, 'null']
                   format: date-time
-                  nullable: true
                   description: Optional expiry; asset reverts to blocked after this time
       responses:
         '201':
@@ -397,13 +394,11 @@ components:
           type: string
           format: date-time
         expires_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
         revoked_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
         document_url:
           type: string
           format: uri
@@ -424,9 +419,8 @@ components:
           type: string
           format: date-time
         expires_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
         document_url:
           type: string
           format: uri
@@ -445,9 +439,8 @@ components:
         override_active:
           type: boolean
         override_expires_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
         blocking_players:
           type: array
           description: Players whose consent blocks this use type (empty if cleared)
@@ -467,9 +460,8 @@ components:
         reason:
           type: string
         expires_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
         created_at:
           type: string
           format: date-time

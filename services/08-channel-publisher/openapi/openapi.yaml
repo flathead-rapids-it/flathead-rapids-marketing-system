@@ -254,9 +254,8 @@ components:
         configured:
           type: boolean
         credential_expires_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
 
     CredentialInput:
       type: object
@@ -269,9 +268,8 @@ components:
           type: string
           description: Access token (stored in AWS Secrets Manager; never persisted in DB)
         expires_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
 
     PublishedPost:
       type: object
@@ -285,8 +283,7 @@ components:
         channel:
           $ref: '#/components/schemas/Channel'
         channel_post_id:
-          type: string
-          nullable: true
+          type: [string, 'null']
         asset_variant_id:
           type: string
           format: uuid
@@ -297,12 +294,10 @@ components:
           type: string
           format: date-time
         published_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
         error:
-          type: string
-          nullable: true
+          type: [string, 'null']
 
     ChannelPublishSummary:
       type: object

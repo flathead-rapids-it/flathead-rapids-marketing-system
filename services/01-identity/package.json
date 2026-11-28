@@ -1,0 +1,25 @@
+{
+  "name": "@frys/identity",
+  "version": "1.0.0",
+  "description": "Identity & Roles service — Entra ID OIDC adapter and role management",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "ts-node-dev --respawn src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "test": "jest --passWithNoTests"
+  },
+  "dependencies": {
+    "@azure/msal-node": "^2.9.0",
+    "@frys/auth-middleware": "*",
+    "express": "^4.19.0",
+    "pg": "^8.11.0"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^20.0.0",
+    "@types/pg": "^8.11.0",
+    "ts-node-dev": "^2.0.0",
+    "typescript": "^5.4.0"
+  }
+}

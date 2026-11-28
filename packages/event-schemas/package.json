@@ -1,0 +1,14 @@
+{
+  "name": "@frys/event-schemas",
+  "version": "1.0.0",
+  "description": "Shared TypeScript types for all EventBridge events",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.4.0"
+  }
+}

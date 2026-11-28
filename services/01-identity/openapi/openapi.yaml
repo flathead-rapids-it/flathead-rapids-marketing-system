@@ -19,6 +19,7 @@ tags:
 paths:
   /auth/login:
     get:
+      security: []
       tags: [auth]
       summary: Initiate Entra ID OIDC login
       description: Redirects the user to Microsoft Entra ID for authentication.
@@ -36,6 +37,7 @@ paths:
 
   /auth/callback:
     get:
+      security: []
       tags: [auth]
       summary: Handle Entra ID OAuth callback
       description: Exchanges the authorization code for tokens and issues a session JWT.

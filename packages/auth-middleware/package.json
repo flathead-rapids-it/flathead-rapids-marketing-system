@@ -1,0 +1,21 @@
+{
+  "name": "@frys/auth-middleware",
+  "version": "1.0.0",
+  "description": "Shared Entra ID JWT validation middleware for all FRYS services",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "jest --passWithNoTests",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "jwks-rsa": "^3.1.0",
+    "jsonwebtoken": "^9.0.2"
+  },
+  "devDependencies": {
+    "@types/jsonwebtoken": "^9.0.6",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.4.0"
+  }
+}
