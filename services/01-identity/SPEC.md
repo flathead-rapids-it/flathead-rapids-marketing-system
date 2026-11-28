@@ -38,7 +38,7 @@ Every JWT issued contains:
 
 ```json
 {
-  "sub": "<entra-object-id>",
+  "oid": "<entra-object-id>",
   "email": "user@flatheadrapids.com",
   "name": "Display Name",
   "roles": ["marketing_manager"],
@@ -46,6 +46,8 @@ Every JWT issued contains:
   "exp": 1234567890
 }
 ```
+
+`oid` is the user key in every service and database column. Never use `sub`: Entra gives each app registration a different `sub` for the same person. Never use `email` or `preferred_username` as a key either, because both can change.
 
 ## Shared middleware
 

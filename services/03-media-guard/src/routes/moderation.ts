@@ -34,7 +34,7 @@ moderationRouter.post('/queue/:id/approve', requireAuth(authConfig, 'marketing_m
      SET status = 'approved', reviewed_by = $1, review_note = $2, reviewed_at = NOW()
      WHERE id = $3 AND status = 'manual_review'
      RETURNING *`,
-    [req.user.sub, note ?? null, req.params.id]
+    [req.user.oid, note ?? null, req.params.id]
   );
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Moderation result not found or not in manual review' });
   res.json(rows[0]);
@@ -50,7 +50,7 @@ moderationRouter.post('/queue/:id/reject', requireAuth(authConfig, 'marketing_ma
      SET status = 'rejected', reviewed_by = $1, review_note = $2, reviewed_at = NOW()
      WHERE id = $3 AND status = 'manual_review'
      RETURNING *`,
-    [req.user.sub, note, req.params.id]
+    [req.user.oid, note, req.params.id]
   );
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Moderation result not found or not in manual review' });
   res.json(rows[0]);

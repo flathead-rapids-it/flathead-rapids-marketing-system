@@ -10,8 +10,7 @@ Sourced from Microsoft Entra ID. Local shadow record for app-level roles.
 
 ```
 User
-  id              UUID (mirrors Entra object ID)
-  entra_oid       string  (Entra object ID)
+  id              UUID (the Entra object ID, `oid` claim; used as the user key in every service)
   email           string
   display_name    string
   roles           string[]  (marketing_manager | volunteer | admin | board)

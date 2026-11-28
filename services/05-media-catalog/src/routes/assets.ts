@@ -135,7 +135,7 @@ assetsRouter.post('/:id/usage', requireAuth(authConfig), async (req: any, res) =
 
   const { rows } = await db.query(
     'INSERT INTO usage_records (asset_id, used_by, context) VALUES ($1, $2, $3) RETURNING *',
-    [req.params.id, req.user.sub, context]
+    [req.params.id, req.user.oid, context]
   );
   res.status(201).json(rows[0]);
 });

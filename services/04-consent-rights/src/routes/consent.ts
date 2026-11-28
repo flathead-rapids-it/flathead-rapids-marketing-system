@@ -60,7 +60,7 @@ consentRouter.post('/', requireAuth(authConfig, 'marketing_manager'), async (req
        (player_id, form_version, granted, granted_at, expires_at, signed_by, signature_url, allowed_uses)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING *`,
-    [player_id, form_version, granted, granted_at ?? null, expires_at ?? null, req.user.sub, signature_url ?? null, allowed_uses]
+    [player_id, form_version, granted, granted_at ?? null, expires_at ?? null, req.user.oid, signature_url ?? null, allowed_uses]
   );
   const record = rows[0];
 
@@ -77,7 +77,7 @@ consentRouter.post('/', requireAuth(authConfig, 'marketing_manager'), async (req
   await db.query(
     `INSERT INTO consent_audit_log (entity_type, entity_id, action, actor_id, diff)
      VALUES ('consent_record', $1, $2, $3, $4)`,
-    [record.id, granted ? 'granted' : 'created', req.user.sub, JSON.stringify(record)]
+    [record.id, granted ? 'granted' : 'created', req.user.oid, JSON.stringify(record)]
   );
 
   res.status(201).json(record);
@@ -114,7 +114,7 @@ consentRouter.patch('/:id', requireAuth(authConfig, 'marketing_manager'), async 
   await db.query(
     `INSERT INTO consent_audit_log (entity_type, entity_id, action, actor_id, diff)
      VALUES ('consent_record', $1, 'updated', $2, $3)`,
-    [req.params.id, req.user.sub, JSON.stringify(req.body)]
+    [req.params.id, req.user.oid, JSON.stringify(req.body)]
   );
 
   res.json(updated);
@@ -138,7 +138,7 @@ consentRouter.delete('/:id', requireAuth(authConfig, 'admin'), async (req: any, 
   await db.query(
     `INSERT INTO consent_audit_log (entity_type, entity_id, action, actor_id, diff)
      VALUES ('consent_record', $1, 'deleted', $2, $3)`,
-    [req.params.id, req.user.sub, JSON.stringify({})]
+    [req.params.id, req.user.oid, JSON.stringify({})]
   );
 
   res.status(204).send();

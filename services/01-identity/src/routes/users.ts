@@ -12,7 +12,7 @@ const authConfig = {
 // GET /users — list users (admin only)
 usersRouter.get('/', requireAuth(authConfig, 'admin'), async (_req, res) => {
   const { rows } = await db.query(
-    'SELECT id, entra_oid, email, display_name, roles, created_at, last_login FROM users ORDER BY created_at DESC'
+    'SELECT id, email, display_name, roles, created_at, last_login FROM users ORDER BY created_at DESC'
   );
   res.json({ data: rows, total: rows.length });
 });
@@ -20,7 +20,7 @@ usersRouter.get('/', requireAuth(authConfig, 'admin'), async (_req, res) => {
 // GET /users/:id
 usersRouter.get('/:id', requireAuth(authConfig), async (req, res) => {
   const { rows } = await db.query(
-    'SELECT id, entra_oid, email, display_name, roles, created_at, last_login FROM users WHERE id = $1',
+    'SELECT id, email, display_name, roles, created_at, last_login FROM users WHERE id = $1',
     [req.params.id]
   );
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'User not found' });
@@ -36,7 +36,7 @@ usersRouter.patch('/:id/roles', requireAuth(authConfig, 'admin'), async (req, re
   }
 
   const { rows } = await db.query(
-    'UPDATE users SET roles = $1 WHERE id = $2 RETURNING id, entra_oid, email, display_name, roles',
+    'UPDATE users SET roles = $1 WHERE id = $2 RETURNING id, email, display_name, roles',
     [roles, req.params.id]
   );
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'User not found' });

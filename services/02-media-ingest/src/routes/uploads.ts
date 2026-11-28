@@ -46,7 +46,7 @@ uploadsRouter.post('/', async (req, res) => {
     // Try to validate; if it fails we still allow anonymous
     try {
       const user = await verifyToken(authHeader.slice(7), authConfig);
-      userId = user.sub;
+      userId = user.oid;
     } catch {
       // anonymous fallback
     }
@@ -99,7 +99,7 @@ async function optionalUserId(req: any): Promise<string | undefined> {
   const header: string | undefined = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) return undefined;
   try {
-    return (await verifyToken(header.slice(7), authConfig)).sub;
+    return (await verifyToken(header.slice(7), authConfig)).oid;
   } catch {
     return undefined;
   }
