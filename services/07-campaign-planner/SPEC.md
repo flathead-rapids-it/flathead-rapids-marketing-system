@@ -57,9 +57,12 @@ Each channel's publisher translates this into platform-specific targeting parame
 ## Asset selection
 
 Marketing manager picks assets from the catalog. The system:
-1. Filters to assets with consent cleared for the campaign's intended use
-2. Flags assets that need a variant created for the target platforms
-3. Calls Asset Studio to generate missing variants
+1. Checks the `consent_enforcement` setting from the Consent & Rights service
+2. If `enforced`: filters out assets with `blocked` consent for the campaign's use type; they cannot be added
+3. If `advisory`: shows a warning on assets with `blocked` or `pending` consent; manager can proceed and the override is logged
+4. If `disabled`: no consent filtering applied
+5. Flags assets that need a variant created for the target platforms
+6. Calls Asset Studio to generate missing variants
 
 ## API Endpoints
 

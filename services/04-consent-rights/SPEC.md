@@ -8,6 +8,29 @@ Track whether a minor player's parent or guardian has consented to their image b
 
 Flathead Rapids photographs minors. Using a minor's image in advertising without documented parental consent is a legal liability. This service is the gatekeeper between the catalog and any public use.
 
+## Enforcement modes
+
+The consent gate is configurable at the system level via the `consent_enforcement` setting. This allows the org to adopt the module gradually or disable it entirely if consent is managed outside this system (e.g., via paper waivers in a registration platform).
+
+| Mode | Behavior |
+|------|----------|
+| `enforced` | **Default.** Assets with `blocked` or `pending` consent cannot be added to campaigns. |
+| `advisory` | Warning is shown when an asset lacks consent, but the marketing manager can proceed. All overrides are logged. |
+| `disabled` | Consent check is skipped entirely. The module still runs and records are still useful, but nothing is blocked. |
+
+The setting is changed by an admin in system configuration. It applies globally across all campaigns.
+
+## Asset-level override
+
+When `consent_enforcement` is `enforced` or `advisory`, a marketing manager or admin can override the consent block on a specific asset. The override:
+
+- Requires a written reason (e.g., "Verbal consent received; written form pending")
+- Is logged to the audit trail: who overrode, when, reason given
+- Can have an optional expiry date (e.g., 7 days); after expiry the asset reverts to blocked
+- Does not alter the underlying consent record — it is a temporary use grant only
+
+This covers the common case where a photo needs to be used urgently while paperwork catches up.
+
 ## Consent record
 
 A consent record is per-player, per-season (or open-ended). It records which uses are permitted.
@@ -45,8 +68,15 @@ POST /assets/:asset_id/players       → link a player to an asset (staff confir
 GET  /assets/:asset_id/consent-status → get consent status for asset + use type
   query: ?use_type=paid_advertising
 
+POST /assets/:asset_id/override      → grant a temporary use override
+  body: { reason, expires_at? }      (marketing_manager+ only)
+DELETE /assets/:asset_id/override    → revoke an active override
+
 GET  /players                        → list all players (admin only)
 POST /players                        → register a player
+
+GET  /config                         → get current consent_enforcement setting (admin)
+PATCH /config                        → update consent_enforcement setting (admin)
 ```
 
 ## Consent collection workflow
@@ -67,6 +97,8 @@ Every change to a consent record is append-only logged: who changed it, when, an
 | `consent.granted` | `{ player_id, uses }` |
 | `consent.revoked` | `{ player_id, uses }` |
 | `consent.expiring_soon` | `{ player_id, expires_at }` (30-day warning) |
+| `consent.override.granted` | `{ asset_id, granted_by, reason, expires_at }` |
+| `consent.override.expired` | `{ asset_id }` |
 
 ## Dependencies
 
