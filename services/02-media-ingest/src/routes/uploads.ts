@@ -38,22 +38,14 @@ async function publishEvent(
 }
 
 // POST /uploads — create a new upload session
-// Optional auth: if a bearer token is present, session is linked to the user
+// Optional auth: a valid token with a team role links the session to the user and
+// skips moderation. Any other token, or none, makes an anonymous (moderated) session.
 uploadsRouter.post('/', async (req, res) => {
-  const authHeader = req.headers.authorization;
-  let userId: string | undefined;
+  const userId = await optionalUserId(req);
 
-  if (authHeader?.startsWith('Bearer ')) {
-    // Try to validate; if it fails we still allow anonymous
-    try {
-      const user = await verifyToken(authHeader.slice(7), authConfig);
-      userId = user.oid;
-    } catch {
-      // anonymous fallback
-    }
-  }
-
-  const { source = 'web', metadata = {} } = req.body ?? {};
+  // Browser sessions only; email and SMS sessions are created by their webhooks.
+  const source = 'web';
+  const { metadata = {} } = req.body ?? {};
 
   const { rows } = await db.query(
     `INSERT INTO upload_sessions (user_id, source, metadata)
@@ -96,11 +88,18 @@ uploadsRouter.get('/:id/files', async (req, res) => {
 
 const PRESIGN_SECONDS = 15 * 60;
 
+// Roles that may skip moderation. Being in our Microsoft tenant is not enough:
+// guests and anyone without an app role are treated like the public.
+const TEAM_ROLES = ['admin', 'marketing_manager', 'volunteer'];
+
+// Returns the user's oid only for a valid token that carries a team role.
+// Anything else returns undefined, which means "treat as anonymous".
 async function optionalUserId(req: any): Promise<string | undefined> {
   const header: string | undefined = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) return undefined;
   try {
-    return (await verifyToken(header.slice(7), authConfig)).oid;
+    const user = await verifyToken(header.slice(7), authConfig);
+    return user.roles.some((r) => TEAM_ROLES.includes(r)) ? user.oid : undefined;
   } catch {
     return undefined;
   }
