@@ -48,7 +48,7 @@ Then:
 
 ## Known gaps
 
-- **Service Dockerfiles do not build yet.** They build from `services/<name>` alone, but each service depends on the workspace packages in `packages/`. The Docker build context must become the repo root. Tracked on the project board.
+- **Service Dockerfiles** build from the repo root: `docker build -f services/<name>/Dockerfile .` (CI builds all five).
 - **Lambda code is not deployed by CI yet.** The functions run a placeholder until a workflow packages `dist/` and `node_modules` and calls `aws lambda update-function-code`.
 - **State is local.** Before a second person applies, enable the S3 backend in `versions.tf`.
 - `database_url` and `entra_client_secret` end up in Terraform state. Keep state private and encrypted.

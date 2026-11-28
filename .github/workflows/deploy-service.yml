@@ -43,7 +43,8 @@ jobs:
           SERVICE: ${{ inputs.service }}
         run: |
           IMAGE=$ECR_REGISTRY/frys-$SERVICE
-          docker build -t $IMAGE:$IMAGE_TAG -t $IMAGE:latest ./services/$SERVICE
+          # Build context is the repo root: services import workspace packages in packages/
+          docker build -f services/$SERVICE/Dockerfile -t $IMAGE:$IMAGE_TAG -t $IMAGE:latest .
           docker push $IMAGE:$IMAGE_TAG
           docker push $IMAGE:latest
 

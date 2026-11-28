@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+.git
+.github
+infra
+docs
+apps
+**/.env
+**/.env.*
+!**/.env.example
+**/*.md
