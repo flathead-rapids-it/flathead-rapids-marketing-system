@@ -1,0 +1,259 @@
+openapi: 3.1.0
+info:
+  title: Notifications Service
+  version: 1.0.0
+  description: Delivers alerts via M365 email and in-app notifications. Manages per-user delivery preferences.
+
+servers:
+  - url: https://api.flatheadrapids.com/notifications/v1
+    description: Production
+  - url: https://api-staging.flatheadrapids.com/notifications/v1
+    description: Staging
+
+tags:
+  - name: notifications
+    description: Notification inbox
+  - name: preferences
+    description: Per-user delivery preferences
+  - name: internal
+    description: Internal send endpoint (service-to-service only)
+
+paths:
+  /notify:
+    post:
+      tags: [internal]
+      summary: Send a notification
+      description: Internal use only. Called by other services via service-to-service auth.
+      security:
+        - ServiceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotifyInput'
+      responses:
+        '202':
+          description: Notification queued
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /notifications:
+    get:
+      tags: [notifications]
+      summary: List recent notifications for the current user
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: unread_only
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Notification list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Notification'
+                  unread_count:
+                    type: integer
+                  total:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /notifications/{id}/read:
+    patch:
+      tags: [notifications]
+      summary: Mark a notification as read
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Notification marked read
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /preferences/{userId}:
+    get:
+      tags: [preferences]
+      summary: Get notification preferences for a user
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Notification preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferences'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags: [preferences]
+      summary: Update notification preferences
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationPreferences'
+      responses:
+        '200':
+          description: Updated preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferences'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ServiceToken:
+      type: apiKey
+      in: header
+      name: X-Service-Token
+      description: Internal service-to-service token
+
+  schemas:
+    NotificationType:
+      type: string
+      enum:
+        - upload_batch
+        - moderation_review
+        - campaign_submitted
+        - campaign_approved
+        - campaign_rejected
+        - budget_pacing_alert
+        - publish_failed
+        - credential_expiring
+        - consent_expiring
+        - campaign_activated
+
+    NotifyInput:
+      type: object
+      required: [type, recipient_ids]
+      properties:
+        type:
+          $ref: '#/components/schemas/NotificationType'
+        recipient_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        payload:
+          type: object
+          description: Type-specific data (e.g., campaign_id, reason, count)
+
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/NotificationType'
+        payload:
+          type: object
+        read:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    DeliveryMode:
+      type: string
+      enum: [realtime, digest, off]
+
+    NotificationPreferences:
+      type: object
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        upload_notifications:
+          $ref: '#/components/schemas/DeliveryMode'
+        campaign_alerts:
+          $ref: '#/components/schemas/DeliveryMode'
+        budget_alerts:
+          $ref: '#/components/schemas/DeliveryMode'
+        sms_high_priority:
+          type: boolean
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

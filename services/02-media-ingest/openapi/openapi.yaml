@@ -1,0 +1,246 @@
+openapi: 3.1.0
+info:
+  title: Media Ingest Service
+  version: 1.0.0
+  description: Accept photo and video uploads from anonymous users and authenticated M365 staff. Anonymous uploads route through Media Guard; authenticated uploads go directly to Media Catalog.
+
+servers:
+  - url: https://api.flatheadrapids.com/ingest/v1
+    description: Production
+  - url: https://api-staging.flatheadrapids.com/ingest/v1
+    description: Staging
+
+tags:
+  - name: uploads
+    description: Upload session management
+  - name: webhooks
+    description: Internal ingest webhooks (email, SMS)
+
+paths:
+  /uploads:
+    post:
+      tags: [uploads]
+      summary: Initiate an upload session
+      description: Returns a session ID and a TUS upload endpoint for resumable uploads. Auth is optional — anonymous sessions are allowed.
+      security:
+        - BearerAuth: []
+        - {}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                event_id:
+                  type: string
+                  format: uuid
+                  description: Optional — tag uploads to a specific event
+                note:
+                  type: string
+                  description: Optional free-text note from the uploader
+      responses:
+        '201':
+          description: Upload session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadSession'
+        '429':
+          description: Rate limit exceeded (anonymous uploads only)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /uploads/{id}:
+    get:
+      tags: [uploads]
+      summary: Get upload session status
+      parameters:
+        - $ref: '#/components/parameters/UploadId'
+      responses:
+        '200':
+          description: Upload session detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadSession'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /uploads/{id}/files:
+    get:
+      tags: [uploads]
+      summary: List files in an upload session
+      parameters:
+        - $ref: '#/components/parameters/UploadId'
+      responses:
+        '200':
+          description: List of uploaded files
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/UploadedFile'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /uploads/email-ingest:
+    post:
+      tags: [webhooks]
+      summary: Inbound email webhook
+      description: Internal endpoint. Called by the email provider when a message arrives at the ingest address. Extracts attachments and creates upload sessions.
+      security:
+        - WebhookSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                from:
+                  type: string
+                subject:
+                  type: string
+                attachments:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      filename:
+                        type: string
+                      content_type:
+                        type: string
+                      url:
+                        type: string
+                        format: uri
+      responses:
+        '200':
+          description: Attachments accepted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /uploads/sms-ingest:
+    post:
+      tags: [webhooks]
+      summary: Twilio MMS webhook
+      description: Internal endpoint. Called by Twilio when an MMS arrives. Extracts media attachments.
+      security:
+        - WebhookSecret: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                From:
+                  type: string
+                NumMedia:
+                  type: string
+                MediaUrl0:
+                  type: string
+                MediaContentType0:
+                  type: string
+      responses:
+        '200':
+          description: Media accepted
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    WebhookSecret:
+      type: apiKey
+      in: header
+      name: X-Webhook-Secret
+
+  parameters:
+    UploadId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    UploadSession:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+          nullable: true
+        source:
+          type: string
+          enum: [web, email, sms, mobile]
+        status:
+          type: string
+          enum: [pending, processing, complete, rejected]
+        tus_endpoint:
+          type: string
+          format: uri
+          description: TUS upload endpoint for this session
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/UploadedFile'
+        created_at:
+          type: string
+          format: date-time
+
+    UploadedFile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        session_id:
+          type: string
+          format: uuid
+        original_name:
+          type: string
+        mime_type:
+          type: string
+        size_bytes:
+          type: integer
+        guard_status:
+          type: string
+          enum: [pending, approved, rejected, manual_review]
+        created_at:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

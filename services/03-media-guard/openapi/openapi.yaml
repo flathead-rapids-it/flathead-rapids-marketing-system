@@ -1,0 +1,252 @@
+openapi: 3.1.0
+info:
+  title: Media Guard Service
+  version: 1.0.0
+  description: AI content moderation for anonymous uploads using AWS Rekognition. Manages a manual review queue for borderline content.
+
+servers:
+  - url: https://api.flatheadrapids.com/guard/v1
+    description: Production
+  - url: https://api-staging.flatheadrapids.com/guard/v1
+    description: Staging
+
+tags:
+  - name: moderation
+    description: Manual review queue management
+
+paths:
+  /moderation/queue:
+    get:
+      tags: [moderation]
+      summary: List items pending manual review
+      security:
+        - BearerAuth: []
+      description: Requires marketing_manager or admin role.
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Queued items
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ModerationItem'
+                  total:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /moderation/queue/{id}:
+    get:
+      tags: [moderation]
+      summary: Get item detail with AI scores
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ItemId'
+      responses:
+        '200':
+          description: Moderation item detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /moderation/queue/{id}/approve:
+    post:
+      tags: [moderation]
+      summary: Approve a queued item
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ItemId'
+      responses:
+        '200':
+          description: Item approved; media.guard.approved event fired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /moderation/queue/{id}/reject:
+    post:
+      tags: [moderation]
+      summary: Reject a queued item
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ItemId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Item rejected; file removed from quarantine
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /moderation/results/{fileId}:
+    get:
+      tags: [moderation]
+      summary: Get moderation result for a file
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: fileId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Moderation result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    ItemId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    ModerationScores:
+      type: object
+      description: AWS Rekognition confidence scores (0–100)
+      properties:
+        explicit:
+          type: number
+        violence:
+          type: number
+        hate_symbols:
+          type: number
+
+    ModerationItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        file_id:
+          type: string
+          format: uuid
+        preview_url:
+          type: string
+          format: uri
+          description: Signed URL for the reviewer to view the media
+        scores:
+          $ref: '#/components/schemas/ModerationScores'
+        verdict:
+          type: string
+          enum: [pending, approved, rejected, manual_review]
+        created_at:
+          type: string
+          format: date-time
+
+    ModerationResult:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        file_id:
+          type: string
+          format: uuid
+        verdict:
+          type: string
+          enum: [approved, rejected, manual_review]
+        scores:
+          $ref: '#/components/schemas/ModerationScores'
+        reviewed_by:
+          type: string
+          format: uuid
+          nullable: true
+        reviewed_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Insufficient role
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

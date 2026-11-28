@@ -1,0 +1,411 @@
+openapi: 3.1.0
+info:
+  title: Media Catalog Service
+  version: 1.0.0
+  description: Searchable library of all approved media assets. Source of truth for what exists and where it has been used.
+
+servers:
+  - url: https://api.flatheadrapids.com/catalog/v1
+    description: Production
+  - url: https://api-staging.flatheadrapids.com/catalog/v1
+    description: Staging
+
+tags:
+  - name: assets
+    description: Media asset management
+  - name: events
+    description: Event registry for tagging
+
+paths:
+  /assets:
+    get:
+      tags: [assets]
+      summary: Search and filter assets
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+          description: Full-text search across title, description, tags
+        - name: tags
+          in: query
+          schema:
+            type: string
+          description: Comma-separated tags to filter by
+        - name: event_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: media_type
+          in: query
+          schema:
+            type: string
+            enum: [photo, video, document]
+        - name: consent_status
+          in: query
+          schema:
+            type: string
+            enum: [pending, cleared, blocked]
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Matching assets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MediaAsset'
+                  total:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /assets/{id}:
+    get:
+      tags: [assets]
+      summary: Get asset detail
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: Asset detail with signed CDN URL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaAsset'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [assets]
+      summary: Update asset metadata
+      description: Requires marketing_manager or admin role.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                description:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+                event_id:
+                  type: string
+                  format: uuid
+                  nullable: true
+      responses:
+        '200':
+          description: Updated asset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaAsset'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [assets]
+      summary: Soft-delete an asset
+      description: Admin only. Asset is hidden from search but not removed from storage.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      responses:
+        '204':
+          description: Asset deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /assets/{id}/usage:
+    get:
+      tags: [assets]
+      summary: Get usage history for an asset
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      responses:
+        '200':
+          description: Usage records
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/UsageRecord'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [assets]
+      summary: Record a usage
+      description: Called internally by Campaign Planner and Channel Publisher.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UsageInput'
+      responses:
+        '201':
+          description: Usage recorded
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /events:
+    get:
+      tags: [events]
+      summary: List events
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Event list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Event'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [events]
+      summary: Create an event
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventInput'
+      responses:
+        '201':
+          description: Event created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    AssetId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    MediaAsset:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        media_type:
+          type: string
+          enum: [photo, video, document]
+        tags:
+          type: array
+          items:
+            type: string
+        ai_tags:
+          type: array
+          items:
+            type: string
+        event_id:
+          type: string
+          format: uuid
+          nullable: true
+        captured_at:
+          type: string
+          format: date-time
+        uploaded_by:
+          type: string
+          format: uuid
+          nullable: true
+        consent_status:
+          type: string
+          enum: [pending, cleared, blocked]
+        cdn_url:
+          type: string
+          format: uri
+          description: Signed CloudFront URL (expires in 1 hour)
+        thumbnail_url:
+          type: string
+          format: uri
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    UsageRecord:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        asset_id:
+          type: string
+          format: uuid
+        used_in:
+          type: string
+          enum: [campaign, social_post, email, print, other]
+        reference_id:
+          type: string
+          format: uuid
+        used_at:
+          type: string
+          format: date-time
+        used_by:
+          type: string
+          format: uuid
+
+    UsageInput:
+      type: object
+      required: [used_in, reference_id]
+      properties:
+        used_in:
+          type: string
+          enum: [campaign, social_post, email, print, other]
+        reference_id:
+          type: string
+          format: uuid
+
+    Event:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        event_type:
+          type: string
+          enum: [game, practice, tournament, other]
+        event_date:
+          type: string
+          format: date
+        created_at:
+          type: string
+          format: date-time
+
+    EventInput:
+      type: object
+      required: [name, event_type, event_date]
+      properties:
+        name:
+          type: string
+        event_type:
+          type: string
+          enum: [game, practice, tournament, other]
+        event_date:
+          type: string
+          format: date
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Insufficient role
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

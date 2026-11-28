@@ -1,0 +1,348 @@
+openapi: 3.1.0
+info:
+  title: Channel Publisher Service
+  version: 1.0.0
+  description: Delivers campaign assets to social and advertising channels. Manages credentials and tracks what was published where.
+
+servers:
+  - url: https://api.flatheadrapids.com/publisher/v1
+    description: Production
+  - url: https://api-staging.flatheadrapids.com/publisher/v1
+    description: Staging
+
+tags:
+  - name: channels
+    description: Channel configuration
+  - name: publish
+    description: Publishing operations
+  - name: posts
+    description: Published post management
+
+paths:
+  /channels:
+    get:
+      tags: [channels]
+      summary: List configured channels and their status
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Channel list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ChannelStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /channels/{channel}/credentials:
+    post:
+      tags: [channels]
+      summary: Store or update channel credentials
+      description: Admin only. Token is stored in AWS Secrets Manager; only the secret reference is kept in the DB.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ChannelName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CredentialInput'
+      responses:
+        '200':
+          description: Credentials stored
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /publish:
+    post:
+      tags: [publish]
+      summary: Trigger publish for a campaign
+      description: Publishes to all channels in scope, or a subset if specified.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [campaign_id]
+              properties:
+                campaign_id:
+                  type: string
+                  format: uuid
+                channels:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/Channel'
+                  description: Optional subset of channels. Defaults to all channels in campaign scope.
+      responses:
+        '202':
+          description: Publish job accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job_id:
+                    type: string
+                    format: uuid
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /posts:
+    get:
+      tags: [posts]
+      summary: List published posts
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: campaign_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: channel
+          in: query
+          schema:
+            $ref: '#/components/schemas/Channel'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [scheduled, published, failed]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Post list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PublishedPost'
+                  total:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /posts/{id}:
+    get:
+      tags: [posts]
+      summary: Get post detail
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PostId'
+      responses:
+        '200':
+          description: Post detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishedPost'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /posts/{id}/retry:
+    post:
+      tags: [posts]
+      summary: Retry a failed post
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PostId'
+      responses:
+        '202':
+          description: Retry queued
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{id}/publish-status:
+    get:
+      tags: [publish]
+      summary: Get publish status per channel for a campaign
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Per-channel publish summary
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  campaign_id:
+                    type: string
+                    format: uuid
+                  channels:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ChannelPublishSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    ChannelName:
+      name: channel
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Channel'
+    PostId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    Channel:
+      type: string
+      enum: [meta, google, youtube, tiktok, amazon, email, sms]
+
+    ChannelStatus:
+      type: object
+      properties:
+        channel:
+          $ref: '#/components/schemas/Channel'
+        configured:
+          type: boolean
+        credential_expires_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    CredentialInput:
+      type: object
+      required: [account_id, token]
+      properties:
+        account_id:
+          type: string
+          description: Platform account/page/ad-account ID
+        token:
+          type: string
+          description: Access token (stored in AWS Secrets Manager; never persisted in DB)
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    PublishedPost:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        campaign_id:
+          type: string
+          format: uuid
+        channel:
+          $ref: '#/components/schemas/Channel'
+        channel_post_id:
+          type: string
+          nullable: true
+        asset_variant_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [scheduled, published, failed]
+        scheduled_at:
+          type: string
+          format: date-time
+        published_at:
+          type: string
+          format: date-time
+          nullable: true
+        error:
+          type: string
+          nullable: true
+
+    ChannelPublishSummary:
+      type: object
+      properties:
+        channel:
+          $ref: '#/components/schemas/Channel'
+        total_posts:
+          type: integer
+        published:
+          type: integer
+        failed:
+          type: integer
+        scheduled:
+          type: integer
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Insufficient role
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

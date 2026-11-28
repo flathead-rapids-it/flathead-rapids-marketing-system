@@ -1,0 +1,388 @@
+openapi: 3.1.0
+info:
+  title: Asset Studio Service
+  version: 1.0.0
+  description: Transforms catalog assets into platform-ready variants. Handles image resizing, overlay, video trimming, and template application.
+
+servers:
+  - url: https://api.flatheadrapids.com/studio/v1
+    description: Production
+  - url: https://api-staging.flatheadrapids.com/studio/v1
+    description: Staging
+
+tags:
+  - name: variants
+    description: Platform-sized asset variants
+  - name: templates
+    description: Reusable design templates
+  - name: video
+    description: Video operations
+
+paths:
+  /variants:
+    post:
+      tags: [variants]
+      summary: Create a platform variant from a catalog asset
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VariantInput'
+      responses:
+        '202':
+          description: Variant generation queued (async)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetVariant'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /variants/{id}:
+    get:
+      tags: [variants]
+      summary: Get variant detail and download URL
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/VariantId'
+      responses:
+        '200':
+          description: Variant detail with signed S3 URL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetVariant'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /assets/{assetId}/variants:
+    get:
+      tags: [variants]
+      summary: List all variants for an asset
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: assetId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: platform
+          in: query
+          schema:
+            $ref: '#/components/schemas/Platform'
+      responses:
+        '200':
+          description: Variant list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AssetVariant'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /assets/{assetId}/trim:
+    post:
+      tags: [video]
+      summary: Trim a video asset
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: assetId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [start_seconds, end_seconds]
+              properties:
+                start_seconds:
+                  type: number
+                end_seconds:
+                  type: number
+      responses:
+        '202':
+          description: Trim queued; returns a new asset record when complete
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job_id:
+                    type: string
+                    format: uuid
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /templates:
+    get:
+      tags: [templates]
+      summary: List templates
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: platform
+          in: query
+          schema:
+            $ref: '#/components/schemas/Platform'
+      responses:
+        '200':
+          description: Template list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Template'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [templates]
+      summary: Create a template
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TemplateInput'
+      responses:
+        '201':
+          description: Template created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /templates/{id}:
+    get:
+      tags: [templates]
+      summary: Get a template
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TemplateId'
+      responses:
+        '200':
+          description: Template detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [templates]
+      summary: Update a template
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TemplateId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TemplateInput'
+      responses:
+        '200':
+          description: Updated template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [templates]
+      summary: Delete a template
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TemplateId'
+      responses:
+        '204':
+          description: Template deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    VariantId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TemplateId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    Platform:
+      type: string
+      enum: [meta_feed, meta_story, instagram_feed, youtube_thumb, youtube_video, tiktok, google_display, email_header, print]
+
+    VariantStatus:
+      type: string
+      enum: [pending, processing, complete, failed]
+
+    AssetVariant:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        source_asset_id:
+          type: string
+          format: uuid
+        platform:
+          $ref: '#/components/schemas/Platform'
+        width:
+          type: integer
+        height:
+          type: integer
+        format:
+          type: string
+          enum: [jpg, png, mp4, gif]
+        status:
+          $ref: '#/components/schemas/VariantStatus'
+        download_url:
+          type: string
+          format: uri
+          nullable: true
+          description: Signed S3 URL; present only when status is complete
+        template_id:
+          type: string
+          format: uuid
+          nullable: true
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+
+    VariantInput:
+      type: object
+      required: [asset_id, platform]
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+        platform:
+          $ref: '#/components/schemas/Platform'
+        template_id:
+          type: string
+          format: uuid
+          nullable: true
+
+    Template:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        platform:
+          $ref: '#/components/schemas/Platform'
+        thumbnail_url:
+          type: string
+          format: uri
+        config:
+          type: object
+          description: Overlay positions, font choices, color tokens
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+
+    TemplateInput:
+      type: object
+      required: [name, platform, config]
+      properties:
+        name:
+          type: string
+        platform:
+          $ref: '#/components/schemas/Platform'
+        config:
+          type: object
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

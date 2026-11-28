@@ -1,0 +1,379 @@
+openapi: 3.1.0
+info:
+  title: Analytics & Reporting Service
+  version: 1.0.0
+  description: Closed-loop performance measurement. Ingests data from ad platforms and conversion sources; exposes campaign goal tracking and asset performance.
+
+servers:
+  - url: https://api.flatheadrapids.com/analytics/v1
+    description: Production
+  - url: https://api-staging.flatheadrapids.com/analytics/v1
+    description: Staging
+
+tags:
+  - name: campaigns
+    description: Campaign-level performance
+  - name: assets
+    description: Asset performance
+  - name: dashboard
+    description: Summary dashboard
+  - name: ingest
+    description: Webhook endpoints for inbound platform data
+
+paths:
+  /campaigns/{id}/performance:
+    get:
+      tags: [campaigns]
+      summary: Get campaign performance metrics
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: channel
+          in: query
+          schema:
+            type: string
+            enum: [meta, google, youtube, tiktok, amazon, email, sms]
+      responses:
+        '200':
+          description: Campaign performance metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignPerformance'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{id}/goal-progress:
+    get:
+      tags: [campaigns]
+      summary: Get goal progress with pace projection
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: Goal vs actual with pacing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoalProgress'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{id}/assets:
+    get:
+      tags: [assets]
+      summary: Asset performance within a campaign
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: Per-asset performance within the campaign
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AssetPerformance'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /assets/{id}/performance:
+    get:
+      tags: [assets]
+      summary: Asset performance across all campaigns
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Asset performance summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetPerformance'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /dashboard:
+    get:
+      tags: [dashboard]
+      summary: Summary across all active campaigns
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /ingest/webhook/{channel}:
+    post:
+      tags: [ingest]
+      summary: Receive performance webhook from ad platform
+      description: Internal endpoint. Each platform calls this with performance updates.
+      security:
+        - WebhookSecret: []
+      parameters:
+        - name: channel
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [meta, google, youtube, tiktok, amazon, email, sms]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Platform-specific payload; normalized internally
+      responses:
+        '200':
+          description: Webhook received
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /ingest/conversion:
+    post:
+      tags: [ingest]
+      summary: Receive a conversion event
+      description: Called by registration system or donation platform when a conversion occurs.
+      security:
+        - WebhookSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConversionEvent'
+      responses:
+        '200':
+          description: Conversion recorded
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    WebhookSecret:
+      type: apiKey
+      in: header
+      name: X-Webhook-Secret
+
+  parameters:
+    CampaignId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    CampaignPerformance:
+      type: object
+      properties:
+        campaign_id:
+          type: string
+          format: uuid
+        period_from:
+          type: string
+          format: date
+        period_to:
+          type: string
+          format: date
+        impressions:
+          type: integer
+        reach:
+          type: integer
+        clicks:
+          type: integer
+        ctr:
+          type: number
+          description: Click-through rate (clicks / impressions)
+        spend_usd:
+          type: number
+        cpc_usd:
+          type: number
+          description: Cost per click
+        cpm_usd:
+          type: number
+          description: Cost per thousand impressions
+        conversions:
+          type: integer
+        conversion_type:
+          type: string
+        cost_per_conversion_usd:
+          type: number
+          nullable: true
+        by_channel:
+          type: array
+          items:
+            type: object
+            properties:
+              channel:
+                type: string
+              impressions:
+                type: integer
+              clicks:
+                type: integer
+              spend_usd:
+                type: number
+              conversions:
+                type: integer
+
+    GoalProgress:
+      type: object
+      properties:
+        campaign_id:
+          type: string
+          format: uuid
+        goal_metric:
+          type: string
+        goal_value:
+          type: number
+        actual_value:
+          type: number
+        pct_complete:
+          type: number
+        days_remaining:
+          type: integer
+        pace_to_goal:
+          type: number
+          description: Projected final value at current rate
+        on_track:
+          type: boolean
+
+    AssetPerformance:
+      type: object
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+        variant_id:
+          type: string
+          format: uuid
+          nullable: true
+        total_impressions:
+          type: integer
+        avg_ctr:
+          type: number
+        best_platform:
+          type: string
+        performance_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+
+    DashboardSummary:
+      type: object
+      properties:
+        active_campaigns:
+          type: integer
+        total_spend_usd:
+          type: number
+        total_conversions:
+          type: integer
+        campaigns:
+          type: array
+          items:
+            type: object
+            properties:
+              campaign_id:
+                type: string
+                format: uuid
+              name:
+                type: string
+              status:
+                type: string
+              pct_goal_complete:
+                type: number
+              spend_usd:
+                type: number
+              pacing_status:
+                type: string
+                enum: [on_track, ahead, behind, overspent]
+
+    ConversionEvent:
+      type: object
+      required: [conversion_type, source_channel]
+      properties:
+        conversion_type:
+          type: string
+          enum: [registration, donation, click]
+        source_channel:
+          type: string
+        campaign_id:
+          type: string
+          format: uuid
+          nullable: true
+        value_usd:
+          type: number
+          nullable: true
+        occurred_at:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

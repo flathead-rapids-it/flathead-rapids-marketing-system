@@ -1,0 +1,516 @@
+openapi: 3.1.0
+info:
+  title: Consent & Rights Service
+  version: 1.0.0
+  description: Tracks parental consent for minor players' images. Gates asset use in campaigns. Supports configurable enforcement modes and per-asset overrides.
+
+servers:
+  - url: https://api.flatheadrapids.com/consent/v1
+    description: Production
+  - url: https://api-staging.flatheadrapids.com/consent/v1
+    description: Staging
+
+tags:
+  - name: players
+    description: Player registry
+  - name: consent
+    description: Consent records
+  - name: assets
+    description: Asset-player links and consent status
+  - name: config
+    description: Enforcement mode configuration
+
+paths:
+  /players:
+    get:
+      tags: [players]
+      summary: List all players
+      security:
+        - BearerAuth: []
+      description: Admin only.
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Player list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Player'
+                  total:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [players]
+      summary: Register a player
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerInput'
+      responses:
+        '201':
+          description: Player registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /consent:
+    post:
+      tags: [consent]
+      summary: Create a consent record
+      security:
+        - BearerAuth: []
+      description: Requires marketing_manager or admin role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsentInput'
+      responses:
+        '201':
+          description: Consent record created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentRecord'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /consent/{playerId}:
+    get:
+      tags: [consent]
+      summary: Get a player's consent record
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Consent record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentRecord'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /consent/{id}:
+    patch:
+      tags: [consent]
+      summary: Update consent (revoke, extend, change uses)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                consented_uses:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/UseType'
+                expires_at:
+                  type: string
+                  format: date-time
+                  nullable: true
+                revoked_at:
+                  type: string
+                  format: date-time
+                  nullable: true
+      responses:
+        '200':
+          description: Updated consent record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentRecord'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /assets/{assetId}/players:
+    post:
+      tags: [assets]
+      summary: Link a player to an asset
+      description: Staff confirms which players appear in the asset.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [player_id]
+              properties:
+                player_id:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Player linked to asset
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /assets/{assetId}/consent-status:
+    get:
+      tags: [assets]
+      summary: Get consent status for an asset
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+        - name: use_type
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/UseType'
+      responses:
+        '200':
+          description: Consent status for the requested use type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetConsentStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /assets/{assetId}/override:
+    post:
+      tags: [assets]
+      summary: Grant a temporary use override
+      description: Requires marketing_manager or admin. Override is logged to audit trail.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  description: Required written justification
+                expires_at:
+                  type: string
+                  format: date-time
+                  nullable: true
+                  description: Optional expiry; asset reverts to blocked after this time
+      responses:
+        '201':
+          description: Override granted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentOverride'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      tags: [assets]
+      summary: Revoke an active override
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AssetId'
+      responses:
+        '204':
+          description: Override revoked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /config:
+    get:
+      tags: [config]
+      summary: Get consent enforcement setting
+      security:
+        - BearerAuth: []
+      description: Admin only.
+      responses:
+        '200':
+          description: Current enforcement mode
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentConfig'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    patch:
+      tags: [config]
+      summary: Update consent enforcement setting
+      security:
+        - BearerAuth: []
+      description: Admin only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enforcement]
+              properties:
+                enforcement:
+                  $ref: '#/components/schemas/EnforcementMode'
+      responses:
+        '200':
+          description: Updated config
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentConfig'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    AssetId:
+      name: assetId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    UseType:
+      type: string
+      enum: [social_media_organic, paid_advertising, email, print, website]
+
+    EnforcementMode:
+      type: string
+      enum: [enforced, advisory, disabled]
+
+    Player:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        player_name:
+          type: string
+        guardian_name:
+          type: string
+        guardian_email:
+          type: string
+          format: email
+        created_at:
+          type: string
+          format: date-time
+
+    PlayerInput:
+      type: object
+      required: [player_name, guardian_name, guardian_email]
+      properties:
+        player_name:
+          type: string
+        guardian_name:
+          type: string
+        guardian_email:
+          type: string
+          format: email
+
+    ConsentRecord:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        player_id:
+          type: string
+          format: uuid
+        consented_uses:
+          type: array
+          items:
+            $ref: '#/components/schemas/UseType'
+        signed_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        revoked_at:
+          type: string
+          format: date-time
+          nullable: true
+        document_url:
+          type: string
+          format: uri
+          description: Signed S3 URL for the consent PDF
+
+    ConsentInput:
+      type: object
+      required: [player_id, consented_uses, signed_at]
+      properties:
+        player_id:
+          type: string
+          format: uuid
+        consented_uses:
+          type: array
+          items:
+            $ref: '#/components/schemas/UseType'
+        signed_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        document_url:
+          type: string
+          format: uri
+
+    AssetConsentStatus:
+      type: object
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+        use_type:
+          $ref: '#/components/schemas/UseType'
+        status:
+          type: string
+          enum: [pending, cleared, blocked]
+        override_active:
+          type: boolean
+        override_expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        blocking_players:
+          type: array
+          description: Players whose consent blocks this use type (empty if cleared)
+          items:
+            type: string
+            format: uuid
+
+    ConsentOverride:
+      type: object
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+        granted_by:
+          type: string
+          format: uuid
+        reason:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    ConsentConfig:
+      type: object
+      properties:
+        enforcement:
+          $ref: '#/components/schemas/EnforcementMode'
+        updated_by:
+          type: string
+          format: uuid
+        updated_at:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Insufficient role
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
