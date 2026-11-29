@@ -150,4 +150,30 @@ data "aws_iam_policy_document" "service" {
       resources = ["${aws_s3_bucket.this["library"].arn}/*"]
     }
   }
+
+  # Asset Studio reads the originals, writes finished variants under variants/ only,
+  # and finds faces and subjects for smart crop.
+  dynamic "statement" {
+    for_each = each.key == "studio" ? [1] : []
+    content {
+      actions   = ["s3:GetObject"]
+      resources = ["${aws_s3_bucket.this["library"].arn}/*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = each.key == "studio" ? [1] : []
+    content {
+      actions   = ["s3:PutObject", "s3:DeleteObject"]
+      resources = ["${aws_s3_bucket.this["library"].arn}/variants/*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = each.key == "studio" ? [1] : []
+    content {
+      actions   = ["rekognition:DetectFaces", "rekognition:DetectLabels"]
+      resources = ["*"]
+    }
+  }
 }

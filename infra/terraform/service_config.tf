@@ -29,6 +29,20 @@ locals {
       AWS_CLOUDFRONT_DOMAIN      = aws_cloudfront_distribution.library.domain_name
       AWS_CLOUDFRONT_KEY_PAIR_ID = var.cloudfront_public_key_pem == "" ? "" : aws_cloudfront_public_key.signing[0].id
     }
+    studio = {
+      AWS_S3_ASSETS_BUCKET = aws_s3_bucket.this["library"].bucket
+    }
+    planner = {
+      # The planner calls these with the caller's own token.
+      STUDIO_API_URL    = "${aws_apigatewayv2_api.main.api_endpoint}/studio/v1"
+      PUBLISHER_API_URL = "${aws_apigatewayv2_api.main.api_endpoint}/publisher/v1"
+    }
+    publisher = {
+      # Plain settings, not secrets. The token is in service_secrets below.
+      META_PAGE_ID       = var.meta_page_id
+      META_IG_USER_ID    = var.meta_ig_user_id
+      META_GRAPH_VERSION = var.meta_graph_version
+    }
   }
 
   service_secrets = {
@@ -40,6 +54,12 @@ locals {
     consent = {}
     catalog = {
       AWS_CLOUDFRONT_PRIVATE_KEY = aws_secretsmanager_secret.cloudfront_private_key.arn
+    }
+    studio  = {}
+    planner = {}
+    # Only the publisher may read the Meta token.
+    publisher = {
+      META_SYSTEM_USER_TOKEN = aws_secretsmanager_secret.meta_token.arn
     }
   }
 }

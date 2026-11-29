@@ -25,6 +25,10 @@ export const SERVICE_GRANTS = {
     },
   },
   catalog: { tables: { media_assets: RW, usage_records: RW, events: RW }, eventLambda: true },
+  // Studio reads media_assets (read-only) to find the original and check it is approved.
+  studio: { tables: { asset_variants: RW, media_assets: ['SELECT'] } },
+  planner: { tables: { campaigns: RWD, campaign_assets: RWD, campaign_approvals: ['SELECT', 'INSERT'] } },
+  publisher: { tables: { published_posts: RW, publish_attempts: RW } },
 };
 
 export const roleName = (service) => `frys_${service}`;

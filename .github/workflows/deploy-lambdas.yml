@@ -43,6 +43,10 @@ jobs:
           node scripts/package-lambda.mjs 03-media-guard build/guard-api.zip api
           node scripts/package-lambda.mjs 04-consent-rights build/consent-api.zip api
           node scripts/package-lambda.mjs 05-media-catalog build/catalog-api.zip api
+          # Phase 2 APIs: bundled once their src/api.ts exists; until then the placeholder stays.
+          for s in studio:06-asset-studio planner:07-campaign-planner publisher:08-channel-publisher; do
+            if [ -f services/${s#*:}/src/api.ts ]; then node scripts/package-lambda.mjs ${s#*:} build/${s%%:*}-api.zip api; fi
+          done
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
@@ -54,7 +58,8 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
-          for fn in guard catalog identity-api ingest-api guard-api consent-api catalog-api; do
+          for fn in guard catalog identity-api ingest-api guard-api consent-api catalog-api studio-api planner-api publisher-api; do
+            [ -f build/$fn.zip ] || { echo "Skipped $fn (no code yet)"; continue; }
             aws lambda update-function-code \
               --function-name frys-$ENVIRONMENT-$fn \
               --zip-file fileb://build/$fn.zip \
