@@ -53,7 +53,7 @@ Microsoft Entra ID (M365)
 Serverless-first on AWS. Microsoft Entra ID (Azure) is the only non-AWS dependency.
 
 - **Event-driven services** (Media Guard, Notifications, Channel Publisher, Analytics): AWS Lambda
-- **Long-running services** (Media Catalog, Campaign Planner, Identity adapter): AWS ECS Fargate with scale-to-zero
+- **Web APIs** (all services with an HTTP API): AWS Lambda behind API Gateway, billed per request. See ADR 0005.
 - **Database**: Amazon Aurora DSQL, reached over TLS with IAM sign-in (no database password)
 - **Media storage**: AWS S3 (two buckets: quarantine + library)
 - **CDN**: AWS CloudFront with signed URLs

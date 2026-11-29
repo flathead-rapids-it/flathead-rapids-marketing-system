@@ -89,56 +89,10 @@ resource "aws_iam_role_policy" "catalog_lambda" {
   policy = data.aws_iam_policy_document.catalog_lambda.json
 }
 
-# ------------------------------------------------------------------ ECS roles
+# ------------------------------------------------------------------ web API roles
 
-data "aws_iam_policy_document" "ecs_assume" {
-  statement {
-    actions = ["sts:AssumeRole"]
-
-    principals {
-      type        = "Service"
-      identifiers = ["ecs-tasks.amazonaws.com"]
-    }
-  }
-}
-
-# Execution role: lets ECS pull images, write logs, and read the secrets it
-# injects into containers.
-resource "aws_iam_role" "ecs_execution" {
-  name               = "${local.name}-ecs-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs_assume.json
-}
-
-resource "aws_iam_role_policy_attachment" "ecs_execution" {
-  role       = aws_iam_role.ecs_execution.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
-}
-
-data "aws_iam_policy_document" "ecs_execution_secrets" {
-  statement {
-    actions = ["secretsmanager:GetSecretValue"]
-    resources = [
-      aws_secretsmanager_secret.entra_client_secret.arn,
-      aws_secretsmanager_secret.cloudfront_private_key.arn,
-      aws_secretsmanager_secret.ingest_webhook.arn,
-    ]
-  }
-}
-
-resource "aws_iam_role_policy" "ecs_execution_secrets" {
-  name   = "read-injected-secrets"
-  role   = aws_iam_role.ecs_execution.id
-  policy = data.aws_iam_policy_document.ecs_execution_secrets.json
-}
-
-# Task roles: what each running service may do. Least privilege per service.
-resource "aws_iam_role" "task" {
-  for_each           = local.services
-  name               = "${local.name}-${each.key}-task"
-  assume_role_policy = data.aws_iam_policy_document.ecs_assume.json
-}
-
-data "aws_iam_policy_document" "task" {
+# What each web API may do. Attached to its Lambda role in lambda_api.tf.
+data "aws_iam_policy_document" "service" {
   for_each = local.services
 
   # Every service can announce events.
@@ -196,11 +150,4 @@ data "aws_iam_policy_document" "task" {
       resources = ["${aws_s3_bucket.this["library"].arn}/*"]
     }
   }
-}
-
-resource "aws_iam_role_policy" "task" {
-  for_each = local.services
-  name     = each.key
-  role     = aws_iam_role.task[each.key].id
-  policy   = data.aws_iam_policy_document.task[each.key].json
 }

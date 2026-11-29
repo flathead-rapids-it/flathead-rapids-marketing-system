@@ -10,7 +10,7 @@ The organization uses Microsoft 365, which provides Microsoft Entra ID for ident
 ## Decision
 
 - **Microsoft Entra ID** is used exclusively for authentication (OIDC/JWT). It is the only Azure service in the stack.
-- All other infrastructure runs on **AWS**: compute (Lambda, ECS Fargate), storage (S3), CDN (CloudFront), event bus (EventBridge), secrets (Secrets Manager), database (Aurora Serverless), AI/ML (Rekognition), email (SES).
+- All other infrastructure runs on **AWS**: compute (Lambda; ECS Fargate at first, replaced by Lambda in ADR 0005), storage (S3), CDN (CloudFront), event bus (EventBridge), secrets (Secrets Manager), database (Aurora Serverless), AI/ML (Rekognition), email (SES).
 - Entra ID and AWS are connected only via JWT validation — services receive an Entra-issued JWT and validate it using Entra's public JWKS endpoint. No Azure SDK or Azure network dependency is introduced into the AWS services.
 
 ## Consequences

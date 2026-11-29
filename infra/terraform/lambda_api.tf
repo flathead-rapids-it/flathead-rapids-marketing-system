@@ -1,11 +1,6 @@
 # The five web APIs on AWS Lambda. They cost nothing while idle; each request
-# is billed by the millisecond. API Gateway calls them directly, so no VPC link,
-# no service discovery and no always-on container are needed.
-#
-# var.api_backend picks what the API routes to:
-#   "ecs"    - the Fargate containers (the old setup)
-#   "lambda" - these functions
-# Switch to "lambda" only after the deploy workflow has shipped real code.
+# is billed by the millisecond. API Gateway calls them directly.
+# Terraform creates each with a placeholder; the deploy workflow ships real code.
 
 data "archive_file" "api_placeholder" {
   type        = "zip"
@@ -18,8 +13,6 @@ data "archive_file" "api_placeholder" {
 }
 
 locals {
-  use_lambda_api = var.api_backend == "lambda"
-
   # Lambda sets AWS_REGION itself and refuses it as a setting.
   api_common_env = { for k, v in local.common_env : k => v if k != "AWS_REGION" }
 
@@ -49,12 +42,12 @@ resource "aws_iam_role_policy_attachment" "api_logs" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
-# Same permissions the service had as a container (iam.tf, "task").
+# Per-service permissions: iam.tf, "service".
 resource "aws_iam_role_policy" "api" {
   for_each = local.services
   name     = each.key
   role     = aws_iam_role.api[each.key].id
-  policy   = data.aws_iam_policy_document.task[each.key].json
+  policy   = data.aws_iam_policy_document.service[each.key].json
 }
 
 # Each function may read only its own secrets.

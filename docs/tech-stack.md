@@ -64,8 +64,8 @@
 
 | Layer | Choice | Rationale |
 |-------|--------|-----------|
-| Compute | **AWS Lambda** (event-driven services) + **AWS ECS Fargate** (long-running services) | Lambda for Guard, Notifications, Publisher, Analytics pulls; Fargate for Catalog, Planner, Identity adapter |
-| Scale-to-zero | Lambda scales to zero by default; Fargate with auto-scaling min=0 | No idle compute cost |
+| Compute | **AWS Lambda** for everything | Web APIs run behind API Gateway; event handlers run from EventBridge. No containers (ADR 0005) |
+| Scale-to-zero | Lambda scales to zero by default | No idle compute cost |
 | IaC | **Terraform** | AWS-native and cloud-agnostic; large community |
 | CI/CD | **GitHub Actions** | Repo already on GitHub; deploys to AWS via OIDC (no stored keys) |
 | Monitoring | **AWS CloudWatch** + **AWS X-Ray** | Traces, logs, alerts per service; native Lambda integration |
@@ -79,14 +79,14 @@
 |---------|---------|-----|
 | Media Ingest | Lambda (HTTP via API Gateway) | Burst traffic on game days; zero idle |
 | Media Guard | Lambda (EventBridge trigger) | Runs only when an upload arrives |
-| Consent & Rights | Fargate (scale-to-zero) | Low traffic; needs persistent process for override expiry checks |
-| Media Catalog | Fargate (scale-to-zero) | Stateful search; benefits from warm container |
+| Consent & Rights | Lambda (HTTP via API Gateway) | Low traffic; override expiry runs on an EventBridge schedule |
+| Media Catalog | Lambda (HTTP + EventBridge) | Search is a database query; no warm process needed |
 | Asset Studio | Lambda (EventBridge trigger) | Runs only when variant is requested |
-| Campaign Planner | Fargate (scale-to-zero) | Low write frequency; long-running approval state |
+| Campaign Planner | Lambda (HTTP via API Gateway) | Low write frequency; approval state lives in the database |
 | Channel Publisher | Lambda (EventBridge + timer) | Fires on campaign activation and scheduled post times |
 | Notifications | Lambda (EventBridge trigger) | Pure event-driven; ideal Lambda fit |
 | Analytics | Lambda (timer + webhook receiver) | Scheduled API pulls + inbound webhooks |
-| Identity adapter | Fargate (scale-to-zero) | Thin JWT validation layer; low traffic |
+| Identity adapter | Lambda (HTTP via API Gateway) | Thin JWT validation layer; low traffic |
 
 ---
 

@@ -1,5 +1,5 @@
 # One HTTP API fronts all services. Routes follow the servers block in each
-# OpenAPI spec: /<service>/v1/<path>. The service sees only /<path>.
+# OpenAPI spec: /<service>/v1/<path>. Each goes to that service's Lambda (lambda_api.tf).
 
 resource "aws_apigatewayv2_api" "main" {
   name          = local.name
@@ -11,12 +11,6 @@ resource "aws_apigatewayv2_api" "main" {
     allow_headers = ["authorization", "content-type"]
     max_age       = 3600
   }
-}
-
-resource "aws_apigatewayv2_vpc_link" "main" {
-  name               = local.name
-  subnet_ids         = data.aws_subnets.default.ids
-  security_group_ids = [aws_security_group.vpc_link.id]
 }
 
 resource "aws_cloudwatch_log_group" "api" {
@@ -48,27 +42,10 @@ resource "aws_apigatewayv2_stage" "default" {
   }
 }
 
-resource "aws_apigatewayv2_integration" "service" {
-  for_each = local.services
-
-  api_id             = aws_apigatewayv2_api.main.id
-  integration_type   = "HTTP_PROXY"
-  integration_method = "ANY"
-  integration_uri    = aws_service_discovery_service.service[each.key].arn
-  connection_type    = "VPC_LINK"
-  connection_id      = aws_apigatewayv2_vpc_link.main.id
-
-  request_parameters = {
-    "overwrite:path" = "/$request.path.proxy"
-  }
-}
-
 resource "aws_apigatewayv2_route" "service" {
   for_each = local.services
 
   api_id    = aws_apigatewayv2_api.main.id
   route_key = "ANY /${each.value.path}/v1/{proxy+}"
-  target = "integrations/${local.use_lambda_api
-    ? aws_apigatewayv2_integration.lambda[each.key].id
-  : aws_apigatewayv2_integration.service[each.key].id}"
+  target    = "integrations/${aws_apigatewayv2_integration.lambda[each.key].id}"
 }

@@ -5,7 +5,7 @@ One Aurora DSQL cluster holds every service's tables. Each service owns its own 
 ## How services connect
 
 ```
-service (ECS task or Lambda)  --TLS-->  <cluster>.dsql.<region>.on.aws
+service (Lambda)  --TLS-->  <cluster>.dsql.<region>.on.aws
    its IAM role makes a 15-minute sign-in token for each new connection
 ```
 
