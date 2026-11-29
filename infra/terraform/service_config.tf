@@ -12,10 +12,7 @@ locals {
   }
 
   service_env = {
-    identity = {
-      ALLOWED_REDIRECT_URIS = var.allowed_redirect_uris
-      SERVICE_BASE_URL      = "${aws_apigatewayv2_api.main.api_endpoint}/identity/v1"
-    }
+    identity = {}
     ingest = {
       AWS_S3_QUARANTINE_BUCKET = aws_s3_bucket.this["quarantine"].bucket
       AWS_S3_STAGING_BUCKET    = aws_s3_bucket.this["staging"].bucket
@@ -35,9 +32,7 @@ locals {
   }
 
   service_secrets = {
-    identity = {
-      ENTRA_CLIENT_SECRET = aws_secretsmanager_secret.entra_client_secret.arn
-    }
+    identity = {}
     ingest = {
       INGEST_WEBHOOK_SECRET = aws_secretsmanager_secret.ingest_webhook.arn
     }

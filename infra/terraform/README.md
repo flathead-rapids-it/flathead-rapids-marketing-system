@@ -16,7 +16,7 @@ Creates the AWS resources for services 01–05 and the upload portal. Microsoft 
 | `service_config.tf` | Settings and secret names per service |
 | `dsql.tf` | Aurora DSQL database cluster (no password, no network setup) |
 | `backup.tf` | Daily AWS Backup of the database, kept 35 days |
-| `secrets.tf` | Secrets Manager entries for the Entra secret, webhook secret, CloudFront key |
+| `secrets.tf` | Secrets Manager entries for the webhook secret and CloudFront key |
 | `iam.tf` | Least-privilege permissions per function |
 | `github_oidc.tf` | Keyless deploy role for GitHub Actions |
 | `imports.tf` | Adopts the hand-made staging DSQL cluster |
@@ -54,5 +54,4 @@ Then, once per environment:
 
 ## Known gaps
 
-- `entra_client_secret` ends up in Terraform state. State is in a private, encrypted, versioned bucket. The portal does not need the secret; the identity service's server-side sign-in routes still ask for it.
 - A backup restore has not been tested yet.

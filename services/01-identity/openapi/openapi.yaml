@@ -17,47 +17,6 @@ tags:
     description: User profile and role management
 
 paths:
-  /auth/login:
-    get:
-      security: []
-      tags: [auth]
-      summary: Initiate Entra ID OIDC login
-      description: Redirects the user to Microsoft Entra ID for authentication.
-      parameters:
-        - name: redirect_uri
-          in: query
-          required: false
-          schema:
-            type: string
-            format: uri
-          description: Where to send the user after login. Must be in ALLOWED_REDIRECT_URIS.
-      responses:
-        '302':
-          description: Redirect to Entra ID authorization endpoint
-
-  /auth/callback:
-    get:
-      security: []
-      tags: [auth]
-      summary: Handle Entra ID OAuth callback
-      description: Exchanges the authorization code for tokens and issues a session JWT.
-      parameters:
-        - name: code
-          in: query
-          required: true
-          schema:
-            type: string
-        - name: state
-          in: query
-          required: true
-          schema:
-            type: string
-      responses:
-        '302':
-          description: Redirect to the original destination with session cookie set
-        '400':
-          $ref: '#/components/responses/BadRequest'
-
   /auth/me:
     get:
       tags: [auth]
@@ -71,18 +30,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserProfile'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-
-  /auth/logout:
-    post:
-      tags: [auth]
-      summary: Invalidate session
-      security:
-        - BearerAuth: []
-      responses:
-        '204':
-          description: Session invalidated
         '401':
           $ref: '#/components/responses/Unauthorized'
 

@@ -51,14 +51,8 @@ variable "entra_client_id" {
   type        = string
 }
 
-variable "entra_client_secret" {
-  description = "Entra app registration client secret."
-  type        = string
-  sensitive   = true
-}
-
 variable "allowed_redirect_uris" {
-  description = "Comma-separated list of web addresses the portals run at. Used for API and upload CORS and sign-in redirects."
+  description = "Comma-separated list of web addresses the portals run at. Browsers on these addresses may call the API and upload to S3 (CORS)."
   type        = string
   default     = "http://localhost:3000,https://upload.flatheadrapids.com"
 }
