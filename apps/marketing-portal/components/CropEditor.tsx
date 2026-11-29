@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import { ApiError, type Variant } from '../lib/api';
-import { PRESET_LABEL, aspectOf, clampRect, moveRect, nudge, resizeRect, sameRect, toCropInput, toRect, type Corner, type Rect } from '../lib/crop';
+import { PRESET_LABEL, aspectOf, clampRect, moveRect, nudge, pointToSource, rectToBox, resizeRect, sameRect, toCropInput, toRect, type Corner, type Rect, type View } from '../lib/crop';
 
 type Drag = { kind: 'move' } | { kind: 'resize'; corner: Corner };
 
@@ -38,8 +38,13 @@ export default function CropEditor({
   const [source, setSource] = useState<Variant['focus_source']>(variant.focus_source);
   const [busy, setBusy] = useState<'save' | 'reset' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ d: Drag; start: Rect; px: number; py: number } | null>(null);
+  const img = useRef<HTMLImageElement>(null);
+  const drag = useRef<{ d: Drag; start: Rect; px: number; py: number; view: View } | null>(null);
+  // Where the photo is drawn now (fractional px). The image has no border, padding or letterbox.
+  const viewOf = (): View | null => {
+    const b = img.current?.getBoundingClientRect();
+    return b && b.width > 0 && b.height > 0 ? { left: b.left, top: b.top, width: b.width, height: b.height } : null;
+  };
 
   // Keep the saved crop valid once the real image size is known.
   useEffect(() => {
@@ -47,22 +52,24 @@ export default function CropEditor({
     setRect((r) => clampRect(r, size.w, size.h, ar));
   }, [size, ar]);
 
-  const scale = () => (size && box.current ? size.w / box.current.clientWidth : 1);
   const dirty = !sameRect(rect, saved);
 
   function onPointerDown(e: React.PointerEvent, d: Drag) {
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { d, start: rect, px: e.clientX, py: e.clientY };
+    const view = viewOf();
+    if (view) drag.current = { d, start: rect, px: e.clientX, py: e.clientY, view };
   }
 
   function onPointerMove(e: React.PointerEvent) {
     const g = drag.current;
-    if (!g || !size || !box.current) return;
-    const k = scale();
-    const dx = (e.clientX - g.px) * k;
-    const dy = (e.clientY - g.py) * k;
+    if (!g || !size) return;
+    // Same scale as the overlay: source px per display px, from the real (fractional) drawn size.
+    const a = pointToSource(g.view, size, g.px, g.py);
+    const b = pointToSource(g.view, size, e.clientX, e.clientY);
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
     if (g.d.kind === 'move') {
       setRect(moveRect(g.start, dx, dy, size.w, size.h));
       return;
@@ -121,7 +128,8 @@ export default function CropEditor({
     }
   }
 
-  const pct = (v: number, total: number) => `${(v / total) * 100}%`;
+  // The overlay comes from the same rect that is saved, through rectToBox (a 100x100 view gives percents).
+  const shown = size ? rectToBox({ width: 100, height: 100 }, size, rect) : null;
 
   return (
     <div className="grid gap-3">
@@ -133,8 +141,9 @@ export default function CropEditor({
         {dirty && <span className="text-xs text-neutral-500">Not saved</span>}
       </div>
 
-      <div ref={box} className="relative select-none self-start overflow-hidden rounded-lg bg-neutral-100 dark:bg-neutral-900" style={{ touchAction: 'none' }}>
+      <div className="relative select-none self-start overflow-hidden rounded-lg bg-neutral-100 dark:bg-neutral-900" style={{ touchAction: 'none' }}>
         <img
+          ref={img}
           src={imageUrl}
           alt="Original photo"
           draggable={false}
@@ -153,10 +162,10 @@ export default function CropEditor({
             onPointerCancel={onPointerUp}
             className="absolute cursor-move border-2 border-white outline-2 outline-brand focus-visible:outline-4"
             style={{
-              left: pct(rect.x, size.w),
-              top: pct(rect.y, size.h),
-              width: pct(rect.w, size.w),
-              height: pct(rect.h, size.h),
+              left: `${shown!.x}%`,
+              top: `${shown!.y}%`,
+              width: `${shown!.w}%`,
+              height: `${shown!.h}%`,
               boxShadow: '0 0 0 9999px rgba(0,0,0,0.55)',
             }}
           >
@@ -176,6 +185,9 @@ export default function CropEditor({
         )}
       </div>
 
+      <p className="font-mono text-xs" data-testid="crop-numbers">
+        Crop in photo pixels: x {rect.x}, y {rect.y}, width {rect.w}, height {rect.h} (photo is {size ? `${size.w} × ${size.h}` : '…'})
+      </p>
       <p className="text-xs text-neutral-600 dark:text-neutral-400">Drag the box or its corners. With the box selected: arrow keys move it, + and − resize it, Shift for bigger steps.</p>
       {error && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
 

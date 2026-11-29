@@ -76,3 +76,52 @@ describe('scaleRect and nudge', () => {
     expect(nudge(r, 'a', false, W, H, SQ)).toBeNull();
   });
 });
+
+import { boxToRect, containView, pointToSource, rectToBox } from '../lib/crop';
+
+describe('pointer to source pixel math', () => {
+  const view = { left: 10.25, top: 20.5, width: 799.6, height: 599.7 };
+  const nat = { w: 4032, h: 3024 };
+
+  it('maps a box at a non-integer scale to whole pixels, edges rounded', () => {
+    const r = boxToRect(view, nat, { x: 100.3, y: 50.2, w: 300.7, h: 300.7 });
+    for (const v of Object.values(r)) expect(Number.isInteger(v)).toBe(true);
+    const sx = nat.w / view.width;
+    expect(r.x).toBe(Math.round(100.3 * sx));
+    expect(r.x + r.w).toBe(Math.round((100.3 + 300.7) * sx));
+  });
+
+  it('round trip box -> rect -> box is within 0.5 display px', () => {
+    for (const w of [799.6, 360.4, 1234.5]) {
+      const v = { width: w, height: (w * 3) / 4 };
+      const box = { x: 33.33, y: 12.7, w: 150.1, h: 120.9 };
+      const back = rectToBox(v, nat, boxToRect(v, nat, box));
+      const half = (0.5 * v.width) / nat.w + 1e-9; // half a source px, in display px
+      expect(Math.abs(back.x - box.x)).toBeLessThanOrEqual(half);
+      expect(Math.abs(back.y - box.y)).toBeLessThanOrEqual(half);
+      expect(Math.abs(back.x + back.w - box.x - box.w)).toBeLessThanOrEqual(half);
+      expect(Math.abs(back.y + back.h - box.y - box.h)).toBeLessThanOrEqual(half);
+    }
+  });
+
+  it('uses the rotated natural size (portrait after EXIF turn)', () => {
+    const r = boxToRect({ width: 300, height: 400 }, { w: 3024, h: 4032 }, { x: 0, y: 0, w: 300, h: 400 });
+    expect(r).toEqual({ x: 0, y: 0, w: 3024, h: 4032 });
+  });
+
+  it('letterbox: containView removes the bars before mapping', () => {
+    const v = containView({ left: 0, top: 0, width: 1000, height: 1000 }, { w: 4000, h: 2000 });
+    expect(v).toEqual({ left: 0, top: 250, width: 1000, height: 500 });
+    expect(pointToSource(v, { w: 4000, h: 2000 }, 500, 500)).toEqual({ x: 2000, y: 1000 });
+  });
+
+  it('stays inside the image and never has zero size', () => {
+    const r = boxToRect({ width: 100, height: 100 }, { w: 1000, h: 1000 }, { x: 99.99, y: 99.99, w: 0, h: 0 });
+    expect(r.w).toBeGreaterThanOrEqual(1);
+    expect(r.x + r.w).toBeLessThanOrEqual(1000);
+  });
+
+  it('pointToSource uses the fractional view, not a rounded width', () => {
+    expect(pointToSource(view, nat, view.left + view.width / 2, view.top).x).toBeCloseTo(2016, 6);
+  });
+});

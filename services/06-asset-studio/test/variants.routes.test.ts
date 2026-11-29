@@ -158,6 +158,13 @@ describe('PATCH /variants/:id', () => {
     expect(puts).toHaveLength(0);
   });
 
+  it('rejects a 1x1 crop with 400 and a clear message', async () => {
+    const res = await request(app()).patch(`/variants/${VAR}`).set(MGR).send({ crop_x: 0, crop_y: 0, crop_w: 1, crop_h: 1 });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toMatch(/too small.*64x64/);
+    expect(puts).toHaveLength(0);
+  });
+
   it('404 for an unknown variant, 403 for a volunteer', async () => {
     expect((await request(app()).patch(`/variants/${ASSET}`).set(MGR).send({})).status).toBe(404);
     expect((await request(app()).patch(`/variants/${VAR}`).set({ 'x-test-roles': 'volunteer' }).send({})).status).toBe(403);

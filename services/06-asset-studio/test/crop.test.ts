@@ -96,4 +96,9 @@ describe('validateRect', () => {
     expect(validateRect({ x: 0.5, y: 0, w: 10, h: 10 }, 2000, 2000, 1, 1)).toMatch(/whole/);
     expect(validateRect({ x: 0, y: 0, w: 0, h: 5 }, 2000, 2000, 1, 1)).toMatch(/whole/);
   });
+  it('rejects a crop under 64x64 source pixels, accepts exactly 64', () => {
+    expect(validateRect({ x: 0, y: 0, w: 1, h: 1 }, 2000, 2000, 1080, 1080)).toMatch(/too small.*64x64/);
+    expect(validateRect({ x: 0, y: 0, w: 63, h: 63 }, 2000, 2000, 1080, 1080)).toMatch(/too small/);
+    expect(validateRect({ x: 0, y: 0, w: 64, h: 64 }, 2000, 2000, 1080, 1080)).toBeNull();
+  });
 });
