@@ -1,0 +1,17 @@
+// The Express app, without a server. index.ts runs it locally or in a container;
+// api.ts runs it on AWS Lambda.
+import express from 'express';
+import { optionalCors } from './cors.js';
+import { uploadsRouter } from './routes/uploads.js';
+
+const app = express();
+app.use(optionalCors(process.env.CORS_ALLOW_ORIGINS));
+app.use(express.json());
+
+// Health check
+app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'media-ingest' }));
+
+// Routes
+app.use('/uploads', uploadsRouter);
+
+export default app;

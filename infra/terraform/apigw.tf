@@ -68,5 +68,7 @@ resource "aws_apigatewayv2_route" "service" {
 
   api_id    = aws_apigatewayv2_api.main.id
   route_key = "ANY /${each.value.path}/v1/{proxy+}"
-  target    = "integrations/${aws_apigatewayv2_integration.service[each.key].id}"
+  target = "integrations/${local.use_lambda_api
+    ? aws_apigatewayv2_integration.lambda[each.key].id
+  : aws_apigatewayv2_integration.service[each.key].id}"
 }

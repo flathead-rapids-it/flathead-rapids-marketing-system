@@ -24,3 +24,4 @@ crash.log
 next-env.d.ts
 *.tsbuildinfo
 build/
+.api-placeholder.zip

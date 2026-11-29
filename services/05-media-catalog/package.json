@@ -1,7 +1,7 @@
 {
   "name": "@frys/media-catalog",
   "version": "1.0.0",
-  "description": "Media Catalog service — REST catalog API + Lambda handler for guard/ingest events",
+  "description": "Media Catalog service \u2014 REST catalog API + Lambda handler for guard/ingest events",
   "main": "dist/index.js",
   "scripts": {
     "dev": "ts-node-dev --respawn src/index.ts",
@@ -17,6 +17,7 @@
     "@frys/auth-middleware": "*",
     "@frys/db": "*",
     "@frys/event-schemas": "*",
+    "@frys/lambda-http": "*",
     "express": "^4.19.0"
   },
   "devDependencies": {
