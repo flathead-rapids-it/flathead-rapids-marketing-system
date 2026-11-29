@@ -180,6 +180,10 @@ components:
     ModerationItem:
       type: object
       properties:
+        captured_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the file was taken, read from the file itself. Null when it does not say.
         id:
           type: string
           format: uuid

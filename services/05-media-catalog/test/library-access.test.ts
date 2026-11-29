@@ -81,6 +81,18 @@ describe('filters', () => {
     expect(params).toContain('2026-12-01T00:00:00.000Z');
   });
 
+  it('filters and sorts by the date taken when asked', async () => {
+    await get('date_by=taken&date_from=2026-11-01');
+    const [sql] = mockQuery.mock.calls[0];
+    expect(sql).toMatch(/captured_at >= \$\d+/);
+    expect(sql).toMatch(/ORDER BY captured_at DESC NULLS LAST/);
+  });
+
+  it('rejects any other date_by', async () => {
+    expect((await get('date_by=created_at;drop')).status).toBe(400);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
   it('rejects a bad date', async () => {
     expect((await get('date_from=yesterday-ish')).status).toBe(400);
     expect(mockQuery).not.toHaveBeenCalled();

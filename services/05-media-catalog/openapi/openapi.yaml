@@ -50,6 +50,13 @@ paths:
           schema:
             type: string
             enum: [pending, cleared, blocked]
+        - name: date_by
+          in: query
+          schema:
+            type: string
+            enum: [added, taken]
+            default: added
+          description: Which date date_from / date_to and the sort use. added = upload time; taken = captured_at.
         - name: date_from
           in: query
           schema:
@@ -296,8 +303,9 @@ components:
           type: [string, 'null']
           format: uuid
         captured_at:
-          type: string
+          type: [string, 'null']
           format: date-time
+          description: When the photo or video was taken, read from the file (EXIF or video header). Null when the file does not say. created_at is the upload time.
         uploaded_by:
           type: [string, 'null']
           format: uuid

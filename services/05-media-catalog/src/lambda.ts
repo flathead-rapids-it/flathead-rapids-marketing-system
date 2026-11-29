@@ -15,6 +15,7 @@ import {
 } from '@aws-sdk/client-rekognition';
 import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
 import { createDb } from '@frys/db';
+import { readCaptureTime } from '@frys/media-meta';
 import type {
   MediaGuardApprovedEvent,
   MediaUploadedAuthenticatedEvent,
@@ -82,13 +83,14 @@ async function createAsset(params: {
   mimeType: string;
   sizeBytes: number;
   tags: string[];
+  capturedAt: Date | null;
 }): Promise<string> {
   const mediaType = mediaTypeFor(params.mimeType);
 
   const { rows } = await db.query(
     `INSERT INTO media_assets
-       (file_id, media_type, storage_key, original_name, mime_type, size_bytes, tags, uploaded_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       (file_id, media_type, storage_key, original_name, mime_type, size_bytes, tags, uploaded_by, captured_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
      ON CONFLICT (file_id) DO NOTHING
      RETURNING id`,
     [
@@ -100,6 +102,7 @@ async function createAsset(params: {
       params.sizeBytes,
       JSON.stringify(params.tags),
       params.userId,
+      params.capturedAt,
     ]
   );
 
@@ -116,6 +119,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
     // Anonymous uploads wait in the quarantine bucket until Media Guard clears them.
     const destKey = await moveToAssets(QUARANTINE_BUCKET, storage_key);
     const tags = await detectTags(ASSETS_BUCKET, destKey);
+    const capturedAt = await readCaptureTime(s3, ASSETS_BUCKET, destKey, mime_type);
 
     const assetId = await createAsset({
       fileId: file_id,
@@ -124,6 +128,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
       mimeType: mime_type,
       sizeBytes: size_bytes,
       tags,
+      capturedAt,
     });
 
     if (assetId) {
@@ -158,6 +163,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
 
     const destKey = await moveToAssets(STAGING_BUCKET, storage_key);
     const tags = await detectTags(ASSETS_BUCKET, destKey);
+    const capturedAt = await readCaptureTime(s3, ASSETS_BUCKET, destKey, mime_type);
 
     const assetId = await createAsset({
       fileId: file_id,
@@ -166,6 +172,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
       mimeType: mime_type,
       sizeBytes: size_bytes,
       tags,
+      capturedAt,
     });
 
     if (assetId) {

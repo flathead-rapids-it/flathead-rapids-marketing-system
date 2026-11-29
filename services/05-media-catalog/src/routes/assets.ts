@@ -45,9 +45,15 @@ async function publishEvent(
 
 // GET /assets — search / list assets
 // Query params: media_type, tags (comma-separated), q (title/description search),
-// date_from / date_to (ISO dates, upload time), limit (max 100), offset
+// date_from / date_to (ISO dates), date_by (added = upload time, the default; taken = from the file),
+// limit (max 100), offset
 assetsRouter.get('/', requireAuth(authConfig, TEAM), async (req, res) => {
-  const { media_type, tags, q, date_from: from, date_to: to, limit = '50', offset = '0' } = req.query as Record<string, string>;
+  const { media_type, tags, q, date_from: from, date_to: to, date_by = 'added', limit = '50', offset = '0' } = req.query as Record<string, string>;
+  if (date_by !== 'added' && date_by !== 'taken') {
+    return res.status(400).json({ code: 'BAD_REQUEST', message: 'date_by must be added or taken' });
+  }
+  // Column names come from this fixed choice, never from the request text.
+  const dateCol = date_by === 'taken' ? 'captured_at' : 'created_at';
   for (const [name, value] of [['date_from', from], ['date_to', to]] as const) {
     if (value && Number.isNaN(Date.parse(value))) {
       return res.status(400).json({ code: 'BAD_REQUEST', message: `${name} must be a date` });
@@ -75,11 +81,11 @@ assetsRouter.get('/', requireAuth(authConfig, TEAM), async (req, res) => {
   }
   if (from) {
     params.push(new Date(from).toISOString());
-    conditions.push(`created_at >= $${params.length}`);
+    conditions.push(`${dateCol} >= $${params.length}`);
   }
   if (to) {
     params.push(new Date(to).toISOString());
-    conditions.push(`created_at < $${params.length}`);
+    conditions.push(`${dateCol} < $${params.length}`);
   }
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -88,7 +94,7 @@ assetsRouter.get('/', requireAuth(authConfig, TEAM), async (req, res) => {
   const offsetIdx = params.length;
 
   const { rows } = await db.query(
-    `SELECT * FROM media_assets ${where} ORDER BY created_at DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+    `SELECT * FROM media_assets ${where} ORDER BY ${dateCol} DESC NULLS LAST, created_at DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
     params
   );
   const { rows: countRows } = await db.query(
