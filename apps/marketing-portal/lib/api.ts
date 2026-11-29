@@ -95,7 +95,7 @@ export type CampaignInput = {
 export type CampaignAsset = { campaign_id: string; asset_variant_id: string };
 
 // ---- Channel Publisher (services/08-channel-publisher) ----
-export type PostStatus = 'pending' | 'published' | 'failed' | 'unknown' | 'dry_run';
+export type PostStatus = 'pending' | 'published' | 'failed' | 'unknown' | 'dry_run' | 'deleted';
 
 export type PublishedPost = {
   id: string;
@@ -108,6 +108,8 @@ export type PublishedPost = {
   published_at: string | null;
   created_at: string;
   error: string | null;
+  /** Live link on Facebook or Instagram. Null for older posts. */
+  permalink?: string | null;
 };
 
 export type PostNowResult = {
@@ -121,7 +123,7 @@ type Fetch = typeof fetch;
 export function createApi(base: string, getToken: () => Promise<string | undefined>, doFetch: Fetch = fetch) {
   const root = base.replace(/\/$/, '');
 
-  async function call<T>(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<T> {
+  async function call<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
     const token = await getToken();
     if (!token) throw new ApiError('Your sign-in has ended. Sign in again.', 401, 'SIGNED_OUT');
     let res: Response;
@@ -178,6 +180,8 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     // Channel Publisher
     posts: (query = '') => call<Page<PublishedPost>>('GET', `/publisher/v1/posts${query ? `?${query}` : ''}`),
     post: (id: string) => call<PublishedPost>('GET', `/publisher/v1/posts/${encodeURIComponent(id)}`),
+    /** Admin only. Removes the post on Facebook or Instagram. Never retried. */
+    deletePost: (id: string) => call<PublishedPost>('DELETE', `/publisher/v1/posts/${encodeURIComponent(id)}`),
   };
 }
 

@@ -141,7 +141,8 @@ async function postOne(deps: PublishDeps, row: any, caption: string, url: string
   try {
     if (!graph) throw new GraphError('Meta token is not configured', 'api');
     const id = row.channel === 'facebook' ? await graph.postFacebook(caption, url) : await graph.postInstagram(caption, url);
-    return await store.setPostResult(db, row.id, { status: 'published', channelPostId: id });
+    const permalink = await graph.permalink(row.channel, id);
+    return await store.setPostResult(db, row.id, { status: 'published', channelPostId: id, permalink });
   } catch (err) {
     // 'unknown' (no answer from Meta) is final. We never retry it: the post may exist.
     const status = err instanceof GraphError && err.kind === 'unknown' ? 'unknown' : 'failed';

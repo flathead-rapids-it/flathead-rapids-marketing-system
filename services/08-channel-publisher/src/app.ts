@@ -95,20 +95,17 @@ export function createApp(deps: AppDeps) {
     res.json(post);
   }));
 
-  // Cleanup for test posts. Admin only. Instagram has no delete in the Graph API.
+  // Delete a published post on Facebook or Instagram. Admin only. Never retried: on a Meta error the row stays published.
   app.delete('/posts/:id', adminOnly, ah(async (req, res) => {
     const post = UUID.test(req.params.id) ? await store.getPost(deps.db, req.params.id) : null;
     if (!post) return res.status(404).json({ code: 'NOT_FOUND', message: 'Post not found' });
-    if (post.channel !== 'facebook') {
-      return res.status(400).json({ code: 'UNSUPPORTED', message: 'Instagram posts cannot be deleted through the API. Remove it in the Instagram app.' });
-    }
     if (post.status !== 'published' || !post.channel_post_id) {
       return res.status(409).json({ code: 'CONFLICT', message: 'Only a published post can be deleted' });
     }
     const g = graph();
     if (!g) return res.status(503).json({ code: 'NOT_CONFIGURED', message: 'Meta is not configured' });
     try {
-      await g.deleteFacebookPost(post.channel_post_id);
+      await g.deletePost(post.channel_post_id);
     } catch (err) {
       return res.status(502).json({ code: 'META_ERROR', message: scrub((err as Error).message) });
     }

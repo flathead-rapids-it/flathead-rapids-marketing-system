@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import VariantThumb from './VariantThumb';
 import { ApiError, type PostStatus, type PublishedPost } from '../lib/api';
+import { useAuth } from './AuthProvider';
 import { POST_STATUS_LABEL } from '../lib/campaigns';
+import { canDeletePost, deleteConfirmText, postLink } from '../lib/posts';
 import { formatWhen } from '../lib/library';
 
 const LIMIT = 50;
@@ -72,6 +74,46 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
+function RowActions({ post, onDeleted }: { post: PublishedPost; onDeleted: () => void }) {
+  const api = useApi();
+  const { account } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const link = postLink(post);
+  const canDelete = canDeletePost(account, post);
+  if (!link && !canDelete) return null;
+
+  async function remove() {
+    if (busy || !window.confirm(deleteConfirmText(post))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deletePost(post.id);
+      onDeleted();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not delete the post.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-3 px-1">
+      {link && (
+        <a href={link} target="_blank" rel="noopener noreferrer" className="min-h-11 content-center text-sm font-medium underline">
+          View live post on {CHANNEL[post.channel]}
+        </a>
+      )}
+      {canDelete && (
+        <button type="button" disabled={busy} onClick={remove} className="min-h-11 px-3 text-sm font-medium text-red-700 underline disabled:opacity-40 dark:text-red-300">
+          {busy ? 'Deleting…' : `Delete from ${CHANNEL[post.channel]}`}
+        </button>
+      )}
+      {error && <p role="alert" className={alertCls}>{error}</p>}
+    </div>
+  );
+}
+
 export default function PostHistory() {
   const api = useApi();
   const [status, setStatus] = useState<PostStatus | ''>('');
@@ -120,13 +162,14 @@ export default function PostHistory() {
 
       <ul className="grid gap-2">
         {posts.map((p) => (
-          <li key={p.id}>
+          <li key={p.id} className="grid gap-1">
             <button type="button" onClick={() => setOpen(p.id)} className="grid min-h-14 w-full gap-1 rounded-lg border border-neutral-200 p-3 text-left md:grid-cols-[8rem_9rem_1fr_12rem] md:items-center dark:border-neutral-800">
               <span className="font-medium">{CHANNEL[p.channel]}</span>
               <span><Badge status={p.status} /></span>
               <span className="truncate text-sm">{p.caption || '—'}</span>
               <span className="text-xs text-neutral-500">{formatWhen(p.published_at ?? p.created_at)}</span>
             </button>
+            <RowActions post={p} onDeleted={load} />
           </li>
         ))}
       </ul>
