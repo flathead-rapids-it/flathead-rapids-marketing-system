@@ -56,22 +56,3 @@ jobs:
             echo "Validating $spec"
             redocly lint "$spec"
           done
-
-  docker-build:
-    name: Docker build (${{ matrix.service }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        service:
-          - 01-identity
-          - 02-media-ingest
-          - 03-media-guard
-          - 04-consent-rights
-          - 05-media-catalog
-    steps:
-      - uses: actions/checkout@v4
-
-      # Build context is the repo root. Image is built, not pushed.
-      - name: Build image
-        run: docker build -f services/${{ matrix.service }}/Dockerfile -t frys-${{ matrix.service }}:ci .

@@ -51,28 +51,6 @@ resource "aws_iam_role" "github_deploy" {
 
 data "aws_iam_policy_document" "github_deploy" {
   statement {
-    actions   = ["ecr:GetAuthorizationToken"]
-    resources = ["*"]
-  }
-
-  statement {
-    actions = [
-      "ecr:BatchCheckLayerAvailability",
-      "ecr:InitiateLayerUpload",
-      "ecr:UploadLayerPart",
-      "ecr:CompleteLayerUpload",
-      "ecr:PutImage",
-      "ecr:BatchGetImage",
-    ]
-    resources = [for r in aws_ecr_repository.service : r.arn]
-  }
-
-  statement {
-    actions   = ["ecs:UpdateService", "ecs:DescribeServices"]
-    resources = [for s in aws_ecs_service.service : s.id]
-  }
-
-  statement {
     # GetFunctionConfiguration lets the workflow wait for the update to finish.
     actions = ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration"]
     resources = concat(

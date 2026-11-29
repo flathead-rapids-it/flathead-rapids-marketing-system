@@ -8,7 +8,7 @@ Goal: a working upload page at **https://upload.flatheadrapids.com**, backed by 
 |---|---|
 | Database | Aurora DSQL cluster in us-east-2, tables created, 15 of 15 smoke checks pass |
 | Terraform | `terraform plan` on the real account is clean: 119 to add, 0 errors. **Nothing applied.** |
-| Code | Services, portal, sign-in, CI, Docker images all build and pass tests |
+| Code | Services, portal, sign-in and CI all build and pass tests |
 | AWS rule | The organization only allows **us-east-2**. All resources live there. |
 
 ## Pipeline problems found and fixed
@@ -31,7 +31,7 @@ Migration `002` must run on the staging database before the guard Lambda is depl
 | # | Step | Needs from you |
 |---|---|---|
 | 1 | Fix the six problems above, with tests (done) | nothing |
-| 2 | Build the deploy pieces: portal hosting in Terraform, a portal deploy workflow, a Lambda packaging workflow, per-service container counts | nothing |
+| 2 | Build the deploy pieces: portal hosting in Terraform, a portal deploy workflow, a Lambda packaging workflow | nothing |
 | 3 | Create the Terraform state bucket (versioned, encrypted, private) so state is not on a laptop | nothing |
 | 4 | `terraform import` the DSQL cluster, then **plan and apply** | your OK on the plan |
 | 5 | Add 2 DNS records at GoDaddy (below) | you, or a GoDaddy token |
@@ -69,7 +69,7 @@ All five web APIs run on Lambda (`api_backend = "lambda"`), so nothing runs when
 | Requests: API Gateway + Lambda, first 1 million requests free | about **$0** at this size |
 | Daily database backups, kept 35 days | well under **$1** |
 
-The Fargate containers still exist with 0 tasks and cost nothing. `api_backend = "ecs"` plus `service_desired_counts` brings them back.
+There are no containers. Everything that runs is a Lambda (ADR 0005).
 
 ## Test checklist
 

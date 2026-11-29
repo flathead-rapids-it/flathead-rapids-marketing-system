@@ -31,14 +31,6 @@ output "cloudfront_private_key_secret_name" {
   value       = aws_secretsmanager_secret.cloudfront_private_key.name
 }
 
-output "ecr_repositories" {
-  value = { for k, r in aws_ecr_repository.service : k => r.repository_url }
-}
-
-output "ecs_cluster" {
-  value = aws_ecs_cluster.main.name
-}
-
 output "lambda_functions" {
   value = {
     guard   = aws_lambda_function.guard.function_name

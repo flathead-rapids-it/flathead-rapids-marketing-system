@@ -2,8 +2,8 @@
 # placeholder so the infrastructure exists; the deploy workflow ships the real
 # code with `aws lambda update-function-code`, and Terraform ignores that.
 #
-# Not in a VPC on purpose: the database is external (Supabase) and a VPC would
-# need a NAT gateway (about $32/month) for internet access.
+# Not in a VPC on purpose: DSQL, S3 and EventBridge all have public AWS endpoints,
+# and a VPC would need a NAT gateway (about $32/month) to reach them.
 
 data "archive_file" "placeholder" {
   type        = "zip"

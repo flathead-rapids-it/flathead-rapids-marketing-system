@@ -97,15 +97,14 @@ Estimates assume AWS us-east-2, light non-profit usage patterns (not a high-traf
 |---------|-------------|------------------|
 | Media Ingest | Lambda (HTTP) + API Gateway | ~$0–2 |
 | Media Guard | Lambda (EventBridge trigger) + Rekognition | ~$1–5 (per 1,000 images: $0.001 Rekognition + Lambda near-free) |
-| Consent & Rights | ECS Fargate (scale-to-zero) | ~$0–3 |
-| Media Catalog | ECS Fargate (scale-to-zero) | ~$2–5 |
-| Identity adapter | ECS Fargate (scale-to-zero) | ~$0–2 |
+| Consent & Rights | Lambda (HTTP) + API Gateway | ~$0–1 |
+| Media Catalog | Lambda (HTTP + EventBridge) | ~$0–2 |
+| Identity adapter | Lambda (HTTP) + API Gateway | ~$0–1 |
 | Database | Aurora DSQL (serverless, pay per use, no network setup) | ~$0–5 |
 | S3 storage | 50 GB media (photos + video) | ~$1–2 |
 | CloudFront | 10 GB egress/month | ~$1 |
 | Notifications | Lambda (EventBridge trigger) | ~$0 |
 | **Phase 1 total, testing** | | **~$5–20/month** |
-| **Phase 1 total, with the Fargate services running** | Adds about $63 for five always-on containers | **~$70–85/month** |
 
 ### Phase 2 — Free Media Campaigns
 
@@ -114,7 +113,7 @@ Adds Asset Studio and Channel Publisher (organic only).
 | Added resource | Est. monthly cost |
 |---------------|------------------|
 | Asset Studio | Lambda + FFmpeg layer + MediaConvert (minimal use) | ~$1–5 |
-| Campaign Planner | ECS Fargate (scale-to-zero) | ~$1–3 |
+| Campaign Planner | Lambda (HTTP) + API Gateway | ~$0–1 |
 | Channel Publisher | Lambda (timer + EventBridge) | ~$0–1 |
 | S3 growth (variants) | +20 GB | ~$0.50 |
 | **Phase 2 added** | | **~$3–10/month** |

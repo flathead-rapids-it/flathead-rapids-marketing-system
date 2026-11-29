@@ -65,24 +65,6 @@ variable "allowed_redirect_uris" {
 
 # --- Compute ---
 
-variable "service_desired_count" {
-  description = "Tasks per Fargate service. Keep 0 until images are pushed to ECR, then set 1. 0 costs nothing."
-  type        = number
-  default     = 0
-}
-
-variable "task_cpu" {
-  description = "Fargate CPU units per task."
-  type        = number
-  default     = 256
-}
-
-variable "task_memory" {
-  description = "Fargate memory (MiB) per task."
-  type        = number
-  default     = 512
-}
-
 variable "rekognition_threshold" {
   description = "Rekognition moderation confidence (0-100) at or above which content is flagged."
   type        = number
@@ -117,24 +99,7 @@ variable "portal_certificate_validated" {
   default     = false
 }
 
-variable "service_desired_counts" {
-  description = "Per-service Fargate task counts. Overrides service_desired_count. Example: { ingest = 1 }"
-  type        = map(number)
-  default     = {}
-}
-
 # --- Web APIs ---
-
-variable "api_backend" {
-  description = "Where the API sends requests: \"lambda\" (pay per request) or \"ecs\" (always-on containers)."
-  type        = string
-  default     = "lambda"
-
-  validation {
-    condition     = contains(["lambda", "ecs"], var.api_backend)
-    error_message = "api_backend must be \"lambda\" or \"ecs\"."
-  }
-}
 
 variable "backup_retention_days" {
   description = "How long each daily database backup is kept."
