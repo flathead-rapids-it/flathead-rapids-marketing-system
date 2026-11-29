@@ -1,0 +1,78 @@
+// The Planner's two outbound calls. Both forward the caller's own token and take an injectable
+// fetch, so tests need no network.
+
+export type Fetch = typeof fetch;
+
+export type ViewUrl =
+  | { ok: true; url: string }
+  | { ok: false; kind: 'not_found' | 'not_ready' | 'error'; message: string };
+
+export interface StudioClient {
+  /** Resolves a variant to a URL that needs no login. A 404 means the variant does not exist. */
+  viewUrl(variantId: string, authorization: string): Promise<ViewUrl>;
+}
+
+export interface PublishRequest {
+  campaign_id: string;
+  caption: string;
+  variants: { variant_id: string; image_url: string }[];
+  targets: string[];
+  dry_run: boolean;
+  idempotency_key?: string;
+}
+
+export interface PublishResponse {
+  status: number;
+  body: any;
+}
+
+export interface PublisherClient {
+  /**
+   * Returns the HTTP status and body. Throws when no answer arrived (network error, timeout):
+   * the post may or may not have happened.
+   */
+  publish(req: PublishRequest, authorization: string): Promise<PublishResponse>;
+}
+
+const TIMEOUT_MS = 25_000; // API Gateway cuts a request at 29 s.
+
+const join = (base: string | undefined, path: string): string => {
+  if (!base) throw new Error('service URL is not configured');
+  return `${base.replace(/\/+$/, '')}${path}`;
+};
+
+export function studioClient(baseUrl: string | undefined, f: Fetch = fetch): StudioClient {
+  return {
+    async viewUrl(variantId, authorization) {
+      try {
+        const res = await f(join(baseUrl, `/variants/${encodeURIComponent(variantId)}/view-url`), {
+          headers: { authorization },
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+        if (res.status === 404) return { ok: false, kind: 'not_found', message: 'Variant does not exist' };
+        if (res.status === 409) return { ok: false, kind: 'not_ready', message: 'Variant is not complete' };
+        if (!res.ok) return { ok: false, kind: 'error', message: `Asset Studio answered ${res.status}` };
+        const body: any = await res.json();
+        if (typeof body?.url !== 'string') return { ok: false, kind: 'error', message: 'Asset Studio sent no url' };
+        return { ok: true, url: body.url };
+      } catch (err) {
+        return { ok: false, kind: 'error', message: `Asset Studio unreachable: ${(err as Error).name}` };
+      }
+    },
+  };
+}
+
+export function publisherClient(baseUrl: string | undefined, f: Fetch = fetch): PublisherClient {
+  return {
+    async publish(req, authorization) {
+      const res = await f(join(baseUrl, '/publish'), {
+        method: 'POST',
+        headers: { authorization, 'content-type': 'application/json' },
+        body: JSON.stringify(req),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      const body = await res.json().catch(() => null);
+      return { status: res.status, body };
+    },
+  };
+}
