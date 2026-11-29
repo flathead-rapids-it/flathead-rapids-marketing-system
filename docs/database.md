@@ -93,12 +93,20 @@ Then `db_service_roles = true` in Terraform. That sets `DSQL_USER` per service a
 
 ## Backups (done on staging)
 
-AWS Backup copies the cluster daily at 09:00 UTC and keeps each copy 35 days (`infra/terraform/backup.tf`). A restore makes a new cluster.
+AWS Backup copies the cluster daily at 09:00 UTC and keeps each copy 35 days (`infra/terraform/backup.tf`).
+
+**Restore (tested 2026-11-29: every table matched).** A restore makes a NEW cluster; the old one is untouched.
+
+1. AWS Console -> AWS Backup -> Backup vaults -> `frys-staging-backups` -> pick a recovery point -> Restore. Or:
+   `aws backup start-restore-job --recovery-point-arn <arn> --iam-role-arn <frys-staging-backup role arn> --resource-type DSQL --metadata '{}'`
+2. Wait for the job to show Completed. Note the new cluster id.
+3. Recreate the service logins on the new cluster (they live in the database, so a backup made before they existed has none):
+   `node scripts/db-roles.mjs --dsql <new-id>.dsql.us-east-2.on.aws --account <aws-account-id>`
+4. Point Terraform at the new cluster (`imports.tf` and `aws_dsql_cluster.main`), apply, and redeploy the Lambdas.
 
 ## Still to do before real data
 
-1. **Test a restore.** Restore a backup to a new cluster once, and check the rows are there.
-2. **A separate production cluster.** Keep `staging` for testing with fake data. Production gets its own cluster with deletion protection (Terraform turns that on when `environment = "production"`).
+1. **A separate production cluster.** Keep `staging` for testing with fake data. Production gets its own cluster with deletion protection (Terraform turns that on when `environment = "production"`).
 
 ## Cost
 

@@ -54,4 +54,4 @@ Then, once per environment:
 
 ## Known gaps
 
-- A backup restore has not been tested yet.
+- Restore steps are in `docs/database.md` (tested once on staging).
