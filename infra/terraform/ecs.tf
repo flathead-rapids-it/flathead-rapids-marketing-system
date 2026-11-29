@@ -36,6 +36,12 @@ resource "aws_service_discovery_service" "service" {
 
   # Custom health checks are reported by ECS. The old failure_threshold setting is no longer used by AWS.
   health_check_custom_config {}
+
+  # AWS does not echo the empty block back, so without this every plan
+  # would replace all five services.
+  lifecycle {
+    ignore_changes = [health_check_custom_config]
+  }
 }
 
 resource "aws_security_group" "vpc_link" {
