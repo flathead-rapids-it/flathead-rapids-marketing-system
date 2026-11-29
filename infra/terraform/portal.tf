@@ -118,6 +118,11 @@ resource "aws_acm_certificate_validation" "portal" {
 
 # ------------------------------------------------------------------ CloudFront
 
+# Looked up by name so a mistyped ID cannot slip in.
+data "aws_cloudfront_response_headers_policy" "security_headers" {
+  name = "Managed-SecurityHeadersPolicy"
+}
+
 resource "aws_cloudfront_origin_access_control" "portal" {
   count                             = local.portal_enabled ? 1 : 0
   name                              = "${local.name}-portal"
@@ -152,7 +157,7 @@ resource "aws_cloudfront_distribution" "portal" {
     # AWS managed policies: CachingOptimized, and the standard security headers
     # (HSTS, nosniff, frame deny, referrer policy).
     cache_policy_id            = "658327ea-f89d-4fab-a63d-7e88639e58f6"
-    response_headers_policy_id = "67f7725c-6f97-48ef-bb5d-0e2f8e84f2be"
+    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security_headers.id
   }
 
   # A private bucket answers 403 for a missing file. Show the portal's 404 page.

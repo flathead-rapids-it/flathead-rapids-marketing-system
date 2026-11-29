@@ -27,6 +27,12 @@ variable "github_repo" {
   default     = "flathead-rapids-it/flathead-rapids-marketing-system"
 }
 
+variable "github_oidc_subject_prefix" {
+  description = "GitHub immutable OIDC subject prefix. Read it with: gh api repos/<owner>/<repo>/actions/oidc/customization/sub (sub_claim_prefix)."
+  type        = string
+  default     = "repo:flathead-rapids-it@361591839/flathead-rapids-marketing-system@1475049977"
+}
+
 variable "create_github_oidc_provider" {
   description = "Create the GitHub OIDC provider. Set false if this AWS account already has one."
   type        = bool
