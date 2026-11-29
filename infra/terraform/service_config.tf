@@ -39,9 +39,11 @@ locals {
     }
     publisher = {
       # Plain settings, not secrets. The token is in service_secrets below.
-      META_PAGE_ID       = var.meta_page_id
-      META_IG_USER_ID    = var.meta_ig_user_id
-      META_GRAPH_VERSION = var.meta_graph_version
+      PLANNER_API_URL      = "${aws_apigatewayv2_api.main.api_endpoint}/campaigns/v1"
+      AWS_S3_ASSETS_BUCKET = aws_s3_bucket.this["library"].bucket
+      META_PAGE_ID         = var.meta_page_id
+      META_IG_USER_ID      = var.meta_ig_user_id
+      META_GRAPH_VERSION   = var.meta_graph_version
     }
   }
 
