@@ -1,0 +1,61 @@
+// Library filters as plain data, turned into the API's query string.
+
+export type MediaType = '' | 'photo' | 'video' | 'document';
+
+export type LibraryFilters = {
+  mediaType: MediaType;
+  /** Comma- or space-separated tags; any of them matches. */
+  tags: string;
+  /** YYYY-MM-DD from a date input, or ''. */
+  from: string;
+  /** YYYY-MM-DD, or ''. Inclusive: the whole day counts. */
+  to: string;
+};
+
+export const NO_FILTERS: LibraryFilters = { mediaType: '', tags: '', from: '', to: '' };
+
+export const PAGE_SIZE = 48;
+
+const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
+
+/** Adds one day to YYYY-MM-DD (UTC), so "to" includes the whole day. */
+function nextDay(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+export function parseTags(raw: string): string[] {
+  return [...new Set(raw.split(/[\s,]+/).map((t) => t.trim().toLowerCase()).filter(Boolean))];
+}
+
+export function toQuery(f: LibraryFilters, page = 0): string {
+  const q = new URLSearchParams();
+  if (f.mediaType) q.set('media_type', f.mediaType);
+  const tags = parseTags(f.tags);
+  if (tags.length) q.set('tags', tags.join(','));
+  if (isDay(f.from)) q.set('date_from', f.from);
+  if (isDay(f.to)) q.set('date_to', nextDay(f.to));
+  q.set('limit', String(PAGE_SIZE));
+  q.set('offset', String(Math.max(page, 0) * PAGE_SIZE));
+  return q.toString();
+}
+
+/** "2.4 MB" style sizes. */
+export function formatSize(bytes: string | number | null | undefined): string {
+  const n = Number(bytes ?? 0);
+  if (!Number.isFinite(n) || n <= 0) return '—';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let v = n;
+  let u = 0;
+  while (v >= 1024 && u < units.length - 1) {
+    v /= 1024;
+    u += 1;
+  }
+  return `${v < 10 && u > 0 ? v.toFixed(1) : Math.round(v)} ${units[u]}`;
+}
+
+/** Who sent a file, for people. */
+export function senderLabel(uploadedBy: string | null | undefined): string {
+  return uploadedBy ? 'Team member (signed in)' : 'Anonymous (screened by AI)';
+}

@@ -1,0 +1,119 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { createContext, useContext, useMemo } from 'react';
+import { displayName, hasAnyRole } from '@frys/web-auth';
+import { API_URL, useAuth } from './AuthProvider';
+import { createApi, type Api } from '../lib/api';
+
+const NAV = [
+  { href: '/moderation/', label: 'Moderation', icon: '⚑' },
+  { href: '/library/', label: 'Library', icon: '▦' },
+];
+
+const ApiContext = createContext<Api | null>(null);
+
+/** The API client for the signed-in person. Only usable inside Shell. */
+export function useApi(): Api {
+  const api = useContext(ApiContext);
+  if (!api) throw new Error('useApi must be used inside Shell');
+  return api;
+}
+
+function Centered({ children }: { children: React.ReactNode }) {
+  return <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 p-6 text-center">{children}</main>;
+}
+
+/**
+ * Lets in marketing managers and admins only. Desktop: side menu. Phone: bottom tabs.
+ * The API checks the role again on every call; this only keeps others from a broken page.
+ */
+export default function Shell({ children }: { children: React.ReactNode }) {
+  const { enabled, ready, account, signIn, signOut, getToken } = useAuth();
+  const path = usePathname();
+  const api = useMemo(() => createApi(API_URL, getToken), [getToken]);
+
+  if (!enabled) {
+    return (
+      <Centered>
+        <h1 className="text-xl font-semibold">Sign-in is not set up</h1>
+        <p className="text-neutral-600 dark:text-neutral-400">This build has no Microsoft sign-in settings. See the portal README.</p>
+      </Centered>
+    );
+  }
+  if (!ready) return <Centered><p aria-live="polite">Loading…</p></Centered>;
+  if (!account) {
+    return (
+      <Centered>
+        <h1 className="text-2xl font-semibold">Flathead Rapids Marketing</h1>
+        <p className="text-neutral-600 dark:text-neutral-400">For the marketing team. Sign in with your club Microsoft account.</p>
+        <button type="button" onClick={signIn} className="min-h-12 rounded-lg bg-brand px-6 font-semibold text-white">
+          Sign in with Microsoft
+        </button>
+      </Centered>
+    );
+  }
+  if (!hasAnyRole(account, ['marketing_manager'])) {
+    return (
+      <Centered>
+        <h1 className="text-xl font-semibold">No access</h1>
+        <p className="text-neutral-600 dark:text-neutral-400">
+          You are signed in as <strong>{displayName(account)}</strong>, but this portal is for marketing managers and admins.
+          Ask an admin to give you the Marketing Manager role.
+        </p>
+        <button type="button" onClick={signOut} className="min-h-12 px-4 font-medium text-brand underline">
+          Sign out
+        </button>
+      </Centered>
+    );
+  }
+
+  const isActive = (href: string) => path === href || path === href.replace(/\/$/, '');
+
+  return (
+    <ApiContext.Provider value={api}>
+      <div className="flex min-h-dvh">
+        <nav aria-label="Main" className="hidden w-56 shrink-0 flex-col border-r border-neutral-200 p-4 md:flex dark:border-neutral-800">
+          <p className="mb-6 font-semibold">Flathead Rapids<br />Marketing</p>
+          <ul className="flex flex-col gap-1">
+            {NAV.map((n) => (
+              <li key={n.href}>
+                <Link
+                  href={n.href}
+                  aria-current={isActive(n.href) ? 'page' : undefined}
+                  className={`flex min-h-11 items-center gap-2 rounded-md px-3 ${isActive(n.href) ? 'bg-brand text-white' : 'hover:bg-neutral-100 dark:hover:bg-neutral-900'}`}
+                >
+                  <span aria-hidden>{n.icon}</span>
+                  {n.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-auto text-sm text-neutral-600 dark:text-neutral-400">
+            <p className="truncate">{displayName(account)}</p>
+            <button type="button" onClick={signOut} className="min-h-11 font-medium text-brand underline">
+              Sign out
+            </button>
+          </div>
+        </nav>
+
+        <div className="flex min-w-0 flex-1 flex-col pb-16 md:pb-0">{children}</div>
+
+        <nav aria-label="Main" className="fixed inset-x-0 bottom-0 flex border-t border-neutral-200 bg-white md:hidden dark:border-neutral-800 dark:bg-neutral-950">
+          {NAV.map((n) => (
+            <Link
+              key={n.href}
+              href={n.href}
+              aria-current={isActive(n.href) ? 'page' : undefined}
+              className={`flex min-h-14 flex-1 flex-col items-center justify-center text-sm ${isActive(n.href) ? 'font-semibold text-brand' : ''}`}
+            >
+              <span aria-hidden>{n.icon}</span>
+              {n.label}
+            </Link>
+          ))}
+        </nav>
+      </div>
+    </ApiContext.Provider>
+  );
+}

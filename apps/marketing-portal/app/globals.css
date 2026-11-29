@@ -1,0 +1,22 @@
+@import 'tailwindcss';
+
+/* Swap this value to rebrand the portal. White text on it meets WCAG AA. */
+@theme {
+  --color-brand: #0a6cbc;
+}
+
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  background: #ffffff;
+  color: #171717;
+}
+
+@media (prefers-color-scheme: dark) {
+  body {
+    background: #0a0a0a;
+    color: #ededed;
+  }
+}
