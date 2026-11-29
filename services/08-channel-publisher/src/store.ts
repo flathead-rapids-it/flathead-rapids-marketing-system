@@ -21,14 +21,14 @@ export interface NewPost {
 /** Returns the new attempt id, or null when the key was already used (so: never post again). */
 export async function createAttempt(
   db: Queryable,
-  a: { key: string; campaignId: string; attemptedBy: string; targets: string[] }
+  a: { key: string; campaignId: string; attemptedBy: string; targets: string[]; status?: 'pending' | 'done' }
 ): Promise<string | null> {
   const { rows } = await db.query(
-    `INSERT INTO publish_attempts (idempotency_key, campaign_id, attempted_by, targets)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO publish_attempts (idempotency_key, campaign_id, attempted_by, targets, status)
+     VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (idempotency_key) DO NOTHING
      RETURNING id`,
-    [a.key, a.campaignId, a.attemptedBy, JSON.stringify(a.targets)]
+    [a.key, a.campaignId, a.attemptedBy, JSON.stringify(a.targets), a.status ?? 'pending']
   );
   return rows[0]?.id ?? null;
 }

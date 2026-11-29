@@ -338,6 +338,10 @@ paths:
     post:
       tags: [assets]
       summary: Add an asset variant to a campaign
+      description: |
+        marketing_manager or admin only. 403 when Asset Studio refuses the caller. 422 when the
+        image is outside 4:5 to 1.91:1 and the target (the asset's channels, else the campaign's
+        targets) includes Instagram.
       security:
         - BearerAuth: []
       parameters:
@@ -368,6 +372,14 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Image ratio is not valid for Instagram
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /campaigns/{id}/assets/{variantId}:
     delete:

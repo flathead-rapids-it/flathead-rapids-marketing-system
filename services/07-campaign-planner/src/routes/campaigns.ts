@@ -13,6 +13,9 @@ export interface Deps {
 }
 
 const MAX_LIMIT = 100;
+// Same limits the Publisher checks at post time.
+const IG_MIN_RATIO = 0.8;
+const IG_MAX_RATIO = 1.91;
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Dates and numbers come back as text and numbers, not Date objects and strings.
@@ -42,8 +45,8 @@ export function createCampaignsRouter(deps: Deps): Router {
   const { db, studio, authConfig } = deps;
   const router = Router();
 
-  // Any signed-in team member (volunteer, manager, admin) may work on drafts. A token with no
-  // known role (a guest) may not.
+  // Volunteers may read. Campaigns are made and changed by marketing_manager or admin only: Asset Studio
+  // is manager-only too, so a volunteer could never attach an image. A guest (no known role) may not read.
   const auth = requireAuth(authConfig);
   const team = (req: Request, res: Response, next: NextFunction) => {
     const user = (req as any).user as AuthUser | undefined;
@@ -91,7 +94,7 @@ export function createCampaignsRouter(deps: Deps): Router {
 
   // ---- campaigns --------------------------------------------------------------------------
 
-  router.post('/', ...asTeam, h(async (req, res) => {
+  router.post('/', ...asManager, h(async (req, res) => {
     const parsed = parseInput(req.body, false);
     if ('error' in parsed) return bad(res, parsed.error);
     const v = parsed.values;
@@ -131,7 +134,7 @@ export function createCampaignsRouter(deps: Deps): Router {
     return c ? res.json(c) : notFound(res);
   }));
 
-  router.patch('/:id', ...asTeam, h(async (req, res) => {
+  router.patch('/:id', ...asManager, h(async (req, res) => {
     const parsed = parseInput(req.body, true);
     if ('error' in parsed) return bad(res, parsed.error);
     const v = parsed.values;
@@ -156,7 +159,7 @@ export function createCampaignsRouter(deps: Deps): Router {
     return res.json(rows[0]);
   }));
 
-  router.delete('/:id', ...asTeam, h(async (req, res) => {
+  router.delete('/:id', ...asManager, h(async (req, res) => {
     if (!UUID_RE.test(req.params.id)) return notFound(res);
     const params: unknown[] = [req.params.id];
     const { rows } = await db.query(
@@ -179,7 +182,7 @@ export function createCampaignsRouter(deps: Deps): Router {
     return res.json({ data: rows });
   }));
 
-  router.post('/:id/assets', ...asTeam, h(async (req, res) => {
+  router.post('/:id/assets', ...asManager, h(async (req, res) => {
     const { asset_variant_id: variantId, caption, channels } = req.body ?? {};
     if (typeof variantId !== 'string' || !UUID_RE.test(variantId)) return bad(res, 'asset_variant_id must be a UUID');
     if (caption !== undefined && (typeof caption !== 'string' || caption.length > 2200)) return bad(res, 'caption must be text of at most 2200 characters');
@@ -193,9 +196,21 @@ export function createCampaignsRouter(deps: Deps): Router {
     // The variant must exist and be finished in Asset Studio.
     const found = await studio.viewUrl(variantId, req.headers.authorization!);
     if (!found.ok) {
+      if (found.kind === 'forbidden') return res.status(403).json({ code: 'FORBIDDEN', message: found.message });
       return found.kind === 'error'
         ? res.status(502).json({ code: 'STUDIO_ERROR', message: found.message })
         : bad(res, found.kind === 'not_found' ? 'Variant does not exist' : 'Variant is not complete yet');
+    }
+    // Instagram takes 4:5 to 1.91:1. Say so now, not at post time. A variant with no size is let through.
+    const onInstagram = (channels?.length ? channels : c.targets ?? []).includes('instagram');
+    if (onInstagram && found.width && found.height) {
+      const ratio = found.width / found.height;
+      if (ratio < IG_MIN_RATIO || ratio > IG_MAX_RATIO) {
+        return res.status(422).json({
+          code: 'INSTAGRAM_RATIO',
+          message: `Instagram needs a ratio from 4:5 to 1.91:1. This image is ${found.width}x${found.height} (${ratio.toFixed(2)}). Pick another size or remove Instagram.`,
+        });
+      }
     }
 
     // The EXISTS guard keeps a campaign that was just submitted from gaining assets.
@@ -210,7 +225,7 @@ export function createCampaignsRouter(deps: Deps): Router {
     return res.status(201).json(rows[0]);
   }));
 
-  router.delete('/:id/assets/:variantId', ...asTeam, h(async (req, res) => {
+  router.delete('/:id/assets/:variantId', ...asManager, h(async (req, res) => {
     const c = await load(req.params.id, req.user);
     if (!c) return notFound(res);
     if (c.status !== 'draft') return wrongState(res, c.status, 'assets can only change on a draft');
@@ -225,7 +240,7 @@ export function createCampaignsRouter(deps: Deps): Router {
 
   // ---- approval ---------------------------------------------------------------------------
 
-  router.post('/:id/submit', ...asTeam, h(async (req, res) => {
+  router.post('/:id/submit', ...asManager, h(async (req, res) => {
     const c = await load(req.params.id, req.user);
     if (!c) return notFound(res);
     if (c.status !== 'draft') return wrongState(res, c.status, 'only a draft can be submitted');

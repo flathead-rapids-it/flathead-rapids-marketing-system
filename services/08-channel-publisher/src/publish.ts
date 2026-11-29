@@ -1,5 +1,7 @@
 // The publish flow. Order matters: validate, write 'pending' rows, call Meta, record the result.
+import { randomUUID } from 'node:crypto';
 import { GraphError, planFor, type Graph, type PlannedRequest, type FetchFn } from './graph.js';
+import { requireApproval } from './campaign.js';
 import { checkInstagramRatio, ImageError, inspectImage } from './image.js';
 import { scrub } from './redact.js';
 import * as store from './store.js';
@@ -55,19 +57,33 @@ export interface PublishDeps {
   fetch: FetchFn;
   graph: Graph | null; // null when the Meta token is not configured
   graphConfig: { version: string; pageId: string; igUserId: string };
+  /** Library bucket the image must come from. Unset: every publish request is refused. */
+  imageBucket?: string;
+  /** Base URL of the Planner API. Unset: real posts are refused. */
+  plannerUrl?: string;
 }
 
 export type PublishOutcome =
   | { status: 200; body: { dry_run: true; posts: any[]; planned_requests: PlannedRequest[] } }
   | { status: 201 | 409; body: { dry_run: false; posts: any[] } };
 
-export async function publish(deps: PublishDeps, input: PublishInput, userOid: string): Promise<PublishOutcome> {
+export async function publish(deps: PublishDeps, input: PublishInput, userOid: string, authorization?: string): Promise<PublishOutcome> {
   const { db } = deps;
   const url = input.variants[0].imageUrl;
 
+  // 0. A real post needs an approved campaign that matches the request. Dry runs may skip this.
+  if (!input.dryRun) {
+    await requireApproval(deps.fetch, deps.plannerUrl, authorization, {
+      campaignId: input.campaignId,
+      caption: input.caption,
+      variantIds: input.variants.map((v) => v.variantId),
+      targets: input.targets,
+    });
+  }
+
   // 1. Reject bad images before anything is stored or sent.
   try {
-    const size = await inspectImage(deps.fetch, url);
+    const size = await inspectImage(deps.fetch, url, { bucket: deps.imageBucket, variantId: input.variants[0].variantId });
     if (input.targets.includes('instagram')) checkInstagramRatio(size);
   } catch (err) {
     if (err instanceof ImageError) throw new ValidationError(err.message);
@@ -79,11 +95,20 @@ export async function publish(deps: PublishDeps, input: PublishInput, userOid: s
 
   // 2. Dry run: no Meta call at all. Show the requests and keep a history row.
   if (input.dryRun) {
+    // The attempt row gets its own key, so repeated dry runs never collide with each other or with a real key.
+    const attemptId = await store.createAttempt(db, {
+      key: `dry-run:${randomUUID()}`,
+      campaignId: input.campaignId,
+      attemptedBy: userOid,
+      targets: input.targets,
+      // shortcut: the attempts CHECK allows only pending/done and DSQL cannot alter it cheaply. A dry run is 'done' with a 'dry-run:' key.
+      status: 'done',
+    });
     const posts = [];
     const planned: PlannedRequest[] = [];
     for (const channel of input.targets) {
       planned.push(...planFor(channel, deps.graphConfig, input.caption, url));
-      posts.push(await store.insertPost(db, { ...base, attemptId: null, channel, status: 'dry_run' }));
+      posts.push(await store.insertPost(db, { ...base, attemptId, channel, status: 'dry_run' }));
     }
     return { status: 200, body: { dry_run: true, posts, planned_requests: planned } };
   }
