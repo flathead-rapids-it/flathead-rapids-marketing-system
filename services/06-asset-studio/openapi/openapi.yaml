@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Asset Studio Service
   version: 1.0.0
-  description: Transforms catalog assets into platform-ready variants. Handles image resizing, overlay, video trimming, and template application.
+  description: Transforms catalog assets into platform-ready JPEG variants with smart crop and manual override. Templates and video trimming are reserved for a later phase.
 
 servers:
   - url: https://api.flatheadrapids.com/studio/v1
@@ -19,49 +19,42 @@ tags:
     description: Video operations
 
 paths:
-  /variants:
+  /assets/{assetId}/variants/auto:
     post:
       tags: [variants]
-      summary: Create a platform variant from a catalog asset
-      security:
-        - BearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/VariantInput'
-      responses:
-        '202':
-          description: Variant generation queued (async)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssetVariant'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-
-  /variants/{id}:
-    get:
-      tags: [variants]
-      summary: Get variant detail and download URL
+      summary: Generate every preset variant for an asset with smart crop
+      description: |
+        Creates one variant per preset (facebook_feed 1200x630, square 1080x1080,
+        ig_portrait 1080x1350, story 1080x1920). Crop centres on detected faces
+        (Rekognition DetectFaces), else labels (DetectLabels), else the image centre.
+        Output is always JPEG. Existing auto variants for the asset are regenerated.
+        Only assets approved by Media Guard are accepted.
       security:
         - BearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/VariantId'
+        - $ref: '#/components/parameters/AssetId'
       responses:
-        '200':
-          description: Variant detail with signed S3 URL
+        '201':
+          description: Variants generated
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AssetVariant'
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AssetVariant'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          description: Source asset is not an approved image
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /assets/{assetId}/variants:
     get:
@@ -70,12 +63,7 @@ paths:
       security:
         - BearerAuth: []
       parameters:
-        - name: assetId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+        - $ref: '#/components/parameters/AssetId'
         - name: platform
           in: query
           schema:
@@ -96,6 +84,78 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /variants/{id}:
+    patch:
+      tags: [variants]
+      summary: Set a manual crop rectangle and regenerate the variant
+      description: Sets focus_source to manual. The rectangle is in source-image pixels and must match the preset aspect ratio within 1%.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/VariantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VariantCropInput'
+      responses:
+        '200':
+          description: Variant regenerated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetVariant'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /variants/{id}/view-url:
+    get:
+      tags: [variants]
+      summary: Get a time-limited image URL for a variant
+      description: |
+        Returns a URL that needs no login (Meta fetches it). Valid for expires_in seconds
+        (default 900). The library bucket stays private.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/VariantId'
+      responses:
+        '200':
+          description: View URL
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, expires_in]
+                properties:
+                  url:
+                    type: string
+                    format: uri
+                  expires_in:
+                    type: integer
+                  width:
+                    type: integer
+                  height:
+                    type: integer
+                  mime_type:
+                    type: string
+                    const: image/jpeg
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Variant is not complete
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /assets/{assetId}/trim:
     post:
@@ -250,6 +310,13 @@ components:
       bearerFormat: JWT
 
   parameters:
+    AssetId:
+      name: assetId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     VariantId:
       name: id
       in: path
@@ -268,7 +335,13 @@ components:
   schemas:
     Platform:
       type: string
-      enum: [meta_feed, meta_story, instagram_feed, youtube_thumb, youtube_video, tiktok, google_display, email_header, print]
+      description: Targets for generated variants. The rest are reserved for later phases.
+      enum: [facebook, instagram, meta_feed, meta_story, instagram_feed, youtube_thumb, youtube_video, tiktok, google_display, email_header, print]
+
+    Preset:
+      type: string
+      enum: [facebook_feed, square, ig_portrait, story]
+      description: facebook_feed 1200x630, square 1080x1080 (FB/IG), ig_portrait 1080x1350, story 1080x1920.
 
     VariantStatus:
       type: string
@@ -280,46 +353,58 @@ components:
         id:
           type: string
           format: uuid
-        source_asset_id:
-          type: string
-          format: uuid
-        platform:
-          $ref: '#/components/schemas/Platform'
-        width:
-          type: integer
-        height:
-          type: integer
-        format:
-          type: string
-          enum: [jpg, png, mp4, gif]
-        status:
-          $ref: '#/components/schemas/VariantStatus'
-        download_url:
-          type: [string, 'null']
-          format: uri
-          description: Signed S3 URL; present only when status is complete
-        template_id:
-          type: [string, 'null']
-          format: uuid
-        created_by:
-          type: string
-          format: uuid
-        created_at:
-          type: string
-          format: date-time
-
-    VariantInput:
-      type: object
-      required: [asset_id, platform]
-      properties:
         asset_id:
           type: string
           format: uuid
         platform:
           $ref: '#/components/schemas/Platform'
-        template_id:
-          type: [string, 'null']
-          format: uuid
+        preset:
+          $ref: '#/components/schemas/Preset'
+        width:
+          type: integer
+        height:
+          type: integer
+        crop_x:
+          type: integer
+        crop_y:
+          type: integer
+        crop_w:
+          type: integer
+        crop_h:
+          type: integer
+        focus_source:
+          type: string
+          enum: [auto, manual]
+        storage_key:
+          type: string
+        status:
+          $ref: '#/components/schemas/VariantStatus'
+        created_by:
+          type: string
+          description: Entra oid of the caller
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    VariantCropInput:
+      type: object
+      required: [crop_x, crop_y, crop_w, crop_h]
+      properties:
+        crop_x:
+          type: integer
+          minimum: 0
+        crop_y:
+          type: integer
+          minimum: 0
+        crop_w:
+          type: integer
+          minimum: 1
+        crop_h:
+          type: integer
+          minimum: 1
 
     Template:
       type: object
