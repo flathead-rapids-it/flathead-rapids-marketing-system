@@ -89,3 +89,45 @@ export const PRESET_LABEL = {
 } as const;
 
 export const PRESET_ORDER = ['facebook_feed', 'square', 'ig_portrait', 'story'] as const;
+
+// ---- Pointer (screen) <-> source pixel math. One place, used by drag, overlay and save. ----
+
+/** Where the photo is drawn on screen, in CSS px (fractional, from getBoundingClientRect of the <img>). */
+export type View = { left: number; top: number; width: number; height: number };
+export type Size = { w: number; h: number };
+
+/** The part of an element that an object-fit: contain image really covers (letterbox removed). */
+export function containView(el: View, natural: Size): View {
+  const k = Math.min(el.width / natural.w, el.height / natural.h);
+  const width = natural.w * k;
+  const height = natural.h * k;
+  return { left: el.left + (el.width - width) / 2, top: el.top + (el.height - height) / 2, width, height };
+}
+
+/**
+ * A box in display px (relative to the view's top-left) -> whole source pixels.
+ * x, y and the far edges are rounded; w and h come from the rounded edges, so no edge
+ * is off by more than half a source pixel. `natural` is the size after EXIF rotation,
+ * as the browser reports it. The result stays inside the image.
+ */
+export function boxToRect(view: Pick<View, 'width' | 'height'>, natural: Size, box: Rect): Rect {
+  const sx = natural.w / view.width;
+  const sy = natural.h / view.height;
+  const x0 = clamp(Math.round(box.x * sx), 0, natural.w - 1);
+  const y0 = clamp(Math.round(box.y * sy), 0, natural.h - 1);
+  const x1 = clamp(Math.round((box.x + box.w) * sx), x0 + 1, natural.w);
+  const y1 = clamp(Math.round((box.y + box.h) * sy), y0 + 1, natural.h);
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/** Source rectangle -> box in display px (relative to the view's top-left). Inverse of boxToRect. */
+export function rectToBox(view: Pick<View, 'width' | 'height'>, natural: Size, r: Rect): Rect {
+  const sx = view.width / natural.w;
+  const sy = view.height / natural.h;
+  return { x: r.x * sx, y: r.y * sy, w: r.w * sx, h: r.h * sy };
+}
+
+/** A screen point -> source pixel position (fractional), same scale as boxToRect. */
+export function pointToSource(view: View, natural: Size, clientX: number, clientY: number): { x: number; y: number } {
+  return { x: ((clientX - view.left) * natural.w) / view.width, y: ((clientY - view.top) * natural.h) / view.height };
+}
