@@ -1,0 +1,26 @@
+{
+  "name": "@frys/channel-publisher",
+  "version": "1.0.0",
+  "description": "Channel Publisher service: posts approved images to the club Facebook Page and Instagram account",
+  "main": "dist/api.js",
+  "scripts": {
+    "build": "tsc",
+    "test": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --passWithNoTests",
+    "lint": "tsc --noEmit -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@frys/auth-middleware": "*",
+    "@frys/db": "*",
+    "@frys/lambda-http": "*",
+    "express": "^4.19.0"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.0",
+    "@types/express": "^4.17.25",
+    "@types/node": "^20.0.0",
+    "@types/supertest": "^6.0.3",
+    "supertest": "^7.3.2",
+    "ts-jest": "^29.4.15",
+    "typescript": "^5.4.0"
+  }
+}
