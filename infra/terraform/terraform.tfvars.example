@@ -1,6 +1,4 @@
 # Copy to terraform.tfvars (git-ignored) and fill in.
-# Prefer environment variables for secrets:
-#   export TF_VAR_entra_client_secret=...
 
 environment = "staging"
 aws_region  = "us-east-2"
@@ -18,8 +16,6 @@ portal_certificate_validated = false
 # Set false if this AWS account already has the GitHub OIDC provider.
 create_github_oidc_provider = true
 
-# Secrets: set via TF_VAR_ environment variables, not in this file.
-# entra_client_secret
 
 # Each service signs in with its own database role. Run scripts/db-roles.mjs first.
 db_service_roles = true

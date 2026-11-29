@@ -3,11 +3,6 @@ output "api_url" {
   value       = aws_apigatewayv2_api.main.api_endpoint
 }
 
-output "identity_callback_url" {
-  description = "Register this as a Redirect URI in the Entra app registration."
-  value       = "${aws_apigatewayv2_api.main.api_endpoint}/identity/v1/auth/callback"
-}
-
 output "event_bus_name" {
   value = aws_cloudwatch_event_bus.main.name
 }

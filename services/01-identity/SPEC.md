@@ -22,10 +22,7 @@ A local shadow record per user stores app-level roles that Entra does not manage
 ## API Endpoints
 
 ```
-GET  /auth/login          → redirect to Entra ID OIDC flow
-GET  /auth/callback       → handle Entra callback, issue session JWT
 GET  /auth/me             → return current user profile + roles
-POST /auth/logout         → invalidate session
 
 GET  /users               → list users (admin only)
 GET  /users/:id           → get user profile
@@ -63,9 +60,7 @@ Publish an `auth-middleware` package (npm or PyPI, internal) that every other se
 ```
 ENTRA_TENANT_ID=
 ENTRA_CLIENT_ID=
-ENTRA_CLIENT_SECRET=
 JWT_SECRET=
-ALLOWED_REDIRECT_URIS=
 ```
 
 ## Phase

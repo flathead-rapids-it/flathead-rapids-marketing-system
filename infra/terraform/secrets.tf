@@ -5,16 +5,6 @@
 # state. Keep state private and encrypted (see versions.tf).
 # The database needs no secret: services sign in to Aurora DSQL with their IAM role.
 
-resource "aws_secretsmanager_secret" "entra_client_secret" {
-  name                    = "${local.name}/entra-client-secret"
-  recovery_window_in_days = 7
-}
-
-resource "aws_secretsmanager_secret_version" "entra_client_secret" {
-  secret_id     = aws_secretsmanager_secret.entra_client_secret.id
-  secret_string = var.entra_client_secret
-}
-
 # Shared secret for the email and SMS ingest webhooks (X-Webhook-Secret header).
 # Generated here, injected into the ingest service, and read once by whoever
 # sets up the email or SMS provider:

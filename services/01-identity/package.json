@@ -10,7 +10,6 @@
     "test": "jest --passWithNoTests"
   },
   "dependencies": {
-    "@azure/msal-node": "^2.9.0",
     "@frys/auth-middleware": "*",
     "@frys/db": "*",
     "@frys/lambda-http": "*",
