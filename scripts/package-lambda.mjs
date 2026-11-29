@@ -4,11 +4,14 @@
 //        node scripts/package-lambda.mjs 02-media-ingest build/ingest-api.zip api (web API, src/api.ts)
 // The zip holds one file, dist/<entry>.js (the handler Terraform points at).
 // The AWS SDK v3 ships inside the nodejs22 Lambda runtime, so it is left out.
+// Native packages (sharp) are left out of the bundle too and installed for linux/arm64
+// into the zip's node_modules (see lib/native-deps.mjs).
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, existsSync } from 'node:fs';
+import { mkdirSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NATIVE_PACKAGES, nativeInstallArgs } from './lib/native-deps.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const [service, out, entryName = 'lambda'] = process.argv.slice(2);
@@ -38,13 +41,20 @@ await build({
   platform: 'node',
   target: 'node22',
   format: 'cjs',
-  external: ['@aws-sdk/*', 'pg-native'],
+  external: ['@aws-sdk/*', 'pg-native', ...NATIVE_PACKAGES],
   sourcemap: false,
   logLevel: 'info',
 });
 
+const servicePkg = JSON.parse(readFileSync(join(root, 'services', service, 'package.json'), 'utf8'));
+const installArgs = nativeInstallArgs(servicePkg);
+if (installArgs) {
+  writeFileSync(join(stage, 'package.json'), '{"private":true}');
+  execFileSync('npm', installArgs, { cwd: stage, stdio: 'inherit' });
+}
+
 const zipPath = resolve(out);
 mkdirSync(dirname(zipPath), { recursive: true });
 rmSync(zipPath, { force: true });
-execFileSync('zip', ['-q', '-r', zipPath, 'dist'], { cwd: stage });
+execFileSync('zip', ['-q', '-r', zipPath, 'dist', ...(installArgs ? ['node_modules'] : [])], { cwd: stage });
 console.log(`Wrote ${zipPath}`);
