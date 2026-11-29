@@ -54,7 +54,7 @@ variable "entra_client_id" {
 variable "allowed_redirect_uris" {
   description = "Comma-separated list of web addresses the portals run at. Browsers on these addresses may call the API and upload to S3 (CORS)."
   type        = string
-  default     = "http://localhost:3000,https://upload.flatheadrapids.com"
+  default     = "http://localhost:3000,https://upload.flatheadrapids.com,http://localhost:3010,https://marketing.flatheadrapids.com"
 }
 
 # --- Compute ---
@@ -79,18 +79,17 @@ variable "cloudfront_public_key_pem" {
   default     = ""
 }
 
-# --- Upload portal hosting ---
+# --- Portal hosting ---
 
-variable "portal_domain" {
-  description = "Public address of the upload portal. Empty turns portal hosting off."
-  type        = string
-  default     = "upload.flatheadrapids.com"
-}
-
-variable "portal_certificate_validated" {
-  description = "Set true on the second apply, after the certificate validation record is in DNS. See portal.tf."
-  type        = bool
-  default     = false
+variable "portals" {
+  description = "Static portals to host, by name. Set certificate_validated = true on the second apply (see portal.tf)."
+  type = map(object({
+    domain                = string
+    certificate_validated = bool
+  }))
+  default = {
+    upload = { domain = "upload.flatheadrapids.com", certificate_validated = false }
+  }
 }
 
 # --- Web APIs ---

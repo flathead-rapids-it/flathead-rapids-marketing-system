@@ -60,28 +60,19 @@ data "aws_iam_policy_document" "github_deploy" {
   }
 
   # Portal deploy: upload the built site, then clear the CloudFront cache.
-  dynamic "statement" {
-    for_each = local.portal_enabled ? [1] : []
-    content {
-      actions   = ["s3:ListBucket"]
-      resources = [aws_s3_bucket.portal[0].arn]
-    }
+  statement {
+    actions   = ["s3:ListBucket"]
+    resources = [for b in aws_s3_bucket.portal : b.arn]
   }
 
-  dynamic "statement" {
-    for_each = local.portal_enabled ? [1] : []
-    content {
-      actions   = ["s3:PutObject", "s3:DeleteObject"]
-      resources = ["${aws_s3_bucket.portal[0].arn}/*"]
-    }
+  statement {
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    resources = [for b in aws_s3_bucket.portal : "${b.arn}/*"]
   }
 
-  dynamic "statement" {
-    for_each = local.portal_enabled ? [1] : []
-    content {
-      actions   = ["cloudfront:CreateInvalidation"]
-      resources = [aws_cloudfront_distribution.portal[0].arn]
-    }
+  statement {
+    actions   = ["cloudfront:CreateInvalidation"]
+    resources = [for d in aws_cloudfront_distribution.portal : d.arn]
   }
 }
 
