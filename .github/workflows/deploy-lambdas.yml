@@ -29,6 +29,10 @@ jobs:
 
       - run: npm ci
 
+      # The handlers import the shared packages from their compiled dist/.
+      - name: Build shared packages
+        run: npm run build -w packages/db -w packages/event-schemas -w packages/auth-middleware
+
       - name: Bundle
         run: |
           node scripts/package-lambda.mjs 03-media-guard build/guard.zip
