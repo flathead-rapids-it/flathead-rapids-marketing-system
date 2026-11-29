@@ -21,6 +21,7 @@ paths:
     get:
       tags: [assets]
       summary: Search and filter assets
+      description: Marketing managers and admins only (the library holds photos of children).
       security:
         - BearerAuth: []
       parameters:
@@ -269,6 +270,10 @@ components:
     MediaAsset:
       type: object
       properties:
+        view_url:
+          type: [string, 'null']
+          format: uri
+          description: Link to view the file. Works for 15 minutes.
         id:
           type: string
           format: uuid

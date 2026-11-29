@@ -5,6 +5,16 @@ import { requireAuth } from '@frys/auth-middleware';
 import type { CatalogAssetUpdatedEvent, CatalogAssetDeletedEvent } from '@frys/event-schemas';
 import { InvalidListError, jsonList } from '@frys/db';
 import { db } from '../db/client.js';
+import { viewUrl } from '../view-url.js';
+
+const withView = async <T extends { storage_key?: string | null }>(row: T) => ({
+  ...row,
+  view_url: await viewUrl(row.storage_key),
+});
+
+// The library holds photos of children. Only the marketing team may browse it.
+const TEAM = 'marketing_manager' as const;
+const MAX_LIMIT = 100;
 
 export const assetsRouter = Router();
 
@@ -34,9 +44,17 @@ async function publishEvent(
 }
 
 // GET /assets — search / list assets
-// Query params: media_type, tags (comma-separated), q (title/description search), limit, offset
-assetsRouter.get('/', requireAuth(authConfig), async (req, res) => {
-  const { media_type, tags, q, limit = '50', offset = '0' } = req.query as Record<string, string>;
+// Query params: media_type, tags (comma-separated), q (title/description search),
+// date_from / date_to (ISO dates, upload time), limit (max 100), offset
+assetsRouter.get('/', requireAuth(authConfig, TEAM), async (req, res) => {
+  const { media_type, tags, q, date_from: from, date_to: to, limit = '50', offset = '0' } = req.query as Record<string, string>;
+  for (const [name, value] of [['date_from', from], ['date_to', to]] as const) {
+    if (value && Number.isNaN(Date.parse(value))) {
+      return res.status(400).json({ code: 'BAD_REQUEST', message: `${name} must be a date` });
+    }
+  }
+  const take = Math.min(Math.max(parseInt(limit, 10) || 50, 1), MAX_LIMIT);
+  const skip = Math.max(parseInt(offset, 10) || 0, 0);
 
   const conditions: string[] = ["status = 'active'"];
   const params: (string | string[] | number)[] = [];
@@ -55,9 +73,17 @@ assetsRouter.get('/', requireAuth(authConfig), async (req, res) => {
     params.push(`%${q}%`);
     conditions.push(`(title ILIKE $${params.length} OR description ILIKE $${params.length})`);
   }
+  if (from) {
+    params.push(new Date(from).toISOString());
+    conditions.push(`created_at >= $${params.length}`);
+  }
+  if (to) {
+    params.push(new Date(to).toISOString());
+    conditions.push(`created_at < $${params.length}`);
+  }
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-  params.push(parseInt(limit, 10), parseInt(offset, 10));
+  params.push(take, skip);
   const limitIdx = params.length - 1;
   const offsetIdx = params.length;
 
@@ -69,14 +95,14 @@ assetsRouter.get('/', requireAuth(authConfig), async (req, res) => {
     `SELECT COUNT(*) AS total FROM media_assets ${where}`,
     params.slice(0, params.length - 2)
   );
-  res.json({ data: rows, total: parseInt(countRows[0].total, 10) });
+  res.json({ data: await Promise.all(rows.map(withView)), total: parseInt(countRows[0].total, 10) });
 });
 
 // GET /assets/:id
-assetsRouter.get('/:id', requireAuth(authConfig), async (req, res) => {
+assetsRouter.get('/:id', requireAuth(authConfig, TEAM), async (req, res) => {
   const { rows } = await db.query("SELECT * FROM media_assets WHERE id = $1 AND status = 'active'", [req.params.id]);
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Asset not found' });
-  res.json(rows[0]);
+  res.json(await withView(rows[0]));
 });
 
 // PATCH /assets/:id — update metadata
@@ -135,7 +161,7 @@ assetsRouter.delete('/:id', requireAuth(authConfig, 'marketing_manager'), async 
 });
 
 // GET /assets/:id/usage — list usage records
-assetsRouter.get('/:id/usage', requireAuth(authConfig), async (req, res) => {
+assetsRouter.get('/:id/usage', requireAuth(authConfig, TEAM), async (req, res) => {
   const { rows } = await db.query(
     'SELECT * FROM usage_records WHERE asset_id = $1 ORDER BY created_at DESC',
     [req.params.id]
@@ -144,7 +170,7 @@ assetsRouter.get('/:id/usage', requireAuth(authConfig), async (req, res) => {
 });
 
 // POST /assets/:id/usage — record a usage
-assetsRouter.post('/:id/usage', requireAuth(authConfig), async (req: any, res) => {
+assetsRouter.post('/:id/usage', requireAuth(authConfig, TEAM), async (req: any, res) => {
   const { context } = req.body ?? {};
   if (!context) return res.status(400).json({ code: 'BAD_REQUEST', message: 'context required' });
 

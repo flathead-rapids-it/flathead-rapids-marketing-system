@@ -187,9 +187,9 @@ components:
           type: string
           format: uuid
         preview_url:
-          type: string
+          type: [string, 'null']
           format: uri
-          description: Signed URL for the reviewer to view the media
+          description: Link for the reviewer to view the flagged file. Works for 5 minutes.
         scores:
           $ref: '#/components/schemas/ModerationScores'
         verdict:
