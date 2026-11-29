@@ -117,6 +117,14 @@ export interface CatalogAssetDeletedEvent {
   detail: { asset_id: string };
 }
 
+// ─── Asset Studio ────────────────────────────────────────────────────────────
+
+export interface StudioVariantsGeneratedEvent {
+  source: 'frys.studio';
+  'detail-type': 'studio.variants.generated';
+  detail: { asset_id: string; variant_ids: string[]; focus_source: 'auto' | 'manual' };
+}
+
 // ─── Campaign Planner ────────────────────────────────────────────────────────
 
 export interface CampaignSubmittedEvent {
@@ -129,6 +137,12 @@ export interface CampaignApprovedEvent {
   source: 'frys.campaigns';
   'detail-type': 'campaign.approved';
   detail: { campaign_id: string; approved_by: string };
+}
+
+export interface CampaignPostedEvent {
+  source: 'frys.campaigns';
+  'detail-type': 'campaign.posted';
+  detail: { campaign_id: string; posted_by: string };
 }
 
 export interface CampaignActivatedEvent {
@@ -160,13 +174,13 @@ export interface CampaignBudgetPacingAlertEvent {
 export interface ChannelPublishedEvent {
   source: 'frys.publisher';
   'detail-type': 'channel.published';
-  detail: { post_id: string; campaign_id: string; channel: string; channel_post_id: string };
+  detail: { post_id: string; campaign_id: string; channel: 'facebook' | 'instagram'; channel_post_id: string; dry_run: boolean };
 }
 
 export interface ChannelPublishFailedEvent {
   source: 'frys.publisher';
   'detail-type': 'channel.publish_failed';
-  detail: { campaign_id: string; channel: string; error: string; attempt: number };
+  detail: { campaign_id: string; channel: 'facebook' | 'instagram'; error: string; attempt: number };
 }
 
 export interface ChannelCredentialExpiringEvent {
@@ -191,8 +205,10 @@ export type FRYSEvent =
   | CatalogAssetCreatedEvent
   | CatalogAssetUpdatedEvent
   | CatalogAssetDeletedEvent
+  | StudioVariantsGeneratedEvent
   | CampaignSubmittedEvent
   | CampaignApprovedEvent
+  | CampaignPostedEvent
   | CampaignActivatedEvent
   | CampaignPausedEvent
   | CampaignCompletedEvent

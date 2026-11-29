@@ -164,7 +164,7 @@ paths:
     post:
       tags: [campaigns]
       summary: Approve a campaign
-      description: Requires marketing_manager or admin role.
+      description: Requires marketing_manager or admin role (volunteer gets 403). approved_by is taken from the token. Creator may approve own campaign.
       security:
         - BearerAuth: []
       parameters:
@@ -210,6 +210,54 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /campaigns/{id}/post-now:
+    post:
+      tags: [campaigns]
+      summary: Publish an approved campaign now
+      description: |
+        Requires marketing_manager or admin. Campaign must be approved. Planner resolves each
+        variant to a public-fetchable URL via Asset Studio view-url, then calls Publisher
+        POST /publish with the caption, variants and targets. dry_run defaults to true.
+        Real posting needs dry_run=false. No scheduling.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dry_run:
+                  type: boolean
+                  default: true
+      responses:
+        '200':
+          description: Publisher result (campaign becomes posted only when dry_run is false and a post succeeded)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  campaign:
+                    $ref: '#/components/schemas/Campaign'
+                  publish:
+                    type: object
+                    description: Publisher POST /publish response
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Campaign is not approved, or has no assets or targets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /campaigns/{id}/activate:
     post:
@@ -362,7 +410,7 @@ components:
   schemas:
     CampaignStatus:
       type: string
-      enum: [draft, pending_approval, approved, active, paused, complete]
+      enum: [draft, pending_approval, approved, rejected, posted, active, paused, complete]
 
     CampaignObjective:
       type: string
@@ -418,6 +466,14 @@ components:
           type: string
         goal_value:
           type: number
+        caption:
+          type: string
+          maxLength: 2200
+        targets:
+          type: array
+          items:
+            type: string
+            enum: [facebook, instagram]
         created_by:
           type: string
           format: uuid
@@ -435,6 +491,14 @@ components:
       type: object
       required: [name, objective, media_type, flight_start, flight_end, goal_metric, goal_value]
       properties:
+        caption:
+          type: string
+          maxLength: 2200
+        targets:
+          type: array
+          items:
+            type: string
+            enum: [facebook, instagram]
         name:
           type: string
         objective:

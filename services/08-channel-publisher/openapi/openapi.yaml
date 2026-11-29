@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Channel Publisher Service
   version: 1.0.0
-  description: Delivers campaign assets to social and advertising channels. Manages credentials and tracks what was published where.
+  description: Posts approved images to the club Facebook Page and Instagram account and keeps the history of attempts.
 
 servers:
   - url: https://api.flatheadrapids.com/publisher/v1
@@ -22,7 +22,8 @@ paths:
   /channels:
     get:
       tags: [channels]
-      summary: List configured channels and their status
+      summary: Meta health check (token valid, Page and Instagram account reachable)
+      description: Read-only. Never returns the token. Admin or marketing_manager.
       security:
         - BearerAuth: []
       responses:
@@ -40,67 +41,51 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
-  /channels/{channel}/credentials:
+  /publish:
     post:
-      tags: [channels]
-      summary: Store or update channel credentials
-      description: Admin only. Token is stored in AWS Secrets Manager; only the secret reference is kept in the DB.
+      tags: [publish]
+      summary: Publish one caption and image set to Facebook and/or Instagram
+      description: |
+        Requires marketing_manager or admin. The caller sends the full payload; Publisher reads
+        no other service's data. Images must be JPEG and reachable without login (Studio view-url).
+        dry_run defaults to true: nothing is sent to Meta write endpoints and the exact requests
+        are returned. For real posts a pending attempt row is stored before the Meta call.
+        An attempt with an unknown outcome is never retried automatically. Posting now only;
+        no scheduling. The Page access token is derived from the system user token held in
+        Secrets Manager; no endpoint accepts credentials.
       security:
         - BearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/ChannelName'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CredentialInput'
+              $ref: '#/components/schemas/PublishInput'
       responses:
         '200':
-          description: Credentials stored
+          description: Dry run result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishResult'
+        '201':
+          description: Real post attempted; per-target results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-
-  /publish:
-    post:
-      tags: [publish]
-      summary: Trigger publish for a campaign
-      description: Publishes to all channels in scope, or a subset if specified.
-      security:
-        - BearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [campaign_id]
-              properties:
-                campaign_id:
-                  type: string
-                  format: uuid
-                channels:
-                  type: array
-                  items:
-                    $ref: '#/components/schemas/Channel'
-                  description: Optional subset of channels. Defaults to all channels in campaign scope.
-      responses:
-        '202':
-          description: Publish job accepted
+        '409':
+          description: Same idempotency_key already used
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  job_id:
-                    type: string
-                    format: uuid
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
+                $ref: '#/components/schemas/PublishResult'
 
   /posts:
     get:
@@ -122,7 +107,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [scheduled, published, failed]
+            enum: [pending, published, failed, unknown, dry_run]
         - name: limit
           in: query
           schema:
@@ -165,22 +150,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PublishedPost'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-
-  /posts/{id}/retry:
-    post:
-      tags: [posts]
-      summary: Retry a failed post
-      security:
-        - BearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/PostId'
-      responses:
-        '202':
-          description: Retry queued
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -244,7 +213,7 @@ components:
   schemas:
     Channel:
       type: string
-      enum: [meta, google, youtube, tiktok, amazon, email, sms]
+      enum: [facebook, instagram]
 
     ChannelStatus:
       type: object
@@ -253,23 +222,66 @@ components:
           $ref: '#/components/schemas/Channel'
         configured:
           type: boolean
-        credential_expires_at:
+        token_valid:
+          type: boolean
+        account_name:
           type: [string, 'null']
-          format: date-time
+        error:
+          type: [string, 'null']
 
-    CredentialInput:
+    PublishVariant:
       type: object
-      required: [account_id, token]
+      required: [variant_id, image_url]
       properties:
-        account_id:
+        variant_id:
           type: string
-          description: Platform account/page/ad-account ID
-        token:
+          format: uuid
+        image_url:
           type: string
-          description: Access token (stored in AWS Secrets Manager; never persisted in DB)
-        expires_at:
-          type: [string, 'null']
-          format: date-time
+          format: uri
+          description: JPEG, fetchable without login.
+
+    PublishInput:
+      type: object
+      required: [campaign_id, caption, variants, targets]
+      properties:
+        campaign_id:
+          type: string
+          format: uuid
+        caption:
+          type: string
+          maxLength: 2200
+        variants:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/PublishVariant'
+        targets:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/Channel'
+        dry_run:
+          type: boolean
+          default: true
+        idempotency_key:
+          type: string
+          description: Repeating a key returns the stored result and never posts twice.
+
+    PublishResult:
+      type: object
+      properties:
+        dry_run:
+          type: boolean
+        posts:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublishedPost'
+        planned_requests:
+          type: array
+          description: Present for dry runs. Method, path and body that would be sent. Never includes the token.
+          items:
+            type: object
 
     PublishedPost:
       type: object
@@ -284,17 +296,24 @@ components:
           $ref: '#/components/schemas/Channel'
         channel_post_id:
           type: [string, 'null']
-        asset_variant_id:
+        asset_variant_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        caption:
           type: string
-          format: uuid
         status:
           type: string
-          enum: [scheduled, published, failed]
-        scheduled_at:
+          enum: [pending, published, failed, unknown, dry_run]
+        attempted_by:
           type: string
-          format: date-time
+          description: Entra oid of the caller
         published_at:
           type: [string, 'null']
+          format: date-time
+        created_at:
+          type: string
           format: date-time
         error:
           type: [string, 'null']
@@ -310,7 +329,9 @@ components:
           type: integer
         failed:
           type: integer
-        scheduled:
+        pending:
+          type: integer
+        unknown:
           type: integer
 
     Error:
@@ -325,6 +346,12 @@ components:
   responses:
     Unauthorized:
       description: Missing or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BadRequest:
+      description: Invalid request (for example a non-JPEG image or unknown target)
       content:
         application/json:
           schema:

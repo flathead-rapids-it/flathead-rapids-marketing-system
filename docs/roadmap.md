@@ -26,6 +26,8 @@ Each phase delivers something usable on its own. Later phases depend on earlier 
 
 **Goal:** Launch organic social campaigns from within the system.
 
+**First slice (in progress):** Asset Studio (JPEG variants, smart crop), Campaign Planner (draft, approval, post now), Channel Publisher (Facebook Page and Instagram, images only, dry run by default, post history). Not in the slice: Notifications, YouTube, scheduling, video, active/paused/complete states.
+
 | Service | What gets built |
 |---------|----------------|
 | Asset Studio | Platform-sized variants, logo overlay, basic templates |
