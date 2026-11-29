@@ -1,7 +1,7 @@
 {
   "name": "@frys/consent-rights",
   "version": "1.0.0",
-  "description": "Consent & Rights service — player consent records and asset-player links",
+  "description": "Consent & Rights service \u2014 player consent records and asset-player links",
   "main": "dist/index.js",
   "scripts": {
     "dev": "ts-node-dev --respawn src/index.ts",
@@ -14,6 +14,7 @@
     "@frys/auth-middleware": "*",
     "@frys/db": "*",
     "@frys/event-schemas": "*",
+    "@frys/lambda-http": "*",
     "express": "^4.19.0"
   },
   "devDependencies": {

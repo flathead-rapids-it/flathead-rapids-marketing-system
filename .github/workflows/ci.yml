@@ -31,6 +31,9 @@ jobs:
         run: |
           node scripts/package-lambda.mjs 03-media-guard build/guard.zip
           node scripts/package-lambda.mjs 05-media-catalog build/catalog.zip
+          for s in 01-identity 02-media-ingest 03-media-guard 04-consent-rights 05-media-catalog; do
+            node scripts/package-lambda.mjs $s build/$s-api.zip api
+          done
 
       - name: Test database migrations (in-memory Postgres)
         run: npm run test:scripts

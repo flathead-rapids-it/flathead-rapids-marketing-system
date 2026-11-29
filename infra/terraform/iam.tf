@@ -27,7 +27,7 @@ resource "aws_iam_role_policy_attachment" "lambda_logs" {
 # call Rekognition, announce the verdict.
 data "aws_iam_policy_document" "guard_lambda" {
   statement {
-    actions   = ["dsql:DbConnectAdmin"]
+    actions   = [local.dsql_connect_action]
     resources = [aws_dsql_cluster.main.arn]
   }
   statement {
@@ -59,7 +59,7 @@ resource "aws_iam_role_policy" "guard_lambda" {
 # Rekognition reads the file with this role, so the role needs GetObject on the library.
 data "aws_iam_policy_document" "catalog_lambda" {
   statement {
-    actions   = ["dsql:DbConnectAdmin"]
+    actions   = [local.dsql_connect_action]
     resources = [aws_dsql_cluster.main.arn]
   }
   statement {
@@ -149,7 +149,7 @@ data "aws_iam_policy_document" "task" {
 
   # Every service can sign in to the database. See the TODO in dsql.tf about narrowing this.
   statement {
-    actions   = ["dsql:DbConnectAdmin"]
+    actions   = [local.dsql_connect_action]
     resources = [aws_dsql_cluster.main.arn]
   }
 

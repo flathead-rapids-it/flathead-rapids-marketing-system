@@ -17,6 +17,7 @@
     "@frys/auth-middleware": "*",
     "@frys/db": "*",
     "@frys/event-schemas": "*",
+    "@frys/lambda-http": "*",
     "express": "^4.19.0"
   },
   "devDependencies": {

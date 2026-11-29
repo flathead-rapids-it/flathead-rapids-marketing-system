@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   deploy:
-    name: Deploy guard and catalog Lambdas to ${{ inputs.environment }}
+    name: Deploy all Lambdas to ${{ inputs.environment }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
 
@@ -31,12 +31,18 @@ jobs:
 
       # The handlers import the shared packages from their compiled dist/.
       - name: Build shared packages
-        run: npm run build -w packages/db -w packages/event-schemas -w packages/auth-middleware
+        run: npm run build -w packages/db -w packages/event-schemas -w packages/auth-middleware -w packages/lambda-http
 
       - name: Bundle
         run: |
           node scripts/package-lambda.mjs 03-media-guard build/guard.zip
           node scripts/package-lambda.mjs 05-media-catalog build/catalog.zip
+          # The five web APIs (src/api.ts)
+          node scripts/package-lambda.mjs 01-identity build/identity-api.zip api
+          node scripts/package-lambda.mjs 02-media-ingest build/ingest-api.zip api
+          node scripts/package-lambda.mjs 03-media-guard build/guard-api.zip api
+          node scripts/package-lambda.mjs 04-consent-rights build/consent-api.zip api
+          node scripts/package-lambda.mjs 05-media-catalog build/catalog-api.zip api
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
@@ -48,7 +54,7 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
-          for fn in guard catalog; do
+          for fn in guard catalog identity-api ingest-api guard-api consent-api catalog-api; do
             aws lambda update-function-code \
               --function-name frys-$ENVIRONMENT-$fn \
               --zip-file fileb://build/$fn.zip \

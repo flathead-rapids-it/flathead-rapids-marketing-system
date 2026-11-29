@@ -160,7 +160,7 @@ resource "aws_ecs_task_definition" "service" {
     portMappings = [{ containerPort = each.value.port, protocol = "tcp" }]
 
     environment = [
-      for k, v in merge(local.common_env, local.service_env[each.key], { PORT = tostring(each.value.port) }) :
+      for k, v in merge(local.common_env, local.service_env[each.key], local.db_user_env[each.key], { PORT = tostring(each.value.port) }) :
       { name = k, value = v }
     ]
 

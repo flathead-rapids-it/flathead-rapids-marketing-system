@@ -1,0 +1,52 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { planRoles, applyRoles, iamRolesFor, SERVICE_GRANTS } from '../lib/db-roles.mjs';
+
+const opts = { accountId: '123456789012', prefix: 'frys-staging' };
+const sqls = () => planRoles(opts).map((s) => s.sql);
+
+test('one role per service', () => {
+  for (const s of Object.keys(SERVICE_GRANTS)) assert.ok(sqls().includes(`CREATE ROLE frys_${s} WITH LOGIN`));
+});
+
+test('event Lambdas share their service role', () => {
+  assert.deepEqual(iamRolesFor('guard', opts), [
+    'arn:aws:iam::123456789012:role/frys-staging-guard-api',
+    'arn:aws:iam::123456789012:role/frys-staging-guard-lambda',
+  ]);
+  assert.deepEqual(iamRolesFor('ingest', opts), ['arn:aws:iam::123456789012:role/frys-staging-ingest-api']);
+});
+
+test('ingest cannot touch consent tables', () => {
+  const ingest = sqls().filter((s) => s.endsWith('TO frys_ingest'));
+  assert.ok(ingest.every((s) => !/consent|players|media_assets|users/.test(s)));
+});
+
+test('nobody may change or delete the consent audit log', () => {
+  const audit = sqls().filter((s) => s.includes(' ON consent_audit_log '));
+  assert.deepEqual(audit, ['GRANT SELECT, INSERT ON consent_audit_log TO frys_consent']);
+});
+
+test('no service is granted the migrations bookkeeping table', () => {
+  assert.ok(sqls().every((s) => !s.includes('schema_migrations')));
+});
+
+test('refuses values that could change the SQL', () => {
+  assert.throws(() => planRoles({ ...opts, accountId: "1'; DROP" }), /account/);
+  assert.throws(() => planRoles({ ...opts, prefix: 'a b' }), /prefix/);
+});
+
+test('apply skips what already exists and stops on a real error', async () => {
+  const ran = [];
+  const db = {
+    query: async (sql) => {
+      ran.push(sql);
+      if (sql.startsWith('CREATE ROLE')) throw new Error('role "x" already exists');
+      if (sql.includes('boom')) throw new Error('permission denied');
+    },
+  };
+  await applyRoles(db, [{ sql: 'CREATE ROLE a WITH LOGIN', okIfExists: true }, { sql: 'GRANT SELECT ON t TO a', okIfExists: false }]);
+  assert.equal(ran.length, 2);
+  await assert.rejects(applyRoles(db, [{ sql: 'GRANT boom', okIfExists: false }]), /permission denied/);
+  await assert.rejects(applyRoles(db, [{ sql: 'CREATE ROLE a WITH LOGIN', okIfExists: false }]), /already exists/);
+});

@@ -1,16 +1,4 @@
-import express from 'express';
-import { optionalCors } from './cors.js';
-import { uploadsRouter } from './routes/uploads.js';
-
-const app = express();
-app.use(optionalCors(process.env.CORS_ALLOW_ORIGINS));
-app.use(express.json());
-
-// Health check
-app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'media-ingest' }));
-
-// Routes
-app.use('/uploads', uploadsRouter);
+import app from './app.js';
 
 const PORT = Number(process.env.PORT ?? 3002);
 // Containers need 0.0.0.0. For local testing set HOST=127.0.0.1 so only this machine can connect.

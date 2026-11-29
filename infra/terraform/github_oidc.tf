@@ -74,8 +74,11 @@ data "aws_iam_policy_document" "github_deploy" {
 
   statement {
     # GetFunctionConfiguration lets the workflow wait for the update to finish.
-    actions   = ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration"]
-    resources = [aws_lambda_function.guard.arn, aws_lambda_function.catalog.arn]
+    actions = ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration"]
+    resources = concat(
+      [aws_lambda_function.guard.arn, aws_lambda_function.catalog.arn],
+      [for f in aws_lambda_function.api : f.arn],
+    )
   }
 
   # Portal deploy: upload the built site, then clear the CloudFront cache.

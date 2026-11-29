@@ -1,7 +1,7 @@
 {
   "name": "@frys/media-guard",
   "version": "1.0.0",
-  "description": "Media Guard service — Rekognition moderation + manual review queue",
+  "description": "Media Guard service \u2014 Rekognition moderation + manual review queue",
   "main": "dist/index.js",
   "scripts": {
     "dev": "ts-node-dev --respawn src/index.ts",
@@ -16,6 +16,7 @@
     "@frys/auth-middleware": "*",
     "@frys/db": "*",
     "@frys/event-schemas": "*",
+    "@frys/lambda-http": "*",
     "express": "^4.19.0"
   },
   "devDependencies": {

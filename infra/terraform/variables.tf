@@ -122,3 +122,28 @@ variable "service_desired_counts" {
   type        = map(number)
   default     = {}
 }
+
+# --- Web APIs ---
+
+variable "api_backend" {
+  description = "Where the API sends requests: \"lambda\" (pay per request) or \"ecs\" (always-on containers)."
+  type        = string
+  default     = "lambda"
+
+  validation {
+    condition     = contains(["lambda", "ecs"], var.api_backend)
+    error_message = "api_backend must be \"lambda\" or \"ecs\"."
+  }
+}
+
+variable "backup_retention_days" {
+  description = "How long each daily database backup is kept."
+  type        = number
+  default     = 35
+}
+
+variable "db_service_roles" {
+  description = "Each service signs in to the database with its own limited role instead of admin. Run scripts/db-roles.mjs first."
+  type        = bool
+  default     = false
+}
