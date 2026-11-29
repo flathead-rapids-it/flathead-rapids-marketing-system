@@ -18,9 +18,10 @@ locals {
   dsql_endpoint = "${aws_dsql_cluster.main.identifier}.dsql.${var.aws_region}.on.aws"
 }
 
-# Who may sign in is set in iam.tf. Every service runs with its own IAM role (see iam.tf), and each gets
-# permission to connect as the database's admin role.
-#
-# TODO (before real data): give each service its own database role with only the
-# tables it owns (AWS IAM GRANT), and swap dsql:DbConnectAdmin for dsql:DbConnect.
-# The admin role can read every service's tables, which breaks "each service owns its data".
+# Who may sign in is set in iam.tf. Every service runs with its own IAM role.
+# Per-service sign-in (var.db_service_roles). Admin may do anything; a service role
+# may only use the tables scripts/db-roles.mjs granted it.
+locals {
+  dsql_connect_action = var.db_service_roles ? "dsql:DbConnect" : "dsql:DbConnectAdmin"
+  db_user_env         = { for k in keys(local.services) : k => var.db_service_roles ? { DSQL_USER = "frys_${k}" } : {} }
+}

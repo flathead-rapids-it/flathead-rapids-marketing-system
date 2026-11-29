@@ -61,13 +61,15 @@ Doing it by hand takes a few minutes. A GoDaddy API token works too, but its DNS
 
 ## Cost while testing
 
+All five web APIs run on Lambda (`api_backend = "lambda"`), so nothing runs when nobody uses the site.
+
 | Item | Per month |
 |---|---|
 | Idle: 3 secrets ($0.40 each), a private DNS zone ($0.50), everything else pennies | about **$2–3** |
-| Add the ingest container (the only one the upload test needs) | about **+$12.65** |
-| All 5 containers, if you want the full admin APIs | about **+$63** |
+| Requests: API Gateway + Lambda, first 1 million requests free | about **$0** at this size |
+| Daily database backups, kept 35 days | well under **$1** |
 
-Only the ingest service needs a running container to test uploads. Screening and cataloging run as Lambdas, which cost nothing idle. Set `service_desired_counts` back to 0 whenever you are not testing.
+The Fargate containers still exist with 0 tasks and cost nothing. `api_backend = "ecs"` plus `service_desired_counts` brings them back.
 
 ## Test checklist
 

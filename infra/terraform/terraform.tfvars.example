@@ -17,11 +17,17 @@ portal_certificate_validated = false
 
 # Leave 0 until images are pushed to ECR, then set to 1.
 service_desired_count = 0
-# Only the upload service is needed for the first test:
-service_desired_counts = { ingest = 1 }
+# Containers are off while api_backend = "lambda":
+service_desired_counts = {}
 
 # Set false if this AWS account already has the GitHub OIDC provider.
 create_github_oidc_provider = true
 
 # Secrets: set via TF_VAR_ environment variables, not in this file.
 # entra_client_secret
+
+# Web APIs on Lambda (pay per request). "ecs" routes to the containers instead.
+api_backend = "lambda"
+
+# Each service signs in with its own database role. Run scripts/db-roles.mjs first.
+db_service_roles = true

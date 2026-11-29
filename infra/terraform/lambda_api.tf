@@ -32,7 +32,7 @@ locals {
         SECRET_ARNS = jsonencode(local.service_secrets[k])
         DB_POOL_MAX = "2"
       },
-      var.db_service_roles ? { DSQL_USER = "frys_${k}" } : {},
+      local.db_user_env[k],
     )
   }
 }

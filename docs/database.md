@@ -81,11 +81,24 @@ Then start a service with `DATABASE_URL=postgresql://localhost/frys`. The migrat
 
 Local Postgres is more forgiving than DSQL. The lint test is what keeps migrations DSQL-safe.
 
+## Per-service database roles (done on staging)
+
+Each service signs in as its own role (`frys_identity`, `frys_ingest`, `frys_guard`, `frys_consent`, `frys_catalog`), allowed only its own tables. The consent audit log can only be added to. Set up per environment, after migrations:
+
+```bash
+node scripts/db-roles.mjs --dsql <endpoint> --account <aws-account-id> --prefix frys-staging
+```
+
+Then `db_service_roles = true` in Terraform. That sets `DSQL_USER` per service and swaps `dsql:DbConnectAdmin` for `dsql:DbConnect`. A new table needs a line in `scripts/lib/db-roles.mjs` and a rerun.
+
+## Backups (done on staging)
+
+AWS Backup copies the cluster daily at 09:00 UTC and keeps each copy 35 days (`infra/terraform/backup.tf`). A restore makes a new cluster.
+
 ## Still to do before real data
 
-1. **Per-service database roles.** Today every service connects as the DSQL `admin` role, so any service can read every table. Create one role per service with rights only on its own tables, using `AWS IAM GRANT`, and switch the IAM permission from `dsql:DbConnectAdmin` to `dsql:DbConnect`. Set `DSQL_USER` for each service.
-2. **Backups.** DSQL backups run through AWS Backup, which is not set up. Add a backup plan, and test a restore.
-3. **A separate production cluster.** Keep `staging` for testing with fake data. Production gets its own cluster with deletion protection (Terraform turns that on when `environment = "production"`).
+1. **Test a restore.** Restore a backup to a new cluster once, and check the rows are there.
+2. **A separate production cluster.** Keep `staging` for testing with fake data. Production gets its own cluster with deletion protection (Terraform turns that on when `environment = "production"`).
 
 ## Cost
 

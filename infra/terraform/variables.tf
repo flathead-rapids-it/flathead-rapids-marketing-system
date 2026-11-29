@@ -136,6 +136,12 @@ variable "api_backend" {
   }
 }
 
+variable "backup_retention_days" {
+  description = "How long each daily database backup is kept."
+  type        = number
+  default     = 35
+}
+
 variable "db_service_roles" {
   description = "Each service signs in to the database with its own limited role instead of admin. Run scripts/db-roles.mjs first."
   type        = bool

@@ -61,7 +61,7 @@ resource "aws_lambda_function" "guard" {
   source_code_hash = data.archive_file.placeholder.output_base64sha256
 
   environment {
-    variables = merge(local.lambdas.guard.env, { DSQL_ENDPOINT = local.dsql_endpoint })
+    variables = merge(local.lambdas.guard.env, { DSQL_ENDPOINT = local.dsql_endpoint }, local.db_user_env["guard"])
   }
 
   depends_on = [aws_cloudwatch_log_group.lambda]
@@ -84,7 +84,7 @@ resource "aws_lambda_function" "catalog" {
   source_code_hash = data.archive_file.placeholder.output_base64sha256
 
   environment {
-    variables = merge(local.lambdas.catalog.env, { DSQL_ENDPOINT = local.dsql_endpoint })
+    variables = merge(local.lambdas.catalog.env, { DSQL_ENDPOINT = local.dsql_endpoint }, local.db_user_env["catalog"])
   }
 
   depends_on = [aws_cloudwatch_log_group.lambda]

@@ -1,0 +1,84 @@
+// One database role per service, allowed only the tables that service owns.
+// Without this every service signs in as admin and can read or delete anything,
+// including parent consent records.
+//
+// Each role is tied to the service's AWS IAM roles (its web API Lambda, plus its
+// event Lambda if it has one) with Aurora DSQL's AWS IAM GRANT.
+
+const RW = ['SELECT', 'INSERT', 'UPDATE'];
+const RWD = [...RW, 'DELETE'];
+
+/** What each service may do. Anything not listed is refused by the database. */
+export const SERVICE_GRANTS = {
+  identity: { tables: { users: RW } },
+  ingest: { tables: { upload_sessions: RW, uploaded_files: RW } },
+  guard: { tables: { moderation_results: RW }, eventLambda: true },
+  consent: {
+    tables: {
+      players: RWD,
+      consent_records: RWD,
+      asset_consent_links: RWD,
+      consent_overrides: RWD,
+      consent_config: RWD,
+      // The audit log can only grow: no UPDATE, no DELETE.
+      consent_audit_log: ['SELECT', 'INSERT'],
+    },
+  },
+  catalog: { tables: { media_assets: RW, usage_records: RW, events: RW }, eventLambda: true },
+};
+
+export const roleName = (service) => `frys_${service}`;
+
+/** IAM role ARNs that may sign in as the service's database role. */
+export function iamRolesFor(service, { accountId, prefix }) {
+  const arns = [`arn:aws:iam::${accountId}:role/${prefix}-${service}-api`];
+  if (SERVICE_GRANTS[service].eventLambda) arns.push(`arn:aws:iam::${accountId}:role/${prefix}-${service}-lambda`);
+  return arns;
+}
+
+const IDENT = /^[a-z_][a-z0-9_]*$/;
+const ARN = /^arn:aws:iam::\d{12}:role\/[A-Za-z0-9+=,.@_-]+$/;
+
+/**
+ * The SQL to run, as a list of { sql, okIfExists }. Pure, so it can be tested.
+ * Values are checked against strict patterns because DDL cannot use $1 parameters.
+ */
+export function planRoles({ accountId, prefix }) {
+  if (!/^\d{12}$/.test(accountId)) throw new Error(`Bad AWS account id: ${accountId}`);
+  if (!/^[a-z0-9-]+$/.test(prefix)) throw new Error(`Bad name prefix: ${prefix}`);
+  const steps = [];
+  for (const [service, { tables }] of Object.entries(SERVICE_GRANTS)) {
+    const role = roleName(service);
+    if (!IDENT.test(role)) throw new Error(`Bad role name: ${role}`);
+    steps.push({ sql: `CREATE ROLE ${role} WITH LOGIN`, okIfExists: true });
+    for (const arn of iamRolesFor(service, { accountId, prefix })) {
+      if (!ARN.test(arn)) throw new Error(`Bad IAM role ARN: ${arn}`);
+      steps.push({ sql: `AWS IAM GRANT ${role} TO '${arn}'`, okIfExists: true });
+    }
+    // No GRANT USAGE ON SCHEMA public: DSQL refuses it ("system entity"), and the table
+    // grants below are enough.
+    for (const [table, privileges] of Object.entries(tables)) {
+      if (!IDENT.test(table)) throw new Error(`Bad table name: ${table}`);
+      steps.push({ sql: `GRANT ${privileges.join(', ')} ON ${table} TO ${role}`, okIfExists: false });
+    }
+  }
+  return steps;
+}
+
+const EXISTS = /already exists|duplicate|already (granted|mapped)/i;
+
+/** Runs the plan. Safe to run again: "already exists" answers are skipped. */
+export async function applyRoles(db, steps, log = () => {}) {
+  for (const { sql, okIfExists } of steps) {
+    try {
+      await db.query(sql);
+      log(`ok    ${sql}`);
+    } catch (err) {
+      if (okIfExists && EXISTS.test(String(err?.message))) {
+        log(`skip  ${sql} (already there)`);
+        continue;
+      }
+      throw new Error(`${sql}: ${err?.message ?? err}`);
+    }
+  }
+}
