@@ -53,6 +53,15 @@ paths:
         An attempt with an unknown outcome is never retried automatically. Posting now only;
         no scheduling. The Page access token is derived from the system user token held in
         Secrets Manager; no endpoint accepts credentials.
+
+        A real post (dry_run false) needs an approved campaign. The Publisher asks the Planner
+        (GET /campaigns/{id} and /assets, with the caller's own token). It refuses unless the
+        campaign is approved and the caption, targets and variant ids match it exactly
+        (409 NOT_APPROVED, 422 MISMATCH, 404, 403, 502 when the Planner fails, 503 when
+        PLANNER_API_URL is not set). The image_url must be https on the library bucket, under
+        variants/{variant_id}/ (virtual-host or path style), with no port, credentials or IP
+        address. Redirects are not followed and the image is capped at 20 MB. Dry runs write
+        an attempt row with a dry-run: key, so repeated dry runs never collide.
       security:
         - BearerAuth: []
       requestBody:
@@ -80,12 +89,20 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Campaign not found (real post)
         '409':
-          description: Same idempotency_key already used
+          description: Same idempotency_key already used, or the campaign is not approved
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PublishResult'
+        '422':
+          description: Request does not match the approved campaign
+        '502':
+          description: Planner could not be reached; nothing was posted
+        '503':
+          description: Approval check is not configured; real posts are refused
 
   /posts:
     get:

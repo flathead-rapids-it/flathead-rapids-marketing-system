@@ -4,8 +4,8 @@
 export type Fetch = typeof fetch;
 
 export type ViewUrl =
-  | { ok: true; url: string }
-  | { ok: false; kind: 'not_found' | 'not_ready' | 'error'; message: string };
+  | { ok: true; url: string; width?: number; height?: number }
+  | { ok: false; kind: 'not_found' | 'not_ready' | 'forbidden' | 'error'; message: string };
 
 export interface StudioClient {
   /** Resolves a variant to a URL that needs no login. A 404 means the variant does not exist. */
@@ -50,11 +50,13 @@ export function studioClient(baseUrl: string | undefined, f: Fetch = fetch): Stu
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
         if (res.status === 404) return { ok: false, kind: 'not_found', message: 'Variant does not exist' };
+        if (res.status === 401 || res.status === 403) return { ok: false, kind: 'forbidden', message: 'Asset Studio did not allow this user to use the image' };
         if (res.status === 409) return { ok: false, kind: 'not_ready', message: 'Variant is not complete' };
         if (!res.ok) return { ok: false, kind: 'error', message: `Asset Studio answered ${res.status}` };
         const body: any = await res.json();
         if (typeof body?.url !== 'string') return { ok: false, kind: 'error', message: 'Asset Studio sent no url' };
-        return { ok: true, url: body.url };
+        const num = (x: unknown) => (typeof x === 'number' && x > 0 ? x : undefined);
+        return { ok: true, url: body.url, width: num(body.width), height: num(body.height) };
       } catch (err) {
         return { ok: false, kind: 'error', message: `Asset Studio unreachable: ${(err as Error).name}` };
       }

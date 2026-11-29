@@ -36,7 +36,7 @@ export function registerPostNow(router: Router, guard: RequestHandler[], { deps,
     for (const a of assets.rows) {
       const r = await studio.viewUrl(a.asset_variant_id, authorization);
       if (!r.ok) {
-        return res.status(r.kind === 'error' ? 502 : 409).json({ code: 'VARIANT_UNAVAILABLE', message: `${r.message} (${a.asset_variant_id})` });
+        return res.status(r.kind === 'error' ? 502 : r.kind === 'forbidden' ? 403 : 409).json({ code: 'VARIANT_UNAVAILABLE', message: `${r.message} (${a.asset_variant_id})` });
       }
       variants.push({ variant_id: a.asset_variant_id, image_url: r.url });
     }

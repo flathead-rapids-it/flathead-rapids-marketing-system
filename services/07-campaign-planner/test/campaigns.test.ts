@@ -23,6 +23,9 @@ const MANAGER = '00000000-0000-4000-8000-0000000000aa';
 const VOLUNTEER = '00000000-0000-4000-8000-0000000000bb';
 const VARIANT = '11111111-1111-4111-8111-111111111111';
 const GHOST = '22222222-2222-4222-8222-222222222222';
+const DENIED = '33333333-3333-4333-8333-333333333333';
+const STORY = '44444444-4444-4444-8444-444444444444';
+const WIDE = '55555555-5555-4555-8555-555555555555';
 
 let pg: PGlite;
 let publishCalls: PublishRequest[];
@@ -32,7 +35,9 @@ let app: express.Express;
 const studio: StudioClient = {
   async viewUrl(id) {
     if (id === GHOST) return { ok: false, kind: 'not_found', message: 'Variant does not exist' };
-    return { ok: true, url: `https://img.example/${id}.jpg` };
+    if (id === DENIED) return { ok: false, kind: 'forbidden', message: 'Asset Studio did not allow this user to use the image' };
+    const [width, height] = id === STORY ? [1080, 1920] : id === WIDE ? [1200, 630] : [1080, 1080];
+    return { ok: true, url: `https://img.example/${id}.jpg`, width, height };
   },
 };
 const publisher: PublisherClient = {
@@ -226,13 +231,37 @@ describe('roles', () => {
     expect((await request(app).get('/campaigns')).status).toBe(401);
   });
 
-  it('lets a volunteer draft and submit, but only see their own campaigns', async () => {
-    const mine = await withAsset('volunteer');
-    expect((await call('volunteer', 'post', `/${mine}/submit`)).status).toBe(200);
-    const theirs = await draft('manager');
-    expect((await call('volunteer', 'get', `/${theirs}`)).status).toBe(404);
-    expect((await call('volunteer', 'patch', `/${theirs}`, { name: 'x' })).status).toBe(404);
-    expect((await call('volunteer', 'get', '')).body.total).toBe(1);
+  it('gives a volunteer read access only, and a clear 403 on every write', async () => {
+    const id = await draft('manager');
+    expect((await call('volunteer', 'get', `/${id}`)).status).toBe(404); // not their own
+    expect((await call('volunteer', 'get', '')).body.total).toBe(0);
+    expect((await call('volunteer', 'post', '', input)).status).toBe(403);
+    expect((await call('volunteer', 'patch', `/${id}`, { name: 'x' })).status).toBe(403);
+    expect((await call('volunteer', 'delete', `/${id}`)).status).toBe(403);
+    expect((await call('volunteer', 'post', `/${id}/assets`, { asset_variant_id: VARIANT })).status).toBe(403);
+    expect((await call('volunteer', 'delete', `/${id}/assets/${VARIANT}`)).status).toBe(403);
+    expect((await call('volunteer', 'post', `/${id}/submit`)).status).toBe(403);
+    expect((await call('guest', 'get', '')).status).toBe(403);
+  });
+
+  it('maps an Asset Studio 403 to 403, not 502', async () => {
+    const id = await draft();
+    const res = await call('manager', 'post', `/${id}/assets`, { asset_variant_id: DENIED });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('FORBIDDEN');
+  });
+
+  it('refuses at attach time an image Instagram cannot take (422), but allows it for Facebook', async () => {
+    const ig = await draft('manager', { targets: ['facebook', 'instagram'] });
+    const res = await call('manager', 'post', `/${ig}/assets`, { asset_variant_id: STORY });
+    expect(res.status).toBe(422);
+    expect(res.body.message).toContain('4:5');
+    expect((await call('manager', 'post', `/${ig}/assets`, { asset_variant_id: WIDE })).status).toBe(201); // 1.90
+    // Per-asset channels override the campaign targets.
+    expect((await call('manager', 'post', `/${ig}/assets`, { asset_variant_id: STORY, channels: ['facebook'] })).status).toBe(201);
+    expect((await call('manager', 'post', `/${ig}/assets`, { asset_variant_id: STORY, channels: ['instagram'] })).status).toBe(422);
+    const fb = await draft('manager', { targets: ['facebook'] });
+    expect((await call('manager', 'post', `/${fb}/assets`, { asset_variant_id: STORY })).status).toBe(201);
   });
 
   it('records approved_by from the token, never the body', async () => {

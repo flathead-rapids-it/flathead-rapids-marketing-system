@@ -3,6 +3,7 @@ import express from 'express';
 import { requireAuth } from '@frys/auth-middleware';
 import { createGraph, GraphError, type FetchFn, type Graph, type GraphConfig } from './graph.js';
 import { log, scrub } from './redact.js';
+import { PolicyError } from './campaign.js';
 import { parseInput, publish, ValidationError } from './publish.js';
 import * as store from './store.js';
 
@@ -60,13 +61,15 @@ export function createApp(deps: AppDeps) {
     try {
       const input = parseInput(req.body);
       const out = await publish(
-        { db: deps.db, fetch: deps.fetch, graph: input.dryRun ? null : graph(), graphConfig: graphConfig() },
+        { db: deps.db, fetch: deps.fetch, graph: input.dryRun ? null : graph(), graphConfig: graphConfig(), imageBucket: process.env.AWS_S3_ASSETS_BUCKET, plannerUrl: process.env.PLANNER_API_URL },
         input,
-        req.user.oid
+        req.user.oid,
+        req.headers.authorization
       );
       res.status(out.status).json(out.body);
     } catch (err) {
       if (err instanceof ValidationError) return res.status(400).json({ code: 'BAD_REQUEST', message: err.message });
+      if (err instanceof PolicyError) return res.status(err.status).json({ code: err.code, message: err.message });
       throw err;
     }
   }));

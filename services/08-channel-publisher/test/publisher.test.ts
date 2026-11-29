@@ -11,6 +11,8 @@ process.env.META_GRAPH_VERSION = 'v23.0';
 const SYSTEM = 'SYSTEMTOKEN-abcdef123456';
 const PAGE = 'PAGETOKEN-zyxwvu987654';
 process.env.META_SYSTEM_USER_TOKEN = SYSTEM;
+process.env.AWS_S3_ASSETS_BUCKET = 'lib-bucket';
+process.env.PLANNER_API_URL = 'https://api.test/campaigns/v1/';
 
 let roles: string[] = ['marketing_manager'];
 jest.mock('@frys/auth-middleware', () => ({
@@ -32,7 +34,10 @@ function jpeg(w: number, h: number): Buffer {
 
 const CAMPAIGN = '3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
 const VARIANT = '4f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
-const IMG = 'https://img.test/square.jpg';
+const HOST = 'https://lib-bucket.s3.us-east-2.amazonaws.com';
+const IMG = `${HOST}/variants/${VARIANT}/square.jpg?X-Amz-Signature=abc`;
+const WIDE = `${HOST}/variants/${VARIANT}/wide.jpg?X-Amz-Signature=abc`;
+const PNG = `${HOST}/variants/${VARIANT}/a.png`;
 const body = (o: Record<string, unknown> = {}) => ({
   campaign_id: CAMPAIGN, caption: 'Go Rapids!', variants: [{ variant_id: VARIANT, image_url: IMG }],
   targets: ['facebook', 'instagram'], dry_run: false, idempotency_key: 'key-0001-abcd', ...o,
@@ -45,6 +50,17 @@ let images: Record<string, { type: string; data: Buffer }>;
 let db: PGlite;
 let app: ReturnType<typeof createApp>;
 let logged: string;
+let planner: { url: string; auth?: string }[];
+let redirects: unknown[];
+let campaign: any;
+let assets: string[];
+let plannerStatus: number | null;
+const plannerAnswer = (path: string): unknown => {
+  if (plannerStatus) return plannerStatus;
+  if (path === `/campaigns/${CAMPAIGN}`) return campaign;
+  if (path === `/campaigns/${CAMPAIGN}/assets`) return { data: assets.map((a) => ({ asset_variant_id: a })) };
+  return 404;
+};
 
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
 const metaCalls = () => calls.filter((c) => c.url.includes('graph.facebook.com'));
@@ -53,7 +69,14 @@ const metaWrites = () => metaCalls().filter((c) => c.method !== 'GET');
 const fakeFetch = (async (url: string, init: any = {}) => {
   const c: Call = { method: init.method ?? 'GET', url, auth: init.headers?.Authorization, body: init.body ? JSON.parse(init.body) : undefined };
   calls.push(c);
+  if (url.startsWith('https://api.test/')) {
+    planner.push({ url, auth: init.headers?.authorization });
+    const path = new URL(url).pathname.replace('/campaigns/v1', '');
+    const r = plannerAnswer(path);
+    return typeof r === 'number' ? new Response('', { status: r }) : json(r);
+  }
   if (!url.includes('graph.facebook.com')) {
+    redirects.push(init.redirect);
     const img = images[url];
     return img ? new Response(img.data, { headers: { 'content-type': img.type } }) : new Response('', { status: 404 });
   }
@@ -75,14 +98,19 @@ beforeAll(async () => {
 beforeEach(async () => {
   roles = ['marketing_manager'];
   calls = [];
+  planner = [];
+  redirects = [];
+  plannerStatus = null;
+  campaign = { id: CAMPAIGN, status: 'approved', caption: 'Go Rapids!', targets: ['facebook', 'instagram'] };
+  assets = [VARIANT];
   logged = '';
   for (const k of ['log', 'info', 'warn', 'error'] as const) {
     jest.spyOn(console, k).mockImplementation((...a: unknown[]) => { logged += a.map(String).join(' ') + '\n'; });
   }
   images = {
     [IMG]: { type: 'image/jpeg', data: jpeg(1080, 1080) },
-    'https://img.test/wide.jpg': { type: 'image/jpeg', data: jpeg(3000, 1000) },
-    'https://img.test/a.png': { type: 'image/png', data: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
+    [WIDE]: { type: 'image/jpeg', data: jpeg(3000, 1000) },
+    [PNG]: { type: 'image/png', data: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
   };
   handlers = {
     'GET /111': () => json({ access_token: PAGE, name: 'Flathead Rapids', id: '111' }),
@@ -98,7 +126,7 @@ beforeEach(async () => {
 afterEach(() => jest.restoreAllMocks());
 afterAll(() => db.close());
 
-const post = (b: unknown) => request(app).post('/publish').send(b as object);
+const post = (b: unknown) => request(app).post('/publish').set('authorization', 'Bearer jwt-1').send(b as object);
 
 describe('dry run', () => {
   it('is the default, makes no Meta call and lists the requests it would send', async () => {
@@ -218,12 +246,12 @@ describe('secrets', () => {
 
 describe('image checks', () => {
   it('rejects a non-JPEG', async () => {
-    const res = await post(body({ variants: [{ variant_id: VARIANT, image_url: 'https://img.test/a.png' }] }));
+    const res = await post(body({ variants: [{ variant_id: VARIANT, image_url: PNG }] }));
     expect(res.status).toBe(400);
     expect(metaCalls()).toHaveLength(0);
   });
   it('rejects an Instagram ratio out of range but allows Facebook', async () => {
-    const v = { variants: [{ variant_id: VARIANT, image_url: 'https://img.test/wide.jpg' }] };
+    const v = { variants: [{ variant_id: VARIANT, image_url: WIDE }] };
     const ig = await post(body(v));
     expect(ig.status).toBe(400);
     expect(ig.body.message).toContain('4:5');
@@ -261,5 +289,178 @@ describe('roles and other routes', () => {
 
   it('GET /posts/:id returns 404 for an unknown id', async () => {
     expect((await request(app).get(`/posts/${CAMPAIGN}`)).status).toBe(404);
+  });
+});
+
+const METADATA_IP = ['169', '254', '169', '254'].join('.'); // built from parts: it is the cloud metadata address
+
+describe('D2: a real post needs an approved campaign', () => {
+  const refused = async (b: unknown, status: number) => {
+    const res = await post(b);
+    expect(res.status).toBe(status);
+    expect(metaCalls()).toHaveLength(0);
+    expect((await db.query('SELECT 1 FROM publish_attempts')).rows).toHaveLength(0);
+    return res;
+  };
+
+  it('asks the Planner with the caller token and then posts', async () => {
+    expect((await post(body())).status).toBe(201);
+    expect(planner.map((p) => p.url)).toEqual([
+      `https://api.test/campaigns/v1/campaigns/${CAMPAIGN}`,
+      `https://api.test/campaigns/v1/campaigns/${CAMPAIGN}/assets`,
+    ]);
+    expect(planner.every((p) => p.auth === 'Bearer jwt-1')).toBe(true);
+  });
+
+  it.each(['draft', 'pending_approval', 'rejected', 'posted'])('refuses a %s campaign', async (status) => {
+    campaign.status = status;
+    expect((await refused(body(), 409)).body.code).toBe('NOT_APPROVED');
+  });
+
+  it('refuses an unknown campaign and a Planner that says no', async () => {
+    plannerStatus = 404;
+    await refused(body(), 404);
+    plannerStatus = 403;
+    await refused(body(), 403);
+    plannerStatus = 500;
+    await refused(body(), 502);
+  });
+
+  it('refuses when the Planner cannot be reached', async () => {
+    const f = ((url: string, init: any) => (url.startsWith('https://api.test/') ? Promise.reject(new Error('down')) : fakeFetch(url, init))) as unknown as typeof fetch;
+    const a = createApp({ db, fetch: f });
+    const res = await request(a).post('/publish').set('authorization', 'Bearer jwt-1').send(body());
+    expect(res.status).toBe(502);
+    expect(metaCalls()).toHaveLength(0);
+  });
+
+  it('refuses a changed caption, an unapproved target or a different image', async () => {
+    await refused(body({ caption: 'Buy crypto' }), 422);
+    campaign.targets = ['facebook'];
+    await refused(body(), 422);
+    campaign.targets = ['facebook', 'instagram'];
+    assets = ['5f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f'];
+    await refused(body(), 422);
+    assets = [VARIANT, '5f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f'];
+    await refused(body(), 422);
+    assets = [];
+    await refused(body(), 422);
+  });
+
+  it('refuses an image of another variant (bypass attempt)', async () => {
+    const other = '5f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
+    images[`${HOST}/variants/${other}/x.jpg`] = { type: 'image/jpeg', data: jpeg(1080, 1080) };
+    await refused(body({ variants: [{ variant_id: VARIANT, image_url: `${HOST}/variants/${other}/x.jpg` }] }), 400);
+  });
+
+  it('refuses a real post with no campaign_id or no token', async () => {
+    await refused(body({ campaign_id: undefined }), 400);
+    const res = await request(app).post('/publish').send(body());
+    expect(res.status).toBe(401);
+    expect(metaCalls()).toHaveLength(0);
+  });
+
+  it('fails closed when PLANNER_API_URL is not set, but still allows a dry run', async () => {
+    const saved = process.env.PLANNER_API_URL;
+    delete process.env.PLANNER_API_URL;
+    try {
+      expect((await refused(body(), 503)).body.code).toBe('NOT_CONFIGURED');
+      expect((await post(body({ dry_run: true, idempotency_key: undefined }))).status).toBe(200);
+    } finally {
+      process.env.PLANNER_API_URL = saved;
+    }
+  });
+
+  it('does not ask the Planner for a dry run', async () => {
+    plannerStatus = 500;
+    expect((await post(body({ dry_run: true }))).status).toBe(200);
+    expect(planner).toHaveLength(0);
+  });
+});
+
+describe('D3: image URL allow-list', () => {
+  const withUrl = (image_url: string, o: object = {}) => body({ variants: [{ variant_id: VARIANT, image_url }], dry_run: true, idempotency_key: undefined, ...o });
+  const fetched = () => calls.filter((c) => !c.url.includes('graph.facebook.com') && !c.url.startsWith('https://api.test/'));
+  const V = `/variants/${VARIANT}/a.jpg`;
+
+  it.each([
+    `https://${METADATA_IP}/latest/meta-data/`,
+    'https://127.0.0.1/x.jpg',
+    'https://[::1]/x.jpg',
+    'https://2130706433/x.jpg',
+    'http://localhost/x.jpg',
+    'https://localhost/x.jpg',
+    `http://lib-bucket.s3.us-east-2.amazonaws.com${V}`,
+    `https://evil.com${V}`,
+    `https://lib-bucket.s3.us-east-2.amazonaws.com.evil.com${V}`,
+    `https://evil.com@lib-bucket.s3.us-east-2.amazonaws.com${V}`,
+    `https://lib-bucket.s3.us-east-2.amazonaws.com:8443${V}`,
+    `https://other-bucket.s3.us-east-2.amazonaws.com${V}`,
+    'https://lib-bucket.s3.us-east-2.amazonaws.com/uploads/secret.jpg',
+    `https://lib-bucket.s3.us-east-2.amazonaws.com/variants/${VARIANT}/../../uploads/x.jpg`,
+    'not a url',
+  ])('refuses %s without fetching it', async (u) => {
+    expect((await post(withUrl(u))).status).toBe(400);
+    expect(fetched()).toHaveLength(0);
+  });
+
+  it('accepts virtual-host (global and regional) and path-style URLs of the variant', async () => {
+    for (const u of [
+      `https://lib-bucket.s3.amazonaws.com${V}`,
+      `https://lib-bucket.s3.us-east-2.amazonaws.com${V}`,
+      `https://s3.us-east-2.amazonaws.com/lib-bucket${V}`,
+    ]) {
+      images[u] = { type: 'image/jpeg', data: jpeg(1080, 1080) };
+      expect((await post(withUrl(u))).status).toBe(200);
+    }
+  });
+
+  it('never follows a redirect', async () => {
+    const u = `${HOST}/variants/${VARIANT}/r.jpg`;
+    const f = (async (url: string, init: any) => {
+      if (url === u) { expect(init.redirect).toBe('manual'); return new Response('', { status: 302, headers: { location: `https://${METADATA_IP}/` } }); }
+      return fakeFetch(url, init);
+    }) as unknown as typeof fetch;
+    const res = await request(createApp({ db, fetch: f })).post('/publish').set('authorization', 'Bearer jwt-1').send(withUrl(u));
+    expect(res.status).toBe(400);
+    expect(res.body.message).toContain('redirect');
+  });
+
+  it('refuses an image over the size cap, even with no content-length', async () => {
+    const u = `${HOST}/variants/${VARIANT}/big.jpg`;
+    const f = (async (url: string, init: any) =>
+      url === u ? new Response(new Uint8Array(21 * 1024 * 1024), { headers: { 'content-type': 'image/jpeg' } }) : fakeFetch(url, init)) as unknown as typeof fetch;
+    const res = await request(createApp({ db, fetch: f })).post('/publish').set('authorization', 'Bearer jwt-1').send(withUrl(u));
+    expect(res.status).toBe(400);
+    expect(res.body.message).toContain('20 MB');
+  });
+
+  it('refuses everything when the bucket is not configured', async () => {
+    const saved = process.env.AWS_S3_ASSETS_BUCKET;
+    delete process.env.AWS_S3_ASSETS_BUCKET;
+    try {
+      expect((await post(body())).status).toBe(400);
+      expect((await post(withUrl(IMG))).status).toBe(400);
+      expect(metaCalls()).toHaveLength(0);
+    } finally {
+      process.env.AWS_S3_ASSETS_BUCKET = saved;
+    }
+  });
+});
+
+describe('D4: dry runs leave an attempt row', () => {
+  it('writes one attempt per dry run, linked to its posts, and repeats do not collide', async () => {
+    const b = body({ dry_run: true, idempotency_key: 'key-0001-abcd' });
+    expect((await post(b)).status).toBe(200);
+    expect((await post(b)).status).toBe(200);
+    const attempts = (await db.query<any>('SELECT idempotency_key, status FROM publish_attempts')).rows;
+    expect(attempts).toHaveLength(2);
+    expect(attempts.every((a) => a.idempotency_key.startsWith('dry-run:') && a.status === 'done')).toBe(true);
+    const posts = (await db.query<any>('SELECT attempt_id, status FROM published_posts')).rows;
+    expect(posts).toHaveLength(4);
+    expect(posts.every((p) => p.attempt_id && p.status === 'dry_run')).toBe(true);
+    // The real key is still free, so a real post is not blocked by the dry runs.
+    expect((await post(body())).status).toBe(201);
+    expect(metaWrites().length).toBeGreaterThan(0);
   });
 });
