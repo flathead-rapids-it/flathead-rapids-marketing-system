@@ -27,6 +27,11 @@ jobs:
       - name: Run tests
         run: npm run test --workspaces --if-present
 
+      - name: Bundle the Lambdas (catches a broken bundle before deploy)
+        run: |
+          node scripts/package-lambda.mjs 03-media-guard build/guard.zip
+          node scripts/package-lambda.mjs 05-media-catalog build/catalog.zip
+
       - name: Test database migrations (in-memory Postgres)
         run: npm run test:scripts
 

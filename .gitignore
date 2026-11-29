@@ -23,3 +23,4 @@ crash.log
 .next/
 next-env.d.ts
 *.tsbuildinfo
+build/

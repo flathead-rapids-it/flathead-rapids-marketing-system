@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.6"
+  required_version = ">= 1.10" # use_lockfile in the S3 backend needs 1.10
 
   required_providers {
     aws = {
@@ -16,21 +16,35 @@ terraform {
     }
   }
 
-  # Local state is fine for a first apply. Before more than one person runs
-  # this, move state to an encrypted S3 bucket. State holds secret values
-  # (database URL, Entra client secret), so it must never be committed.
-  #
-  # backend "s3" {
-  #   bucket       = "frys-terraform-state-<account-id>"
-  #   key          = "marketing-system/terraform.tfstate"
-  #   region       = "us-east-2"
-  #   encrypt      = true
-  #   use_lockfile = true
-  # }
+  # State lives in an encrypted, versioned S3 bucket so it is not on one laptop.
+  # State holds secret values (database URL, Entra client secret).
+  # Create the bucket once with: scripts/bootstrap-state.sh
+  # Then: terraform init -backend-config="bucket=frys-terraform-state-<account-id>"
+  backend "s3" {
+    key          = "marketing-system/terraform.tfstate"
+    region       = "us-east-2"
+    encrypt      = true
+    use_lockfile = true
+  }
 }
 
 provider "aws" {
   region = var.aws_region
+
+  default_tags {
+    tags = {
+      Project     = "frys-marketing-system"
+      Environment = var.environment
+      ManagedBy   = "terraform"
+      Org         = "flathead-rapids-youth-soccer"
+    }
+  }
+}
+
+# CloudFront only accepts certificates made in us-east-1. Used for the portal certificate only.
+provider "aws" {
+  alias  = "us_east_1"
+  region = "us-east-1"
 
   default_tags {
     tags = {

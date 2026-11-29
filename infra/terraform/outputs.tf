@@ -64,3 +64,33 @@ output "dsql_endpoint" {
 output "dsql_cluster_arn" {
   value = aws_dsql_cluster.main.arn
 }
+
+output "portal_bucket" {
+  description = "The portal deploy workflow syncs the built site here."
+  value       = local.portal_enabled ? aws_s3_bucket.portal[0].bucket : null
+}
+
+output "portal_distribution_id" {
+  description = "The portal deploy workflow invalidates this CloudFront cache after each deploy."
+  value       = local.portal_enabled ? aws_cloudfront_distribution.portal[0].id : null
+}
+
+output "portal_url" {
+  value = local.portal_enabled ? (local.portal_has_cert ? "https://${var.portal_domain}" : "https://${aws_cloudfront_distribution.portal[0].domain_name}") : null
+}
+
+output "portal_dns_records" {
+  description = "Add both as CNAME records at the domain's DNS host (GoDaddy). Names are shown in full; GoDaddy wants the part before the domain."
+  value = local.portal_enabled ? {
+    certificate_validation = {
+      type  = "CNAME"
+      name  = tolist(aws_acm_certificate.portal[0].domain_validation_options)[0].resource_record_name
+      value = tolist(aws_acm_certificate.portal[0].domain_validation_options)[0].resource_record_value
+    }
+    portal = {
+      type  = "CNAME"
+      name  = var.portal_domain
+      value = aws_cloudfront_distribution.portal[0].domain_name
+    }
+  } : null
+}

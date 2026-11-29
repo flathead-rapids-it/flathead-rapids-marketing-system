@@ -52,9 +52,9 @@ variable "entra_client_secret" {
 }
 
 variable "allowed_redirect_uris" {
-  description = "Comma-separated list of URLs the Identity service may redirect to after sign-in."
+  description = "Comma-separated list of web addresses the portals run at. Used for API and upload CORS and sign-in redirects."
   type        = string
-  default     = "http://localhost:3000"
+  default     = "http://localhost:3000,https://upload.flatheadrapids.com"
 }
 
 # --- Compute ---
@@ -95,4 +95,24 @@ variable "cloudfront_public_key_pem" {
   description = "PEM public key for CloudFront signed URLs. Leave empty to skip creating the key group (library URLs then cannot be signed)."
   type        = string
   default     = ""
+}
+
+# --- Upload portal hosting ---
+
+variable "portal_domain" {
+  description = "Public address of the upload portal. Empty turns portal hosting off."
+  type        = string
+  default     = "upload.flatheadrapids.com"
+}
+
+variable "portal_certificate_validated" {
+  description = "Set true on the second apply, after the certificate validation record is in DNS. See portal.tf."
+  type        = bool
+  default     = false
+}
+
+variable "service_desired_counts" {
+  description = "Per-service Fargate task counts. Overrides service_desired_count. Example: { ingest = 1 }"
+  type        = map(number)
+  default     = {}
 }
