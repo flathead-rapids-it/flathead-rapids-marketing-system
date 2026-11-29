@@ -8,7 +8,7 @@ Creates the AWS resources for services 01–05 and the upload portal. Microsoft 
 |------|-----------|
 | `s3.tf` | 4 private buckets: `quarantine` (7-day expiry), `staging` (30-day), `library` (versioned), `consent` (versioned) |
 | `cloudfront.tf` | Signed-URL CDN for the library bucket (Origin Access Control, no public S3) |
-| `portal.tf` | Upload portal: private bucket, CloudFront, certificate for `portal_domain` |
+| `portal.tf` | One private bucket + CloudFront site + certificate per entry in `portals` (upload, marketing) |
 | `eventbridge.tf` | Event bus, rules for Guard and Catalog, retries, dead-letter queue |
 | `lambda.tf` | Media Guard and Media Catalog event handlers |
 | `lambda_api.tf` | The five web APIs as Lambdas, one IAM role each |
@@ -46,10 +46,10 @@ Then, once per environment:
 
 1. Create the tables: `npm run db:migrate -- --dsql <dsql_endpoint output>`.
 2. Create the per-service database roles: `node scripts/db-roles.mjs --dsql <endpoint> --account <id>`. Keep `db_service_roles = true`.
-3. Add the two `portal_dns_records` at the DNS host. When the certificate shows Issued, set `portal_certificate_validated = true` and apply again.
-4. In GitHub, environment `staging`: secret `AWS_DEPLOY_ROLE_ARN`, and variables `PORTAL_BUCKET`, `PORTAL_DISTRIBUTION_ID`, `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `INGEST_URL`.
+3. For each portal, add its two `portal_dns_records` at the DNS host. When the certificate shows Issued, set that portal's `certificate_validated = true` and apply again.
+4. In GitHub, environment `staging`: secret `AWS_DEPLOY_ROLE_ARN`, and variables `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `INGEST_URL`, `API_URL`, plus `PORTAL_BUCKET` / `PORTAL_DISTRIBUTION_ID` (upload) and `MARKETING_PORTAL_BUCKET` / `MARKETING_PORTAL_DISTRIBUTION_ID` (from `portal_buckets` and `portal_distribution_ids`).
 5. Run the **Deploy Lambdas** and **Deploy Upload Portal** workflows.
-6. Add the portal address to the Entra app as a Single-page application redirect URI.
+6. Add each portal address to the Entra app as a Single-page application redirect URI.
 7. (Optional) Signed library URLs: generate a key pair, put the public key in `cloudfront_public_key_pem`, then store the private key with the command in `secrets.tf`.
 
 ## Known gaps
