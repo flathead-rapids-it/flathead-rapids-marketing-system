@@ -1,5 +1,5 @@
-# Secrets live in Secrets Manager. ECS injects them into containers at start,
-# so they never sit in a task definition in plain text.
+# Secrets live in Secrets Manager. Each Lambda reads its own at start-up
+# (@frys/lambda-http), so they never sit in Lambda settings in plain text.
 #
 # Note: values passed through Terraform variables are also stored in Terraform
 # state. Keep state private and encrypted (see versions.tf).
@@ -37,5 +37,13 @@ resource "aws_secretsmanager_secret" "cloudfront_private_key" {
   recovery_window_in_days = 7
 }
 
-# Ad-platform tokens (Meta, Google, TikTok, ...) are created per channel by the
-# Channel Publisher in Phase 2, under the "${local.name}/channels/" prefix.
+# Channel tokens live under "${local.name}/channels/". Terraform makes the empty
+# secret only; a person puts the value in, so it never enters Terraform state or git.
+
+# Meta (Facebook Page + Instagram) system user token, used by the Channel Publisher.
+# Store or replace it with the read-and-pipe command in docs/meta-setup.md.
+resource "aws_secretsmanager_secret" "meta_token" {
+  name                    = "${local.name}/channels/meta-system-user-token"
+  description             = "Meta system user token for organic Facebook and Instagram posts"
+  recovery_window_in_days = 7
+}

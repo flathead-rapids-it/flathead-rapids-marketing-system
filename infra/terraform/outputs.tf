@@ -83,3 +83,8 @@ output "portal_dns_records" {
     }
   }
 }
+
+output "meta_token_secret_name" {
+  description = "Put the Meta system user token here (docs/meta-setup.md)."
+  value       = aws_secretsmanager_secret.meta_token.name
+}
