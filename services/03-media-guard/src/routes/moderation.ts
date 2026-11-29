@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '@frys/auth-middleware';
 import { db } from '../db/client.js';
+import { publishApproved, discardFile } from '../publish.js';
 
 export const moderationRouter = Router();
 
@@ -37,6 +38,8 @@ moderationRouter.post('/queue/:id/approve', requireAuth(authConfig, 'marketing_m
     [req.user.oid, note ?? null, req.params.id]
   );
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Moderation result not found or not in manual review' });
+  // Tell the catalog, as the automatic path does. Without this the file is stuck in quarantine.
+  await publishApproved(rows[0]);
   res.json(rows[0]);
 });
 
@@ -53,6 +56,7 @@ moderationRouter.post('/queue/:id/reject', requireAuth(authConfig, 'marketing_ma
     [req.user.oid, note, req.params.id]
   );
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Moderation result not found or not in manual review' });
+  await discardFile(rows[0].storage_key);
   res.json(rows[0]);
 });
 

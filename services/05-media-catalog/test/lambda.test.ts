@@ -1,0 +1,91 @@
+const s3Send = jest.fn();
+jest.mock('@aws-sdk/client-s3', () => ({
+  S3Client: jest.fn(() => ({ send: s3Send })),
+  CopyObjectCommand: jest.fn((input) => ({ kind: 'copy', input })),
+  DeleteObjectCommand: jest.fn((input) => ({ kind: 'delete', input })),
+}));
+const rekSend = jest.fn();
+jest.mock('@aws-sdk/client-rekognition', () => ({
+  RekognitionClient: jest.fn(() => ({ send: rekSend })),
+  DetectLabelsCommand: jest.fn((input) => ({ kind: 'labels', input })),
+}));
+const ebSend = jest.fn();
+jest.mock('@aws-sdk/client-eventbridge', () => ({
+  EventBridgeClient: jest.fn(() => ({ send: ebSend })),
+  PutEventsCommand: jest.fn((input) => ({ kind: 'put', input })),
+}));
+const mockQuery = jest.fn();
+jest.mock('@frys/db', () => ({ createDb: () => ({ query: (...a: unknown[]) => mockQuery(...a) }) }));
+
+process.env.AWS_S3_ASSETS_BUCKET = 'library';
+process.env.AWS_S3_STAGING_BUCKET = 'staging';
+process.env.AWS_S3_QUARANTINE_BUCKET = 'quarantine';
+process.env.AWS_EVENTBRIDGE_BUS = 'bus';
+
+import { handler, mediaTypeFor } from '../src/lambda';
+
+const KEY = 'uploads/s1/f1/a.jpg';
+
+beforeEach(() => {
+  [s3Send, rekSend, ebSend, mockQuery].forEach((m) => m.mockReset());
+  rekSend.mockResolvedValue({ Labels: [{ Name: 'Soccer' }] });
+  mockQuery.mockResolvedValue({ rows: [{ id: 'asset1' }] });
+});
+
+const s3Calls = () => s3Send.mock.calls.map((c) => c[0]);
+const insertParams = () => mockQuery.mock.calls[0][1] as unknown[];
+
+describe('guard approval (anonymous upload)', () => {
+  const event = {
+    source: 'frys.guard',
+    'detail-type': 'media.guard.approved',
+    detail: { file_id: 'f1', storage_key: KEY, mime_type: 'video/mp4', size_bytes: 5000, scores: {} },
+  };
+
+  it('copies from the quarantine bucket, then deletes the original', async () => {
+    await handler(event);
+    expect(s3Calls()).toEqual([
+      { kind: 'copy', input: { Bucket: 'library', CopySource: `quarantine/${KEY}`, Key: `assets/${KEY}` } },
+      { kind: 'delete', input: { Bucket: 'quarantine', Key: KEY } },
+    ]);
+  });
+
+  it('stores the real type and size, not placeholders', async () => {
+    await handler(event);
+    const p = insertParams();
+    expect(p[1]).toBe('video');
+    expect(p[4]).toBe('video/mp4');
+    expect(p[5]).toBe(5000);
+  });
+
+  it('reports the real media type in the catalog event', async () => {
+    await handler(event);
+    const detail = JSON.parse(ebSend.mock.calls[0][0].input.Entries[0].Detail);
+    expect(detail.media_type).toBe('video');
+  });
+
+  it('asks Rekognition to read the file from the library bucket', async () => {
+    await handler(event);
+    expect(rekSend.mock.calls[0][0].input.Image.S3Object).toEqual({ Bucket: 'library', Name: `assets/${KEY}` });
+  });
+});
+
+describe('signed-in upload', () => {
+  it('copies from the staging bucket', async () => {
+    await handler({
+      source: 'frys.ingest',
+      'detail-type': 'media.uploaded.authenticated',
+      detail: { file_id: 'f2', session_id: 's', storage_key: KEY, user_id: 'u1', mime_type: 'image/png', size_bytes: 10 },
+    });
+    expect(s3Calls()[0].input.CopySource).toBe(`staging/${KEY}`);
+    expect(insertParams()[1]).toBe('photo');
+  });
+});
+
+describe('mediaTypeFor', () => {
+  it.each([
+    ['image/jpeg', 'photo'],
+    ['video/quicktime', 'video'],
+    ['application/pdf', 'document'],
+  ])('%s -> %s', (mime, type) => expect(mediaTypeFor(mime)).toBe(type));
+});

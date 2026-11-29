@@ -11,24 +11,26 @@ Goal: a working upload page at **https://upload.flatheadrapids.com**, backed by 
 | Code | Services, portal, sign-in, CI, Docker images all build and pass tests |
 | AWS rule | The organization only allows **us-east-2**. All resources live there. |
 
-## Known problems to fix before the first test
+## Pipeline problems found and fixed
 
-The anonymous upload path (what a parent uses) does not work end to end yet. Found by reading the code against the events each step sends:
+Found by reading the code against the events each step sends. All six are fixed, each with a test.
 
-1. **Screening never says where the photo is.** The `media.guard.approved` event carries only `file_id` and scores. The catalog step needs the file's location, type, and size.
-2. **The catalog step looks in the wrong bucket.** It copies from the staging bucket using `file_id` as the key. Anonymous uploads are in the quarantine bucket under `uploads/<session>/<file>/<name>`. The copy fails.
-3. **Every catalog entry gets a placeholder type and size** (`application/octet-stream`, 0 bytes) and `photo` in its event.
-4. **Approving a flagged photo by hand does nothing downstream.** The review screen updates the database but sends no `approved` event, so the catalog never hears of it.
-5. **Rejected photos stay in storage** until the 7-day cleanup. A rejected photo should be deleted at once.
-6. **The catalog step cannot read the files it just stored.** It asks Rekognition for tags, but its role has no read permission on the library bucket. The tag step swallows the error and returns no tags, so it fails silently.
+| # | Problem | Fix |
+|---|---|---|
+| 1 | The `media.guard.approved` event had no file location, type, or size | Event now carries `storage_key`, `mime_type`, `size_bytes`. Saved with the result by migration `002` |
+| 2 | Catalog copied from the staging bucket with `file_id` as key | Guard approvals copy from the quarantine bucket by `storage_key` |
+| 3 | Every catalog entry got placeholder type and size | Real values come from the event. Media type comes from the mime type |
+| 4 | Manual approve sent no event | Manual approve now sends the same event |
+| 5 | Rejected photos stayed in storage | Reject (auto or manual) deletes the file at once |
+| 6 | Catalog could not read the library, so tags failed silently | Role can read the library and quarantine. Tag errors are now logged |
 
-Fix: put `storage_key`, `mime_type`, and `size_bytes` in the guard events (and save them with the moderation result in a new migration `002`); have the catalog read from quarantine for guard approvals; send the event on manual approval; delete on rejection; add the missing permissions. Each gets a test.
+Migration `002` must run on the staging database before the guard Lambda is deployed.
 
 ## Steps, in order
 
 | # | Step | Needs from you |
 |---|---|---|
-| 1 | Fix the six problems above, with tests | nothing |
+| 1 | Fix the six problems above, with tests (done) | nothing |
 | 2 | Build the deploy pieces: portal hosting in Terraform, a portal deploy workflow, a Lambda packaging workflow, per-service container counts | nothing |
 | 3 | Create the Terraform state bucket (versioned, encrypted, private) so state is not on a laptop | nothing |
 | 4 | `terraform import` the DSQL cluster, then **plan and apply** | your OK on the plan |

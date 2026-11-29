@@ -38,6 +38,10 @@ export interface MediaGuardApprovedEvent {
   'detail-type': 'media.guard.approved';
   detail: {
     file_id: string;
+    /** Where the file sits in the quarantine bucket. */
+    storage_key: string;
+    mime_type: string;
+    size_bytes: number;
     scores: { explicit: number; violence: number; hate_symbols: number };
   };
 }

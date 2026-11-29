@@ -54,18 +54,23 @@ resource "aws_iam_role_policy" "guard_lambda" {
   policy = data.aws_iam_policy_document.guard_lambda.json
 }
 
-# Media Catalog: read staging, write the library, label with Rekognition.
+# Media Catalog: move files from quarantine (cleared anonymous uploads) or staging
+# (signed-in uploads) into the library, then label them with Rekognition.
+# Rekognition reads the file with this role, so the role needs GetObject on the library.
 data "aws_iam_policy_document" "catalog_lambda" {
   statement {
     actions   = ["dsql:DbConnectAdmin"]
     resources = [aws_dsql_cluster.main.arn]
   }
   statement {
-    actions   = ["s3:GetObject", "s3:DeleteObject"]
-    resources = ["${aws_s3_bucket.this["staging"].arn}/*"]
+    actions = ["s3:GetObject", "s3:DeleteObject"]
+    resources = [
+      "${aws_s3_bucket.this["quarantine"].arn}/*",
+      "${aws_s3_bucket.this["staging"].arn}/*",
+    ]
   }
   statement {
-    actions   = ["s3:PutObject"]
+    actions   = ["s3:PutObject", "s3:GetObject"]
     resources = ["${aws_s3_bucket.this["library"].arn}/*"]
   }
   statement {
