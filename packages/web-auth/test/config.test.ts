@@ -1,4 +1,4 @@
-import { buildMsalConfig, displayName, readAuthConfig } from '../lib/auth';
+import { buildMsalConfig, displayName, hasAnyRole, readAuthConfig, rolesOf } from '../src/config';
 
 const TENANT = '11111111-1111-1111-1111-111111111111';
 const CLIENT = '22222222-2222-2222-2222-222222222222';
@@ -62,4 +62,16 @@ describe('displayName', () => {
   it('prefers the name', () => expect(displayName({ name: 'Casey Coach', username: 'casey@x.org' })).toBe('Casey Coach'));
   it('falls back to the username', () => expect(displayName({ username: 'casey@x.org' })).toBe('casey@x.org'));
   it.each([null, undefined, {}, { name: '  ' }])('falls back to "team member" for %p', (v) => expect(displayName(v)).toBe('team member'));
+});
+
+describe('roles', () => {
+  const as = (roles?: unknown) => ({ idTokenClaims: { roles } });
+
+  it('reads roles from the ID token', () => expect(rolesOf(as(['marketing_manager']))).toEqual(['marketing_manager']));
+  it.each([null, undefined, {}, as(undefined), as('admin')])('has no roles for %p', (a) => expect(rolesOf(a as any)).toEqual([]));
+
+  it('a manager passes a manager check', () => expect(hasAnyRole(as(['marketing_manager']), ['marketing_manager'])).toBe(true));
+  it('admin always passes', () => expect(hasAnyRole(as(['admin']), ['marketing_manager'])).toBe(true));
+  it('a volunteer does not pass a manager check', () => expect(hasAnyRole(as(['volunteer']), ['marketing_manager'])).toBe(false));
+  it('signed out does not pass', () => expect(hasAnyRole(null, ['marketing_manager'])).toBe(false));
 });
