@@ -120,6 +120,9 @@ beforeEach(async () => {
     'POST /222/media_publish': () => json({ id: 'IG1' }),
     'GET /222': () => json({ username: 'flatheadrapids', id: '222' }),
     'DELETE /111_900': () => json({ success: true }),
+    'DELETE /IG1': () => json({ success: true }),
+    'GET /111_900': () => json({ permalink_url: 'https://www.facebook.com/111/posts/900' }),
+    'GET /IG1': () => json({ permalink: 'https://www.instagram.com/p/ABC/' }),
   };
   await db.exec('DELETE FROM published_posts; DELETE FROM publish_attempts;');
 });
@@ -285,6 +288,62 @@ describe('roles and other routes', () => {
     expect(del.status).toBe(200);
     expect(del.body.status).toBe('deleted');
     expect(calls.some((c) => c.method === 'DELETE' && c.url.includes('/111_900'))).toBe(true);
+  });
+
+  describe('Instagram delete', () => {
+    const igPost = async () => (await post(body({ targets: ['instagram'] }))).body.posts[0];
+    const del = (id: string) => request(app).delete(`/posts/${id}`);
+
+    it('stores the live link of a real post', async () => {
+      const res = await post(body());
+      const links = Object.fromEntries(res.body.posts.map((p: any) => [p.channel, p.permalink]));
+      expect(links).toEqual({ facebook: 'https://www.facebook.com/111/posts/900', instagram: 'https://www.instagram.com/p/ABC/' });
+    });
+
+    it('still publishes when Meta gives no link', async () => {
+      handlers['GET /IG1'] = () => json({ error: { code: 100, message: 'nope' } }, 400);
+      const p = await igPost();
+      expect(p.status).toBe('published');
+      expect(p.permalink).toBeNull();
+    });
+
+    it('deletes with the Page token and marks the row deleted', async () => {
+      const p = await igPost();
+      roles = ['admin'];
+      const res = await del(p.id);
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('deleted');
+      const d = calls.filter((c) => c.method === 'DELETE');
+      expect(d).toHaveLength(1);
+      expect(d[0].url).toBe('https://graph.facebook.com/v23.0/IG1');
+      expect(d[0].auth).toBe(`Bearer ${PAGE}`);
+    });
+
+    it('returns the Meta error, keeps the row published and does not retry', async () => {
+      const p = await igPost();
+      roles = ['admin'];
+      handlers['DELETE /IG1'] = () => json({ error: { code: 10, message: 'Permission denied' } }, 403);
+      const res = await del(p.id);
+      expect(res.status).toBe(502);
+      expect(res.body.message).toContain('Permission denied');
+      expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
+      expect((await request(app).get(`/posts/${p.id}`)).body.status).toBe('published');
+    });
+
+    it('gives 403 to a non-admin and calls Meta zero times', async () => {
+      const p = await igPost();
+      const before = calls.filter((c) => c.method === 'DELETE').length;
+      expect((await del(p.id)).status).toBe(403);
+      expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(before);
+    });
+
+    it('gives 409 when the post is already deleted', async () => {
+      const p = await igPost();
+      roles = ['admin'];
+      expect((await del(p.id)).status).toBe(200);
+      expect((await del(p.id)).status).toBe(409);
+      expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
+    });
   });
 
   it('GET /posts/:id returns 404 for an unknown id', async () => {

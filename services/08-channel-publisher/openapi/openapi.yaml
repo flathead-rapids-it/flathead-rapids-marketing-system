@@ -173,10 +173,11 @@ paths:
           $ref: '#/components/responses/NotFound'
     delete:
       tags: [posts]
-      summary: Delete a published Facebook post (cleanup of test posts)
+      summary: Delete a published Facebook or Instagram post
       description: |
-        Admin only. Calls the Graph delete and sets the row to status deleted.
-        Instagram posts cannot be deleted through the API (400).
+        Admin only. Calls DELETE /<post id> on the Graph API with the Page token and sets
+        the row to status deleted. Works for Facebook and Instagram. Never retried: on a
+        Meta error the row stays published and the call returns 502.
       security:
         - BearerAuth: []
       parameters:
@@ -188,8 +189,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PublishedPost'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -197,7 +196,19 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The post is not in the published state
+          description: The post is not in the published state (for example already deleted)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Meta refused the delete. The row stays published.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Meta is not configured
           content:
             application/json:
               schema:
@@ -365,6 +376,9 @@ components:
           format: date-time
         error:
           type: [string, 'null']
+        permalink:
+          type: [string, 'null']
+          description: Live link on Facebook or Instagram. Null for older posts or when Meta gave none.
 
     ChannelPublishSummary:
       type: object

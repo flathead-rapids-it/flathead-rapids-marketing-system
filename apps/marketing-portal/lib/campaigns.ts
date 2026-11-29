@@ -30,6 +30,7 @@ export const POST_STATUS_LABEL: Record<PostStatus, string> = {
   failed: 'Failed',
   unknown: 'Unknown (check Meta)',
   dry_run: 'Practice run',
+  deleted: 'Deleted',
 };
 
 export type Action = 'submit' | 'approve' | 'reject' | 'post';

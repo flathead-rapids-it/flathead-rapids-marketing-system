@@ -176,10 +176,24 @@ export function createGraph(cfg: GraphConfig) {
       return String(j.id);
     },
 
-    async deleteFacebookPost(postId: string): Promise<void> {
+    /** Facebook post and Instagram media are both removed with DELETE /<id> and the Page token. */
+    async deletePost(postId: string): Promise<void> {
       const p = await pageToken();
       const j = await call('DELETE', `/${postId}`, p.token);
       if (j.success === false) throw new GraphError('Meta did not delete the post', 'api');
+    },
+
+    /** Live link to a post. Best effort: null when Meta does not give one. */
+    async permalink(channel: 'facebook' | 'instagram', postId: string): Promise<string | null> {
+      try {
+        const p = await pageToken();
+        const field = channel === 'facebook' ? 'permalink_url' : 'permalink';
+        const j = await call('GET', `/${postId}`, p.token, { query: { fields: field } });
+        const link = j[field];
+        return typeof link === 'string' && link.startsWith('https://') ? link : null;
+      } catch {
+        return null;
+      }
     },
   };
 }

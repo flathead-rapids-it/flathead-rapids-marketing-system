@@ -6,7 +6,7 @@ export interface Queryable {
 export type PostStatus = 'pending' | 'published' | 'failed' | 'unknown' | 'dry_run' | 'deleted';
 
 const POST_COLS =
-  'id, campaign_id, channel, channel_post_id, asset_variant_ids, caption, status, attempted_by, published_at, created_at, error';
+  'id, campaign_id, channel, channel_post_id, asset_variant_ids, caption, status, attempted_by, published_at, created_at, error, permalink';
 
 export interface NewPost {
   attemptId: string | null;
@@ -59,15 +59,15 @@ export async function insertPost(db: Queryable, p: NewPost) {
 export async function setPostResult(
   db: Queryable,
   id: string,
-  r: { status: PostStatus; channelPostId?: string | null; error?: string | null }
+  r: { status: PostStatus; channelPostId?: string | null; error?: string | null; permalink?: string | null }
 ) {
   const { rows } = await db.query(
     `UPDATE published_posts
-        SET status = $2, channel_post_id = COALESCE($3, channel_post_id), error = $4,
+        SET status = $2, channel_post_id = COALESCE($3, channel_post_id), error = $4, permalink = COALESCE($5, permalink),
             published_at = CASE WHEN $2 = 'published' THEN NOW() ELSE published_at END,
             updated_at = NOW()
       WHERE id = $1 RETURNING ${POST_COLS}`,
-    [id, r.status, r.channelPostId ?? null, r.error ?? null]
+    [id, r.status, r.channelPostId ?? null, r.error ?? null, r.permalink ?? null]
   );
   return rows[0];
 }
