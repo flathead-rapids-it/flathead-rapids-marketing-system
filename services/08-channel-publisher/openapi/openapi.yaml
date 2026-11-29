@@ -107,7 +107,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [pending, published, failed, unknown, dry_run]
+            enum: [pending, published, failed, unknown, dry_run, deleted]
         - name: limit
           in: query
           schema:
@@ -154,6 +154,37 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [posts]
+      summary: Delete a published Facebook post (cleanup of test posts)
+      description: |
+        Admin only. Calls the Graph delete and sets the row to status deleted.
+        Instagram posts cannot be deleted through the API (400).
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PostId'
+      responses:
+        '200':
+          description: Post deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishedPost'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The post is not in the published state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /campaigns/{id}/publish-status:
     get:
@@ -305,7 +336,7 @@ components:
           type: string
         status:
           type: string
-          enum: [pending, published, failed, unknown, dry_run]
+          enum: [pending, published, failed, unknown, dry_run, deleted]
         attempted_by:
           type: string
           description: Entra oid of the caller
