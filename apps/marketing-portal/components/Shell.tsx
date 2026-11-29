@@ -10,6 +10,8 @@ import { createApi, type Api } from '../lib/api';
 const NAV = [
   { href: '/moderation/', label: 'Moderation', icon: '⚑' },
   { href: '/library/', label: 'Library', icon: '▦' },
+  { href: '/campaigns/', label: 'Campaigns', icon: '✉' },
+  { href: '/posts/', label: 'Posts', icon: '☰' },
 ];
 
 const ApiContext = createContext<Api | null>(null);

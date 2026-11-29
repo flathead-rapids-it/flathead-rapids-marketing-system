@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import Media from './Media';
+import PostImages from './PostImages';
 import { ApiError, type Asset } from '../lib/api';
 import { NO_FILTERS, PAGE_SIZE, formatSize, formatWhen, senderLabel, toQuery, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
 
@@ -173,6 +174,7 @@ export default function Library() {
                 ))}
               </dd>
             </dl>
+            <PostImages key={open.id} asset={open} />
           </div>
         </div>
       )}

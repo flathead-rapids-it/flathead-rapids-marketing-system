@@ -47,4 +47,45 @@ describe('createApi', () => {
     expect(err).toBeInstanceOf(ApiError);
     expect(err.code).toBe('NETWORK');
   });
+  describe('Phase 2 services', () => {
+    const run = async (call: (a: ReturnType<typeof createApi>) => Promise<unknown>) => {
+      const f = jest.fn().mockResolvedValue(ok({}));
+      await call(createApi('https://a', async () => 't', f));
+      const [url, init] = f.mock.calls[0];
+      return { url, init, body: init.body ? JSON.parse(init.body) : undefined };
+    };
+
+    it('creates post images', async () => {
+      const r = await run((a) => a.autoVariants('a1'));
+      expect(r.url).toBe('https://a/studio/v1/assets/a1/variants/auto');
+      expect(r.init.method).toBe('POST');
+    });
+    it('saves a crop with PATCH', async () => {
+      const r = await run((a) => a.cropVariant('v1', { crop_x: 1, crop_y: 2, crop_w: 3, crop_h: 4 }));
+      expect(r.url).toBe('https://a/studio/v1/variants/v1');
+      expect(r.init.method).toBe('PATCH');
+      expect(r.body).toEqual({ crop_x: 1, crop_y: 2, crop_w: 3, crop_h: 4 });
+    });
+    it('posts as a dry run unless told otherwise', async () => {
+      expect((await run((a) => a.postNow('c1'))).body).toEqual({ dry_run: true });
+      expect((await run((a) => a.postNow('c1', false))).body).toEqual({ dry_run: false });
+      expect((await run((a) => a.postNow('c1'))).url).toBe('https://a/campaigns/v1/campaigns/c1/post-now');
+    });
+    it('rejects with a reason', async () => {
+      expect((await run((a) => a.rejectCampaign('c1', 'blurry'))).body).toEqual({ reason: 'blurry' });
+    });
+    it('adds an image to a campaign', async () => {
+      const r = await run((a) => a.addCampaignAsset('c1', 'v9'));
+      expect(r.url).toBe('https://a/campaigns/v1/campaigns/c1/assets');
+      expect(r.body).toEqual({ asset_variant_id: 'v9' });
+    });
+    it('reads post history from the publisher', async () => {
+      expect((await run((a) => a.posts('limit=50'))).url).toBe('https://a/publisher/v1/posts?limit=50');
+      expect((await run((a) => a.post('p1'))).url).toBe('https://a/publisher/v1/posts/p1');
+    });
+    it('turns a 403 on approve into plain words', async () => {
+      const f = jest.fn().mockResolvedValue(fail(403, { message: 'Insufficient role' }));
+      await expect(createApi('https://a', async () => 't', f).approveCampaign('c1')).rejects.toMatchObject({ status: 403, message: expect.stringContaining('does not have access') });
+    });
+  });
 });

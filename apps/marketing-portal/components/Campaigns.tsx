@@ -1,0 +1,202 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { useApi } from './Shell';
+import { useAuth } from './AuthProvider';
+import NewCampaign from './NewCampaign';
+import PostNow from './PostNow';
+import VariantThumb from './VariantThumb';
+import { Alert, StatusBadge, input, msg, primary, secondary } from './ui';
+import type { Campaign } from '../lib/api';
+import { actionsFor, canDecide } from '../lib/campaigns';
+import { formatWhen } from '../lib/library';
+
+function CampaignDetail({ id, notice, onChanged }: { id: string; notice?: string; onChanged: () => void }) {
+  const api = useApi();
+  const { account } = useAuth();
+  const decider = canDecide(account);
+  const [campaign, setCampaign] = useState<Campaign | null>(null);
+  const [variantIds, setVariantIds] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState('');
+
+  useEffect(() => {
+    let live = true;
+    Promise.all([api.campaign(id), api.campaignAssets(id)])
+      .then(([c, a]) => {
+        if (!live) return;
+        setCampaign(c);
+        setVariantIds(a.data.map((x) => x.asset_variant_id));
+      })
+      .catch((e) => live && setError(msg(e, 'Could not load the campaign.')));
+    return () => {
+      live = false;
+    };
+  }, [api, id]);
+
+  async function act(fn: () => Promise<Campaign>) {
+    setBusy(true);
+    setError(null);
+    try {
+      setCampaign(await fn());
+      setRejecting(false);
+      setReason('');
+      onChanged();
+    } catch (e) {
+      setError(msg(e, 'That did not work. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!campaign) return error ? <Alert>{error}</Alert> : <p aria-live="polite">Loading…</p>;
+  const actions = actionsFor(campaign.status, decider);
+
+  return (
+    <article className="grid max-w-3xl gap-4">
+      <header className="flex flex-wrap items-center gap-2">
+        <h2 className="text-lg font-semibold">{campaign.name}</h2>
+        <StatusBadge status={campaign.status} />
+      </header>
+      {notice && <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{notice}</p>}
+      <dl className="grid grid-cols-[7rem_1fr] gap-y-2 text-sm">
+        <dt className="text-neutral-500">Post to</dt>
+        <dd>{campaign.targets?.length ? campaign.targets.map((t) => (t === 'facebook' ? 'Facebook' : 'Instagram')).join(' and ') : 'Not chosen'}</dd>
+        <dt className="text-neutral-500">Created</dt>
+        <dd>{formatWhen(campaign.created_at)}</dd>
+        <dt className="text-neutral-500">Caption</dt>
+        <dd className="whitespace-pre-wrap break-words">{campaign.caption || '—'}</dd>
+      </dl>
+      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Post images">
+        {variantIds.map((v) => (
+          <li key={v}><VariantThumb variantId={v} className="aspect-square w-full rounded-md" /></li>
+        ))}
+        {variantIds.length === 0 && <li className="col-span-full text-sm text-neutral-500">No post images.</li>}
+      </ul>
+
+      {error && <Alert>{error}</Alert>}
+
+      <div className="flex flex-wrap gap-2">
+        {actions.includes('submit') && (
+          <button type="button" disabled={busy || variantIds.length === 0} onClick={() => act(() => api.submitCampaign(id))} className={primary}>
+            Submit for approval
+          </button>
+        )}
+        {actions.includes('approve') && (
+          <button type="button" disabled={busy} onClick={() => act(() => api.approveCampaign(id))} className={primary}>Approve</button>
+        )}
+        {actions.includes('reject') && !rejecting && (
+          <button type="button" disabled={busy} onClick={() => setRejecting(true)} className={secondary}>Reject…</button>
+        )}
+      </div>
+      {campaign.status === 'pending_approval' && !decider && (
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">A marketing manager or admin has to approve this.</p>
+      )}
+
+      {rejecting && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act(() => api.rejectCampaign(id, reason.trim()));
+          }}
+          className="grid gap-2"
+        >
+          <label className="grid gap-1 text-sm">
+            Why is it rejected?
+            <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} className={`${input} py-2`} required autoFocus />
+          </label>
+          <div className="flex gap-2">
+            <button type="submit" disabled={busy || !reason.trim()} className={secondary}>Reject campaign</button>
+            <button type="button" onClick={() => setRejecting(false)} className="min-h-11 px-3 font-medium underline">Cancel</button>
+          </div>
+        </form>
+      )}
+
+      {actions.includes('post') && (
+        <PostNow
+          campaign={campaign}
+          onDone={(c) => {
+            if (c) setCampaign(c);
+            onChanged();
+          }}
+        />
+      )}
+    </article>
+  );
+}
+
+export default function Campaigns() {
+  const api = useApi();
+  const [list, setList] = useState<Campaign[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | undefined>();
+  const [creating, setCreating] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setList((await api.campaigns('limit=50')).data);
+    } catch (e) {
+      setError(msg(e, 'Could not load campaigns.'));
+    } finally {
+      setLoading(false);
+    }
+  }, [api]);
+
+  useEffect(() => void load(), [load]);
+
+  const showRight = creating || selected;
+
+  return (
+    <main className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <section aria-label="Campaigns" className={`shrink-0 border-neutral-200 p-4 md:w-80 md:border-r dark:border-neutral-800 ${showRight ? 'hidden md:block' : ''}`}>
+        <div className="mb-3 flex items-center justify-between">
+          <h1 className="text-xl font-semibold">Campaigns</h1>
+          <button type="button" onClick={() => { setCreating(true); setSelected(null); }} className={`${primary} hidden md:block`}>New</button>
+        </div>
+        <p className="mb-3 text-sm text-neutral-600 md:hidden dark:text-neutral-400">Create campaigns on desktop. Review and approve them here.</p>
+        <p aria-live="polite" className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">{loading ? 'Loading…' : `${list.length} campaign${list.length === 1 ? '' : 's'}`}</p>
+        {error && <Alert>{error}</Alert>}
+        <ul className="grid gap-2">
+          {list.map((c) => (
+            <li key={c.id}>
+              <button
+                type="button"
+                onClick={() => { setSelected(c.id); setCreating(false); setNotice(undefined); }}
+                aria-current={selected === c.id ? 'true' : undefined}
+                className={`grid min-h-14 w-full gap-1 rounded-lg border p-3 text-left ${selected === c.id ? 'border-brand' : 'border-neutral-200 dark:border-neutral-800'}`}
+              >
+                <span className="truncate font-medium">{c.name}</span>
+                <span className="flex items-center gap-2 text-xs text-neutral-500"><StatusBadge status={c.status} /> {formatWhen(c.created_at)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {showRight && (
+        <section aria-label={creating ? 'New campaign' : 'Campaign'} className="min-w-0 flex-1 overflow-y-auto p-4">
+          <button type="button" onClick={() => { setCreating(false); setSelected(null); }} className="mb-3 min-h-11 font-medium underline md:hidden">← All campaigns</button>
+          {creating ? (
+            <NewCampaign
+              onCancel={() => setCreating(false)}
+              onCreated={(c, warning) => {
+                setCreating(false);
+                setSelected(c.id);
+                setNotice(warning);
+                void load();
+              }}
+            />
+          ) : (
+            selected && <CampaignDetail key={selected} id={selected} notice={notice} onChanged={() => void load()} />
+          )}
+        </section>
+      )}
+    </main>
+  );
+}
