@@ -105,3 +105,23 @@ variable "db_service_roles" {
   type        = bool
   default     = false
 }
+
+# --- Meta (Phase 2: Channel Publisher) ---
+
+variable "meta_page_id" {
+  description = "Facebook Page ID. Public, so plain config."
+  type        = string
+  default     = "310298758991390"
+}
+
+variable "meta_ig_user_id" {
+  description = "Instagram Business account ID linked to the Page. Public, so plain config."
+  type        = string
+  default     = "17841400763565739"
+}
+
+variable "meta_graph_version" {
+  description = "Graph API version the publisher calls. Pinned so Meta changes cannot surprise us."
+  type        = string
+  default     = "v23.0"
+}
