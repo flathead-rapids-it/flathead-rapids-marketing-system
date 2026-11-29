@@ -35,8 +35,8 @@ locals {
       env = {
         AWS_S3_QUARANTINE_BUCKET = aws_s3_bucket.this["quarantine"].bucket
         AWS_S3_STAGING_BUCKET    = aws_s3_bucket.this["staging"].bucket
-        AWS_S3_ASSETS_BUCKET  = aws_s3_bucket.this["library"].bucket
-        AWS_EVENTBRIDGE_BUS   = aws_cloudwatch_event_bus.main.name
+        AWS_S3_ASSETS_BUCKET     = aws_s3_bucket.this["library"].bucket
+        AWS_EVENTBRIDGE_BUS      = aws_cloudwatch_event_bus.main.name
       }
     }
   }

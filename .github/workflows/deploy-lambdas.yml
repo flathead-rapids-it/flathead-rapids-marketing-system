@@ -1,0 +1,54 @@
+name: Deploy Lambdas
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        type: choice
+        options: [staging]
+
+permissions:
+  id-token: write   # OIDC sign-in to AWS (no stored keys)
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy guard and catalog Lambdas to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Bundle
+        run: |
+          node scripts/package-lambda.mjs 03-media-guard build/guard.zip
+          node scripts/package-lambda.mjs 05-media-catalog build/catalog.zip
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-2
+
+      - name: Update function code
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          for fn in guard catalog; do
+            aws lambda update-function-code \
+              --function-name frys-$ENVIRONMENT-$fn \
+              --zip-file fileb://build/$fn.zip \
+              --region us-east-2 > /dev/null
+            aws lambda wait function-updated --function-name frys-$ENVIRONMENT-$fn --region us-east-2
+            echo "Updated frys-$ENVIRONMENT-$fn"
+          done

@@ -178,7 +178,7 @@ resource "aws_ecs_service" "service" {
   name            = each.key
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.service[each.key].arn
-  desired_count   = var.service_desired_count
+  desired_count   = lookup(var.service_desired_counts, each.key, var.service_desired_count)
   launch_type     = "FARGATE"
 
   network_configuration {
