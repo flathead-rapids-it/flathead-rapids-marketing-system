@@ -43,13 +43,85 @@ export type Asset = {
 
 export type Page<T> = { data: T[]; total: number };
 
+// ---- Asset Studio (services/06-asset-studio) ----
+export type Preset = 'facebook_feed' | 'square' | 'ig_portrait' | 'story';
+
+export type Variant = {
+  id: string;
+  asset_id: string;
+  preset: Preset;
+  /** Output size in pixels. */
+  width: number;
+  height: number;
+  /** Crop rectangle in source-image pixels. */
+  crop_x: number;
+  crop_y: number;
+  crop_w: number;
+  crop_h: number;
+  focus_source: 'auto' | 'manual';
+  status: 'pending' | 'processing' | 'complete' | 'failed';
+};
+
+export type CropInput = { crop_x: number; crop_y: number; crop_w: number; crop_h: number };
+
+// ---- Campaign Planner (services/07-campaign-planner) ----
+export type Channel = 'facebook' | 'instagram';
+
+export type CampaignStatus = 'draft' | 'pending_approval' | 'approved' | 'rejected' | 'posted' | 'active' | 'paused' | 'complete';
+
+export type Campaign = {
+  id: string;
+  name: string;
+  status: CampaignStatus;
+  caption: string | null;
+  targets: Channel[] | null;
+  flight_start: string;
+  flight_end: string;
+  created_at: string;
+};
+
+export type CampaignInput = {
+  name: string;
+  caption: string;
+  targets: Channel[];
+  objective: string;
+  media_type: 'free' | 'paid' | 'both';
+  flight_start: string;
+  flight_end: string;
+  goal_metric: string;
+  goal_value: number;
+};
+
+export type CampaignAsset = { campaign_id: string; asset_variant_id: string };
+
+// ---- Channel Publisher (services/08-channel-publisher) ----
+export type PostStatus = 'pending' | 'published' | 'failed' | 'unknown' | 'dry_run';
+
+export type PublishedPost = {
+  id: string;
+  campaign_id: string;
+  channel: Channel;
+  channel_post_id: string | null;
+  asset_variant_ids: string[];
+  caption: string;
+  status: PostStatus;
+  published_at: string | null;
+  created_at: string;
+  error: string | null;
+};
+
+export type PostNowResult = {
+  campaign?: Campaign;
+  publish?: { dry_run?: boolean; posts?: PublishedPost[]; planned_requests?: unknown[] };
+};
+
 type Fetch = typeof fetch;
 
 /** Builds an API client. base is the API address; getToken returns a fresh token or undefined. */
 export function createApi(base: string, getToken: () => Promise<string | undefined>, doFetch: Fetch = fetch) {
   const root = base.replace(/\/$/, '');
 
-  async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  async function call<T>(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<T> {
     const token = await getToken();
     if (!token) throw new ApiError('Your sign-in has ended. Sign in again.', 401, 'SIGNED_OUT');
     let res: Response;
@@ -81,6 +153,31 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     reject: (id: string, note: string) =>
       call<ModerationItem>('POST', `/guard/v1/moderation/queue/${encodeURIComponent(id)}/reject`, { note }),
     assets: (query: string) => call<Page<Asset>>('GET', `/catalog/v1/assets${query ? `?${query}` : ''}`),
+
+    // Asset Studio
+    autoVariants: (assetId: string) => call<{ data: Variant[] }>('POST', `/studio/v1/assets/${encodeURIComponent(assetId)}/variants/auto`),
+    variants: (assetId: string) => call<{ data: Variant[] }>('GET', `/studio/v1/assets/${encodeURIComponent(assetId)}/variants`),
+    cropVariant: (id: string, crop: CropInput) => call<Variant>('PATCH', `/studio/v1/variants/${encodeURIComponent(id)}`, crop),
+    variantViewUrl: (id: string) => call<{ url: string; expires_in: number }>('GET', `/studio/v1/variants/${encodeURIComponent(id)}/view-url`),
+
+    // Campaign Planner
+    campaigns: (query = '') => call<Page<Campaign>>('GET', `/campaigns/v1/campaigns${query ? `?${query}` : ''}`),
+    campaign: (id: string) => call<Campaign>('GET', `/campaigns/v1/campaigns/${encodeURIComponent(id)}`),
+    createCampaign: (input: CampaignInput) => call<Campaign>('POST', '/campaigns/v1/campaigns', input),
+    campaignAssets: (id: string) => call<{ data: CampaignAsset[] }>('GET', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/assets`),
+    addCampaignAsset: (id: string, variantId: string) =>
+      call<CampaignAsset>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/assets`, { asset_variant_id: variantId }),
+    submitCampaign: (id: string) => call<Campaign>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/submit`),
+    approveCampaign: (id: string) => call<Campaign>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/approve`),
+    rejectCampaign: (id: string, reason: string) =>
+      call<Campaign>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/reject`, { reason }),
+    /** Dry run is ON unless the caller passes false: nothing is posted publicly by accident. */
+    postNow: (id: string, dryRun = true) =>
+      call<PostNowResult>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/post-now`, { dry_run: dryRun }),
+
+    // Channel Publisher
+    posts: (query = '') => call<Page<PublishedPost>>('GET', `/publisher/v1/posts${query ? `?${query}` : ''}`),
+    post: (id: string) => call<PublishedPost>('GET', `/publisher/v1/posts/${encodeURIComponent(id)}`),
   };
 }
 
