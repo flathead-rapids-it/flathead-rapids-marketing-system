@@ -7,17 +7,15 @@ import {
   RekognitionClient,
   DetectModerationLabelsCommand,
 } from '@aws-sdk/client-rekognition';
-import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
 import { createDb } from '@frys/db';
+import { putEvent, publishApproved, discardFile } from './publish.js';
 import type {
   MediaUploadedAnonymousEvent,
-  MediaGuardApprovedEvent,
   MediaGuardRejectedEvent,
   MediaGuardManualReviewEvent,
 } from '@frys/event-schemas';
 
 const rekognition = new RekognitionClient({ region: process.env.AWS_REGION });
-const eb = new EventBridgeClient({ region: process.env.AWS_REGION });
 
 // A function handles one event at a time, so it needs very few connections.
 const db = createDb({ ...process.env, DB_POOL_MAX: process.env.DB_POOL_MAX ?? '2' });
@@ -33,20 +31,9 @@ interface EventBridgeDetail {
 }
 
 async function publishGuardEvent(
-  event: MediaGuardApprovedEvent | MediaGuardRejectedEvent | MediaGuardManualReviewEvent
+  event: MediaGuardRejectedEvent | MediaGuardManualReviewEvent
 ): Promise<void> {
-  await eb.send(
-    new PutEventsCommand({
-      Entries: [
-        {
-          Source: event.source,
-          DetailType: event['detail-type'],
-          Detail: JSON.stringify(event.detail),
-          EventBusName: process.env.AWS_EVENTBRIDGE_BUS,
-        },
-      ],
-    })
-  );
+  await putEvent(event.source, event['detail-type'], event.detail);
 }
 
 export async function handler(event: EventBridgeDetail): Promise<void> {
@@ -55,7 +42,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
   }
 
   const detail = event.detail as MediaUploadedAnonymousEvent['detail'];
-  const { file_id, storage_key } = detail;
+  const { file_id, storage_key, mime_type, size_bytes } = detail;
 
   // Run Rekognition moderation
   const rekognitionResult = await rekognition.send(
@@ -98,11 +85,12 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
 
   // Write result to DB
   const { rows } = await db.query(
-    `INSERT INTO moderation_results (file_id, status, score_explicit, score_violence, score_hate)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO moderation_results
+       (file_id, status, score_explicit, score_violence, score_hate, storage_key, mime_type, size_bytes)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      ON CONFLICT DO NOTHING
      RETURNING *`,
-    [file_id, status, scoreExplicit, scoreViolence, scoreHate]
+    [file_id, status, scoreExplicit, scoreViolence, scoreHate, storage_key, mime_type, size_bytes]
   );
 
   if (!rows[0]) {
@@ -112,11 +100,15 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
 
   // Emit guard event
   if (status === 'approved') {
-    await publishGuardEvent({
-      source: 'frys.guard',
-      'detail-type': 'media.guard.approved',
-      detail: { file_id, scores },
-    } satisfies MediaGuardApprovedEvent);
+    await publishApproved({
+      file_id,
+      storage_key,
+      mime_type,
+      size_bytes,
+      score_explicit: scoreExplicit,
+      score_violence: scoreViolence,
+      score_hate: scoreHate,
+    });
   } else if (status === 'rejected') {
     const topLabel = labels.sort((a, b) => (b.Confidence ?? 0) - (a.Confidence ?? 0))[0];
     await publishGuardEvent({
@@ -128,6 +120,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
         reason: topLabel?.Name ?? 'policy_violation',
       },
     } satisfies MediaGuardRejectedEvent);
+    await discardFile(storage_key);
   } else {
     await publishGuardEvent({
       source: 'frys.guard',

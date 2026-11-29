@@ -1,7 +1,7 @@
 /**
  * Lambda handler for EventBridge events.
  * Handles:
- *   - media.guard.approved    → move S3 file from staging→assets, run Rekognition detectLabels, create asset record, fire catalog event
+ *   - media.guard.approved    → move S3 file from quarantine→library, run Rekognition detectLabels, create asset record, fire catalog event
  *   - media.uploaded.authenticated → same pipeline for authenticated uploads that skipped guard
  */
 import {
@@ -30,6 +30,7 @@ const db = createDb({ ...process.env, DB_POOL_MAX: process.env.DB_POOL_MAX ?? '2
 
 const ASSETS_BUCKET = process.env.AWS_S3_ASSETS_BUCKET!;
 const STAGING_BUCKET = process.env.AWS_S3_STAGING_BUCKET!;
+const QUARANTINE_BUCKET = process.env.AWS_S3_QUARANTINE_BUCKET!;
 
 interface EventBridgeDetail {
   source: string;
@@ -47,24 +48,30 @@ async function detectTags(bucket: string, key: string): Promise<string[]> {
       })
     );
     return (result.Labels ?? []).map(l => (l.Name ?? '').toLowerCase()).filter(Boolean);
-  } catch {
-    // shortcut: Rekognition may not support all mime types; return empty on failure
+  } catch (err) {
+    // Rekognition may not support every file type. Log it so a permission problem is visible.
+    console.error('detectTags failed', { bucket, key, err: String(err) });
     return [];
   }
 }
 
-async function moveToAssets(storageKey: string): Promise<string> {
+export function mediaTypeFor(mimeType: string): 'photo' | 'video' | 'document' {
+  if (mimeType.startsWith('image/')) return 'photo';
+  if (mimeType.startsWith('video/')) return 'video';
+  return 'document';
+}
+
+/** Copies a file into the library bucket and deletes the original. Returns the library key. */
+async function moveToAssets(sourceBucket: string, storageKey: string): Promise<string> {
   const destKey = `assets/${storageKey}`;
   await s3.send(
     new CopyObjectCommand({
       Bucket: ASSETS_BUCKET,
-      CopySource: `${STAGING_BUCKET}/${storageKey}`,
+      CopySource: `${sourceBucket}/${storageKey}`,
       Key: destKey,
     })
   );
-  await s3.send(
-    new DeleteObjectCommand({ Bucket: STAGING_BUCKET, Key: storageKey })
-  );
+  await s3.send(new DeleteObjectCommand({ Bucket: sourceBucket, Key: storageKey }));
   return destKey;
 }
 
@@ -76,11 +83,7 @@ async function createAsset(params: {
   sizeBytes: number;
   tags: string[];
 }): Promise<string> {
-  const mediaType = params.mimeType.startsWith('image/')
-    ? 'photo'
-    : params.mimeType.startsWith('video/')
-    ? 'video'
-    : 'document';
+  const mediaType = mediaTypeFor(params.mimeType);
 
   const { rows } = await db.query(
     `INSERT INTO media_assets
@@ -108,20 +111,18 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
 
   if (detailType === 'media.guard.approved') {
     const detail = event.detail as MediaGuardApprovedEvent['detail'];
-    const { file_id } = detail;
+    const { file_id, storage_key, mime_type, size_bytes } = detail;
 
-    // Look up the uploaded file from media-ingest DB
-    // shortcut: in production, file metadata could be passed in the event detail;
-    //   here we fall back to defaults for fields not in the guard event
-    const destKey = await moveToAssets(file_id);
+    // Anonymous uploads wait in the quarantine bucket until Media Guard clears them.
+    const destKey = await moveToAssets(QUARANTINE_BUCKET, storage_key);
     const tags = await detectTags(ASSETS_BUCKET, destKey);
 
     const assetId = await createAsset({
       fileId: file_id,
       storageKey: destKey,
       userId: null,
-      mimeType: 'application/octet-stream',
-      sizeBytes: 0,
+      mimeType: mime_type,
+      sizeBytes: size_bytes,
       tags,
     });
 
@@ -134,7 +135,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
               DetailType: 'catalog.asset.created',
               Detail: JSON.stringify({
                 asset_id: assetId,
-                media_type: 'photo',
+                media_type: mediaTypeFor(mime_type),
                 tags,
               } satisfies CatalogAssetCreatedEvent['detail']),
               EventBusName: process.env.AWS_EVENTBRIDGE_BUS,
@@ -155,7 +156,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
     const detail = event.detail as MediaUploadedAuthenticatedEvent['detail'];
     const { file_id, storage_key, user_id, mime_type, size_bytes } = detail;
 
-    const destKey = await moveToAssets(storage_key);
+    const destKey = await moveToAssets(STAGING_BUCKET, storage_key);
     const tags = await detectTags(ASSETS_BUCKET, destKey);
 
     const assetId = await createAsset({
@@ -168,7 +169,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
     });
 
     if (assetId) {
-      const mediaType = mime_type.startsWith('image/') ? 'photo' : mime_type.startsWith('video/') ? 'video' : 'document';
+      const mediaType = mediaTypeFor(mime_type);
 
       await eb.send(
         new PutEventsCommand({

@@ -13,6 +13,13 @@ jest.mock('@frys/auth-middleware', () => ({
   },
 }));
 
+const mockPublish = jest.fn();
+const mockDiscard = jest.fn();
+jest.mock('../src/publish', () => ({
+  publishApproved: (...a: unknown[]) => mockPublish(...a),
+  discardFile: (...a: unknown[]) => mockDiscard(...a),
+}));
+
 import { moderationRouter } from '../src/routes/moderation';
 
 const app = express();
@@ -57,5 +64,34 @@ describe('manual review updates updated_at itself (no trigger on Aurora DSQL)', 
   it('returns 404 when the item is not in manual review', async () => {
     mockQuery.mockResolvedValue({ rows: [] });
     expect((await request(app).post(`/moderation/queue/${ID}/approve`).send({})).status).toBe(404);
+  });
+});
+
+describe('manual verdicts reach the rest of the system', () => {
+  const row = { id: ID, file_id: 'f1', storage_key: 'uploads/s/f1/a.jpg', mime_type: 'image/jpeg', size_bytes: '123' };
+
+  it('approve announces the file so the catalog picks it up', async () => {
+    mockQuery.mockResolvedValue({ rows: [{ ...row, status: 'approved' }] });
+    const res = await request(app).post(`/moderation/queue/${ID}/approve`).send({});
+    expect(res.status).toBe(200);
+    expect(mockPublish).toHaveBeenCalledWith(expect.objectContaining({ file_id: 'f1', storage_key: row.storage_key }));
+  });
+
+  it('approve announces nothing when the item was not in review', async () => {
+    mockQuery.mockResolvedValue({ rows: [] });
+    await request(app).post(`/moderation/queue/${ID}/approve`).send({});
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it('reject deletes the file at once', async () => {
+    mockQuery.mockResolvedValue({ rows: [{ ...row, status: 'rejected' }] });
+    const res = await request(app).post(`/moderation/queue/${ID}/reject`).send({ note: 'no' });
+    expect(res.status).toBe(200);
+    expect(mockDiscard).toHaveBeenCalledWith(row.storage_key);
+  });
+
+  it('reject without a note deletes nothing', async () => {
+    await request(app).post(`/moderation/queue/${ID}/reject`).send({});
+    expect(mockDiscard).not.toHaveBeenCalled();
   });
 });
