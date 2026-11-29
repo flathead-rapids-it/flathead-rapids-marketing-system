@@ -15,6 +15,8 @@ jest.mock('@aws-sdk/client-eventbridge', () => ({
   PutEventsCommand: jest.fn((input) => ({ kind: 'put', input })),
 }));
 const mockQuery = jest.fn();
+const mockCapture = jest.fn();
+jest.mock('@frys/media-meta', () => ({ readCaptureTime: (...a: unknown[]) => mockCapture(...a) }));
 jest.mock('@frys/db', () => ({ createDb: () => ({ query: (...a: unknown[]) => mockQuery(...a) }) }));
 
 process.env.AWS_S3_ASSETS_BUCKET = 'library';
@@ -30,6 +32,8 @@ beforeEach(() => {
   [s3Send, rekSend, ebSend, mockQuery].forEach((m) => m.mockReset());
   rekSend.mockResolvedValue({ Labels: [{ Name: 'Soccer' }] });
   mockQuery.mockResolvedValue({ rows: [{ id: 'asset1' }] });
+  mockCapture.mockReset();
+  mockCapture.mockResolvedValue(new Date('2026-09-12T20:30:00Z'));
 });
 
 const s3Calls = () => s3Send.mock.calls.map((c) => c[0]);
@@ -67,6 +71,18 @@ describe('guard approval (anonymous upload)', () => {
   it('asks Rekognition to read the file from the library bucket', async () => {
     await handler(event);
     expect(rekSend.mock.calls[0][0].input.Image.S3Object).toEqual({ Bucket: 'library', Name: `assets/${KEY}` });
+  });
+});
+
+describe('capture time', () => {
+  it('reads it from the library copy and stores it', async () => {
+    await handler({
+      source: 'frys.guard',
+      'detail-type': 'media.guard.approved',
+      detail: { file_id: 'f1', storage_key: KEY, mime_type: 'image/jpeg', size_bytes: 5, scores: {} },
+    });
+    expect(mockCapture).toHaveBeenCalledWith(expect.anything(), 'library', `assets/${KEY}`, 'image/jpeg');
+    expect(insertParams()[8]).toEqual(new Date('2026-09-12T20:30:00Z'));
   });
 });
 

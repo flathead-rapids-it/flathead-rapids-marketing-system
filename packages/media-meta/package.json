@@ -1,0 +1,23 @@
+{
+  "name": "@frys/media-meta",
+  "version": "1.0.0",
+  "description": "Reads when a photo or video was taken, from the file itself",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "jest --passWithNoTests"
+  },
+  "dependencies": {
+    "exifr": "^7.1.3"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-s3": "^3.0.0",
+    "@types/node": "^20.0.0",
+    "ts-jest": "^29.4.15",
+    "typescript": "^5.4.0"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-s3": "^3.0.0"
+  }
+}

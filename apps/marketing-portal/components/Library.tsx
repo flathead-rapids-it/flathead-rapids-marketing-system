@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import Media from './Media';
 import { ApiError, type Asset } from '../lib/api';
-import { NO_FILTERS, PAGE_SIZE, formatSize, senderLabel, toQuery, type LibraryFilters, type MediaType } from '../lib/library';
+import { NO_FILTERS, PAGE_SIZE, formatSize, formatWhen, senderLabel, toQuery, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
@@ -71,6 +71,15 @@ export default function Library() {
           Tags (any)
           <input value={draft.tags} onChange={(e) => setDraft({ ...draft, tags: e.target.value })} placeholder="soccer, goal" className={input} />
         </label>
+        <fieldset className="grid gap-1 text-sm">
+          <legend className="mb-1">Dates are</legend>
+          {(['taken', 'added'] as DateBy[]).map((v) => (
+            <label key={v} className="flex min-h-9 items-center gap-2">
+              <input type="radio" name="dateBy" value={v} checked={draft.dateBy === v} onChange={() => setDraft({ ...draft, dateBy: v })} className="size-4" />
+              {v === 'taken' ? 'When taken' : 'When uploaded'}
+            </label>
+          ))}
+        </fieldset>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-1">
           <label className="grid gap-1 text-sm">
             From
@@ -112,7 +121,9 @@ export default function Library() {
                 <Media url={a.view_url} mime={a.mime_type} alt={a.title ?? a.original_name} thumb className="aspect-[4/3] w-full" />
                 <span className="block p-2 text-sm">
                   <span className="block truncate">{a.title ?? a.original_name}</span>
-                  <span className="block truncate text-xs text-neutral-500">{day(a.created_at)} · {a.tags.slice(0, 3).join(', ')}</span>
+                  <span className="block truncate text-xs text-neutral-500">
+                    {filters.dateBy === 'taken' ? `Taken ${a.captured_at ? day(a.captured_at) : 'unknown'}` : `Uploaded ${day(a.created_at)}`} · {a.tags.slice(0, 3).join(', ')}
+                  </span>
                 </span>
               </button>
             </li>
@@ -145,8 +156,10 @@ export default function Library() {
             </div>
             <Media url={open.view_url} mime={open.mime_type} alt={open.title ?? open.original_name} className="max-h-[60dvh] w-full rounded-lg bg-neutral-100 object-contain dark:bg-neutral-900" />
             <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
-              <dt className="text-neutral-500">Added</dt>
-              <dd>{day(open.created_at)}</dd>
+              <dt className="text-neutral-500">Taken</dt>
+              <dd>{formatWhen(open.captured_at, 'Not in the file')}</dd>
+              <dt className="text-neutral-500">Uploaded</dt>
+              <dd>{formatWhen(open.created_at)}</dd>
               <dt className="text-neutral-500">Sent by</dt>
               <dd>{senderLabel(open.uploaded_by)}</dd>
               <dt className="text-neutral-500">Type</dt>

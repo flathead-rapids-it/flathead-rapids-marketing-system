@@ -6,7 +6,7 @@ import Media from './Media';
 import ScoreBars, { ScoreBadge } from './ScoreBars';
 import { ApiError, type ModerationItem } from '../lib/api';
 import { actionFor, afterRemoval, move } from '../lib/review';
-import { formatSize } from '../lib/library';
+import { formatSize, formatWhen } from '../lib/library';
 
 // Preview links work for 5 minutes. Refresh the queue before they run out.
 const REFRESH_MS = 4 * 60 * 1000;
@@ -162,7 +162,8 @@ export default function ModerationQueue() {
                 <button type="button" onClick={() => setIndex(i)} aria-current={i === index ? 'true' : undefined} className="flex min-h-16 flex-1 items-center gap-3 text-left">
                   <Media url={item.preview_url} mime={item.mime_type} alt="" thumb className="size-12 shrink-0 rounded" />
                   <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-sm">{when(item.created_at)}</span>
+                    <span className="truncate text-sm">Taken {formatWhen(item.captured_at)}</span>
+                    <span className="truncate text-xs text-neutral-500">Uploaded {when(item.created_at)}</span>
                     <ScoreBadge item={item} />
                   </span>
                 </button>
@@ -179,7 +180,12 @@ export default function ModerationQueue() {
                 className="max-h-[60dvh] w-full rounded-lg bg-neutral-100 object-contain dark:bg-neutral-900"
               />
               <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-neutral-600 dark:text-neutral-400">
-                <span>{when(current.created_at)}</span>
+                <span>
+                  <strong className="font-medium text-neutral-900 dark:text-neutral-100">Taken:</strong> {formatWhen(current.captured_at)}
+                </span>
+                <span>
+                  <strong className="font-medium text-neutral-900 dark:text-neutral-100">Uploaded:</strong> {when(current.created_at)}
+                </span>
                 <span>{current.mime_type ?? 'unknown type'}</span>
                 <span>{formatSize(current.size_bytes)}</span>
                 <span className="md:hidden">

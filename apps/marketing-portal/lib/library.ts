@@ -2,8 +2,12 @@
 
 export type MediaType = '' | 'photo' | 'video' | 'document';
 
+export type DateBy = 'taken' | 'added';
+
 export type LibraryFilters = {
   mediaType: MediaType;
+  /** Which date the range and the order use: when it was taken, or when it was uploaded. */
+  dateBy: DateBy;
   /** Comma- or space-separated tags; any of them matches. */
   tags: string;
   /** YYYY-MM-DD from a date input, or ''. */
@@ -12,7 +16,7 @@ export type LibraryFilters = {
   to: string;
 };
 
-export const NO_FILTERS: LibraryFilters = { mediaType: '', tags: '', from: '', to: '' };
+export const NO_FILTERS: LibraryFilters = { mediaType: '', dateBy: 'taken', tags: '', from: '', to: '' };
 
 export const PAGE_SIZE = 48;
 
@@ -32,6 +36,7 @@ export function parseTags(raw: string): string[] {
 export function toQuery(f: LibraryFilters, page = 0): string {
   const q = new URLSearchParams();
   if (f.mediaType) q.set('media_type', f.mediaType);
+  q.set('date_by', f.dateBy);
   const tags = parseTags(f.tags);
   if (tags.length) q.set('tags', tags.join(','));
   if (isDay(f.from)) q.set('date_from', f.from);
@@ -39,6 +44,13 @@ export function toQuery(f: LibraryFilters, page = 0): string {
   q.set('limit', String(PAGE_SIZE));
   q.set('offset', String(Math.max(page, 0) * PAGE_SIZE));
   return q.toString();
+}
+
+/** "Sep 12, 2026, 2:30 PM" in the viewer's time zone, or the fallback. */
+export function formatWhen(iso: string | null | undefined, fallback = 'Unknown'): string {
+  if (!iso) return fallback;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? fallback : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 /** "2.4 MB" style sizes. */

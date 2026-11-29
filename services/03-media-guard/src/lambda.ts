@@ -7,7 +7,9 @@ import {
   RekognitionClient,
   DetectModerationLabelsCommand,
 } from '@aws-sdk/client-rekognition';
+import { S3Client } from '@aws-sdk/client-s3';
 import { createDb } from '@frys/db';
+import { readCaptureTime } from '@frys/media-meta';
 import { putEvent, publishApproved, discardFile } from './publish.js';
 import type {
   MediaUploadedAnonymousEvent,
@@ -16,6 +18,7 @@ import type {
 } from '@frys/event-schemas';
 
 const rekognition = new RekognitionClient({ region: process.env.AWS_REGION });
+const s3 = new S3Client({ region: process.env.AWS_REGION });
 
 // A function handles one event at a time, so it needs very few connections.
 const db = createDb({ ...process.env, DB_POOL_MAX: process.env.DB_POOL_MAX ?? '2' });
@@ -83,14 +86,17 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
     status = 'approved';
   }
 
+  // When it was taken, from the file. Shown to the reviewer next to the upload time.
+  const capturedAt = await readCaptureTime(s3, process.env.AWS_S3_QUARANTINE_BUCKET!, storage_key, mime_type);
+
   // Write result to DB
   const { rows } = await db.query(
     `INSERT INTO moderation_results
-       (file_id, status, score_explicit, score_violence, score_hate, storage_key, mime_type, size_bytes)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       (file_id, status, score_explicit, score_violence, score_hate, storage_key, mime_type, size_bytes, captured_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
      ON CONFLICT DO NOTHING
      RETURNING *`,
-    [file_id, status, scoreExplicit, scoreViolence, scoreHate, storage_key, mime_type, size_bytes]
+    [file_id, status, scoreExplicit, scoreViolence, scoreHate, storage_key, mime_type, size_bytes, capturedAt]
   );
 
   if (!rows[0]) {

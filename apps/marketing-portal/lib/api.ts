@@ -20,6 +20,8 @@ export type ModerationItem = {
   mime_type: string | null;
   size_bytes: string | number | null;
   created_at: string;
+  /** When it was taken, from the file. Null when the file does not say. */
+  captured_at: string | null;
   preview_url: string | null;
 };
 
@@ -34,6 +36,8 @@ export type Asset = {
   tags: string[];
   uploaded_by: string | null;
   created_at: string;
+  /** When it was taken, from the file. Null when the file does not say. */
+  captured_at: string | null;
   view_url: string | null;
 };
 

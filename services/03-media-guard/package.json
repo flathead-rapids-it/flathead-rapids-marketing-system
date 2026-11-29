@@ -18,6 +18,7 @@
     "@frys/db": "*",
     "@frys/event-schemas": "*",
     "@frys/lambda-http": "*",
+    "@frys/media-meta": "*",
     "express": "^4.19.0"
   },
   "devDependencies": {
