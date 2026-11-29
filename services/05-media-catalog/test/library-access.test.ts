@@ -1,0 +1,94 @@
+import express from 'express';
+import request from 'supertest';
+
+process.env.ENTRA_TENANT_ID = 'tenant';
+process.env.ENTRA_CLIENT_ID = 'client';
+process.env.AWS_S3_ASSETS_BUCKET = 'library';
+
+const mockQuery = jest.fn();
+jest.mock('../src/db/client', () => ({ db: { query: (...a: unknown[]) => mockQuery(...a) } }));
+jest.mock('@aws-sdk/client-s3', () => ({
+  S3Client: class { send = jest.fn(); },
+  DeleteObjectCommand: class { constructor(public input: unknown) {} },
+  GetObjectCommand: class { constructor(public input: any) {} },
+}));
+jest.mock('@aws-sdk/s3-request-presigner', () => ({
+  getSignedUrl: async (_c: unknown, cmd: any, opts: any) =>
+    `https://signed/${cmd.input.Bucket}/${cmd.input.Key}?ttl=${opts.expiresIn}`,
+}));
+jest.mock('@aws-sdk/client-eventbridge', () => ({
+  EventBridgeClient: class { send = jest.fn(); },
+  PutEventsCommand: class { constructor(public input: unknown) {} },
+}));
+// Same rule as the real middleware: the named role, or admin, passes.
+jest.mock('@frys/auth-middleware', () => ({
+  requireAuth: (_cfg: unknown, role?: string) => (req: any, res: any, next: any) => {
+    const roles = String(req.headers['x-test-roles'] ?? '').split(',').filter(Boolean);
+    if (role && !roles.includes(role) && !roles.includes('admin')) return res.status(403).json({ code: 'FORBIDDEN' });
+    req.user = { oid: 'u1', roles };
+    next();
+  },
+}));
+
+import { assetsRouter } from '../src/routes/assets';
+
+const app = express();
+app.use(express.json());
+app.use('/assets', assetsRouter);
+
+const row = { id: 'a1', storage_key: 'assets/uploads/s/f/a.jpg', media_type: 'photo' };
+
+beforeEach(() => {
+  mockQuery.mockReset();
+  mockQuery.mockImplementation(async (q: string) => {
+    if (q.includes('COUNT(*)')) return { rows: [{ total: '1' }] };
+    return { rows: [row] };
+  });
+});
+
+describe('only the marketing team may browse the library', () => {
+  it.each([
+    ['a volunteer', 'volunteer', 403],
+    ['no role', '', 403],
+    ['a marketing manager', 'marketing_manager', 200],
+    ['an admin', 'admin', 200],
+  ])('%s gets %s', async (_who, roles, status) => {
+    expect((await request(app).get('/assets').set('x-test-roles', roles)).status).toBe(status);
+    expect((await request(app).get('/assets/a1').set('x-test-roles', roles)).status).toBe(status);
+  });
+});
+
+describe('view links', () => {
+  it('each listed asset has a short-lived link to the library file', async () => {
+    const res = await request(app).get('/assets').set('x-test-roles', 'marketing_manager');
+    expect(res.body.data[0].view_url).toBe('https://signed/library/assets/uploads/s/f/a.jpg?ttl=900');
+  });
+
+  it('a single asset has one too', async () => {
+    const res = await request(app).get('/assets/a1').set('x-test-roles', 'marketing_manager');
+    expect(res.body.view_url).toContain('https://signed/library/');
+  });
+});
+
+describe('filters', () => {
+  const get = (qs: string) => request(app).get(`/assets?${qs}`).set('x-test-roles', 'marketing_manager');
+
+  it('filters by upload date', async () => {
+    await get('date_from=2026-11-01&date_to=2026-12-01');
+    const [sql, params] = mockQuery.mock.calls[0];
+    expect(sql).toMatch(/created_at >= \$1 AND created_at < \$2|created_at >= \$\d+.*created_at < \$\d+/);
+    expect(params).toContain('2026-11-01T00:00:00.000Z');
+    expect(params).toContain('2026-12-01T00:00:00.000Z');
+  });
+
+  it('rejects a bad date', async () => {
+    expect((await get('date_from=yesterday-ish')).status).toBe(400);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('caps the page size at 100', async () => {
+    await get('limit=5000');
+    const params = mockQuery.mock.calls[0][1] as unknown[];
+    expect(params[params.length - 2]).toBe(100);
+  });
+});

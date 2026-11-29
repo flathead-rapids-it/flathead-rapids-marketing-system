@@ -10,7 +10,7 @@ const authConfig = {
 };
 
 // GET /players — list all players
-playersRouter.get('/', requireAuth(authConfig), async (_req, res) => {
+playersRouter.get('/', requireAuth(authConfig, 'marketing_manager'), async (_req, res) => {
   const { rows } = await db.query('SELECT * FROM players ORDER BY last_name, first_name');
   res.json({ data: rows, total: rows.length });
 });
@@ -32,7 +32,7 @@ playersRouter.post('/', requireAuth(authConfig, 'marketing_manager'), async (req
 });
 
 // GET /players/:id — get a player
-playersRouter.get('/:id', requireAuth(authConfig), async (req, res) => {
+playersRouter.get('/:id', requireAuth(authConfig, 'marketing_manager'), async (req, res) => {
   const { rows } = await db.query('SELECT * FROM players WHERE id = $1', [req.params.id]);
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Player not found' });
   res.json(rows[0]);

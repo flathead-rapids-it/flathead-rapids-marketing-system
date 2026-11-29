@@ -10,7 +10,7 @@ const authConfig = {
 };
 
 // GET /asset-links — list all asset-player links (optionally filter by asset_id or player_id)
-assetLinksRouter.get('/', requireAuth(authConfig), async (req, res) => {
+assetLinksRouter.get('/', requireAuth(authConfig, 'marketing_manager'), async (req, res) => {
   const { asset_id, player_id } = req.query;
   let query = 'SELECT * FROM asset_consent_links WHERE 1=1';
   const params: string[] = [];

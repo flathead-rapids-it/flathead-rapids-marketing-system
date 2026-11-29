@@ -11,7 +11,7 @@ const authConfig = {
 
 // GET /events — list catalog event log
 // Query params: event_type, limit, offset
-eventsRouter.get('/', requireAuth(authConfig), async (req, res) => {
+eventsRouter.get('/', requireAuth(authConfig, 'marketing_manager'), async (req, res) => {
   const { event_type, limit = '50', offset = '0' } = req.query as Record<string, string>;
 
   const conditions: string[] = [];

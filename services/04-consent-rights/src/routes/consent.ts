@@ -42,7 +42,7 @@ consentRouter.get('/', requireAuth(authConfig, 'marketing_manager'), async (_req
 });
 
 // GET /consent/:id — get a single consent record
-consentRouter.get('/:id', requireAuth(authConfig), async (req, res) => {
+consentRouter.get('/:id', requireAuth(authConfig, 'marketing_manager'), async (req, res) => {
   const { rows } = await db.query('SELECT * FROM consent_records WHERE id = $1', [req.params.id]);
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Consent record not found' });
   res.json(rows[0]);

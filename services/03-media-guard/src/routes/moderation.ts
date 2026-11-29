@@ -2,6 +2,12 @@ import { Router } from 'express';
 import { requireAuth } from '@frys/auth-middleware';
 import { db } from '../db/client.js';
 import { publishApproved, discardFile } from '../publish.js';
+import { viewUrl } from '../view-url.js';
+
+const withPreview = async <T extends { storage_key?: string | null }>(row: T) => ({
+  ...row,
+  preview_url: await viewUrl(row.storage_key),
+});
 
 export const moderationRouter = Router();
 
@@ -17,14 +23,14 @@ moderationRouter.get('/queue', requireAuth(authConfig, 'marketing_manager'), asy
      WHERE status = 'manual_review'
      ORDER BY created_at ASC`
   );
-  res.json({ data: rows, total: rows.length });
+  res.json({ data: await Promise.all(rows.map(withPreview)), total: rows.length });
 });
 
 // GET /moderation/queue/:id — get a single moderation result
 moderationRouter.get('/queue/:id', requireAuth(authConfig, 'marketing_manager'), async (req, res) => {
   const { rows } = await db.query('SELECT * FROM moderation_results WHERE id = $1', [req.params.id]);
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Moderation result not found' });
-  res.json(rows[0]);
+  res.json(await withPreview(rows[0]));
 });
 
 // POST /moderation/queue/:id/approve — approve a file in manual review
