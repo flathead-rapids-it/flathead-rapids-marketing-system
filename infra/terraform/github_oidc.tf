@@ -31,10 +31,15 @@ data "aws_iam_policy_document" "github_assume" {
     }
 
     # Only this repo, and only jobs that run in this GitHub environment.
+    # The repo uses GitHub's immutable subject (owner@id/repo@id), which survives
+    # a rename. The plain name form is kept in case that setting is turned off.
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:environment:${var.environment}"]
+      values = compact([
+        "repo:${var.github_repo}:environment:${var.environment}",
+        var.github_oidc_subject_prefix == "" ? "" : "${var.github_oidc_subject_prefix}:environment:${var.environment}",
+      ])
     }
   }
 }
