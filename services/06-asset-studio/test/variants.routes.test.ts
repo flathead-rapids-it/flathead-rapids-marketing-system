@@ -175,7 +175,7 @@ describe('GET /variants/:id/view-url', () => {
   it('returns a signed link', async () => {
     variantRows = [{ id: VAR, status: 'complete', storage_key: 'variants/a/square.jpg', width: 1080, height: 1080 }];
     const res = await request(app()).get(`/variants/${VAR}/view-url`).set(MGR);
-    expect(res.body).toEqual({ url: 'https://signed/library/variants/a/square.jpg?ttl=900', expires_in: 900, width: 1080, height: 1080, mime_type: 'image/jpeg' });
+    expect(res.body).toEqual({ url: 'https://signed/library/variants/a/square.jpg?ttl=900', storage_key: 'variants/a/square.jpg', expires_in: 900, width: 1080, height: 1080, mime_type: 'image/jpeg' });
   });
   it('409 when not complete, 404 when unknown', async () => {
     variantRows = [{ id: VAR, status: 'processing', storage_key: 'k' }];

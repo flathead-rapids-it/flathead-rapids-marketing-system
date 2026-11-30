@@ -32,13 +32,13 @@ export function registerPostNow(router: Router, guard: RequestHandler[], { deps,
 
     // The caller's own token goes to both services.
     const authorization = req.headers.authorization!;
-    const variants: { variant_id: string; image_url: string }[] = [];
+    const variants: { variant_id: string; image_url: string; storage_key: string }[] = [];
     for (const a of assets.rows) {
       const r = await studio.viewUrl(a.asset_variant_id, authorization);
       if (!r.ok) {
         return res.status(r.kind === 'error' ? 502 : r.kind === 'forbidden' ? 403 : 409).json({ code: 'VARIANT_UNAVAILABLE', message: `${r.message} (${a.asset_variant_id})` });
       }
-      variants.push({ variant_id: a.asset_variant_id, image_url: r.url });
+      variants.push({ variant_id: a.asset_variant_id, image_url: r.url, storage_key: r.storage_key });
     }
     const payload = { campaign_id: c.id, caption: c.caption, variants, targets: c.targets };
 
@@ -102,6 +102,8 @@ export function registerPostNow(router: Router, guard: RequestHandler[], { deps,
     }
     const definiteFailure = [400, 401, 403].includes(out.status) || (answered && posts.every((p) => p.status === 'failed'));
     await settle(definiteFailure ? 'failed' : 'unknown', out.body);
+    // Safe to log: the Publisher scrubs its messages. Only the code and message are kept.
+    console.log(JSON.stringify({ message: 'publish not completed', campaign: c.id, attempt, status: out.status, code: out.body?.code, error: out.body?.message }));
     return res.status(502).json({
       code: definiteFailure ? 'PUBLISH_FAILED' : 'PUBLISH_UNKNOWN',
       message: definiteFailure

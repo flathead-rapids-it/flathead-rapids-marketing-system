@@ -58,8 +58,8 @@ paths:
         (GET /campaigns/{id} and /assets, with the caller's own token). It refuses unless the
         campaign is approved and the caption, targets and variant ids match it exactly
         (409 NOT_APPROVED, 422 MISMATCH, 404, 403, 502 when the Planner fails, 503 when
-        PLANNER_API_URL is not set). The image_url must be https on the library bucket, under
-        variants/{variant_id}/ (virtual-host or path style), with no port, credentials or IP
+        PLANNER_API_URL is not set). The image_url must be https on the library bucket, and its path
+        must equal the variant's storage_key variants/{asset_id}/{preset}.jpg exactly (virtual-host or path style). Every variant is checked, with no port, credentials or IP
         address. Redirects are not followed and the image is capped at 20 MB. Dry runs write
         an attempt row with a dry-run: key, so repeated dry runs never collide.
       security:
@@ -290,7 +290,7 @@ components:
 
     PublishVariant:
       type: object
-      required: [variant_id, image_url]
+      required: [variant_id, image_url, storage_key]
       properties:
         variant_id:
           type: string
@@ -299,6 +299,10 @@ components:
           type: string
           format: uri
           description: JPEG, fetchable without login.
+        storage_key:
+          type: string
+          pattern: '^variants/[0-9a-fA-F-]{36}/[a-z0-9_-]+\.jpg$'
+          description: Key from Asset Studio view-url. The image_url path must equal it.
 
     PublishInput:
       type: object
