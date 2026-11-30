@@ -122,7 +122,8 @@ beforeEach(async () => {
   };
   handlers = {
     'GET /111': () => json({ access_token: PAGE, name: 'Flathead Rapids', id: '111' }),
-    'POST /111/photos': () => json({ id: '900', post_id: '111_900' }),
+    'POST /111/photos': () => json({ id: '900' }),
+    'POST /111/feed': () => json({ id: '111_900' }),
     'POST /222/media': () => json({ id: 'C1' }),
     'GET /C1': () => json({ status_code: 'FINISHED', id: 'C1' }),
     'POST /222/media_publish': () => json({ id: 'IG1' }),
@@ -147,6 +148,7 @@ describe('dry run', () => {
     expect(metaCalls()).toHaveLength(0);
     expect(res.body.planned_requests.map((r: any) => `${r.method} ${r.path}`)).toEqual([
       'POST /v23.0/111/photos',
+      'POST /v23.0/111/feed',
       'POST /v23.0/222/media',
       'GET /v23.0/<container_id>?fields=status_code',
       'POST /v23.0/222/media_publish',
@@ -171,7 +173,8 @@ describe('real post', () => {
     expect(first.auth).toBe(`Bearer ${SYSTEM}`);
     expect(metaCalls().slice(1).every((c) => c.auth === `Bearer ${PAGE}`)).toBe(true);
     expect(metaCalls().every((c) => !c.url.includes(SYSTEM) && !c.url.includes(PAGE) && !c.url.includes('access_token='))).toBe(true);
-    expect(metaCalls().find((c) => c.url.endsWith('/111/photos'))!.body).toEqual({ url: IMG, caption: 'Go Rapids!', published: true });
+    expect(metaCalls().find((c) => c.url.endsWith('/111/photos'))!.body).toEqual({ url: IMG, published: false });
+    expect(metaCalls().find((c) => c.url.endsWith('/111/feed'))!.body).toEqual({ message: 'Go Rapids!', attached_media: [{ media_fbid: '900' }] });
     const hist = await request(app).get('/posts').query({ campaign_id: CAMPAIGN });
     expect(hist.body.total).toBe(2);
     const status = await request(app).get(`/campaigns/${CAMPAIGN}/publish-status`);
@@ -222,11 +225,18 @@ describe('real post', () => {
     expect(metaWrites()).toHaveLength(writes);
   });
 
+  it('marks Facebook failed when the feed step is refused after the photo upload', async () => {
+    handlers['POST /111/feed'] = () => json({ error: { message: '(#200) Permission denied', code: 200 } }, 403);
+    const res = await post(body({ targets: ['facebook'] }));
+    expect(res.body.posts[0].status).toBe('failed');
+    expect(metaWrites().filter((c) => c.url.endsWith('/111/feed'))).toHaveLength(1);
+  });
+
   it('writes the pending row before calling Meta', async () => {
     let seen: string[] = [];
     handlers['POST /111/photos'] = async () => {
       seen = (await db.query<{ status: string }>('SELECT status FROM published_posts')).rows.map((r) => r.status);
-      return json({ id: '900', post_id: '111_900' });
+      return json({ id: '900' });
     };
     await post(body({ targets: ['facebook'] }));
     expect(seen).toEqual(['pending']);

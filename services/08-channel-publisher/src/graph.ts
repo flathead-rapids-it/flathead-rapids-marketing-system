@@ -53,7 +53,8 @@ export function planFor(
   const v = `/${c.version}`;
   if (channel === 'facebook') {
     return [
-      { channel, step: 'photo', method: 'POST', path: `${v}/${c.pageId}/photos`, body: { url: imageUrl, caption, published: true } },
+      { channel, step: 'upload_photo', method: 'POST', path: `${v}/${c.pageId}/photos`, body: { url: imageUrl, published: false } },
+      { channel, step: 'feed_post', method: 'POST', path: `${v}/${c.pageId}/feed`, body: { message: caption, attached_media: [{ media_fbid: '<photo_id>' }] } },
     ];
   }
   return [
@@ -152,8 +153,14 @@ export function createGraph(cfg: GraphConfig) {
 
     async postFacebook(caption: string, imageUrl: string): Promise<string> {
       const p = await pageToken();
-      const j = await call('POST', `/${cfg.pageId}/photos`, p.token, { body: { url: imageUrl, caption, published: true } });
-      const id = j.post_id ?? j.id;
+      // A regular feed post with the photo attached (a plain /photos upload shows only under Photos in the
+      // mobile app). Step 1 leaves an unpublished photo if step 2 fails: invisible and harmless.
+      const up = await call('POST', `/${cfg.pageId}/photos`, p.token, { body: { url: imageUrl, published: false } });
+      if (!up.id) throw new GraphError('Meta answered without a photo id', 'unknown');
+      const j = await call('POST', `/${cfg.pageId}/feed`, p.token, {
+        body: { message: caption, attached_media: [{ media_fbid: String(up.id) }] },
+      });
+      const id = j.id;
       if (!id) throw new GraphError('Meta answered without a post id', 'unknown');
       return String(id);
     },
