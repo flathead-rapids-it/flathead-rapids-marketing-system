@@ -1,5 +1,6 @@
 // Crop rectangle math, in source-image pixels. All results are whole numbers.
 
+import type { Variant } from './api';
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Corner = 'nw' | 'ne' | 'sw' | 'se';
 
@@ -130,4 +131,14 @@ export function rectToBox(view: Pick<View, 'width' | 'height'>, natural: Size, r
 /** A screen point -> source pixel position (fractional), same scale as boxToRect. */
 export function pointToSource(view: View, natural: Size, clientX: number, clientY: number): { x: number; y: number } {
   return { x: ((clientX - view.left) * natural.w) / view.width, y: ((clientY - view.top) * natural.h) / view.height };
+}
+
+/** Size and crop kind line under a post image preview. */
+export function variantLabel(v: Variant): string {
+  return `${v.width}×${v.height} · ${v.focus_source === 'manual' ? '✎ Manual crop' : '✦ Auto crop'}${v.status !== 'complete' ? ` · ${v.status}` : ''}`;
+}
+
+/** Saved crop in source pixels, shown read-only (so a phone user can see it). */
+export function cropNumbers(v: Variant): string {
+  return `Crop: x ${v.crop_x}, y ${v.crop_y}, ${v.crop_w}×${v.crop_h}`;
 }
