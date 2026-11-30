@@ -37,7 +37,7 @@ const studio: StudioClient = {
     if (id === GHOST) return { ok: false, kind: 'not_found', message: 'Variant does not exist' };
     if (id === DENIED) return { ok: false, kind: 'forbidden', message: 'Asset Studio did not allow this user to use the image' };
     const [width, height] = id === STORY ? [1080, 1920] : id === WIDE ? [1200, 630] : [1080, 1080];
-    return { ok: true, url: `https://img.example/${id}.jpg`, width, height };
+    return { ok: true, url: `https://img.example/${id}.jpg`, storage_key: `variants/asset-${id}/square.jpg`, width, height };
   },
 };
 const publisher: PublisherClient = {
@@ -312,7 +312,7 @@ describe('post now', () => {
       targets: ['facebook'],
       dry_run: false,
       idempotency_key: `${id}:1`,
-      variants: [{ variant_id: VARIANT, image_url: `https://img.example/${VARIANT}.jpg` }],
+      variants: [{ variant_id: VARIANT, image_url: `https://img.example/${VARIANT}.jpg`, storage_key: `variants/asset-${VARIANT}/square.jpg` }],
       auth: 'Bearer jwt-1',
     });
     expect(res.body.campaign).toMatchObject({ status: 'posted' });

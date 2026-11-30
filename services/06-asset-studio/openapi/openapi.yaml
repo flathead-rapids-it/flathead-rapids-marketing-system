@@ -132,11 +132,14 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [url, expires_in]
+                required: [url, storage_key, expires_in]
                 properties:
                   url:
                     type: string
                     format: uri
+                  storage_key:
+                    type: string
+                    description: Object key in the library bucket, variants/{asset_id}/{preset}.jpg.
                   expires_in:
                     type: integer
                   width:

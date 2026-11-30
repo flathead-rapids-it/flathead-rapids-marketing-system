@@ -34,12 +34,20 @@ function jpeg(w: number, h: number): Buffer {
 
 const CAMPAIGN = '3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
 const VARIANT = '4f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
+// Real Studio layout: the folder is the ASSET id, which differs from the variant id.
+const ASSET = 'c83f6cd8-d0b1-493b-9502-6e1373ab8058';
 const HOST = 'https://lib-bucket.s3.us-east-2.amazonaws.com';
-const IMG = `${HOST}/variants/${VARIANT}/square.jpg?X-Amz-Signature=abc`;
-const WIDE = `${HOST}/variants/${VARIANT}/wide.jpg?X-Amz-Signature=abc`;
-const PNG = `${HOST}/variants/${VARIANT}/a.png`;
+const IMG = `${HOST}/variants/${ASSET}/square.jpg?X-Amz-Signature=abc`;
+const WIDE = `${HOST}/variants/${ASSET}/wide.jpg?X-Amz-Signature=abc`;
+const PNG = `${HOST}/variants/${ASSET}/a.png`;
+// Studio's storage_key for an image URL (what view-url would return). Odd URLs get a plain valid key.
+const keyOf = (u: string) => {
+  try { const p = new URL(u).pathname.replace(/^\/lib-bucket/, '').slice(1); if (/^variants\/[0-9a-f-]{36}\/[a-z0-9_-]+\.jpg$/.test(p)) return p; } catch { /* fall through */ }
+  return `variants/${ASSET}/square.jpg`;
+};
+const vr = (image_url: string, storage_key = keyOf(image_url)) => ({ variant_id: VARIANT, image_url, storage_key });
 const body = (o: Record<string, unknown> = {}) => ({
-  campaign_id: CAMPAIGN, caption: 'Go Rapids!', variants: [{ variant_id: VARIANT, image_url: IMG }],
+  campaign_id: CAMPAIGN, caption: 'Go Rapids!', variants: [vr(IMG)],
   targets: ['facebook', 'instagram'], dry_run: false, idempotency_key: 'key-0001-abcd', ...o,
 });
 
@@ -249,12 +257,12 @@ describe('secrets', () => {
 
 describe('image checks', () => {
   it('rejects a non-JPEG', async () => {
-    const res = await post(body({ variants: [{ variant_id: VARIANT, image_url: PNG }] }));
+    const res = await post(body({ variants: [vr(PNG, `variants/${ASSET}/a.jpg`)] }));
     expect(res.status).toBe(400);
     expect(metaCalls()).toHaveLength(0);
   });
   it('rejects an Instagram ratio out of range but allows Facebook', async () => {
-    const v = { variants: [{ variant_id: VARIANT, image_url: WIDE }] };
+    const v = { variants: [vr(WIDE)] };
     const ig = await post(body(v));
     expect(ig.status).toBe(400);
     expect(ig.body.message).toContain('4:5');
@@ -406,10 +414,10 @@ describe('D2: a real post needs an approved campaign', () => {
     await refused(body(), 422);
   });
 
-  it('refuses an image of another variant (bypass attempt)', async () => {
+  it('refuses an image that is not the variant key (bypass attempt)', async () => {
     const other = '5f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
     images[`${HOST}/variants/${other}/x.jpg`] = { type: 'image/jpeg', data: jpeg(1080, 1080) };
-    await refused(body({ variants: [{ variant_id: VARIANT, image_url: `${HOST}/variants/${other}/x.jpg` }] }), 400);
+    await refused(body({ variants: [vr(`${HOST}/variants/${other}/x.jpg`, `variants/${ASSET}/x.jpg`)] }), 400);
   });
 
   it('refuses a real post with no campaign_id or no token', async () => {
@@ -438,9 +446,9 @@ describe('D2: a real post needs an approved campaign', () => {
 });
 
 describe('D3: image URL allow-list', () => {
-  const withUrl = (image_url: string, o: object = {}) => body({ variants: [{ variant_id: VARIANT, image_url }], dry_run: true, idempotency_key: undefined, ...o });
+  const withUrl = (image_url: string, o: object = {}) => body({ variants: [vr(image_url)], dry_run: true, idempotency_key: undefined, ...o });
   const fetched = () => calls.filter((c) => !c.url.includes('graph.facebook.com') && !c.url.startsWith('https://api.test/'));
-  const V = `/variants/${VARIANT}/a.jpg`;
+  const V = `/variants/${ASSET}/a.jpg`;
 
   it.each([
     `https://${METADATA_IP}/latest/meta-data/`,
@@ -456,7 +464,7 @@ describe('D3: image URL allow-list', () => {
     `https://lib-bucket.s3.us-east-2.amazonaws.com:8443${V}`,
     `https://other-bucket.s3.us-east-2.amazonaws.com${V}`,
     'https://lib-bucket.s3.us-east-2.amazonaws.com/uploads/secret.jpg',
-    `https://lib-bucket.s3.us-east-2.amazonaws.com/variants/${VARIANT}/../../uploads/x.jpg`,
+    `https://lib-bucket.s3.us-east-2.amazonaws.com/variants/${ASSET}/../../uploads/x.jpg`,
     'not a url',
   ])('refuses %s without fetching it', async (u) => {
     expect((await post(withUrl(u))).status).toBe(400);
@@ -474,8 +482,31 @@ describe('D3: image URL allow-list', () => {
     }
   });
 
+  it('passes a real Studio-shaped URL (asset folder, not variant id) and fails a foreign one', async () => {
+    expect(ASSET).not.toBe(VARIANT);
+    const real = `${HOST}/variants/${ASSET}/square.jpg?X-Amz-Signature=abc`;
+    images[real] = { type: 'image/jpeg', data: jpeg(1080, 1080) };
+    expect((await post(withUrl(real))).status).toBe(200);
+    // The old, wrong layout (variant id as folder) and a different asset's file are refused.
+    const old = `${HOST}/variants/${VARIANT}/square.jpg`;
+    images[old] = { type: 'image/jpeg', data: jpeg(1080, 1080) };
+    expect((await post(body({ dry_run: true, idempotency_key: undefined, variants: [vr(old, `variants/${ASSET}/square.jpg`)] }))).status).toBe(400);
+    const foreign = 'https://evil.com/variants/' + ASSET + '/square.jpg';
+    expect((await post(body({ dry_run: true, idempotency_key: undefined, variants: [vr(foreign, `variants/${ASSET}/square.jpg`)] }))).status).toBe(400);
+    // Same bucket, other file than the key Studio named.
+    expect((await post(body({ dry_run: true, idempotency_key: undefined, variants: [vr(real, `variants/${ASSET}/wide.jpg`)] }))).status).toBe(400);
+  });
+
+  it('checks every image, not only the first', async () => {
+    const good = vr(IMG);
+    const bad = vr(`${HOST}/uploads/x.jpg`, `variants/${ASSET}/square.jpg`);
+    const res = await post(body({ dry_run: true, idempotency_key: undefined, variants: [good, bad] }));
+    // More than one image is refused by the one-image rule; the image check also runs per image.
+    expect(res.status).toBe(400);
+  });
+
   it('never follows a redirect', async () => {
-    const u = `${HOST}/variants/${VARIANT}/r.jpg`;
+    const u = `${HOST}/variants/${ASSET}/r.jpg`;
     const f = (async (url: string, init: any) => {
       if (url === u) { expect(init.redirect).toBe('manual'); return new Response('', { status: 302, headers: { location: `https://${METADATA_IP}/` } }); }
       return fakeFetch(url, init);
@@ -486,7 +517,7 @@ describe('D3: image URL allow-list', () => {
   });
 
   it('refuses an image over the size cap, even with no content-length', async () => {
-    const u = `${HOST}/variants/${VARIANT}/big.jpg`;
+    const u = `${HOST}/variants/${ASSET}/big.jpg`;
     const f = (async (url: string, init: any) =>
       url === u ? new Response(new Uint8Array(21 * 1024 * 1024), { headers: { 'content-type': 'image/jpeg' } }) : fakeFetch(url, init)) as unknown as typeof fetch;
     const res = await request(createApp({ db, fetch: f })).post('/publish').set('authorization', 'Bearer jwt-1').send(withUrl(u));

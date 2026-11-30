@@ -33,11 +33,11 @@ export function jpegSize(b: Uint8Array): { width: number; height: number } {
 const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * The image must come from our own library bucket, under variants/<variant_id>/.
+ * The image must come from our own library bucket, at the exact storage key Asset Studio gave for the variant (variants/<asset_id>/<preset>.jpg).
  * https only, no credentials or port in the URL, no IP literals. Both S3 host styles are accepted.
  * Returns the reason when refused, or null when the URL is allowed.
  */
-export function imageUrlProblem(raw: string, bucket: string | undefined, variantId: string): string | null {
+export function imageUrlProblem(raw: string, bucket: string | undefined, storageKey: string): string | null {
   if (!bucket) return 'Image host is not configured (AWS_S3_ASSETS_BUCKET)';
   let u: URL;
   try { u = new URL(raw); } catch { return 'Image URL is not valid'; }
@@ -47,22 +47,22 @@ export function imageUrlProblem(raw: string, bucket: string | undefined, variant
   if (/^[\d.]+$/.test(host) || host.includes(':') || host.startsWith('[')) return 'Image URL must not be an IP address';
   const b = esc(bucket.toLowerCase());
   const region = '(?:\\.[a-z0-9-]+)?'; // s3.amazonaws.com or s3.<region>.amazonaws.com
-  const prefix = `/variants/${variantId.toLowerCase()}/`;
+  const keyPath = `/${storageKey.toLowerCase()}`;
   const virtual = new RegExp(`^${b}\\.s3${region}\\.amazonaws\\.com$`).test(host);
   const pathStyle = new RegExp(`^s3${region}\\.amazonaws\\.com$`).test(host);
   const path = u.pathname.toLowerCase();
-  if (virtual && path.startsWith(prefix)) return null;
-  if (pathStyle && path.startsWith(`/${bucket.toLowerCase()}${prefix}`)) return null;
-  return 'Image URL is not a library image for this variant';
+  if (virtual && path === keyPath) return null;
+  if (pathStyle && path === `/${bucket.toLowerCase()}${keyPath}`) return null;
+  return 'Image URL is not the library image for this variant';
 }
 
 /** Downloads the image and returns its size. Never follows a redirect. Throws ImageError when unusable. */
 export async function inspectImage(
   fetchFn: FetchFn,
   url: string,
-  opts: { bucket: string | undefined; variantId: string }
+  opts: { bucket: string | undefined; storageKey: string }
 ): Promise<{ width: number; height: number }> {
-  const problem = imageUrlProblem(url, opts.bucket, opts.variantId);
+  const problem = imageUrlProblem(url, opts.bucket, opts.storageKey);
   if (problem) throw new ImageError(problem);
   let res: Response;
   try {

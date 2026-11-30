@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { GraphError, planFor, type Graph, type PlannedRequest, type FetchFn } from './graph.js';
 import { requireApproval } from './campaign.js';
 import { checkInstagramRatio, ImageError, inspectImage } from './image.js';
-import { scrub } from './redact.js';
+import { log, scrub } from './redact.js';
 import * as store from './store.js';
 
 export class ValidationError extends Error {}
@@ -13,13 +13,15 @@ export type Channel = 'facebook' | 'instagram';
 export interface PublishInput {
   campaignId: string;
   caption: string;
-  variants: { variantId: string; imageUrl: string }[];
+  variants: { variantId: string; imageUrl: string; storageKey: string }[];
   targets: Channel[];
   dryRun: boolean;
   key?: string;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Studio layout: variants/<asset_id>/<preset>.jpg
+const STORAGE_KEY = /^variants\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[a-z0-9_-]{1,40}\.jpg$/i;
 const KEY = /^[A-Za-z0-9_.:-]{8,128}$/;
 
 /** Checks the request body. dry_run is true unless the caller sends exactly false. */
@@ -32,9 +34,11 @@ export function parseInput(body: any): PublishInput {
   if (!Array.isArray(body.variants) || body.variants.length < 1) bad('variants needs at least one image');
   // shortcut: one image per post. Carousels need a different Meta flow; add when Asset Studio needs them.
   if (body.variants.length > 1) bad('Only one image per post is supported');
-  const v = body.variants[0];
-  if (typeof v?.variant_id !== 'string' || !UUID.test(v.variant_id)) bad('variant_id must be a UUID');
-  if (typeof v?.image_url !== 'string') bad('image_url is required');
+  for (const v of body.variants) {
+    if (typeof v?.variant_id !== 'string' || !UUID.test(v.variant_id)) bad('variant_id must be a UUID');
+    if (typeof v?.image_url !== 'string') bad('image_url is required');
+    if (typeof v?.storage_key !== 'string' || !STORAGE_KEY.test(v.storage_key)) bad('storage_key must look like variants/<asset_id>/<preset>.jpg');
+  }
   if (!Array.isArray(body.targets) || body.targets.length < 1) bad('targets needs facebook and/or instagram');
   for (const t of body.targets) if (t !== 'facebook' && t !== 'instagram') bad(`Unknown target: ${String(t).slice(0, 20)}`);
   const targets = [...new Set<Channel>(body.targets)];
@@ -45,7 +49,7 @@ export function parseInput(body: any): PublishInput {
   return {
     campaignId: body.campaign_id,
     caption: body.caption,
-    variants: [{ variantId: v.variant_id, imageUrl: v.image_url }],
+    variants: body.variants.map((v: any) => ({ variantId: v.variant_id, imageUrl: v.image_url, storageKey: v.storage_key })),
     targets,
     dryRun,
     key,
@@ -81,12 +85,17 @@ export async function publish(deps: PublishDeps, input: PublishInput, userOid: s
     });
   }
 
-  // 1. Reject bad images before anything is stored or sent.
+  // 1. Reject bad images before anything is stored or sent. Every image is checked, not just the first.
   try {
-    const size = await inspectImage(deps.fetch, url, { bucket: deps.imageBucket, variantId: input.variants[0].variantId });
-    if (input.targets.includes('instagram')) checkInstagramRatio(size);
+    for (const v of input.variants) {
+      const size = await inspectImage(deps.fetch, v.imageUrl, { bucket: deps.imageBucket, storageKey: v.storageKey });
+      if (input.targets.includes('instagram')) checkInstagramRatio(size);
+    }
   } catch (err) {
-    if (err instanceof ImageError) throw new ValidationError(err.message);
+    if (err instanceof ImageError) {
+      log('image refused', { code: 'BAD_REQUEST', message: err.message, campaign: input.campaignId });
+      throw new ValidationError(err.message);
+    }
     throw err;
   }
 

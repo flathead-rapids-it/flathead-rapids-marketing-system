@@ -4,7 +4,7 @@
 export type Fetch = typeof fetch;
 
 export type ViewUrl =
-  | { ok: true; url: string; width?: number; height?: number }
+  | { ok: true; url: string; storage_key: string; width?: number; height?: number }
   | { ok: false; kind: 'not_found' | 'not_ready' | 'forbidden' | 'error'; message: string };
 
 export interface StudioClient {
@@ -15,7 +15,7 @@ export interface StudioClient {
 export interface PublishRequest {
   campaign_id: string;
   caption: string;
-  variants: { variant_id: string; image_url: string }[];
+  variants: { variant_id: string; image_url: string; storage_key: string }[];
   targets: string[];
   dry_run: boolean;
   idempotency_key?: string;
@@ -55,8 +55,9 @@ export function studioClient(baseUrl: string | undefined, f: Fetch = fetch): Stu
         if (!res.ok) return { ok: false, kind: 'error', message: `Asset Studio answered ${res.status}` };
         const body: any = await res.json();
         if (typeof body?.url !== 'string') return { ok: false, kind: 'error', message: 'Asset Studio sent no url' };
+        if (typeof body?.storage_key !== 'string') return { ok: false, kind: 'error', message: 'Asset Studio sent no storage_key' };
         const num = (x: unknown) => (typeof x === 'number' && x > 0 ? x : undefined);
-        return { ok: true, url: body.url, width: num(body.width), height: num(body.height) };
+        return { ok: true, url: body.url, storage_key: body.storage_key, width: num(body.width), height: num(body.height) };
       } catch (err) {
         return { ok: false, kind: 'error', message: `Asset Studio unreachable: ${(err as Error).name}` };
       }

@@ -136,6 +136,7 @@ export function createVariantsRouter(d: Deps): Router {
     if (v.status !== 'complete') return bad(res, 409, 'NOT_COMPLETE', 'Variant is not complete');
     res.json({
       url: await d.sign(d.bucket, v.storage_key, VIEW_LINK_SECONDS),
+      storage_key: v.storage_key,
       expires_in: VIEW_LINK_SECONDS,
       width: v.width,
       height: v.height,
