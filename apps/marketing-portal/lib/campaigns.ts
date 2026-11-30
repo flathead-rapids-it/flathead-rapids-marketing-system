@@ -13,6 +13,9 @@ export function canDecide(account: Parameters<typeof hasAnyRole>[0]): boolean {
   return hasAnyRole(account, ['marketing_manager']);
 }
 
+/** Creating a campaign is manager and admin only (the API returns 403 otherwise). Same rule on every screen size. */
+export const canCreateCampaign = canDecide;
+
 export const STATUS_LABEL: Record<CampaignStatus, string> = {
   draft: 'Draft',
   pending_approval: 'Waiting for approval',

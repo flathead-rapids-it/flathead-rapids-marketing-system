@@ -1,4 +1,4 @@
-import { DEFAULT_DRY_RUN, actionsFor, buildCampaignInput, canDecide, createProblem } from '../lib/campaigns';
+import { DEFAULT_DRY_RUN, actionsFor, buildCampaignInput, canCreateCampaign, canDecide, createProblem } from '../lib/campaigns';
 
 const acct = (roles: string[]) => ({ idTokenClaims: { roles } });
 
@@ -42,5 +42,14 @@ describe('create form', () => {
     expect(createProblem({ ...ok, targets: [] })).toMatch(/Facebook/);
     expect(createProblem({ ...ok, variantCount: 0 })).toMatch(/image/);
     expect(createProblem({ ...ok, caption: 'x'.repeat(2201) })).toMatch(/2200/);
+  });
+});
+
+describe('new campaign button', () => {
+  it('is for managers and admins, on any screen size', () => {
+    expect(canCreateCampaign(acct(['marketing_manager']))).toBe(true);
+    expect(canCreateCampaign(acct(['admin']))).toBe(true);
+    expect(canCreateCampaign(acct(['volunteer']))).toBe(false);
+    expect(canCreateCampaign(null)).toBe(false);
   });
 });

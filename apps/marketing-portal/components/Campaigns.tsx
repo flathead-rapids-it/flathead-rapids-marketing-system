@@ -8,7 +8,7 @@ import PostNow from './PostNow';
 import VariantThumb from './VariantThumb';
 import { Alert, StatusBadge, input, msg, primary, secondary } from './ui';
 import type { Campaign } from '../lib/api';
-import { actionsFor, canDecide } from '../lib/campaigns';
+import { actionsFor, canCreateCampaign, canDecide } from '../lib/campaigns';
 import { formatWhen } from '../lib/library';
 
 function CampaignDetail({ id, notice, onChanged }: { id: string; notice?: string; onChanged: () => void }) {
@@ -135,6 +135,8 @@ export default function Campaigns() {
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | undefined>();
   const [creating, setCreating] = useState(false);
+  const { account } = useAuth();
+  const canCreate = canCreateCampaign(account);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -157,9 +159,8 @@ export default function Campaigns() {
       <section aria-label="Campaigns" className={`shrink-0 border-neutral-200 p-4 md:w-80 md:border-r dark:border-neutral-800 ${showRight ? 'hidden md:block' : ''}`}>
         <div className="mb-3 flex items-center justify-between">
           <h1 className="text-xl font-semibold">Campaigns</h1>
-          <button type="button" onClick={() => { setCreating(true); setSelected(null); }} className={`${primary} hidden md:block`}>New</button>
+          {canCreate && <button type="button" onClick={() => { setCreating(true); setSelected(null); }} className={primary}>New campaign</button>}
         </div>
-        <p className="mb-3 text-sm text-neutral-600 md:hidden dark:text-neutral-400">Create campaigns on desktop. Review and approve them here.</p>
         <p aria-live="polite" className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">{loading ? 'Loading…' : `${list.length} campaign${list.length === 1 ? '' : 's'}`}</p>
         {error && <Alert>{error}</Alert>}
         <ul className="grid gap-2">
