@@ -5,7 +5,7 @@ import { useApi } from './Shell';
 import CropEditor from './CropEditor';
 import CropPreview from './CropPreview';
 import { ApiError, type Asset, type Variant } from '../lib/api';
-import { PRESET_LABEL, PRESET_ORDER, toRect } from '../lib/crop';
+import { PRESET_LABEL, PRESET_ORDER, cropNumbers, toRect, variantLabel } from '../lib/crop';
 
 const byPreset = (a: Variant, b: Variant) => PRESET_ORDER.indexOf(a.preset) - PRESET_ORDER.indexOf(b.preset);
 
@@ -54,11 +54,10 @@ export default function PostImages({ asset }: { asset: Asset }) {
     <section aria-label="Post images" className="grid gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
       <h3 className="text-lg font-semibold">Post images</h3>
 
-      <button type="button" onClick={create} disabled={busy} className="hidden min-h-11 self-start rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-50 md:block">
+      <button type="button" onClick={create} disabled={busy} className="min-h-11 self-start rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-50">
         {busy ? 'Creating…' : variants?.length ? 'Create post images again' : 'Create post images'}
       </button>
-      <p className="text-sm text-neutral-600 md:hidden dark:text-neutral-400">Creating and cropping post images is best done on desktop.</p>
-      {variants?.length ? <p className="hidden text-xs text-neutral-500 md:block">Creating again redoes the automatic crops.</p> : null}
+      {variants?.length ? <p className="text-xs text-neutral-500">Creating again redoes the automatic crops.</p> : null}
 
       {error && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
       {variants === null && <p className="text-sm" aria-live="polite">Loading…</p>}
@@ -71,9 +70,9 @@ export default function PostImages({ asset }: { asset: Asset }) {
               <CropPreview url={asset.view_url!} rect={toRect(v)} alt={`${PRESET_LABEL[v.preset]} preview of ${name}`} className="w-full rounded-md" />
               <span className="font-medium">{PRESET_LABEL[v.preset]}</span>
               <span className="text-xs text-neutral-500">
-                {v.width}×{v.height} · {v.focus_source === 'manual' ? '✎ Manual crop' : '✦ Auto crop'}
-                {v.status !== 'complete' && ` · ${v.status}`}
+                {variantLabel(v)}
               </span>
+              <span className="text-xs text-neutral-500">{cropNumbers(v)}</span>
               <button type="button" onClick={() => setEditing(v.id)} className="hidden min-h-11 self-start font-medium text-brand underline md:block">
                 Adjust crop
               </button>
@@ -82,8 +81,10 @@ export default function PostImages({ asset }: { asset: Asset }) {
         </ul>
       )}
 
+      {variants?.length ? <p className="text-sm text-neutral-600 md:hidden dark:text-neutral-400">Adjust crops on a desktop.</p> : null}
+
       {editVariant && asset.view_url && (
-        <div className="rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+        <div className="hidden rounded-lg border border-neutral-200 p-3 md:block dark:border-neutral-800">
           <CropEditor key={editVariant.id} variant={editVariant} imageUrl={asset.view_url} onSaved={replace} onClose={() => setEditing(null)} />
         </div>
       )}

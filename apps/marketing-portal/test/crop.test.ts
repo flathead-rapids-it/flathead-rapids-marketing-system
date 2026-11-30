@@ -1,4 +1,4 @@
-import { aspectOf, clampRect, fullRect, moveRect, nudge, resizeRect, scaleRect } from '../lib/crop';
+import { aspectOf, clampRect, cropNumbers, fullRect, moveRect, nudge, resizeRect, scaleRect, variantLabel } from '../lib/crop';
 
 const W = 4000;
 const H = 3000;
@@ -123,5 +123,14 @@ describe('pointer to source pixel math', () => {
 
   it('pointToSource uses the fractional view, not a rounded width', () => {
     expect(pointToSource(view, nat, view.left + view.width / 2, view.top).x).toBeCloseTo(2016, 6);
+  });
+});
+
+describe('variant labels', () => {
+  const v = { id: 'v', asset_id: 'a', preset: 'square', width: 1080, height: 1080, crop_x: 10, crop_y: 20, crop_w: 300, crop_h: 300, focus_source: 'auto', status: 'complete' } as any;
+  it('shows auto and manual badges and the crop numbers', () => {
+    expect(variantLabel(v)).toBe('1080×1080 · ✦ Auto crop');
+    expect(variantLabel({ ...v, focus_source: 'manual', status: 'failed' })).toBe('1080×1080 · ✎ Manual crop · failed');
+    expect(cropNumbers(v)).toBe('Crop: x 10, y 20, 300×300');
   });
 });
