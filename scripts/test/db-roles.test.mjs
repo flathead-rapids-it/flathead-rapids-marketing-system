@@ -31,7 +31,7 @@ test('only the publisher role may read the history; studio cannot write media_as
   assert.ok(sqls().includes('GRANT SELECT ON media_assets TO frys_studio'));
   assert.ok(sqls().every((s) => !/published_posts|publish_attempts/.test(s) || s.endsWith('TO frys_publisher')));
   // Catalog may only read campaigns, to refuse deleting a photo a live campaign uses.
-  assert.ok(sqls().every((s) => !/campaigns|campaign_assets|campaign_approvals/.test(s) || s.endsWith('TO frys_planner') || (s.startsWith('GRANT SELECT ON') && s.endsWith('TO frys_catalog'))));
+  assert.ok(sqls().every((s) => !/campaigns|campaign_assets|campaign_approvals|campaign_schedules/.test(s) || s.endsWith('TO frys_planner') || (s.startsWith('GRANT SELECT ON') && s.endsWith('TO frys_catalog'))));
   assert.ok(sqls().includes('GRANT SELECT ON campaigns TO frys_catalog'));
 });
 

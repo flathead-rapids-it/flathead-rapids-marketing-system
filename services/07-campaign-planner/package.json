@@ -11,6 +11,7 @@
     "lint": "tsc --noEmit -p tsconfig.test.json"
   },
   "dependencies": {
+    "@aws-sdk/client-scheduler": "^3.1182.0",
     "@frys/auth-middleware": "*",
     "@frys/db": "*",
     "@frys/lambda-http": "*",

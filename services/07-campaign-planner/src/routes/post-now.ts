@@ -30,6 +30,17 @@ export function registerPostNow(router: Router, guard: RequestHandler[], { deps,
       return res.status(409).json({ code: 'INCOMPLETE', message: 'Campaign has no assets, targets or caption' });
     }
 
+    // A real post must not run beside a schedule: it could post a channel twice.
+    if (!dryRun) {
+      const sched = await db.query(
+        `SELECT channel FROM campaign_schedules WHERE campaign_id = $1 AND (state IN ('scheduled', 'firing', 'unknown') OR (state = 'done' AND dry_run = FALSE))`,
+        [c.id]
+      );
+      if (sched.rows.length) {
+        return res.status(409).json({ code: 'SCHEDULED', message: 'This campaign has a schedule, or a scheduled post whose result is not known. Cancel it or check the Page first, then post now.' });
+      }
+    }
+
     // The caller's own token goes to both services.
     const authorization = req.headers.authorization!;
     const variants: { variant_id: string; image_url: string; storage_key: string }[] = [];
