@@ -109,6 +109,21 @@ describe('POST /assets/:id/variants/auto', () => {
     expect(puts.some((p) => p.Key.endsWith('/story.jpg'))).toBe(false);
   });
 
+  it('reset=<preset> redoes that manual crop as auto and keeps other manual crops', async () => {
+    variantRows = [
+      { id: 'v-man', preset: 'story', focus_source: 'manual' },
+      { id: 'v-sq', preset: 'square', focus_source: 'manual' },
+    ];
+    const res = await request(app()).post(`/assets/${ASSET}/variants/auto`).query({ reset: 'story' }).set(MGR);
+    expect(res.status).toBe(201);
+    const updates = queries.filter((q) => q.sql.startsWith('UPDATE'));
+    expect(updates.map((q) => q.params[8])).toEqual(['v-man']);
+    expect(updates[0].params[6]).toBe('auto');
+    expect(puts.some((p) => p.Key.endsWith('/story.jpg'))).toBe(true);
+    expect(puts.some((p) => p.Key.endsWith('/square.jpg'))).toBe(false);
+    expect((await request(app()).post(`/assets/${ASSET}/variants/auto`).query({ reset: 'nope' }).set(MGR)).status).toBe(400);
+  });
+
   it('rejects non-photos with 422 and unknown assets with 404', async () => {
     assetRow.media_type = 'video';
     expect((await request(app()).post(`/assets/${ASSET}/variants/auto`).set(MGR)).status).toBe(422);

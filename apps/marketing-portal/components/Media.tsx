@@ -1,6 +1,9 @@
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
 
-/** Shows a photo or a video from a short-lived link. Videos load only when played. */
+/**
+ * Shows a photo or a video from a short-lived link. Videos load only when played.
+ * Grid thumbs fill their tile (cropped); a full view always shows the whole photo.
+ */
 export default function Media({
   url,
   mime,
@@ -30,5 +33,5 @@ export default function Media({
       <video src={url} controls preload="none" className={className} aria-label={alt} />
     );
   }
-  return <img src={url} alt={alt} loading="lazy" decoding="async" className={`object-cover ${className}`} />;
+  return <img src={url} alt={alt} loading="lazy" decoding="async" className={`${thumb ? 'object-cover' : 'object-contain'} ${className}`} />;
 }
