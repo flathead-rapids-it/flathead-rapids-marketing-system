@@ -134,3 +134,42 @@ describe('variant labels', () => {
     expect(cropNumbers(v)).toBe('Crop: x 10, y 20, 300×300');
   });
 });
+
+// The editor's box must keep the exact preset shape, in source pixels, for every preset and photo shape.
+describe('aspect lock in source pixels', () => {
+  const PRESET_SIZES = { facebook_feed: [1200, 630], square: [1080, 1080], ig_portrait: [1080, 1350], story: [1080, 1920] } as const;
+  const PHOTOS = [[4000, 3000], [3000, 4000], [4032, 3024], [1920, 1080], [1200, 1200]];
+  // Whole pixels: the shape may be off by half a pixel in height, never more (Studio allows 1 px).
+  const exact = (r: { w: number; h: number }, a: number) => Math.abs(r.h - r.w / a) <= 0.5 + 1e-9 && Math.abs(r.w - r.h * a) <= 1;
+
+  for (const [name, [pw, ph]] of Object.entries(PRESET_SIZES)) {
+    it(`${name}: full, drag, resize, nudge and clamp all keep the shape and stay inside`, () => {
+      const a = aspectOf(pw, ph);
+      for (const [sw, sh] of PHOTOS) {
+        let r = fullRect(sw, sh, a);
+        const ok = (q: typeof r) => {
+          expect(exact(q, a)).toBe(true);
+          expect(q.x >= 0 && q.y >= 0 && q.x + q.w <= sw && q.y + q.h <= sh).toBe(true);
+        };
+        ok(r);
+        for (const c of ['nw', 'ne', 'sw', 'se'] as const) {
+          for (const [fx, fy] of [[0.1, 0.9], [0.9, 0.1], [0.5, 0.5], [-1, 2], [0.31, 0.77]]) {
+            ok(resizeRect(r, c, sw * fx, sh * fy, sw, sh, a));
+          }
+        }
+        r = clampRect({ x: sw / 3, y: sh / 3, w: sw / 5, h: sh / 2 }, sw, sh, a); // a wrong-shaped box is corrected
+        ok(r);
+        ok(moveRect(r, 123, -456, sw, sh));
+        for (const key of ['+', '-', 'ArrowLeft', 'ArrowDown']) ok(nudge(r, key, true, sw, sh, a)!);
+        for (const d of [-5000, -1, 7, 5000]) ok(scaleRect(r, d, sw, sh, a));
+      }
+    });
+  }
+
+  it('keeps the shape when the box is dragged smaller than 64 px wide', () => {
+    const a = aspectOf(1080, 1920);
+    const r = resizeRect(fullRect(4000, 3000, a), 'se', 0, 0, 4000, 3000, a);
+    expect(r.w).toBe(64);
+    expect(exact(r, a)).toBe(true);
+  });
+});

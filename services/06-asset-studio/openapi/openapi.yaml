@@ -89,7 +89,7 @@ paths:
     patch:
       tags: [variants]
       summary: Set a manual crop rectangle and regenerate the variant
-      description: Sets focus_source to manual. The rectangle is in source-image pixels and must match the preset aspect ratio within 1%. Each side must be at least 64 source pixels, otherwise the answer is 400.
+      description: Sets focus_source to manual. The rectangle is in source-image pixels and must match the preset aspect ratio, within 1 pixel of rounding (otherwise the answer is 400). Each side must be at least 64 source pixels, otherwise the answer is 400.
       security:
         - BearerAuth: []
       parameters:

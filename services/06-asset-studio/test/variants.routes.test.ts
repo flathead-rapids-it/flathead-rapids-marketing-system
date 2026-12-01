@@ -152,7 +152,7 @@ describe('PATCH /variants/:id', () => {
   });
 
   it('rejects wrong shape, out-of-bounds and missing values with 400', async () => {
-    for (const body of [{ crop_x: 0, crop_y: 0, crop_w: 300, crop_h: 200 }, { crop_x: 0, crop_y: 200, crop_w: 300, crop_h: 300 }, {}]) {
+    for (const body of [{ crop_x: 0, crop_y: 0, crop_w: 300, crop_h: 200 }, { crop_x: 0, crop_y: 200, crop_w: 300, crop_h: 300 }, { crop_x: 0, crop_y: 0, crop_w: 300, crop_h: 297 }, {}]) {
       expect((await request(app()).patch(`/variants/${VAR}`).set(MGR).send(body)).status).toBe(400);
     }
     expect(puts).toHaveLength(0);
