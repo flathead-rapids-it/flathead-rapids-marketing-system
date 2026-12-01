@@ -10,6 +10,12 @@ import { createVariantsRouter } from './routes/variants.js';
 const region = process.env.AWS_REGION;
 const s3 = new S3Client({ region });
 
+const rekognition = new RekognitionClient({ region });
+const bucket = process.env.AWS_S3_ASSETS_BUCKET!;
+
+/** What the EventBridge handler (events.ts) needs. Same clients as the web routes. */
+export const autoDeps = { db, s3, rekognition, bucket };
+
 const app = express();
 app.use(express.json());
 
@@ -19,8 +25,8 @@ app.use(
   createVariantsRouter({
     db,
     s3,
-    rekognition: new RekognitionClient({ region }),
-    bucket: process.env.AWS_S3_ASSETS_BUCKET!,
+    rekognition,
+    bucket,
     sign: (Bucket, Key, expiresIn) => getSignedUrl(s3, new GetObjectCommand({ Bucket, Key }), { expiresIn }),
     auth: { tenantId: process.env.ENTRA_TENANT_ID!, clientId: process.env.ENTRA_CLIENT_ID! },
   })

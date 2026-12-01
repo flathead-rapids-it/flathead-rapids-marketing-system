@@ -99,3 +99,40 @@ resource "aws_lambda_permission" "catalog_from_events" {
   principal     = "events.amazonaws.com"
   source_arn    = aws_cloudwatch_event_rule.ready_for_catalog.arn
 }
+
+# A photo is cataloged -> Asset Studio makes its post images. Studio runs after the
+# catalog step finished, so a Studio failure cannot undo or block it. Failed events
+# are retried, then kept in the dead-letter queue.
+resource "aws_cloudwatch_event_rule" "studio_auto_crop" {
+  name           = "${local.name}-studio-auto-crop"
+  event_bus_name = aws_cloudwatch_event_bus.main.name
+
+  event_pattern = jsonencode({
+    source        = ["frys.catalog"]
+    "detail-type" = ["catalog.asset.created"]
+    detail        = { media_type = ["photo"] }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "studio_auto_crop" {
+  rule           = aws_cloudwatch_event_rule.studio_auto_crop.name
+  event_bus_name = aws_cloudwatch_event_bus.main.name
+  arn            = aws_lambda_function.api["studio"].arn
+
+  retry_policy {
+    maximum_retry_attempts       = 3
+    maximum_event_age_in_seconds = 3600
+  }
+
+  dead_letter_config {
+    arn = aws_sqs_queue.events_dlq.arn
+  }
+}
+
+resource "aws_lambda_permission" "studio_from_events" {
+  statement_id  = "AllowEventBridge"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.api["studio"].function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.studio_auto_crop.arn
+}
