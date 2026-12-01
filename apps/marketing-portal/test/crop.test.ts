@@ -1,4 +1,4 @@
-import { aspectOf, clampRect, cropNumbers, fullRect, moveRect, nudge, resizeRect, scaleRect, variantLabel } from '../lib/crop';
+import { aspectOf, clampRect, cropNumbers, fullRect, moveRect, nudge, resizeRect, revealEditor, scaleRect, variantLabel } from '../lib/crop';
 
 const W = 4000;
 const H = 3000;
@@ -171,5 +171,20 @@ describe('aspect lock in source pixels', () => {
     const r = resizeRect(fullRect(4000, 3000, a), 'se', 0, 0, 4000, 3000, a);
     expect(r.w).toBe(64);
     expect(exact(r, a)).toBe(true);
+  });
+});
+
+describe('revealEditor', () => {
+  const el = () => ({ scrollIntoView: jest.fn(), focus: jest.fn() });
+  it('scrolls smoothly to the top and focuses without a second scroll', () => {
+    const e = el();
+    revealEditor(e as unknown as HTMLElement, false);
+    expect(e.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+    expect(e.focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+  it('uses auto when reduced motion is set', () => {
+    const e = el();
+    revealEditor(e as unknown as HTMLElement, true);
+    expect(e.scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
   });
 });
