@@ -142,3 +142,9 @@ export function variantLabel(v: Variant): string {
 export function cropNumbers(v: Variant): string {
   return `Crop: x ${v.crop_x}, y ${v.crop_y}, ${v.crop_w}×${v.crop_h}`;
 }
+
+/** Brings the crop editor into view and moves focus to it. Smooth scroll, unless the user asked for less motion. */
+export function revealEditor(el: HTMLElement, reducedMotion: boolean): void {
+  el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+  el.focus({ preventScroll: true });
+}

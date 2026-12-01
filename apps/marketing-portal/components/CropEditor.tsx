@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import { ApiError, type Variant } from '../lib/api';
-import { PRESET_LABEL, aspectOf, clampRect, moveRect, nudge, pointToSource, rectToBox, resizeRect, sameRect, toCropInput, toRect, type Corner, type Rect, type View } from '../lib/crop';
+import { PRESET_LABEL, aspectOf, clampRect, moveRect, nudge, pointToSource, rectToBox, resizeRect, revealEditor, sameRect, toCropInput, toRect, type Corner, type Rect, type View } from '../lib/crop';
 
 type Drag = { kind: 'move' } | { kind: 'resize'; corner: Corner };
 
@@ -31,6 +31,7 @@ export default function CropEditor({
   onClose: () => void;
 }) {
   const api = useApi();
+  const rootRef = useRef<HTMLDivElement>(null);
   const ar = aspectOf(variant.width, variant.height);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [rect, setRect] = useState<Rect>(toRect(variant));
@@ -128,11 +129,16 @@ export default function CropEditor({
     }
   }
 
+  // Opening the editor (it is keyed by variant) scrolls it into view and focuses it, so it does not open unseen below the fold.
+  useEffect(() => {
+    if (rootRef.current) revealEditor(rootRef.current, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }, []);
+
   // The overlay comes from the same rect that is saved, through rectToBox (a 100x100 view gives percents).
   const shown = size ? rectToBox({ width: 100, height: 100 }, size, rect) : null;
 
   return (
-    <div className="grid gap-3">
+    <div ref={rootRef} tabIndex={-1} aria-label={`Crop editor: ${PRESET_LABEL[variant.preset]}`} role="group" className="grid scroll-mt-4 gap-3 outline-none">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-semibold">Crop: {PRESET_LABEL[variant.preset]}</h3>
         <span className={`rounded px-2 py-0.5 text-xs font-medium ${source === 'manual' ? 'bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100' : 'bg-neutral-100 dark:bg-neutral-900'}`}>
