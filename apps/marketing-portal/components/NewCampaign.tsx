@@ -4,10 +4,12 @@
 import { useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import CropPreview from './CropPreview';
+import CropEditor from './CropEditor';
 import { Alert, input, msg, primary } from './ui';
 import type { Asset, Campaign, Channel, Variant } from '../lib/api';
 import { CAPTION_MAX, buildCampaignInput, createProblem } from '../lib/campaigns';
 import { PRESET_LABEL, toRect } from '../lib/crop';
+import { createErrorText, eachLimited, usableVariants } from '../lib/postImages';
 
 type Picked = { variant: Variant; asset: Asset };
 
@@ -23,17 +25,55 @@ export default function NewCampaign({ onCreated, onCancel }: { onCreated: (c: Ca
   const [variants, setVariants] = useState<Variant[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  /** Photo id -> number of post images, filled in as each photo is checked. */
+  const [counts, setCounts] = useState<Record<string, number>>({});
 
   useEffect(() => {
-    api.assets('media_type=photo&limit=24').then((r) => setPhotos(r.data)).catch((e) => (setPhotos([]), setError(msg(e, 'Could not load photos.'))));
+    let live = true;
+    api
+      .assets('media_type=photo&limit=24')
+      .then((r) => {
+        if (!live) return;
+        setPhotos(r.data);
+        // Badge only: a failed check just leaves that photo without a badge.
+        void eachLimited(r.data, 4, async (a) => {
+          const n = usableVariants((await api.variants(a.id)).data).length;
+          if (live) setCounts((c) => ({ ...c, [a.id]: n }));
+        });
+      })
+      .catch((e) => live && (setPhotos([]), setError(msg(e, 'Could not load photos.'))));
+    return () => {
+      live = false;
+    };
   }, [api]);
 
   useEffect(() => {
     if (!asset) return;
     setVariants(null);
-    api.variants(asset.id).then((r) => setVariants(r.data.filter((v) => v.status === 'complete'))).catch((e) => (setVariants([]), setError(msg(e, 'Could not load post images.'))));
+    setCreateError(null);
+    setEditing(null);
+    api.variants(asset.id).then((r) => setVariants(usableVariants(r.data))).catch((e) => (setVariants([]), setError(msg(e, 'Could not load post images.'))));
   }, [api, asset]);
 
+  async function createPostImages(a: Asset) {
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const list = usableVariants((await api.autoVariants(a.id)).data);
+      setVariants(list);
+      setCounts((c) => ({ ...c, [a.id]: list.length }));
+      if (!list.length) setCreateError('No post images were made. Please try again.');
+    } catch (e) {
+      setCreateError(createErrorText(e));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  const editVariant = variants?.find((v) => v.id === editing);
   const toggleTarget = (c: Channel) => setTargets((t) => (t.includes(c) ? t.filter((x) => x !== c) : [...t, c]));
   const isPicked = (id: string) => picked.some((p) => p.variant.id === id);
   const togglePick = (p: Picked) => setPicked((l) => (isPicked(p.variant.id) ? l.filter((x) => x.variant.id !== p.variant.id) : [...l, p]));
@@ -90,13 +130,18 @@ export default function NewCampaign({ onCreated, onCancel }: { onCreated: (c: Ca
         <legend className="mb-1">Post images ({picked.length} picked)</legend>
         {!asset ? (
           <>
-            <p className="text-neutral-600 dark:text-neutral-400">Choose a photo, then pick its post images. Make them first in the Library.</p>
+            <p className="text-neutral-600 dark:text-neutral-400">Choose a photo, then pick its post images. A photo without them can get them here.</p>
             {photos === null && <p aria-live="polite">Loading photos…</p>}
             <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
               {photos?.map((a) => (
                 <li key={a.id}>
-                  <button type="button" onClick={() => setAsset(a)} className="block w-full overflow-hidden rounded-md border border-neutral-200 dark:border-neutral-800">
+                  <button type="button" onClick={() => setAsset(a)} className="relative block min-h-11 w-full overflow-hidden rounded-md border border-neutral-200 dark:border-neutral-800">
                     {a.view_url ? <img src={a.view_url} alt={a.title ?? a.original_name} loading="lazy" className="aspect-square w-full object-cover" /> : <span className="block p-4">No preview</span>}
+                    {counts[a.id] !== undefined && (
+                      <span className={`absolute bottom-1 left-1 rounded px-1.5 py-0.5 text-xs font-medium ${counts[a.id] ? 'bg-green-100 text-green-900' : 'bg-amber-100 text-amber-900'}`}>
+                        {counts[a.id] ? 'Has post images' : 'No post images'}
+                      </span>
+                    )}
                   </button>
                 </li>
               ))}
@@ -106,7 +151,16 @@ export default function NewCampaign({ onCreated, onCancel }: { onCreated: (c: Ca
           <div className="grid gap-2">
             <button type="button" onClick={() => setAsset(null)} className="min-h-11 self-start font-medium underline">← Other photos</button>
             {variants === null && <p aria-live="polite">Loading…</p>}
-            {variants?.length === 0 && <p>This photo has no post images yet. Create them in the Library first.</p>}
+            {variants?.length === 0 && (
+              <div className="grid gap-2 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
+                <p>This photo has no post images yet.</p>
+                <button type="button" onClick={() => createPostImages(asset)} disabled={creating} className={`${primary} self-start`}>
+                  {creating ? 'Creating… this can take up to 30 seconds' : createError ? 'Try again' : 'Create post images'}
+                </button>
+                {creating && <p aria-live="polite" className="text-xs text-neutral-500">Please wait. Keep this page open.</p>}
+                {createError && <Alert>{createError}</Alert>}
+              </div>
+            )}
             <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {variants?.map((v) => (
                 <li key={v.id}>
@@ -117,9 +171,16 @@ export default function NewCampaign({ onCreated, onCancel }: { onCreated: (c: Ca
                       {PRESET_LABEL[v.preset]}
                     </span>
                   </label>
+                  <button type="button" onClick={() => setEditing(v.id)} className="hidden min-h-11 font-medium text-brand underline md:block">Adjust crop</button>
                 </li>
               ))}
             </ul>
+            {variants?.length ? <p className="text-sm text-neutral-600 md:hidden dark:text-neutral-400">Adjust crops on a desktop.</p> : null}
+            {editVariant && asset.view_url && (
+              <div className="hidden rounded-lg border border-neutral-200 p-3 md:block dark:border-neutral-800">
+                <CropEditor key={editVariant.id} variant={editVariant} imageUrl={asset.view_url} onSaved={(nv) => setVariants((vs) => (vs ?? []).map((x) => (x.id === nv.id ? nv : x)))} onClose={() => setEditing(null)} />
+              </div>
+            )}
           </div>
         )}
       </fieldset>
