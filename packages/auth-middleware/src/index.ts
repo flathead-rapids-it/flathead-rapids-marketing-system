@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import jwksRsa from 'jwks-rsa';
+import { timingSafeEqual } from 'node:crypto';
 
 export type Role = 'admin' | 'marketing_manager' | 'volunteer';
 
@@ -86,6 +87,22 @@ export async function verifyToken(token: string, config: AuthConfig): Promise<Au
 }
 
 /**
+ * Scheduled posts run with no signed-in user, so the Planner sends `Bearer sched:<oid>:<key>`.
+ * <key> is the shared SCHEDULER_SERVICE_KEY (Secrets Manager), <oid> the manager who scheduled it.
+ * Accepted only where that env var is set (Planner, Studio, Publisher). Grants marketing_manager only.
+ * Returns null for any other token, so normal JWT checking goes on.
+ */
+export function verifyServiceToken(token: string, key = process.env.SCHEDULER_SERVICE_KEY): AuthUser | null {
+  if (!key || !token.startsWith('sched:')) return null;
+  const [, oid = '', ...rest] = token.split(':');
+  const given = Buffer.from(rest.join(':'));
+  const want = Buffer.from(key);
+  if (!GUID_RE.test(oid) || given.length !== want.length || !timingSafeEqual(given, want)) return null;
+  const now = Math.floor(Date.now() / 1000);
+  return { oid: oid.toLowerCase(), email: '', name: 'Scheduled post', roles: ['marketing_manager'], iat: now, exp: now + 300 };
+}
+
+/**
  * Express/Fastify-compatible middleware factory.
  * Attaches the verified user to req.user on success.
  * Returns 401 if token is missing, 403 if the required role is not present.
@@ -99,7 +116,7 @@ export function requireAuth(config: AuthConfig, requiredRole?: Role) {
 
     const token = authHeader.slice(7);
     try {
-      const user = await verifyToken(token, config);
+      const user = verifyServiceToken(token) ?? (await verifyToken(token, config));
       req.user = user;
 
       if (requiredRole && !user.roles.includes(requiredRole)) {

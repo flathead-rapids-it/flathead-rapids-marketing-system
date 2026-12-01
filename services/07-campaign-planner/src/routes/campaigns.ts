@@ -4,12 +4,16 @@ import type { Db } from '@frys/db';
 import type { PublisherClient, StudioClient } from '../clients.js';
 import { parseInput, OBJECTIVES, STATUSES, CHANNELS } from '../validate.js';
 import { registerPostNow } from './post-now.js';
+import { registerSchedule } from './schedule.js';
+import type { SchedulerPort } from '../scheduler.js';
 
 export interface Deps {
   db: Pick<Db, 'query'>;
   studio: StudioClient;
   publisher: PublisherClient;
   authConfig: { tenantId: string; clientId: string };
+  /** The timer service. Unset: schedule routes answer 503. */
+  scheduler?: SchedulerPort;
 }
 
 const MAX_LIMIT = 100;
@@ -288,6 +292,7 @@ export function createCampaignsRouter(deps: Deps): Router {
   }));
 
   registerPostNow(router, asManager, { deps, load, audit });
+  registerSchedule(router, asTeam, asManager, { deps, load });
 
   return router;
 }

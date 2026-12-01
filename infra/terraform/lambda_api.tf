@@ -20,9 +20,10 @@ locals {
     for k, s in local.services : k => merge(
       local.api_common_env,
       local.service_env[k],
+      lookup(local.scheduler_env, k, {}), # scheduler.tf
       {
         # Secrets are read at start-up by @frys/lambda-http, not stored here.
-        SECRET_ARNS = jsonencode(local.service_secrets[k])
+        SECRET_ARNS = jsonencode(merge(local.service_secrets[k], lookup(local.scheduler_secrets, k, {})))
         DB_POOL_MAX = "2"
       },
       local.db_user_env[k],

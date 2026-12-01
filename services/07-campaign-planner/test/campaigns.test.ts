@@ -59,8 +59,9 @@ afterEach(() => pg.close());
 
 beforeEach(async () => {
   pg = new PGlite();
-  const sql = readFileSync(join(__dirname, '../src/db/migrations/001_create_planner_tables.sql'), 'utf8').replace(/CREATE INDEX ASYNC/g, 'CREATE INDEX');
-  await pg.exec(sql);
+  for (const f of ['001_create_planner_tables.sql', '002_create_campaign_schedules.sql']) {
+    await pg.exec(readFileSync(join(__dirname, '../src/db/migrations', f), 'utf8').replace(/CREATE INDEX ASYNC/g, 'CREATE INDEX'));
+  }
   publishCalls = [];
   publishImpl = async () => published();
   app = express();

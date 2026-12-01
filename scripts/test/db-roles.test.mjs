@@ -30,7 +30,7 @@ test('nobody may change or delete the consent audit log', () => {
 test('only the publisher role may read the history; studio cannot write media_assets', () => {
   assert.ok(sqls().includes('GRANT SELECT ON media_assets TO frys_studio'));
   assert.ok(sqls().every((s) => !/published_posts|publish_attempts/.test(s) || s.endsWith('TO frys_publisher')));
-  assert.ok(sqls().every((s) => !/campaigns|campaign_assets|campaign_approvals/.test(s) || s.endsWith('TO frys_planner')));
+  assert.ok(sqls().every((s) => !/campaigns|campaign_assets|campaign_approvals|campaign_schedules/.test(s) || s.endsWith('TO frys_planner')));
 });
 
 test('no service is granted the migrations bookkeeping table', () => {
