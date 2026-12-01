@@ -1,5 +1,11 @@
 name: Deploy Portal
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/upload-portal/**'
+      - 'apps/marketing-portal/**'
+      - 'packages/**'
   workflow_dispatch:
     inputs:
       portal:
@@ -13,14 +19,47 @@ on:
 permissions:
   id-token: write
   contents: read
+concurrency:
+  group: deploy-portal
+  cancel-in-progress: false
 jobs:
-  deploy:
+  plan:
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
+    outputs:
+      portals: ${{ steps.pick.outputs.portals }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        run: |
+          if [ "${{ github.event_name }}" != "push" ]; then
+            echo 'portals=["${{ inputs.portal }}"]' >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }})
+          U=false; M=false
+          echo "$FILES" | grep -q '^apps/upload-portal/' && U=true
+          echo "$FILES" | grep -q '^apps/marketing-portal/' && M=true
+          # packages/ (shared sign-in code) is used by both portals
+          if echo "$FILES" | grep -q '^packages/'; then U=true; M=true; fi
+          L=""
+          $U && L='"upload"'
+          if $M; then L="${L:+$L,}\"marketing\""; fi
+          echo "portals=[$L]" >> "$GITHUB_OUTPUT"
+          echo "Deploying: [$L]"
+  deploy:
+    needs: plan
+    if: needs.plan.outputs.portals != '[]'
+    strategy:
+      max-parallel: 1
+      matrix:
+        portal: ${{ fromJSON(needs.plan.outputs.portals) }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'staging' }}
     env:
-      APP_DIR: apps/${{ inputs.portal }}-portal
-      BUCKET: ${{ inputs.portal == 'marketing' && vars.MARKETING_PORTAL_BUCKET || vars.PORTAL_BUCKET }}
-      DIST_ID: ${{ inputs.portal == 'marketing' && vars.MARKETING_PORTAL_DISTRIBUTION_ID || vars.PORTAL_DISTRIBUTION_ID }}
+      APP_DIR: apps/${{ matrix.portal }}-portal
+      BUCKET: ${{ matrix.portal == 'marketing' && vars.MARKETING_PORTAL_BUCKET || vars.PORTAL_BUCKET }}
+      DIST_ID: ${{ matrix.portal == 'marketing' && vars.MARKETING_PORTAL_DISTRIBUTION_ID || vars.PORTAL_DISTRIBUTION_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
