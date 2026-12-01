@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useApi } from './Shell';
+import { useAuth } from './AuthProvider';
 import Media from './Media';
 import PostImages from './PostImages';
 import { ApiError, type Asset } from '../lib/api';
-import { NO_FILTERS, PAGE_SIZE, formatSize, formatWhen, senderLabel, toQuery, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
+import { NO_FILTERS, PAGE_SIZE, PURGE_WORD, canHidePhoto, canManageHidden, formatSize, hideConfirmText, purgeAllowed, formatWhen, senderLabel, toQuery, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
@@ -13,6 +14,12 @@ const input = 'min-h-11 rounded-md border border-neutral-300 px-2 dark:border-ne
 
 export default function Library() {
   const api = useApi();
+  const { account } = useAuth();
+  const canHide = canHidePhoto(account);
+  const admin = canManageHidden(account);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [typed, setTyped] = useState('');
   const [draft, setDraft] = useState<LibraryFilters>(NO_FILTERS);
   const [filters, setFilters] = useState<LibraryFilters>(NO_FILTERS);
   const [page, setPage] = useState(0);
@@ -40,10 +47,32 @@ export default function Library() {
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(null);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
+
+  const close = () => {
+    setOpen(null);
+    setTyped('');
+    setActionError(null);
+  };
+
+  /** Runs one delete/restore call, then closes the panel and reloads. Errors (such as 409 "in a campaign") show in the panel. */
+  async function act(run: () => Promise<unknown>, failText: string) {
+    if (busy) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      await run();
+      close();
+      await load();
+    } catch (e) {
+      setActionError(e instanceof ApiError ? e.message : failText);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const pages = Math.max(Math.ceil(total / PAGE_SIZE), 1);
 
@@ -91,6 +120,12 @@ export default function Library() {
             <input type="date" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} className={input} />
           </label>
         </div>
+        {admin && (
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input type="checkbox" checked={draft.hidden} onChange={(e) => setDraft({ ...draft, hidden: e.target.checked })} className="size-4" />
+            Hidden (deleted) photos
+          </label>
+        )}
         <div className="flex gap-2">
           <button type="submit" className="min-h-11 flex-1 rounded-lg bg-brand px-4 font-semibold text-white">
             Show
@@ -147,11 +182,11 @@ export default function Library() {
       </section>
 
       {open && (
-        <div role="dialog" aria-modal="true" aria-label={open.title ?? open.original_name} className="fixed inset-0 z-10 flex justify-end bg-black/50" onClick={() => setOpen(null)}>
+        <div role="dialog" aria-modal="true" aria-label={open.title ?? open.original_name} className="fixed inset-0 z-10 flex justify-end bg-black/50" onClick={close}>
           <div className="flex h-full w-full max-w-2xl flex-col gap-4 overflow-y-auto bg-white p-4 dark:bg-neutral-950" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h2 className="truncate text-lg font-semibold">{open.title ?? open.original_name}</h2>
-              <button type="button" onClick={() => setOpen(null)} className="min-h-11 px-3 font-medium underline" autoFocus>
+              <button type="button" onClick={close} className="min-h-11 px-3 font-medium underline" autoFocus>
                 Close
               </button>
             </div>
@@ -174,7 +209,37 @@ export default function Library() {
                 ))}
               </dd>
             </dl>
-            <PostImages key={open.id} asset={open} />
+            {actionError && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{actionError}</p>}
+            {!filters.hidden && canHide && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => window.confirm(hideConfirmText(open.title ?? open.original_name)) && act(() => api.deleteAsset(open.id), 'Could not delete the photo.')}
+                className="min-h-11 self-start rounded-lg border border-red-700 px-4 font-semibold text-red-700 disabled:opacity-40 dark:border-red-300 dark:text-red-300"
+              >
+                {busy ? 'Deleting…' : 'Delete'}
+              </button>
+            )}
+            {filters.hidden && admin && (
+              <div className="grid gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
+                <button type="button" disabled={busy} onClick={() => act(() => api.restoreAsset(open.id), 'Could not restore the photo.')} className="min-h-11 self-start rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-40">
+                  {busy ? 'Working…' : 'Restore'}
+                </button>
+                <label className="grid gap-1 text-sm">
+                  Delete forever removes the file and its post images. It cannot be undone. Type {PURGE_WORD} to turn the button on.
+                  <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" className={input} />
+                </label>
+                <button
+                  type="button"
+                  disabled={busy || !purgeAllowed(typed)}
+                  onClick={() => act(() => api.purgeAsset(open.id), 'Could not delete the photo forever.')}
+                  className="min-h-11 self-start rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-40"
+                >
+                  Delete forever
+                </button>
+              </div>
+            )}
+            {!filters.hidden && <PostImages key={open.id} asset={open} />}
           </div>
         </div>
       )}

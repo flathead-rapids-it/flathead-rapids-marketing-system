@@ -155,6 +155,12 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     reject: (id: string, note: string) =>
       call<ModerationItem>('POST', `/guard/v1/moderation/queue/${encodeURIComponent(id)}/reject`, { note }),
     assets: (query: string) => call<Page<Asset>>('GET', `/catalog/v1/assets${query ? `?${query}` : ''}`),
+    /** Manager or admin. Hides the photo from the Library and the campaign picker. The API refuses (409) when a live campaign uses it. */
+    deleteAsset: (id: string) => call<unknown>('DELETE', `/catalog/v1/assets/${encodeURIComponent(id)}`),
+    /** Admin only. Brings a hidden photo back. */
+    restoreAsset: (id: string) => call<Asset>('POST', `/catalog/v1/assets/${encodeURIComponent(id)}/restore`),
+    /** Admin only. Deletes the file for good. The photo must be hidden first. */
+    purgeAsset: (id: string) => call<unknown>('POST', `/catalog/v1/assets/${encodeURIComponent(id)}/purge`, { confirm: 'DELETE' }),
 
     // Asset Studio
     /** `reset` names one preset whose manual crop is replaced by a new auto crop ("Reset to auto"). */

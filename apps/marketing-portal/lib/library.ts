@@ -1,5 +1,7 @@
 // Library filters as plain data, turned into the API's query string.
 
+import { hasAnyRole } from '@frys/web-auth';
+
 export type MediaType = '' | 'photo' | 'video' | 'document';
 
 export type DateBy = 'taken' | 'added';
@@ -14,9 +16,11 @@ export type LibraryFilters = {
   from: string;
   /** YYYY-MM-DD, or ''. Inclusive: the whole day counts. */
   to: string;
+  /** Admin only: show hidden (deleted) photos instead of the live ones. */
+  hidden: boolean;
 };
 
-export const NO_FILTERS: LibraryFilters = { mediaType: '', dateBy: 'taken', tags: '', from: '', to: '' };
+export const NO_FILTERS: LibraryFilters = { mediaType: '', dateBy: 'taken', tags: '', from: '', to: '', hidden: false };
 
 export const PAGE_SIZE = 48;
 
@@ -37,6 +41,7 @@ export function toQuery(f: LibraryFilters, page = 0): string {
   const q = new URLSearchParams();
   if (f.mediaType) q.set('media_type', f.mediaType);
   q.set('date_by', f.dateBy);
+  if (f.hidden) q.set('status', 'deleted');
   const tags = parseTags(f.tags);
   if (tags.length) q.set('tags', tags.join(','));
   if (isDay(f.from)) q.set('date_from', f.from);
@@ -71,3 +76,18 @@ export function formatSize(bytes: string | number | null | undefined): string {
 export function senderLabel(uploadedBy: string | null | undefined): string {
   return uploadedBy ? 'Team member (signed in)' : 'Anonymous (screened by AI)';
 }
+
+type Account = Parameters<typeof hasAnyRole>[0];
+
+/** Delete (hide) is for managers and admins. The API checks again. */
+export const canHidePhoto = (account: Account) => hasAnyRole(account, ['marketing_manager']);
+
+/** The Hidden list, Restore and Delete forever are for admins only. The API checks again. */
+export const canManageHidden = (account: Account) => hasAnyRole(account, ['admin']);
+
+export const hideConfirmText = (name: string) =>
+  `Delete "${name}"? It disappears from the Library and from the photo picker. An admin can bring it back.`;
+
+/** The word an admin must type before Delete forever turns on. Exact, capitals included. */
+export const PURGE_WORD = 'DELETE';
+export const purgeAllowed = (typed: string) => typed.trim() === PURGE_WORD;
