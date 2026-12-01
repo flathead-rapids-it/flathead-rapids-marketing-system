@@ -28,11 +28,18 @@ paths:
         ig_portrait 1080x1350, story 1080x1920). Crop centres on detected faces
         (Rekognition DetectFaces), else labels (DetectLabels), else the image centre.
         Output is always JPEG. Existing auto variants for the asset are regenerated.
+        Manual crops are kept, except the preset named in `reset` ("Reset to auto").
         Only assets approved by Media Guard are accepted.
       security:
         - BearerAuth: []
       parameters:
         - $ref: '#/components/parameters/AssetId'
+        - name: reset
+          in: query
+          required: false
+          description: A preset whose manual crop is replaced by a new auto crop. 400 for an unknown preset.
+          schema:
+            $ref: '#/components/schemas/Preset'
       responses:
         '201':
           description: Variants generated

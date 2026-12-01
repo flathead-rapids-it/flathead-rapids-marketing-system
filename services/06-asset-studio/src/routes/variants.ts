@@ -45,6 +45,9 @@ export function createVariantsRouter(d: Deps): Router {
   router.post('/assets/:id/variants/auto', team, wrap(async (req: any, res) => {
     const id = req.params.id;
     if (!UUID.test(id)) return bad(res, 404, 'NOT_FOUND', 'Asset not found');
+    // ?reset=<preset> is "Reset to auto": that one preset is redone even when it is a manual crop.
+    const reset = req.query.reset;
+    if (reset !== undefined && !PRESETS.some((p) => p.name === reset)) return bad(res, 400, 'BAD_PRESET', 'Unknown preset to reset');
     const { rows } = await d.db.query("SELECT id, media_type, storage_key, mime_type FROM media_assets WHERE id = $1 AND status = 'active'", [id]);
     const asset = rows[0];
     if (!asset) return bad(res, 404, 'NOT_FOUND', 'Asset not found');
@@ -57,8 +60,8 @@ export function createVariantsRouter(d: Deps): Router {
     const data: unknown[] = [];
     for (const preset of PRESETS) {
       const old = existing.find((v) => v.preset === preset.name);
-      // A hand-made crop is the manager's choice. Regenerating must not undo it.
-      if (old?.focus_source === 'manual') {
+      // A hand-made crop is the manager's choice. Regenerating must not undo it, unless asked to reset it.
+      if (old?.focus_source === 'manual' && preset.name !== reset) {
         data.push(old);
         continue;
       }

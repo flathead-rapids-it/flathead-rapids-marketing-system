@@ -157,7 +157,9 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     assets: (query: string) => call<Page<Asset>>('GET', `/catalog/v1/assets${query ? `?${query}` : ''}`),
 
     // Asset Studio
-    autoVariants: (assetId: string) => call<{ data: Variant[] }>('POST', `/studio/v1/assets/${encodeURIComponent(assetId)}/variants/auto`),
+    /** `reset` names one preset whose manual crop is replaced by a new auto crop ("Reset to auto"). */
+    autoVariants: (assetId: string, reset?: Variant['preset']) =>
+      call<{ data: Variant[] }>('POST', `/studio/v1/assets/${encodeURIComponent(assetId)}/variants/auto${reset ? `?reset=${encodeURIComponent(reset)}` : ''}`),
     variants: (assetId: string) => call<{ data: Variant[] }>('GET', `/studio/v1/assets/${encodeURIComponent(assetId)}/variants`),
     cropVariant: (id: string, crop: CropInput) => call<Variant>('PATCH', `/studio/v1/variants/${encodeURIComponent(id)}`, crop),
     variantViewUrl: (id: string) => call<{ url: string; expires_in: number }>('GET', `/studio/v1/variants/${encodeURIComponent(id)}/view-url`),
