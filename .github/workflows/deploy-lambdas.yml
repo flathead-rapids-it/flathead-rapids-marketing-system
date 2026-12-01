@@ -1,6 +1,13 @@
 name: Deploy Lambdas
 
 on:
+  # Merging to main deploys the Lambdas whose code changed (all of them when a
+  # shared package changed). Manual runs always deploy all.
+  push:
+    branches: [main]
+    paths:
+      - 'services/**'
+      - 'packages/**'
   workflow_dispatch:
     inputs:
       environment:
@@ -13,27 +20,78 @@ permissions:
   id-token: write   # OIDC sign-in to AWS (no stored keys)
   contents: read
 
+concurrency:
+  group: deploy-lambdas
+  cancel-in-progress: false
+
 jobs:
   deploy:
-    name: Deploy all Lambdas to ${{ inputs.environment }}
+    name: Deploy Lambdas to ${{ inputs.environment || 'staging' }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
+    environment: ${{ inputs.environment || 'staging' }}
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Migrations are never run by this workflow. Stop before any deploy so new
+      # code cannot go live ahead of its schema.
+      - name: Stop if migrations changed
+        if: github.event_name == 'push'
+        run: |
+          if git diff --name-only ${{ github.event.before }} ${{ github.sha }} | grep -q '/migrations/'; then
+            echo "::error title=Migrations changed::This push changes files under migrations/. Run the migrations on staging first (npm run db:migrate), then run Deploy Lambdas by hand."
+            exit 1
+          fi
+
+      # Pick the functions to update. A change outside a single service folder
+      # (packages/, scripts/) means all of them.
+      - name: Choose functions
+        id: pick
+        run: |
+          ALL="guard catalog identity-api ingest-api guard-api consent-api catalog-api studio-api planner-api publisher-api"
+          if [ "${{ github.event_name }}" != "push" ]; then echo "fns=$ALL" >> "$GITHUB_OUTPUT"; exit 0; fi
+          FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }})
+          if echo "$FILES" | grep -qv '^services/'; then echo "fns=$ALL" >> "$GITHUB_OUTPUT"; exit 0; fi
+          FNS=""
+          for d in $(echo "$FILES" | cut -d/ -f2 | sort -u); do
+            case "$d" in
+              01-identity) FNS="$FNS identity-api" ;;
+              02-media-ingest) FNS="$FNS ingest-api" ;;
+              03-media-guard) FNS="$FNS guard guard-api" ;;
+              04-consent-rights) FNS="$FNS consent-api" ;;
+              05-media-catalog) FNS="$FNS catalog catalog-api" ;;
+              06-asset-studio) FNS="$FNS studio-api" ;;
+              07-campaign-planner) FNS="$FNS planner-api" ;;
+              08-channel-publisher) FNS="$FNS publisher-api" ;;
+              *) echo "No Lambda for $d" ;;
+            esac
+          done
+          echo "fns=$FNS" >> "$GITHUB_OUTPUT"
+          echo "Deploying:$FNS"
+
+      - name: Nothing to deploy
+        if: steps.pick.outputs.fns == ''
+        run: echo "No Lambda code changed."
 
       - uses: actions/setup-node@v4
+        if: steps.pick.outputs.fns != ''
         with:
           node-version: 22
           cache: npm
 
-      - run: npm ci
+      - name: Install
+        if: steps.pick.outputs.fns != ''
+        run: npm ci
 
       # The handlers import the shared packages from their compiled dist/.
       - name: Build shared packages
+        if: steps.pick.outputs.fns != ''
         run: npm run build -w packages/db -w packages/event-schemas -w packages/auth-middleware -w packages/lambda-http -w packages/media-meta
 
       - name: Bundle
+        if: steps.pick.outputs.fns != ''
         run: |
           node scripts/package-lambda.mjs 03-media-guard build/guard.zip
           node scripts/package-lambda.mjs 05-media-catalog build/catalog.zip
@@ -49,16 +107,19 @@ jobs:
           done
 
       - name: Configure AWS credentials (OIDC)
+        if: steps.pick.outputs.fns != ''
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-2
 
       - name: Update function code
+        if: steps.pick.outputs.fns != ''
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
+          ENVIRONMENT: ${{ inputs.environment || 'staging' }}
+          FNS: ${{ steps.pick.outputs.fns }}
         run: |
-          for fn in guard catalog identity-api ingest-api guard-api consent-api catalog-api studio-api planner-api publisher-api; do
+          for fn in $FNS; do
             [ -f build/$fn.zip ] || { echo "Skipped $fn (no code yet)"; continue; }
             aws lambda update-function-code \
               --function-name frys-$ENVIRONMENT-$fn \

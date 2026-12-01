@@ -30,6 +30,17 @@ A service-oriented marketing platform for Flathead Rapids Youth Soccer. Each ser
 
 Each service has its own `README.md` and `SPEC.md`. Start with Identity, then Media Ingest + Consent, before touching Campaign or Publisher services.
 
+### Live preview (portals on this computer)
+
+```
+npm run preview:marketing   # http://localhost:3010
+npm run preview:upload      # http://localhost:3000
+```
+
+Needs `gh` signed in. Each script reads the staging values with `gh variable list --env staging`, writes the app's git-ignored `.env.local`, and starts `next dev`. Stop with Ctrl+C. Edits show at once.
+
+It uses the LIVE staging APIs. Uploads, reviews, campaigns and posts change real data, and a real post goes to the real Facebook Page and Instagram. Sign-in needs `http://localhost:3010` and `http://localhost:3000` as redirect URIs in the Entra app.
+
 ## Organization
 
 **Flathead Rapids Youth Soccer** · flathead-rapids-it

@@ -13,7 +13,9 @@
     "check:entra": "node scripts/check-entra.mjs",
     "db:migrate": "node scripts/migrate.mjs",
     "db:smoke": "node scripts/dsql-smoke.mjs",
-    "test:scripts": "node --test \"scripts/test/*.test.mjs\""
+    "test:scripts": "node --test \"scripts/test/*.test.mjs\"",
+    "preview:marketing": "node scripts/preview.mjs marketing",
+    "preview:upload": "node scripts/preview.mjs upload"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
