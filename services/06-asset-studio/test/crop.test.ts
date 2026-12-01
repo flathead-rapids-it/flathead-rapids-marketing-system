@@ -101,4 +101,20 @@ describe('validateRect', () => {
     expect(validateRect({ x: 0, y: 0, w: 63, h: 63 }, 2000, 2000, 1080, 1080)).toMatch(/too small/);
     expect(validateRect({ x: 0, y: 0, w: 64, h: 64 }, 2000, 2000, 1080, 1080)).toBeNull();
   });
+  it('accepts the exact story shape and rounding of one pixel, refuses a 1% skew', () => {
+    expect(validateRect({ x: 0, y: 0, w: 1080, h: 1920 }, 3000, 3000, 1080, 1920)).toBeNull();
+    expect(validateRect({ x: 0, y: 0, w: 64, h: 114 }, 3000, 3000, 1080, 1920)).toBeNull();
+    expect(validateRect({ x: 0, y: 0, w: 1000, h: 1778 }, 3000, 3000, 1080, 1920)).toBeNull();
+    // 0.4% off: the old 1% rule let this through and the render trimmed it silently.
+    expect(validateRect({ x: 0, y: 0, w: 1000, h: 1770 }, 3000, 3000, 1080, 1920)).toMatch(/shape/);
+    // A square box is never a story.
+    expect(validateRect({ x: 0, y: 0, w: 1000, h: 1000 }, 3000, 3000, 1080, 1920)).toMatch(/shape/);
+  });
+  it('every auto crop passes the check for every preset', () => {
+    for (const p of PRESETS) {
+      for (const [w, h] of [[4000, 3000], [3000, 4000], [4032, 3024], [1000, 1000]]) {
+        expect(validateRect(computeCrop(w, h, p.width, p.height, null), w, h, p.width, p.height)).toBeNull();
+      }
+    }
+  });
 });

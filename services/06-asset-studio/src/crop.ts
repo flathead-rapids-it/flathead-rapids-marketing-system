@@ -81,7 +81,7 @@ export function computeCrop(
 /** Smallest manual crop side, in source pixels. The portal uses the same number. */
 export const MIN_CROP = 64;
 
-/** Null when a rectangle lies inside the image and has the target's aspect ratio within 1%. */
+/** Null when a rectangle lies inside the image and has the target's aspect ratio, within 1 pixel of rounding. */
 export function validateRect(
   rect: Box,
   imgW: number,
@@ -93,9 +93,9 @@ export function validateRect(
   if (!ints || rect.x < 0 || rect.y < 0 || rect.w < 1 || rect.h < 1) return 'Crop values must be whole numbers, with a positive size';
   if (rect.w < MIN_CROP || rect.h < MIN_CROP) return `Crop is too small: ${rect.w}x${rect.h}. The smallest crop is ${MIN_CROP}x${MIN_CROP} source pixels`;
   if (rect.x + rect.w > imgW || rect.y + rect.h > imgH) return `Crop must stay inside the image (${imgW}x${imgH})`;
+  // The saved box must be the preset's shape, give or take the rounding of whole pixels (1 px per side).
+  // A looser box would be trimmed silently by the render's cover fit, so it is refused instead.
   const want = targetW / targetH;
-  // A whole-pixel rectangle can be a pixel off the exact shape, so one pixel is always allowed.
-  const offByPixel = Math.abs(rect.w - rect.h * want) > 1;
-  if (Math.abs(rect.w / rect.h - want) / want > 0.01 && offByPixel) return 'Crop shape must match the preset shape within 1%';
+  if (Math.abs(rect.h - rect.w / want) > 1 || Math.abs(rect.w - rect.h * want) > 1) return 'Crop shape must match the preset shape (within 1 pixel)';
   return null;
 }
