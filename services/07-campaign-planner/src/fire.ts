@@ -1,7 +1,9 @@
 // What runs when a schedule's time comes. Same safety as Post now (approved check, one claim,
 // idempotency key), for ONE channel. It never throws: a thrown error would make the caller retry.
 import type { Db } from '@frys/db';
+import { mintServiceToken } from '@frys/auth-middleware';
 import type { PublisherClient, StudioClient } from './clients.js';
+import type { SchedulerPort } from './scheduler.js';
 
 export interface FireDeps {
   db: Pick<Db, 'query'>;
@@ -9,7 +11,13 @@ export interface FireDeps {
   publisher: PublisherClient;
   /** SCHEDULER_SERVICE_KEY. With the schedule's owner it forms the token the other services accept. */
   serviceKey: string;
+  /** Used to put a timer back when one fires early. */
+  scheduler?: SchedulerPort;
+  /** Lambda time left, in ms. Under MIN_TIME_LEFT_MS before calling out, the post is given up cleanly. */
+  remainingMs?: () => number;
 }
+
+const MIN_TIME_LEFT_MS = 8000;
 
 export type FireResult =
   | 'posted'
@@ -24,7 +32,8 @@ export type FireResult =
 // A timer may fire a little early or late, never by minutes. Anything earlier is a stale timer.
 const EARLY_GRACE_SECONDS = 120;
 
-const log = (message: string, extra: Record<string, unknown>) => console.log(JSON.stringify({ message, ...extra }));
+// Logs name the campaign, channel and `via`, never a token or key.
+const log = (message: string, extra: Record<string, unknown>) => console.log(JSON.stringify({ message, via: 'scheduler', ...extra }));
 
 export async function fireScheduledPost(deps: FireDeps, event: { campaign_id?: unknown; channel?: unknown }): Promise<FireResult> {
   const { db, studio, publisher } = deps;
@@ -38,7 +47,9 @@ export async function fireScheduledPost(deps: FireDeps, event: { campaign_id?: u
       return 'skipped:not_scheduled';
     }
     if (new Date(sched.scheduled_at).getTime() > Date.now() + EARLY_GRACE_SECONDS * 1000) {
-      log('scheduled post skipped: too early (an old timer)', { ...tag, scheduled_at: sched.scheduled_at });
+      // The timer was lost or moved without the row (a failed write). Put it back so the post still happens.
+      await deps.scheduler?.set(id, channel, new Date(sched.scheduled_at)).catch(() => undefined);
+      log('scheduled post skipped: too early, timer set again', { ...tag, scheduled_at: sched.scheduled_at });
       return 'skipped:too_early';
     }
     const c = (await db.query('SELECT id, status, caption, targets FROM campaigns WHERE id = $1', [id])).rows[0];
@@ -73,7 +84,14 @@ export async function fireScheduledPost(deps: FireDeps, event: { campaign_id?: u
         [id, channel, state, state === 'unknown', result === undefined ? null : JSON.stringify(result)]
       );
 
-    const authorization = `Bearer sched:${mine.scheduled_by}:${deps.serviceKey}`;
+    // A token for this one campaign, good for 5 minutes. The key itself never leaves this Lambda.
+    const authorization = `Bearer ${mintServiceToken(mine.scheduled_by, id, deps.serviceKey)}`;
+    const outOfTime = () => deps.remainingMs !== undefined && deps.remainingMs() < MIN_TIME_LEFT_MS;
+    const giveUp = async () => {
+      await settle('failed', { code: 'TIMEOUT', message: 'Ran out of time before posting. Nothing was posted.' });
+      log('scheduled post failed: out of time', tag);
+      return 'failed' as const;
+    };
     const assets = await db.query('SELECT asset_variant_id FROM campaign_assets WHERE campaign_id = $1 ORDER BY added_at', [id]);
     if (!assets.rows.length || !c.caption?.trim()) {
       await settle('failed', { code: 'INCOMPLETE', message: 'Campaign has no assets or caption' });
@@ -82,6 +100,7 @@ export async function fireScheduledPost(deps: FireDeps, event: { campaign_id?: u
     }
     const variants: { variant_id: string; image_url: string; storage_key: string }[] = [];
     for (const a of assets.rows) {
+      if (outOfTime()) return giveUp();
       const r = await studio.viewUrl(a.asset_variant_id, authorization);
       if (!r.ok) {
         await settle('failed', { code: 'VARIANT_UNAVAILABLE', message: `${r.message} (${a.asset_variant_id})` });
@@ -91,6 +110,7 @@ export async function fireScheduledPost(deps: FireDeps, event: { campaign_id?: u
       variants.push({ variant_id: a.asset_variant_id, image_url: r.url, storage_key: r.storage_key });
     }
     const payload = { campaign_id: id, caption: c.caption, variants, targets: [channel] };
+    if (outOfTime()) return giveUp();
 
     if (mine.dry_run) {
       let out;

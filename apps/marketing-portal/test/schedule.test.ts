@@ -1,5 +1,5 @@
 import {
-  checkSchedule, defaultInput, formatDenver, fromDenverInput, toDenverInput, canChange, sameTimes, activeRows, type ScheduleRow,
+  checkSchedule, defaultInput, formatDenver, fromDenverInput, toDenverInput, canChange, canCancel, sameTimes, activeRows, type ScheduleRow,
 } from '../lib/schedule';
 import { createApi } from '../lib/api';
 
@@ -74,6 +74,12 @@ describe('schedule rows', () => {
     expect(canChange([row('facebook', 'done'), row('instagram', 'done')])).toBe(false);
     expect(canChange([row('facebook', 'firing')])).toBe(false);
     expect(canChange([])).toBe(false);
+  });
+  it('cancels waiting or failed rows only, never an unknown one', () => {
+    expect(canCancel([row('facebook', 'scheduled')])).toBe(true);
+    expect(canCancel([row('facebook', 'failed')])).toBe(true);
+    expect(canCancel([row('facebook', 'unknown')])).toBe(false);
+    expect(canCancel([row('facebook', 'cancelled')])).toBe(false);
   });
   it('knows when the times differ', () => {
     expect(sameTimes([row('facebook', 'scheduled'), row('instagram', 'scheduled')])).toBe(true);

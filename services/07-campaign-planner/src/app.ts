@@ -27,7 +27,10 @@ app.use(
 );
 
 /** Called by api.ts when EventBridge Scheduler fires. Reads the key at fire time, after secrets are loaded. */
-export const fire = (event: { campaign_id?: unknown; channel?: unknown }) =>
-  fireScheduledPost({ db, studio, publisher, serviceKey: process.env.SCHEDULER_SERVICE_KEY ?? '' }, event);
+export const fire = (event: { campaign_id?: unknown; channel?: unknown }, remainingMs?: () => number) =>
+  fireScheduledPost(
+    { db, studio, publisher, serviceKey: process.env.SCHEDULER_SERVICE_KEY ?? '', scheduler: schedulerConfig ? awsScheduler(schedulerConfig) : undefined, remainingMs },
+    event
+  );
 
 export default app;

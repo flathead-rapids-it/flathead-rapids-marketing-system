@@ -9,12 +9,18 @@ locals {
   # Built from names, not from the function resource, so the function's own settings can name it.
   planner_function_arn = "arn:aws:lambda:${var.aws_region}:${local.account_id}:function:${local.name}-planner-api"
 
-  # Scheduled posts have no signed-in user. The Planner calls Studio and Publisher with this shared
-  # key instead (see verifyServiceToken in packages/auth-middleware). Only these three services get it.
+  # Scheduled posts have no signed-in user. The Planner signs a short token (5 minutes, one campaign, one
+  # manager) with this key. Studio and Publisher verify it. The key itself is never sent anywhere.
+  # See verifyServiceToken in packages/auth-middleware. Only these three services get it.
+  # SCHEDULER_SERVICE_KEY_PREVIOUS is optional: verifiers accept it too, for rotation (see below).
+  scheduler_key_secrets = {
+    SCHEDULER_SERVICE_KEY          = aws_secretsmanager_secret.scheduler_key.arn
+    SCHEDULER_SERVICE_KEY_PREVIOUS = aws_secretsmanager_secret.scheduler_key_previous.arn
+  }
   scheduler_secrets = {
-    planner   = { SCHEDULER_SERVICE_KEY = aws_secretsmanager_secret.scheduler_key.arn }
-    studio    = { SCHEDULER_SERVICE_KEY = aws_secretsmanager_secret.scheduler_key.arn }
-    publisher = { SCHEDULER_SERVICE_KEY = aws_secretsmanager_secret.scheduler_key.arn }
+    planner   = local.scheduler_key_secrets
+    studio    = local.scheduler_key_secrets
+    publisher = local.scheduler_key_secrets
   }
 
   scheduler_env = {
@@ -47,10 +53,22 @@ resource "aws_secretsmanager_secret_version" "scheduler_key" {
   secret_string = random_password.scheduler_key.result
 }
 
+# Rotating the key (no failed posts):
+#   1. Copy the current value into the "previous" secret (read and pipe, never print it):
+#        aws secretsmanager put-secret-value --secret-id <previous secret> \
+#          --secret-string "$(aws secretsmanager get-secret-value --secret-id <key secret> --query SecretString --output text)"
+#   2. terraform apply -replace=random_password.scheduler_key   (new key; Lambda settings change, so all three restart)
+#   3. Wait about 10 minutes (tokens last 5), then empty the previous secret or delete its version.
+resource "aws_secretsmanager_secret" "scheduler_key_previous" {
+  name                    = "${local.name}/scheduler-service-key-previous"
+  description             = "Old scheduler key, accepted during a rotation. Empty normally."
+  recovery_window_in_days = 7
+}
+
 data "aws_iam_policy_document" "scheduler_key_read" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.scheduler_key.arn]
+    resources = [aws_secretsmanager_secret.scheduler_key.arn, aws_secretsmanager_secret.scheduler_key_previous.arn]
   }
 }
 

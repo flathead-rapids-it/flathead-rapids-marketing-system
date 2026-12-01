@@ -14,8 +14,16 @@ const conflict = (res: any, code: string, message: string) => res.status(409).js
 export function registerSchedule(router: Router, team: RequestHandler[], managers: RequestHandler[], { deps, load }: Helpers): void {
   const { db } = deps;
 
-  const list = async (campaignId: string) =>
-    (await db.query(`SELECT ${SCHEDULE_COLS} FROM campaign_schedules WHERE campaign_id = $1 ORDER BY channel`, [campaignId])).rows;
+  // A fire that was cut off (Lambda timeout) leaves its row 'firing'. After 5 minutes it is 'unknown':
+  // the post may have gone out, and a retry reuses the same key.
+  const list = async (campaignId: string) => {
+    await db.query(
+      `UPDATE campaign_schedules SET state = 'unknown', reuse_key = TRUE, updated_at = NOW()
+       WHERE campaign_id = $1 AND state = 'firing' AND fired_at < NOW() - INTERVAL '5 minutes'`,
+      [campaignId]
+    );
+    return (await db.query(`SELECT ${SCHEDULE_COLS} FROM campaign_schedules WHERE campaign_id = $1 ORDER BY channel`, [campaignId])).rows;
+  };
 
   router.get('/:id/schedule', ...team, h(async (req, res) => {
     const c = await load(req.params.id, req.user);
@@ -61,7 +69,7 @@ export function registerSchedule(router: Router, team: RequestHandler[], manager
       );
       if (!rows[0]) return conflict(res, 'IN_PROGRESS', `${channel} is posting right now`);
     }
-    console.log(JSON.stringify({ message: 'post scheduled', campaign: c.id, by: req.user.oid, dry_run: parsed.dryRun }));
+    console.log(JSON.stringify({ message: 'post scheduled', campaign: c.id, by: req.user.oid, via: req.user.via ?? 'user', dry_run: parsed.dryRun }));
     return res.json({ data: await list(c.id) });
   }));
 
@@ -74,21 +82,26 @@ export function registerSchedule(router: Router, team: RequestHandler[], manager
     if (only !== undefined && only !== 'facebook' && only !== 'instagram') return bad(res, 'channel must be facebook or instagram');
 
     // Database first: once the row says cancelled, a fire that still arrives does nothing.
+    // An 'unknown' row is never cancelled: the post may be live, and the row is the only record of that.
+    await list(c.id); // settles stale 'firing' rows first
     const params: unknown[] = [c.id];
     if (only) params.push(only);
     const { rows } = await db.query(
       `UPDATE campaign_schedules SET state = 'cancelled', updated_at = NOW()
-       WHERE campaign_id = $1${only ? ' AND channel = $2' : ''} AND state IN ('scheduled', 'failed', 'unknown')
+       WHERE campaign_id = $1${only ? ' AND channel = $2' : ''} AND state IN ('scheduled', 'failed')
        RETURNING channel`,
       params
     );
     if (!rows.length) {
       const now = await list(c.id);
       if (now.some((r) => r.state === 'firing')) return conflict(res, 'IN_PROGRESS', 'A channel is posting right now');
+      if (now.some((r) => r.state === 'unknown')) {
+        return conflict(res, 'UNKNOWN_OUTCOME', 'It is not known if a post went out. Check the Page, then use Change to try again.');
+      }
       return res.status(404).json({ code: 'NOT_FOUND', message: 'Nothing is scheduled' });
     }
     for (const r of rows) await deps.scheduler.remove(c.id, r.channel);
-    console.log(JSON.stringify({ message: 'schedule cancelled', campaign: c.id, by: req.user.oid, channels: rows.map((r) => r.channel) }));
+    console.log(JSON.stringify({ message: 'schedule cancelled', campaign: c.id, by: req.user.oid, via: req.user.via ?? 'user', channels: rows.map((r) => r.channel) }));
     return res.json({ data: await list(c.id) });
   }));
 }

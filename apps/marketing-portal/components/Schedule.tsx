@@ -6,7 +6,7 @@ import { Alert, input, msg, primary, secondary } from './ui';
 import type { Campaign, Channel } from '../lib/api';
 import { DEFAULT_DRY_RUN, REAL_POST_WARNING } from '../lib/campaigns';
 import {
-  STATE_LABEL, TIME_ZONE, activeRows, canChange, channelLabel, checkSchedule, defaultInput, formatDenver, sameTimes, toDenverInput,
+  STATE_LABEL, TIME_ZONE, activeRows, canCancel, canChange, channelLabel, checkSchedule, defaultInput, formatDenver, sameTimes, toDenverInput,
   type ScheduleRow,
 } from '../lib/schedule';
 
@@ -124,7 +124,7 @@ export default function Schedule({ campaign, onChanged }: { campaign: Campaign; 
           <button type="button" disabled={busy} onClick={openForm} className={shown.length ? secondary : primary}>
             {shown.length ? 'Change' : 'Schedule…'}
           </button>
-          {canChange(rows) && (
+          {canCancel(rows) && (
             <button type="button" disabled={busy} onClick={() => void cancel()} className={secondary}>Cancel schedule</button>
           )}
         </div>
@@ -152,6 +152,9 @@ export default function Schedule({ campaign, onChanged }: { campaign: Campaign; 
             <button type="button" disabled={busy} onClick={() => { setEditing(false); setError(null); }} className="min-h-11 px-3 font-medium underline">Close</button>
           </div>
         </form>
+      )}
+      {shown.some((r) => r.state === 'unknown') && (
+        <p className="text-sm">It is not known if a post went out. Check the Facebook and Instagram pages before you try again.</p>
       )}
       {!editing && error && <Alert>{error}</Alert>}
 

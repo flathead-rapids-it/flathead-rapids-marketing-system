@@ -107,5 +107,8 @@ export const activeRows = (rows: ScheduleRow[]) => rows.filter((r) => r.state !=
 /** True when the rows can be changed or cancelled: something is waiting or needs another try. */
 export const canChange = (rows: ScheduleRow[]) => activeRows(rows).some((r) => ['scheduled', 'failed', 'unknown'].includes(r.state));
 
+/** Cancel is for waiting or failed rows. An unknown one is never cancelled: the post may be live. */
+export const canCancel = (rows: ScheduleRow[]) => activeRows(rows).some((r) => ['scheduled', 'failed'].includes(r.state));
+
 /** True when the form's "same time" box should start ticked for existing rows. */
 export const sameTimes = (rows: ScheduleRow[]) => new Set(activeRows(rows).map((r) => r.scheduled_at)).size <= 1;

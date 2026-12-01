@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 
 jest.mock('@frys/auth-middleware', () => ({
+  ...jest.requireActual('@frys/auth-middleware'),
   requireAuth: () => (req: any, res: any, next: any) => {
     if (!req.headers.authorization) return res.status(401).json({ code: 'UNAUTHORIZED' });
     req.user = {
@@ -15,6 +16,7 @@ jest.mock('@frys/auth-middleware', () => ({
   },
 }));
 
+import { verifyServiceToken } from '@frys/auth-middleware';
 import { createCampaignsRouter } from '../src/routes/campaigns';
 import { parseSchedule, atExpression } from '../src/schedule-rules';
 import { awsScheduler, scheduleName, schedulerConfigFromEnv, FIRE_SOURCE, type SchedulerPort } from '../src/scheduler';
@@ -266,7 +268,9 @@ describe('schedule API and fire handler', () => {
       expect(await fire(id, 'facebook')).toBe('posted');
       expect(publishCalls).toHaveLength(1);
       expect(publishCalls[0].req).toMatchObject({ targets: ['facebook'], dry_run: false, idempotency_key: `${id}:facebook:1` });
-      expect(publishCalls[0].auth).toBe(`Bearer sched:${MANAGER}:${KEY}`);
+      const user = verifyServiceToken(publishCalls[0].auth.slice(7), [KEY]);
+      expect(user).toMatchObject({ oid: MANAGER, campaignId: id, via: 'scheduler' });
+      expect(publishCalls[0].auth).not.toContain(KEY); // the key itself is never sent
       expect((await row(id, 'facebook')).state).toBe('done');
       expect((await row(id, 'instagram')).state).toBe('scheduled');
       expect(await campaignStatus(id)).toBe('approved'); // Instagram is still to come
@@ -354,6 +358,76 @@ describe('schedule API and fire handler', () => {
       await dueNow(id);
       expect(await fire(id)).toBe('posted');
       expect(publishCalls.map((c) => c.req.idempotency_key)).toEqual([`${id}:facebook:1`, `${id}:facebook:1`]);
+    });
+    it('puts the timer back when an old one fires early (F9)', async () => {
+      const id = await approved(['facebook']);
+      await call('put', `/${id}/schedule`, { times: { facebook: inMinutes(60) }, dry_run: false });
+      timers.clear();
+      expect(await fireScheduledPost({ ...deps(), scheduler }, { campaign_id: id, channel: 'facebook' })).toBe('skipped:too_early');
+      expect(timers.has(`${id}:facebook`)).toBe(true);
+    });
+    it('gives up cleanly, nothing posted, when the Lambda is out of time (F7)', async () => {
+      const id = await approved(['facebook']);
+      await call('put', `/${id}/schedule`, { times: { facebook: inMinutes(10) }, dry_run: false });
+      await dueNow(id);
+      expect(await fireScheduledPost({ ...deps(), remainingMs: () => 1000 }, { campaign_id: id, channel: 'facebook' })).toBe('failed');
+      expect(publishCalls).toHaveLength(0);
+      expect((await row(id, 'facebook')).result.code).toBe('TIMEOUT');
+    });
+    it('a row stuck in firing becomes unknown after 5 minutes, on GET, PUT and DELETE (F7)', async () => {
+      const id = await approved(['facebook']);
+      for (const act of [() => call('get', `/${id}/schedule`), () => call('put', `/${id}/schedule`, { times: { facebook: inMinutes(30) } }), () => call('delete', `/${id}/schedule`)]) {
+        await pg.query('DELETE FROM campaign_schedules');
+        await pg.query(
+          `INSERT INTO campaign_schedules (campaign_id, channel, scheduled_at, state, scheduled_by, fired_at) VALUES ($1, 'facebook', NOW(), 'firing', $2, NOW() - INTERVAL '6 minutes')`,
+          [id, MANAGER]
+        );
+        await act();
+        const r = await row(id, 'facebook');
+        expect(r.state === 'unknown' || r.state === 'scheduled').toBe(true); // never stuck in firing
+        expect(r.reuse_key).toBe(true);
+      }
+      await pg.query(`UPDATE campaign_schedules SET state = 'firing', fired_at = NOW()`);
+      expect((await call('get', `/${id}/schedule`)).body.data[0].state).toBe('firing'); // a fresh one is left alone
+    });
+    it('after an unknown outcome: no real Post now, and Cancel does not hide it (F8)', async () => {
+      const id = await approved(['facebook']);
+      publishImpl = async () => {
+        throw new Error('timeout');
+      };
+      await call('put', `/${id}/schedule`, { times: { facebook: inMinutes(10) }, dry_run: false });
+      await dueNow(id);
+      expect(await fireScheduledPost(deps(), { campaign_id: id, channel: 'facebook' })).toBe('unknown');
+      const now = await call('post', `/${id}/post-now`, { dry_run: false });
+      expect(now.status).toBe(409);
+      expect(now.body.code).toBe('SCHEDULED');
+      const del = await call('delete', `/${id}/schedule`);
+      expect(del.status).toBe(409);
+      expect(del.body.code).toBe('UNKNOWN_OUTCOME');
+      expect((await row(id, 'facebook')).state).toBe('unknown');
+    });
+    it('logs say who and via, and never print a token or the key (F6)', async () => {
+      const lines: string[] = [];
+      const grab = (...a: unknown[]) => void lines.push(a.map(String).join(' '));
+      const l = jest.spyOn(console, 'log').mockImplementation(grab);
+      const e = jest.spyOn(console, 'error').mockImplementation(grab);
+      try {
+        const id = await approved(['facebook']);
+        publishImpl = async () => ({ status: 502, body: { code: 'META_ERROR', message: 'bad' } });
+        await call('put', `/${id}/schedule`, { times: { facebook: inMinutes(10) }, dry_run: false });
+        await dueNow(id);
+        await fireScheduledPost(deps(), { campaign_id: id, channel: 'facebook' });
+        await call('delete', `/${id}/schedule`);
+      } finally {
+        l.mockRestore();
+        e.mockRestore();
+      }
+      const all = lines.join('\n');
+      expect(all).toContain('"via":"scheduler"');
+      expect(all).toContain('"via":"user"');
+      expect(all).not.toContain(KEY);
+      expect(all).not.toContain('sched:');
+      expect(all).not.toContain('Bearer');
     });
     it('will not schedule a channel that already posted for real', async () => {
       const id = await approved();

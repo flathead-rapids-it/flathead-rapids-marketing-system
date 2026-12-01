@@ -33,11 +33,11 @@ export function registerPostNow(router: Router, guard: RequestHandler[], { deps,
     // A real post must not run beside a schedule: it could post a channel twice.
     if (!dryRun) {
       const sched = await db.query(
-        `SELECT channel FROM campaign_schedules WHERE campaign_id = $1 AND (state IN ('scheduled', 'firing') OR (state = 'done' AND dry_run = FALSE))`,
+        `SELECT channel FROM campaign_schedules WHERE campaign_id = $1 AND (state IN ('scheduled', 'firing', 'unknown') OR (state = 'done' AND dry_run = FALSE))`,
         [c.id]
       );
       if (sched.rows.length) {
-        return res.status(409).json({ code: 'SCHEDULED', message: 'This campaign has a schedule. Cancel it first, then post now.' });
+        return res.status(409).json({ code: 'SCHEDULED', message: 'This campaign has a schedule, or a scheduled post whose result is not known. Cancel it or check the Page first, then post now.' });
       }
     }
 
