@@ -1,5 +1,7 @@
 // Talks to the API. Every call needs a signed-in team member's token.
 
+import type { ScheduleRow } from './schedule';
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -123,7 +125,7 @@ type Fetch = typeof fetch;
 export function createApi(base: string, getToken: () => Promise<string | undefined>, doFetch: Fetch = fetch) {
   const root = base.replace(/\/$/, '');
 
-  async function call<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+  async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
     const token = await getToken();
     if (!token) throw new ApiError('Your sign-in has ended. Sign in again.', 401, 'SIGNED_OUT');
     let res: Response;
@@ -178,6 +180,13 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     /** Dry run is ON unless the caller passes false: nothing is posted publicly by accident. */
     postNow: (id: string, dryRun = true) =>
       call<PostNowResult>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/post-now`, { dry_run: dryRun }),
+
+    // Scheduled posts. `times` has one UTC time (ISO text) per channel.
+    schedule: (id: string) => call<{ data: ScheduleRow[] }>('GET', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/schedule`),
+    setSchedule: (id: string, times: Record<string, string>, dryRun: boolean) =>
+      call<{ data: ScheduleRow[] }>('PUT', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/schedule`, { times, dry_run: dryRun }),
+    cancelSchedule: (id: string, channel?: Channel) =>
+      call<{ data: ScheduleRow[] }>('DELETE', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/schedule${channel ? `?channel=${channel}` : ''}`),
 
     // Channel Publisher
     posts: (query = '') => call<Page<PublishedPost>>('GET', `/publisher/v1/posts${query ? `?${query}` : ''}`),

@@ -5,6 +5,7 @@ import { useApi } from './Shell';
 import { useAuth } from './AuthProvider';
 import NewCampaign from './NewCampaign';
 import PostNow from './PostNow';
+import Schedule from './Schedule';
 import VariantThumb from './VariantThumb';
 import { Alert, StatusBadge, input, msg, primary, secondary } from './ui';
 import type { Campaign } from '../lib/api';
@@ -112,6 +113,10 @@ function CampaignDetail({ id, notice, onChanged }: { id: string; notice?: string
             <button type="button" onClick={() => setRejecting(false)} className="min-h-11 px-3 font-medium underline">Cancel</button>
           </div>
         </form>
+      )}
+
+      {actions.includes('post') && (
+        <Schedule campaign={campaign} onChanged={() => { void api.campaign(id).then(setCampaign).catch(() => undefined); onChanged(); }} />
       )}
 
       {actions.includes('post') && (
