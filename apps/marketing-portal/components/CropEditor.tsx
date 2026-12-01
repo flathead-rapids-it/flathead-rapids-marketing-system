@@ -114,7 +114,7 @@ export default function CropEditor({
     setBusy('reset');
     setError(null);
     try {
-      const res = await api.autoVariants(variant.asset_id);
+      const res = await api.autoVariants(variant.asset_id, variant.preset);
       const v = res.data.find((x) => x.preset === variant.preset);
       if (!v) throw new ApiError('Asset Studio did not return this size.', 500);
       setSaved(toRect(v));
@@ -141,7 +141,10 @@ export default function CropEditor({
         {dirty && <span className="text-xs text-neutral-500">Not saved</span>}
       </div>
 
-      <div className="relative select-none self-start overflow-hidden rounded-lg bg-neutral-100 dark:bg-neutral-900" style={{ touchAction: 'none' }}>
+      {/* w-fit + justify-self-start: the box must be exactly the photo's size. As a grid item it would
+          stretch to the full column width, and the overlay's % left/width would then be measured
+          against that wider box, so the drawn box came out wider than the saved crop. */}
+      <div className="relative w-fit max-w-full select-none self-start justify-self-start overflow-hidden rounded-lg bg-neutral-100 dark:bg-neutral-900" style={{ touchAction: 'none' }}>
         <img
           ref={img}
           src={imageUrl}
