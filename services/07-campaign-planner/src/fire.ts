@@ -52,7 +52,7 @@ export async function fireScheduledPost(deps: FireDeps, event: { campaign_id?: u
       log('scheduled post skipped: too early, timer set again', { ...tag, scheduled_at: sched.scheduled_at });
       return 'skipped:too_early';
     }
-    const c = (await db.query('SELECT id, status, caption, targets FROM campaigns WHERE id = $1', [id])).rows[0];
+    const c = (await db.query('SELECT id, status, caption, targets, publish_state FROM campaigns WHERE id = $1', [id])).rows[0];
     if (!c || c.status !== 'approved' || !(c.targets ?? []).includes(channel)) {
       await db.query(
         `UPDATE campaign_schedules SET state = 'cancelled', result = $3::jsonb, updated_at = NOW()
@@ -83,6 +83,14 @@ export async function fireScheduledPost(deps: FireDeps, event: { campaign_id?: u
          WHERE campaign_id = $1 AND channel = $2 AND state = 'firing'`,
         [id, channel, state, state === 'unknown', result === undefined ? null : JSON.stringify(result)]
       );
+
+    // A Post now that is mid-flight or ended 'unknown' uses a different Publisher key, so a scheduled
+    // post could repeat it. Refuse; a person checks the Page first. Dry runs post nothing and may go on.
+    if (!mine.dry_run && ['in_flight', 'unknown'].includes(c.publish_state)) {
+      await settle('failed', { code: 'BLOCKED', message: 'An earlier Post now may or may not have gone out. Check the Page, then schedule again. Nothing was posted.' });
+      log('scheduled post blocked: earlier Post now unsettled', { ...tag, publish_state: c.publish_state });
+      return 'failed';
+    }
 
     // A token for this one campaign, good for 5 minutes. The key itself never leaves this Lambda.
     const authorization = `Bearer ${mintServiceToken(mine.scheduled_by, id, deps.serviceKey)}`;

@@ -57,8 +57,12 @@ resource "aws_secretsmanager_secret_version" "scheduler_key" {
 #   1. Copy the current value into the "previous" secret (read and pipe, never print it):
 #        aws secretsmanager put-secret-value --secret-id <previous secret> \
 #          --secret-string "$(aws secretsmanager get-secret-value --secret-id <key secret> --query SecretString --output text)"
-#   2. terraform apply -replace=random_password.scheduler_key   (new key; Lambda settings change, so all three restart)
-#   3. Wait about 10 minutes (tokens last 5), then empty the previous secret or delete its version.
+#   2. terraform apply -replace=random_password.scheduler_key   (new key value)
+#      The apply does NOT restart the Lambdas: the secret ARNs in their settings do not change, and a warm
+#      Lambda keeps the key it already loaded. Planner and Studio/Publisher can then disagree for hours.
+#   3. Make all three load the new key: run the deploy workflow (planner, studio, publisher), or change
+#      any setting on each of the three Lambdas. Check each one's last-modified time before going on.
+#   4. Wait about 10 minutes (tokens last 5), then empty the previous secret or delete its version.
 resource "aws_secretsmanager_secret" "scheduler_key_previous" {
   name                    = "${local.name}/scheduler-service-key-previous"
   description             = "Old scheduler key, accepted during a rotation. Empty normally."

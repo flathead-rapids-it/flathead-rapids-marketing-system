@@ -277,6 +277,26 @@ describe('schedule API and fire handler', () => {
       expect(await fire(id, 'instagram')).toBe('posted');
       expect(await campaignStatus(id)).toBe('posted');
     });
+    it('G1: a schedule is refused after a Post now that ended unknown', async () => {
+      const id = await approved(['facebook']);
+      await pg.query(`UPDATE campaigns SET publish_state = 'unknown' WHERE id = $1`, [id]);
+      const res = await call('put', `/${id}/schedule`, { times: { facebook: inMinutes(10) }, dry_run: false });
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('UNKNOWN_OUTCOME');
+      expect(timers.size).toBe(0);
+    });
+    it('G1: a fire never posts when Post now is unsettled, even if the row was scheduled first', async () => {
+      for (const state of ['unknown', 'in_flight']) {
+        publishCalls.length = 0;
+        const id = await approved(['facebook']);
+        await call('put', `/${id}/schedule`, { times: { facebook: inMinutes(10) }, dry_run: false });
+        await dueNow(id);
+        await pg.query(`UPDATE campaigns SET publish_state = $2 WHERE id = $1`, [id, state]);
+        expect(await fire(id)).toBe('failed');
+        expect(publishCalls).toHaveLength(0);
+        expect((await row(id, 'facebook')).result.code).toBe('BLOCKED');
+      }
+    });
     it('a repeat fire posts nothing more', async () => {
       const id = await approved(['facebook']);
       await call('put', `/${id}/schedule`, { times: { facebook: inMinutes(10) }, dry_run: false });

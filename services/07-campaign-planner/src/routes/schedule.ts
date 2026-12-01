@@ -50,8 +50,9 @@ export function registerSchedule(router: Router, team: RequestHandler[], manager
       if (row?.state === 'firing') return conflict(res, 'IN_PROGRESS', `${channel} is posting right now`);
       if (row?.state === 'done' && !row.dry_run) return conflict(res, 'ALREADY_POSTED', `${channel} was already posted`);
     }
-    // Post now is mid-flight.
+    // Post now is mid-flight, or ended unknown. Its Publisher key differs from a scheduled post's, so a schedule could double post.
     if (c.publish_state === 'in_flight') return conflict(res, 'IN_PROGRESS', 'A post for this campaign is in progress');
+    if (c.publish_state === 'unknown') return conflict(res, 'UNKNOWN_OUTCOME', 'An earlier Post now may or may not have gone out. Check the Page first');
 
     for (const channel of c.targets as string[]) {
       const at = parsed.times[channel];
