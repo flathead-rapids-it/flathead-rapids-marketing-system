@@ -117,6 +117,12 @@ export interface CatalogAssetDeletedEvent {
   detail: { asset_id: string };
 }
 
+export interface CatalogAssetPurgedEvent {
+  source: 'frys.catalog';
+  'detail-type': 'catalog.asset.purged';
+  detail: { asset_id: string };
+}
+
 // ─── Asset Studio ────────────────────────────────────────────────────────────
 
 export interface StudioVariantsGeneratedEvent {
@@ -205,6 +211,7 @@ export type FRYSEvent =
   | CatalogAssetCreatedEvent
   | CatalogAssetUpdatedEvent
   | CatalogAssetDeletedEvent
+  | CatalogAssetPurgedEvent
   | StudioVariantsGeneratedEvent
   | CampaignSubmittedEvent
   | CampaignApprovedEvent

@@ -1,4 +1,4 @@
-import { NO_FILTERS, PAGE_SIZE, formatSize, formatWhen, parseTags, senderLabel, toQuery } from '../lib/library';
+import { PURGE_WORD, canHidePhoto, canManageHidden, hideConfirmText, purgeAllowed, NO_FILTERS, PAGE_SIZE, formatSize, formatWhen, parseTags, senderLabel, toQuery } from '../lib/library';
 
 describe('toQuery', () => {
   const q = (f: Partial<typeof NO_FILTERS>, page = 0) => Object.fromEntries(new URLSearchParams(toQuery({ ...NO_FILTERS, ...f }, page)));
@@ -49,4 +49,38 @@ it('shows Unknown when the file has no time', () => {
   expect(formatWhen(null)).toBe('Unknown');
   expect(formatWhen('nope')).toBe('Unknown');
   expect(formatWhen('2026-09-12T20:30:00Z')).toMatch(/2026/);
+});
+
+describe('delete rules', () => {
+  const acct = (roles: string[]) => ({ idTokenClaims: { roles } });
+
+  it('Delete (hide) is for managers and admins, not volunteers', () => {
+    expect(canHidePhoto(acct(['marketing_manager']))).toBe(true);
+    expect(canHidePhoto(acct(['admin']))).toBe(true);
+    expect(canHidePhoto(acct(['volunteer']))).toBe(false);
+    expect(canHidePhoto(null)).toBe(false);
+  });
+
+  it('Hidden list, Restore and Delete forever are for admins only', () => {
+    expect(canManageHidden(acct(['admin']))).toBe(true);
+    expect(canManageHidden(acct(['marketing_manager']))).toBe(false);
+    expect(canManageHidden(acct(['volunteer']))).toBe(false);
+  });
+
+  it('Delete forever turns on only for the exact word', () => {
+    expect(PURGE_WORD).toBe('DELETE');
+    expect(purgeAllowed('DELETE')).toBe(true);
+    expect(purgeAllowed(' DELETE ')).toBe(true);
+    for (const t of ['', 'delete', 'Delete', 'DELET', 'DELETE it']) expect(purgeAllowed(t)).toBe(false);
+  });
+
+  it('the hide confirm names the photo and says it can come back', () => {
+    expect(hideConfirmText('goal.jpg')).toContain('"goal.jpg"');
+    expect(hideConfirmText('goal.jpg')).toContain('bring it back');
+  });
+
+  it('asks the API for hidden photos only when the admin filter is on', () => {
+    expect(new URLSearchParams(toQuery({ ...NO_FILTERS, hidden: true })).get('status')).toBe('deleted');
+    expect(new URLSearchParams(toQuery(NO_FILTERS)).has('status')).toBe(false);
+  });
 });

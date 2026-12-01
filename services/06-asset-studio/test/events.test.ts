@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { handleCatalogCreated } from '../src/events';
+import { handleCatalogCreated, handleCatalogPurged } from '../src/events';
 
 const ASSET = '3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
 const PRESETS = ['facebook_feed', 'square', 'ig_portrait', 'story'];
@@ -81,5 +81,53 @@ describe('handleCatalogCreated', () => {
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
     await expect(handleCatalogCreated(d, ev())).rejects.toThrow('s3 down');
     expect(spy).toHaveBeenCalled();
+  });
+});
+
+describe('handleCatalogPurged', () => {
+  const VKEYS = PRESETS.map((p) => `variants/${ASSET}/${p}.jpg`);
+  let deletes: string[];
+  let sqls: string[];
+  const pdeps = (marked = true) => ({
+    db: {
+      query: async (sql: string) => {
+        sqls.push(sql);
+        if (sql.includes('FROM media_assets')) return { rows: marked ? [{ id: ASSET }] : [] };
+        if (sql.includes('FROM asset_variants')) return { rows: [...VKEYS.map((k) => ({ id: k, storage_key: k })), { id: 'x', storage_key: 'assets/other.jpg' }] };
+        return { rows: [] };
+      },
+    },
+    s3: { send: async (cmd: any) => void deletes.push(cmd.input.Key) } as any,
+    bucket: 'library',
+  });
+  const pev = (id: any = ASSET) => ({ 'detail-type': 'catalog.asset.purged', detail: { asset_id: id } });
+  beforeEach(() => {
+    deletes = [];
+    sqls = [];
+  });
+
+  it('deletes the variant files and rows, and only files under variants/<asset>/', async () => {
+    expect(await handleCatalogPurged(pdeps(), pev())).toBe('purged');
+    expect(deletes.sort()).toEqual([...VKEYS].sort());
+    expect(sqls.some((s) => s.startsWith('DELETE FROM asset_variants'))).toBe(true);
+  });
+
+  it('does nothing when the catalog row is not marked purged', async () => {
+    expect(await handleCatalogPurged(pdeps(false), pev())).toBe('skipped');
+    expect(deletes).toHaveLength(0);
+    expect(sqls.some((s) => s.startsWith('DELETE'))).toBe(false);
+  });
+
+  it('skips a bad event; a repeat finds nothing left and still succeeds', async () => {
+    expect(await handleCatalogPurged(pdeps(), pev('not-a-uuid'))).toBe('skipped');
+    expect(await handleCatalogPurged(pdeps(), { 'detail-type': 'other', detail: { asset_id: ASSET } })).toBe('skipped');
+    expect(await handleCatalogPurged(pdeps(), pev())).toBe('purged');
+  });
+
+  it('keeps the rows and throws (retry) when a file delete fails', async () => {
+    const d = pdeps();
+    d.s3 = { send: async () => { throw new Error('denied'); } } as any;
+    await expect(handleCatalogPurged(d, pev())).rejects.toThrow('denied');
+    expect(sqls.some((s) => s.startsWith('DELETE'))).toBe(false);
   });
 });

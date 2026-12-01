@@ -88,4 +88,23 @@ describe('createApi', () => {
       await expect(createApi('https://a', async () => 't', f).approveCampaign('c1')).rejects.toMatchObject({ status: 403, message: expect.stringContaining('does not have access') });
     });
   });
+
+  it('delete, restore and delete forever call the catalog service', async () => {
+    const f = jest.fn().mockResolvedValue(ok({}));
+    const api = createApi('https://a', async () => 't', f);
+    await api.deleteAsset('a 1');
+    await api.restoreAsset('a1');
+    await api.purgeAsset('a1');
+    expect(f.mock.calls.map((c) => [c[1].method, c[0]])).toEqual([
+      ['DELETE', 'https://a/catalog/v1/assets/a%201'],
+      ['POST', 'https://a/catalog/v1/assets/a1/restore'],
+      ['POST', 'https://a/catalog/v1/assets/a1/purge'],
+    ]);
+    expect(JSON.parse(f.mock.calls[2][1].body)).toEqual({ confirm: 'DELETE' });
+  });
+
+  it('shows the API message when a photo is in a live campaign (409)', async () => {
+    const f = jest.fn().mockResolvedValue(fail(409, { code: 'ASSET_IN_USE', message: 'in a campaign' }));
+    await expect(createApi('https://a', async () => 't', f).deleteAsset('a1')).rejects.toMatchObject({ status: 409, message: 'in a campaign' });
+  });
 });

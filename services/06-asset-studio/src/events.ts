@@ -1,4 +1,5 @@
 // EventBridge entry: when Media Catalog adds a photo, make its post images.
+import { DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { PRESETS } from './crop.js';
 import { autoCrop } from './auto.js';
 import type { Deps } from './routes/variants.js';
@@ -37,4 +38,33 @@ export async function handleCatalogCreated(d: Pick<Deps, 'db' | 's3' | 'rekognit
     console.error('studio auto-crop failed', { assetId, err: String(err) });
     throw err; // let EventBridge retry, then the dead-letter queue
   }
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Delete forever: remove every post image of the asset (auto and manual crops) and its rows.
+ * Safe to repeat. It acts only when the catalog row is hidden AND marked purged, so a stray
+ * event cannot wipe the crops of a live photo. A throw means "retry".
+ */
+export async function handleCatalogPurged(d: Pick<Deps, 'db' | 's3' | 'bucket'>, event: CatalogEvent): Promise<'purged' | 'skipped'> {
+  const assetId = event.detail?.asset_id;
+  if (event['detail-type'] !== 'catalog.asset.purged' || !assetId || !UUID_RE.test(assetId)) {
+    console.error('studio purge: unexpected event', { type: event['detail-type'] });
+    return 'skipped';
+  }
+  const { rows: asset } = await d.db.query("SELECT id FROM media_assets WHERE id = $1 AND status = 'deleted' AND metadata->>'purged_at' IS NOT NULL", [assetId]);
+  if (!asset[0]) {
+    console.error('studio purge: asset is not marked purged, nothing deleted', { assetId });
+    return 'skipped';
+  }
+  const { rows: variants } = await d.db.query('SELECT id, storage_key FROM asset_variants WHERE asset_id = $1', [assetId]);
+  // Files first, rows after: if a file delete fails the rows still say what is left, and a retry finishes it.
+  for (const v of variants) {
+    if (typeof v.storage_key === 'string' && v.storage_key.startsWith(`variants/${assetId}/`)) {
+      await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: v.storage_key }));
+    }
+  }
+  await d.db.query('DELETE FROM asset_variants WHERE asset_id = $1', [assetId]);
+  return 'purged';
 }
