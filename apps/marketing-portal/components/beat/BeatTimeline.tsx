@@ -1,7 +1,8 @@
 'use client';
 
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
-import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { followScroll, type LaneRamp } from '../../lib/beat-plan';
 import {
   allowedCuts, barBeat, beatKinds, clampZoom, clipEnd, clipTimes, CONFIDENCE_TEXT, cutRange, cutValueText, decodeWave, goodCutBeats, gridSummary, handleKey, moveCut,
   msToPx, nearestCut, pxToMs, snapBeats, clock, type BeatClip, type Grid, type Snap,
@@ -24,10 +25,15 @@ type Props = {
   /** Called with the new clips after a drag or a key press. `text` is for the live region. */
   onChange: (clips: BeatClip[], text: string) => void;
   onBlocked: (reason: string) => void;
+  /** Where the playhead is, in Reel ms. Null hides it. The view scrolls to keep it in sight while `playing`. */
+  playheadMs?: number | null;
+  playing?: boolean;
+  /** Speed ramps of a video plan, drawn as a lane under the clips. */
+  ramps?: LaneRamp[];
 };
 
 /** Lanes 1 to 5 of the beat timeline: ruler, sections, energy, waveform with beat grid, clips with cut handles. */
-export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked }: Props) {
+export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked, playheadMs = null, playing = false, ramps }: Props) {
   const [pxPerSec, setPxPerSec] = useState(80);
   const [drag, setDrag] = useState<{ i: number; beat: number } | null>(null);
   const [, redraw] = useState(0); // the minimap follows the scroll position
@@ -43,7 +49,7 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
   const good = useMemo(() => goodCutBeats(grid), [grid]);
   const times = clipTimes(clips, beats, offsetMs);
   const lastBeatMs = Math.max(0, (beats[beats.length - 1] ?? 0) - offsetMs);
-  const spanMs = Math.max(lastBeatMs, times.length ? times[times.length - 1].endMs : 0) + 1000;
+  const spanMs = Math.max(lastBeatMs, times.length ? times[times.length - 1].endMs : 0, ...(ramps ?? []).map((r) => r.endMs)) + 1000;
   const widthPx = Math.ceil(msToPx(spanMs, pxPerSec));
   const at = (i: number) => (beats[i] ?? 0) - offsetMs;
   const x = (ms: number) => msToPx(ms, pxPerSec);
@@ -107,6 +113,14 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
     zoom(pxPerSec * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
   };
 
+  // While playing, keep the playhead in view.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!playing || playheadMs == null || !el) return;
+    const next = followScroll(el.scrollLeft, el.clientWidth, msToPx(playheadMs, pxPerSec));
+    if (next !== el.scrollLeft) el.scrollLeft = next;
+  }, [playing, playheadMs, pxPerSec]);
+
   const view = scroller.current;
   const miniScale = 100 / Math.max(1, widthPx);
 
@@ -128,6 +142,7 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
 
       <div ref={scroller} onWheel={onWheel} onScroll={() => redraw((n) => n + 1)} className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800" role="group" aria-label="Beat timeline" aria-describedby={summaryId}>
         <div ref={laneRef} className="relative" style={{ width: widthPx }}>
+          {playheadMs != null && <span aria-hidden data-testid="playhead" className="pointer-events-none absolute inset-y-0 z-20 w-0.5 bg-red-600" style={{ left: x(playheadMs) }} />}
           {/* 1 ruler */}
           <div aria-hidden className="relative border-b border-neutral-200 text-[10px] text-neutral-600 dark:border-neutral-800 dark:text-neutral-400" style={{ height: LANE.ruler }}>
             {grid.downbeats.map((b, n) => (at(b) >= 0 && at(b) <= spanMs ? <span key={b} className="absolute top-1 pl-1" style={{ left: x(at(b)) }}>{n + 1}<span className="text-neutral-500"> · {clock(at(b))}</span></span> : null))}
@@ -218,6 +233,17 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
               )
             )}
           </div>
+          {ramps && (
+            <div role="group" aria-label="Speed changes" className="relative border-t border-neutral-200 dark:border-neutral-800" style={{ height: 40 }}>
+              <span className="absolute left-1 top-0 z-10 text-[10px] font-medium text-neutral-600 dark:text-neutral-400">Speed</span>
+              {ramps.map((r) => (
+                <span key={r.id} title={r.text} className="absolute top-3 h-6 overflow-hidden whitespace-nowrap rounded border border-neutral-600 bg-amber-100 px-1 text-[11px] leading-6 dark:bg-amber-900" style={{ left: x(r.startMs), width: Math.max(2, x(r.endMs) - x(r.startMs)) }}>
+                  {r.text}
+                </span>
+              ))}
+              {!ramps.length && <span className="absolute left-12 top-3 text-xs text-neutral-600 dark:text-neutral-400">Normal speed all the way.</span>}
+            </div>
+          )}
           {ghost && ghost.length > 0 && (
             <div aria-hidden className="relative border-t border-dashed border-neutral-500" style={{ height: 34 }}>
               {clipTimes(ghost, beats, offsetMs).map((tt, i) => (
