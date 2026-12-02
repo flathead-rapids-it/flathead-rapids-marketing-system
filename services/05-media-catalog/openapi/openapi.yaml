@@ -340,6 +340,13 @@ components:
           type: [string, 'null']
           format: uri
           description: Link to a small (400 px wide) copy for the grid. Works for 15 minutes. Null when Asset Studio has not made one yet.
+        poster_url:
+          type: [string, 'null']
+          format: uri
+          description: Videos with a playback copy only. Link to a still frame. Works for 15 minutes.
+        playback_ready:
+          type: boolean
+          description: Videos only. True when view_url is the playback copy (index at the start, plays without a full download). Absent or false when view_url is the original file.
         id:
           type: string
           format: uuid

@@ -45,6 +45,10 @@ export type Asset = {
   view_url: string | null;
   /** Small grid copy (400 px wide). Null until Asset Studio has made one. */
   thumb_url?: string | null;
+  /** Videos only. A still frame of the playback copy. */
+  poster_url?: string | null;
+  /** Videos only. True when view_url is the playback copy (index at the start). */
+  playback_ready?: boolean;
 };
 
 /** GET /catalog/v1/assets/stats. `hidden` comes back for admins only. */

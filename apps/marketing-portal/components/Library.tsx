@@ -221,7 +221,7 @@ export default function Library() {
                 Close
               </button>
             </div>
-            <Media url={open.view_url} mime={open.mime_type} alt={open.title ?? open.original_name} className="max-h-[60dvh] w-full rounded-lg bg-neutral-100 object-contain dark:bg-neutral-900" />
+            <Media url={open.view_url} poster={open.poster_url} playbackReady={open.playback_ready} mime={open.mime_type} alt={open.title ?? open.original_name} className="max-h-[60dvh] w-full rounded-lg bg-neutral-100 object-contain dark:bg-neutral-900" />
             <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
               <dt className="text-neutral-500">Taken</dt>
               <dd>{formatWhen(open.captured_at, 'Not in the file')}</dd>

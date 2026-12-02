@@ -1,5 +1,7 @@
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
 
+import { videoPreload } from '../lib/library';
+
 /**
  * Shows a photo or a video from a short-lived link. Videos load only when played.
  * Grid thumbs fill their tile (cropped); a full view always shows the whole photo.
@@ -16,12 +18,18 @@ export default function Media({
   alt,
   className = '',
   thumb = false,
+  poster,
+  playbackReady,
 }: {
   url: string | null;
   mime: string | null | undefined;
   alt: string;
   className?: string;
   thumb?: boolean;
+  /** Videos: a still frame to show before play. */
+  poster?: string | null;
+  /** Videos: true when `url` is the playback copy. */
+  playbackReady?: boolean;
 }) {
   if (!url) {
     return (
@@ -53,7 +61,7 @@ export default function Media({
         ▶
       </div>
     ) : (
-      <video src={url} controls preload="none" className={className} aria-label={alt} />
+      <video src={url} controls preload={videoPreload(playbackReady)} poster={poster ?? undefined} className={className} aria-label={alt} />
     );
   }
   return <img src={url} alt={alt} loading="lazy" decoding="async" className={`${thumb ? 'object-cover' : 'object-contain'} ${className}`} />;

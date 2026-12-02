@@ -39,6 +39,15 @@ locals {
         AWS_EVENTBRIDGE_BUS      = aws_cloudwatch_event_bus.main.name
       }
     }
+    # Video playback copies (ffmpeg). Defined in playback.tf. Same code package as Asset Studio.
+    playback = {
+      dir     = "06-asset-studio"
+      timeout = 900
+      memory  = 3008
+      env = {
+        AWS_S3_ASSETS_BUCKET = aws_s3_bucket.this["library"].bucket
+      }
+    }
   }
 }
 

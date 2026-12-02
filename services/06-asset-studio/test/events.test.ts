@@ -137,6 +137,13 @@ describe('handleCatalogPurged', () => {
     expect(sqls.some((s) => s.startsWith('DELETE FROM asset_thumbs'))).toBe(true);
   });
 
+  it('also deletes a video playback copy and poster, and their row', async () => {
+    await handleCatalogPurged(pdeps(), pev());
+    expect(deletes).toContain(`playback/${ASSET}.mp4`);
+    expect(deletes).toContain(`posters/${ASSET}.jpg`);
+    expect(sqls.some((s) => s.startsWith('DELETE FROM asset_playback'))).toBe(true);
+  });
+
   it('does nothing when the catalog row is not marked purged', async () => {
     expect(await handleCatalogPurged(pdeps(false), pev())).toBe('skipped');
     expect(deletes).toHaveLength(0);

@@ -3,6 +3,7 @@ import { DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { PRESETS } from './crop.js';
 import { autoCrop } from './auto.js';
 import { thumbKey } from './thumbs.js';
+import { playbackKey, posterKey } from './playback.js';
 import type { Deps } from './routes/variants.js';
 
 export const SYSTEM_USER = 'system:auto-crop';
@@ -70,5 +71,9 @@ export async function handleCatalogPurged(d: Pick<Deps, 'db' | 's3' | 'bucket'>,
   // The thumbnail has a fixed key, so it goes even if its row is missing. Row after file, as above.
   await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: thumbKey(assetId) }));
   await d.db.query('DELETE FROM asset_thumbs WHERE asset_id = $1', [assetId]);
+  // Same for a video's playback copy and poster (fixed keys; deleting a missing key is not an error).
+  await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: playbackKey(assetId) }));
+  await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: posterKey(assetId) }));
+  await d.db.query('DELETE FROM asset_playback WHERE asset_id = $1', [assetId]);
   return 'purged';
 }

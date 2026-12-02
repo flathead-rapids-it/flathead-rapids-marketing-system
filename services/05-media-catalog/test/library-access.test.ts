@@ -109,6 +109,55 @@ describe('thumbnails', () => {
   });
 });
 
+describe('video playback copy', () => {
+  const video = { id: 'v1', storage_key: 'assets/uploads/s/f/v.mov', media_type: 'video' };
+  const get = () => request(app).get('/assets').set('x-test-roles', 'marketing_manager');
+  const withRows = (playbackRows: any[] | Error) =>
+    mockQuery.mockImplementation(async (q: string) => {
+      if (q.includes('COUNT(*)')) return { rows: [{ total: '2' }] };
+      if (q.includes('FROM asset_playback')) {
+        if (playbackRows instanceof Error) throw playbackRows;
+        return { rows: playbackRows };
+      }
+      if (q.includes('FROM asset_thumbs')) return { rows: [] };
+      return { rows: [video, row] };
+    });
+
+  it('view_url is the playback copy, with a poster, when one exists; photos are untouched', async () => {
+    withRows([{ asset_id: 'v1', playback_key: 'playback/v1.mp4', poster_key: 'posters/v1.jpg' }]);
+    const [v, p] = (await get()).body.data;
+    expect(v.view_url).toBe('https://signed/library/playback/v1.mp4?ttl=900');
+    expect(v.poster_url).toBe('https://signed/library/posters/v1.jpg?ttl=900');
+    expect(v.playback_ready).toBe(true);
+    expect(p.view_url).toContain('assets/uploads/s/f/a.jpg');
+    expect(p.playback_ready).toBeUndefined();
+  });
+
+  it('an old video with no copy still plays the original', async () => {
+    withRows([]);
+    const v = (await get()).body.data[0];
+    expect(v.view_url).toContain('assets/uploads/s/f/v.mov');
+    expect(v.playback_ready).toBeUndefined();
+  });
+
+  it('a copy without a poster has poster_url null; a missing table falls back to the original', async () => {
+    withRows([{ asset_id: 'v1', playback_key: 'playback/v1.mp4', poster_key: null }]);
+    expect((await get()).body.data[0].poster_url).toBeNull();
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    withRows(new Error('relation "asset_playback" does not exist'));
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.body.data[0].view_url).toContain('v.mov');
+    spy.mockRestore();
+  });
+
+  it('asks the playback table only when the page has a video', async () => {
+    mockQuery.mockClear();
+    await get();
+    expect(mockQuery.mock.calls.some(([q]) => String(q).includes('asset_playback'))).toBe(false);
+  });
+});
+
 describe('filters', () => {
   const get = (qs: string) => request(app).get(`/assets?${qs}`).set('x-test-roles', 'marketing_manager');
 
