@@ -30,9 +30,9 @@ export const SERVICE_GRANTS = {
   // Studio reads media_assets (read-only) to find the original and check it is approved.
   // Studio also owns asset_playback (video playback copies). Its separate playback Lambda signs in as frys_studio too.
   studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, asset_playback: RWD, reel_renders: RWD, media_assets: ['SELECT'] }, extraRoles: ['playback-lambda', 'reel-render-lambda'] },
-  planner: { tables: { campaigns: RWD, campaign_assets: RWD, campaign_approvals: ['SELECT', 'INSERT'], campaign_schedules: RW, campaign_events: ['SELECT', 'INSERT'] } },
+  planner: { tables: { campaigns: RWD, campaign_assets: RWD, campaign_approvals: ['SELECT', 'INSERT'], campaign_schedules: RW, campaign_events: ['SELECT', 'INSERT'], campaign_reels: RWD } },
   // The Publisher also owns reel_jobs and audio_beat_grids (migrations 003 and 004). Its Reel poller Lambda signs in as frys_publisher.
-  publisher: { tables: { published_posts: RW, publish_attempts: RW, reel_jobs: RW, audio_beat_grids: RW }, extraRoles: ['reel-poller-lambda'] },
+  publisher: { tables: { published_posts: RW, publish_attempts: RW, reel_jobs: RW, audio_beat_grids: RW, audio_offset_calibrations: RW }, extraRoles: ['reel-poller-lambda'] },
   // The beat analyzer Lambda (no web API) may only read and update its result rows. It never inserts: the Publisher creates the pending row.
   beat: { tables: { audio_beat_grids: ['SELECT', 'UPDATE'] }, noApiRole: true, extraRoles: ['beat-analyze-lambda'] },
 };
