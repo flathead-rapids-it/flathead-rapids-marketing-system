@@ -9,6 +9,8 @@
     "lint": "tsc --noEmit -p tsconfig.test.json"
   },
   "dependencies": {
+    "@aws-sdk/client-lambda": "^3.1184.0",
+    "@aws-sdk/client-sqs": "^3.1184.0",
     "@frys/auth-middleware": "*",
     "@frys/db": "*",
     "@frys/lambda-http": "*",

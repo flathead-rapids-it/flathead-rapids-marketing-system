@@ -17,6 +17,8 @@ tags:
     description: Publishing operations
   - name: posts
     description: Published post management
+  - name: audio
+    description: Instagram music tracks, beat analysis and the start-offset calibration
 
 paths:
   /channels:
@@ -62,6 +64,22 @@ paths:
         must equal the variant's storage_key variants/{asset_id}/{preset}.jpg exactly (virtual-host or path style). Every variant is checked, with no port, credentials or IP
         address. Redirects are not followed and the image is capped at 20 MB. Dry runs write
         an attempt row with a dry-run: key, so repeated dry runs never collide.
+
+        **Reels.** With kind reel the body carries a reel object and no variants. The Planner's saved
+        reel (GET /campaigns/{id}/reel) must equal the request: render_id, audio_id, volumes and
+        audio_offset_ms, or 422 MISMATCH (the campaign must also have post_kind reel). reel.video_url must be
+        https on the library bucket at exactly reels/{render_id}.mp4. The Publisher asks for bytes 0-1023
+        (it needs 206, video/mp4, an ftyp box and a total size under 250 MB) and never downloads the file.
+        A real Reel is asynchronous: the call creates the Instagram container (or the Facebook video),
+        stores a reel_jobs row, queues the first poll after 60 s and answers 202. The reel-poller Lambda
+        polls Meta, publishes when ready and records published, failed or unknown. A publish step with no
+        answer is unknown and is never retried. Audio plays on Instagram only; with a facebook target
+        it is accepted and ignored. Instagram's daily publishing limit is read first. A real Reel needs
+        REEL_QUEUE_URL (503 NOT_CONFIGURED otherwise).
+
+        dry_run "container" (admin only, Reels, instagram target only) makes one Meta write: it creates the
+        container, reads status_code and copyright_check_status and publishes nothing. The container expires
+        after about 24 hours.
       security:
         - BearerAuth: []
       requestBody:
@@ -79,6 +97,12 @@ paths:
                 $ref: '#/components/schemas/PublishResult'
         '201':
           description: Real post attempted; per-target results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishResult'
+        '202':
+          description: A Reel was started and is processing at Meta. Posts stay pending until the poller finishes.
           content:
             application/json:
               schema:
@@ -156,6 +180,7 @@ paths:
     get:
       tags: [posts]
       summary: Get post detail
+      description: A Reel that is still processing also returns reel_job (phase, polls, last_status).
       security:
         - BearerAuth: []
       parameters:
@@ -196,7 +221,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The post is not in the published state (for example already deleted)
+          description: The post is not in the published state (for example already deleted), or the Reel is still processing
           content:
             application/json:
               schema:
@@ -213,6 +238,265 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
+  /audio/search:
+    get:
+      tags: [audio]
+      summary: Search Instagram music (trending when q is empty)
+      description: |
+        Music only (audio_type music). The browser never sees a token. preview_url is Meta's temporary
+        https link (about 1.5 days); it is not stored.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        '200':
+          description: Tracks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AudioTrack'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '502':
+          description: Meta refused the request
+        '503':
+          description: Meta is not configured
+
+  /audio/offset:
+    get:
+      tags: [audio]
+      summary: Current global start offset of Instagram's track
+      description: The latest accepted calibration, or 0 when none. Milliseconds of preview-file time that play at Reel time 0.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Current offset
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  offset_ms:
+                    type: integer
+                  calibration_id:
+                    type: [string, 'null']
+                    format: uuid
+                  measured_at:
+                    type: [string, 'null']
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /audio/offset-calibrations:
+    post:
+      tags: [audio]
+      summary: Record a measured offset (admin)
+      description: The new row is proposed. It does not change the global offset until it is accepted.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [offset_ms, method]
+              properties:
+                offset_ms:
+                  type: integer
+                  minimum: -2000
+                  maximum: 30000
+                av_error_ms:
+                  type: [integer, 'null']
+                method:
+                  type: string
+                  enum: [screen_recording, ear_countdown, manual]
+                audio_id:
+                  type: [string, 'null']
+                ig_media_id:
+                  type: [string, 'null']
+                notes:
+                  type: [string, 'null']
+                  maxLength: 500
+      responses:
+        '201':
+          description: Stored as proposed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OffsetCalibration'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /audio/offset-calibrations/{id}:
+    patch:
+      tags: [audio]
+      summary: Accept or reject a calibration (admin)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [accepted, rejected]
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OffsetCalibration'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /audio/{audio_id}:
+    get:
+      tags: [audio]
+      summary: One Meta track, with the state of its beat analysis
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AudioId'
+      responses:
+        '200':
+          description: Track
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/AudioTrack'
+                  - type: object
+                    properties:
+                      beats_status:
+                        type: string
+                        enum: [none, pending, ready, failed]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          description: Meta refused the request
+        '503':
+          description: Meta is not configured
+
+  /audio/{audio_id}/analyze:
+    post:
+      tags: [audio]
+      summary: Start the beat analysis of a track (idempotent)
+      description: |
+        The caller sends only the audio_id. The preview link comes from Meta inside this service and goes
+        straight to the analyzer; no audio is stored. A ready grid with the current analyzer version is
+        returned from the cache (no Meta call). A pending job younger than 3 minutes is joined. An older
+        one is taken over with a new job. force=true (admin only) recomputes.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AudioId'
+        - name: force
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Already analyzed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [ready]
+                  analyzer_version:
+                    type: integer
+        '202':
+          description: Analysis running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BeatPending'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          description: Meta or the analyzer could not be reached; the row is marked failed
+        '503':
+          description: Meta or the analyzer is not configured
+
+  /audio/{audio_id}/beats:
+    get:
+      tags: [audio]
+      summary: The beat grid of a track
+      description: Times are integer milliseconds in preview-file time. summary=true drops every array and the wave data.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AudioId'
+        - name: summary
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: The grid (beat-grid/1) when ready, or a failed state
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/BeatGrid'
+                  - $ref: '#/components/schemas/BeatFailed'
+        '202':
+          description: Still analyzing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BeatPending'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Never requested, or expired
 
   /campaigns/{id}/publish-status:
     get:
@@ -261,6 +545,13 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/Channel'
+    AudioId:
+      name: audio_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[0-9]{1,32}$'
     PostId:
       name: id
       in: path
@@ -306,7 +597,7 @@ components:
 
     PublishInput:
       type: object
-      required: [campaign_id, caption, variants, targets]
+      required: [campaign_id, caption, targets]
       properties:
         campaign_id:
           type: string
@@ -314,28 +605,94 @@ components:
         caption:
           type: string
           maxLength: 2200
+        kind:
+          type: string
+          enum: [image, reel]
+          default: image
         variants:
           type: array
-          minItems: 1
+          description: One image for kind image (required). Must be empty or absent for kind reel.
           items:
             $ref: '#/components/schemas/PublishVariant'
+        reel:
+          $ref: '#/components/schemas/PublishReel'
         targets:
           type: array
           minItems: 1
           items:
             $ref: '#/components/schemas/Channel'
         dry_run:
-          type: boolean
+          description: true (default) plans only. false posts. "container" (admin, Reels) creates an Instagram container and publishes nothing.
+          oneOf:
+            - type: boolean
+            - type: string
+              enum: [container]
           default: true
         idempotency_key:
           type: string
           description: Repeating a key returns the stored result and never posts twice.
 
+    PublishReel:
+      type: object
+      required: [render_id, video_url, storage_key]
+      properties:
+        render_id:
+          type: string
+          format: uuid
+        video_url:
+          type: string
+          format: uri
+          description: Signed https link to the Reel file. Must be on the library bucket at storage_key.
+        storage_key:
+          type: string
+          pattern: '^reels/[0-9a-fA-F-]{36}\.mp4$'
+          description: Must equal reels/{render_id}.mp4.
+        audio:
+          type: object
+          description: Instagram only. Must equal the saved reel of the approved campaign.
+          required: [audio_id]
+          properties:
+            audio_id:
+              type: string
+              pattern: '^[0-9]{1,32}$'
+            audio_volume:
+              type: integer
+              description: Clamped to 1-100. Default 50.
+            video_volume:
+              type: integer
+              description: Clamped to 1-100. Default 50.
+            offset_ms:
+              type: integer
+              minimum: -2000
+              maximum: 30000
+              default: 0
+        share_to_feed:
+          type: boolean
+          default: true
+        cover_ms:
+          type: integer
+          minimum: 0
+          maximum: 90000
+        is_ai_generated:
+          type: boolean
+          default: false
+          description: Checked and kept in the request. Not sent to Meta (no documented parameter was verified).
+
     PublishResult:
       type: object
       properties:
         dry_run:
-          type: boolean
+          oneOf:
+            - type: boolean
+            - type: string
+              enum: [container]
+        status:
+          type: string
+          enum: [processing]
+          description: Present on 202. The posts are pending until the poller finishes.
+        container:
+          type: object
+          description: Present for dry_run container. container_id, status_code, status and copyright_check_status.
         posts:
           type: array
           items:
@@ -383,6 +740,127 @@ components:
         permalink:
           type: [string, 'null']
           description: Live link on Facebook or Instagram. Null for older posts or when Meta gave none.
+
+    AudioTrack:
+      type: object
+      properties:
+        audio_id:
+          type: string
+        title:
+          type: [string, 'null']
+        artist:
+          type: [string, 'null']
+        duration_ms:
+          type: [integer, 'null']
+        cover_url:
+          type: [string, 'null']
+        preview_url:
+          type: [string, 'null']
+          description: Meta's temporary https preview link. Not stored.
+
+    BeatPending:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [pending]
+        job_id:
+          type: [string, 'null']
+          format: uuid
+
+    BeatFailed:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [failed]
+        error:
+          type: string
+
+    BeatGrid:
+      type: object
+      description: beat-grid/1, written by the beat analyzer. Times are integer milliseconds in preview-file time.
+      required: [schema, status, audio_id, analyzer_version, bpm, beats_ms]
+      properties:
+        schema:
+          type: string
+          enum: [beat-grid/1]
+        status:
+          type: string
+          enum: [ready]
+        audio_id:
+          type: string
+        analyzer_version:
+          type: integer
+        duration_ms:
+          type: integer
+        analyzed_to_ms:
+          type: integer
+        bpm:
+          type: number
+        bpm_alternates:
+          type: array
+          items:
+            type: object
+        beats_per_bar:
+          type: integer
+        beats_ms:
+          type: array
+          items:
+            type: integer
+        strength:
+          type: array
+          items:
+            type: integer
+        energy_per_beat:
+          type: array
+          items:
+            type: integer
+        downbeats:
+          type: array
+          items:
+            type: integer
+        sections:
+          type: array
+          items:
+            type: object
+        drops:
+          type: array
+          items:
+            type: object
+        wave:
+          type: object
+        confidence:
+          type: object
+      additionalProperties: true
+
+    OffsetCalibration:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        offset_ms:
+          type: integer
+        av_error_ms:
+          type: [integer, 'null']
+        method:
+          type: string
+          enum: [screen_recording, ear_countdown, manual]
+        audio_id:
+          type: [string, 'null']
+        ig_media_id:
+          type: [string, 'null']
+        status:
+          type: string
+          enum: [proposed, accepted, rejected]
+        notes:
+          type: [string, 'null']
+        measured_by:
+          type: string
+        measured_at:
+          type: string
+          format: date-time
 
     ChannelPublishSummary:
       type: object

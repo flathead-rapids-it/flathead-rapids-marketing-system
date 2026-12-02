@@ -1,0 +1,8 @@
+librosa==1.0.1
+numpy==2.5.5
+scipy==1.18.1
+numba==0.68.1
+scikit-learn==1.9.1
+soundfile==0.14.0
+psycopg[binary]>=3.2,<4
+boto3>=1.35,<2
