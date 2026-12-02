@@ -1,10 +1,12 @@
 // The Express app, without a server. index.ts runs it locally or in a container;
 // api.ts runs it on AWS Lambda.
 import express from 'express';
+import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
 import { RekognitionClient } from '@aws-sdk/client-rekognition';
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { db } from './db/client.js';
+import { createReelsRouter } from './routes/reels.js';
 import { createVariantsRouter } from './routes/variants.js';
 import { createPlanRouter } from './routes/plan.js';
 
@@ -22,14 +24,27 @@ app.use(express.json());
 
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'asset-studio' }));
 
+const sign = (Bucket: string, Key: string, expiresIn: number) => getSignedUrl(s3, new GetObjectCommand({ Bucket, Key }), { expiresIn });
+const auth = { tenantId: process.env.ENTRA_TENANT_ID!, clientId: process.env.ENTRA_CLIENT_ID! };
+
+app.use(createVariantsRouter({ db, s3, rekognition, bucket, sign, auth }));
+
+const events = new EventBridgeClient({ region });
 app.use(
-  createVariantsRouter({
+  createReelsRouter({
     db,
-    s3,
-    rekognition,
     bucket,
-    sign: (Bucket, Key, expiresIn) => getSignedUrl(s3, new GetObjectCommand({ Bucket, Key }), { expiresIn }),
-    auth: { tenantId: process.env.ENTRA_TENANT_ID!, clientId: process.env.ENTRA_CLIENT_ID! },
+    sign,
+    auth,
+    publish: async (renderId) => {
+      const out = await events.send(
+        new PutEventsCommand({
+          Entries: [{ Source: 'frys.asset-studio', DetailType: 'studio.reel.requested', Detail: JSON.stringify({ render_id: renderId }), EventBusName: process.env.AWS_EVENTBRIDGE_BUS }],
+        })
+      );
+      // PutEvents answers 200 even when an entry is refused.
+      if (out.FailedEntryCount) throw new Error('EventBridge refused the event');
+    },
   })
 );
 

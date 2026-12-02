@@ -18,7 +18,7 @@ tags:
   - name: video
     description: Video operations
   - name: reels
-    description: Reel planning
+    description: Reel planning and rendering (vertical MP4 made from a trimmed video or a photo slideshow)
 
 paths:
   /assets/{assetId}/variants/auto:
@@ -209,6 +209,123 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+
+  /reels:
+    post:
+      tags: [reels]
+      summary: Start a Reel render
+      description: |
+        Checks the request, saves a `pending` render and starts it. Answers 202; poll `GET /reels/{id}`.
+        Output is MP4, H.264 High, yuv420p, 1080x1920, 30 fps, AAC 48 kHz (silent when there is no sound), index first, 3 to 90 seconds.
+        Slideshow photos must be complete `story` (1080x1920) variants. Marketing team only.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReelRequest'
+      responses:
+        '202':
+          description: Render started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ReelRender'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: The source is not a video, is too large, or a photo has no complete story variant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: The render could not be started (the row is marked failed)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /reels/{id}:
+    get:
+      tags: [reels]
+      summary: Get a Reel render
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReelId'
+      responses:
+        '200':
+          description: The render
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ReelRender'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /reels/{id}/view-url:
+    get:
+      tags: [reels]
+      summary: Get a time-limited URL for a finished Reel
+      description: A link that needs no login (the portal player and Meta fetch it). Valid for expires_in seconds (3600).
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReelId'
+      responses:
+        '200':
+          description: View URL
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, storage_key, expires_in, mime_type]
+                properties:
+                  url:
+                    type: string
+                    format: uri
+                  poster_url:
+                    type: [string, 'null']
+                    format: uri
+                  storage_key:
+                    type: string
+                    description: Object key in the library bucket, reels/{id}.mp4.
+                  expires_in:
+                    type: integer
+                  width:
+                    type: integer
+                  height:
+                    type: integer
+                  duration_ms:
+                    type: integer
+                  mime_type:
+                    type: string
+                    const: video/mp4
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Reel is not complete
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /templates:
     get:
@@ -409,6 +526,13 @@ components:
       schema:
         type: string
         format: uuid
+    ReelId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     TemplateId:
       name: id
       in: path
@@ -431,6 +555,98 @@ components:
     VariantStatus:
       type: string
       enum: [pending, processing, complete, failed]
+
+    ReelRequest:
+      type: object
+      required: [kind, spec]
+      properties:
+        kind:
+          type: string
+          enum: [video, slideshow]
+        spec:
+          oneOf:
+            - type: object
+              description: kind = video. Trim 3 to 90 s; crop is 9:16 on the upright picture, whole pixels, at least 360 wide.
+              required: [asset_id, start_ms, end_ms, crop]
+              properties:
+                asset_id:
+                  type: string
+                  format: uuid
+                start_ms:
+                  type: integer
+                  minimum: 0
+                end_ms:
+                  type: integer
+                crop:
+                  type: object
+                  required: [x, y, w, h]
+                  properties:
+                    x: { type: integer, minimum: 0 }
+                    y: { type: integer, minimum: 0 }
+                    w: { type: integer, minimum: 360 }
+                    h: { type: integer, minimum: 1 }
+            - type: object
+              description: kind = slideshow. 3 to 12 photos; total length after fades 3 to 90 s.
+              required: [photos]
+              properties:
+                photos:
+                  type: array
+                  minItems: 3
+                  maxItems: 12
+                  items:
+                    type: object
+                    required: [variant_id, ms]
+                    properties:
+                      variant_id:
+                        type: string
+                        format: uuid
+                        description: A complete story (1080x1920) variant.
+                      ms:
+                        type: integer
+                        minimum: 2000
+                        maximum: 8000
+                motion:
+                  type: string
+                  enum: [still, zoom_in, zoom_out, pan]
+                  default: zoom_in
+                fade_ms:
+                  type: integer
+                  minimum: 0
+                  maximum: 1000
+                  default: 500
+
+    ReelRender:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [video, slideshow]
+        spec:
+          type: object
+        status:
+          $ref: '#/components/schemas/VariantStatus'
+        width:
+          type: [integer, 'null']
+        height:
+          type: [integer, 'null']
+        duration_ms:
+          type: [integer, 'null']
+        size_bytes:
+          type: [integer, 'null']
+        error:
+          type: [string, 'null']
+          description: Plain sentence, set when status is failed.
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
 
     AssetVariant:
       type: object

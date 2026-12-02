@@ -144,6 +144,13 @@ describe('handleCatalogPurged', () => {
     expect(sqls.some((s) => s.startsWith('DELETE FROM asset_playback'))).toBe(true);
   });
 
+  it('looks for Reels made from the asset before its rows go', async () => {
+    await handleCatalogPurged(pdeps(), pev());
+    const look = sqls.findIndex((s) => s.includes('FROM reel_renders'));
+    expect(look).toBeGreaterThan(-1);
+    expect(look).toBeLessThan(sqls.findIndex((s) => s.startsWith('DELETE FROM asset_variants')));
+  });
+
   it('does nothing when the catalog row is not marked purged', async () => {
     expect(await handleCatalogPurged(pdeps(false), pev())).toBe('skipped');
     expect(deletes).toHaveLength(0);
