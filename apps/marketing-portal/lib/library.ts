@@ -115,3 +115,9 @@ export function statsCells(stats: LibraryStats | null, admin: boolean): { label:
 
 /** The picture for a grid card: the small thumbnail when there is one, else the full file. */
 export const gridUrl = (a: { thumb_url?: string | null; view_url: string | null }) => a.thumb_url || a.view_url;
+
+/**
+ * How a video loads. Only a playback copy (index at the start) is safe to preload: it reads a little
+ * at the start. An original phone .mov keeps its index at the end, so preloading it would pull the tail.
+ */
+export const videoPreload = (playbackReady?: boolean): 'metadata' | 'none' => (playbackReady ? 'metadata' : 'none');

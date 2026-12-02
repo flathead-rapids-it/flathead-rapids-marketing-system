@@ -1,4 +1,4 @@
-import { appendUnique, gridUrl, PURGE_WORD, canHidePhoto, canManageHidden, hideConfirmText, purgeAllowed, NO_FILTERS, PAGE_SIZE, formatSize, statsCells, formatWhen, parseTags, senderLabel, toQuery } from '../lib/library';
+import { appendUnique, gridUrl, videoPreload, PURGE_WORD, canHidePhoto, canManageHidden, hideConfirmText, purgeAllowed, NO_FILTERS, PAGE_SIZE, formatSize, statsCells, formatWhen, parseTags, senderLabel, toQuery } from '../lib/library';
 
 describe('toQuery', () => {
   const q = (f: Partial<typeof NO_FILTERS>, cursor?: string) => Object.fromEntries(new URLSearchParams(toQuery({ ...NO_FILTERS, ...f }, cursor)));
@@ -108,4 +108,12 @@ describe('statsCells', () => {
 describe('gridUrl', () => {
   it('uses the thumbnail when there is one', () => expect(gridUrl({ thumb_url: 't', view_url: 'v' })).toBe('t'));
   it.each([[null], [undefined]])('falls back to the full file when thumb_url is %s', (thumb_url) => expect(gridUrl({ thumb_url, view_url: 'v' })).toBe('v'));
+});
+
+describe('videoPreload', () => {
+  it('preloads metadata only for a playback copy; an original keeps preload none', () => {
+    expect(videoPreload(true)).toBe('metadata');
+    expect(videoPreload(false)).toBe('none');
+    expect(videoPreload(undefined)).toBe('none');
+  });
 });

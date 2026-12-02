@@ -54,7 +54,7 @@ data "aws_iam_policy_document" "github_deploy" {
     # GetFunctionConfiguration lets the workflow wait for the update to finish.
     actions = ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration"]
     resources = concat(
-      [aws_lambda_function.guard.arn, aws_lambda_function.catalog.arn],
+      [aws_lambda_function.guard.arn, aws_lambda_function.catalog.arn, aws_lambda_function.playback.arn],
       [for f in aws_lambda_function.api : f.arn],
     )
   }

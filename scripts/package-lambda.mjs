@@ -47,7 +47,10 @@ await build({
 });
 
 const servicePkg = JSON.parse(readFileSync(join(root, 'services', service, 'package.json'), 'utf8'));
-const installArgs = nativeInstallArgs(servicePkg);
+// Install only the native packages this entry actually loads (the playback Lambda has no use for sharp).
+const bundled = readFileSync(join(stage, 'dist', `${entryName}.js`), 'utf8');
+const used = Object.fromEntries(Object.entries(servicePkg.dependencies ?? {}).filter(([name]) => !NATIVE_PACKAGES.includes(name) || bundled.includes(`require("${name}")`)));
+const installArgs = nativeInstallArgs({ ...servicePkg, dependencies: used });
 if (installArgs) {
   writeFileSync(join(stage, 'package.json'), '{"private":true}');
   execFileSync('npm', installArgs, { cwd: stage, stdio: 'inherit' });

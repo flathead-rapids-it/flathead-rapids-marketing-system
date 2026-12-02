@@ -17,9 +17,12 @@ const withView = async <T extends { storage_key?: string | null }>(row: T) => ({
  * view_url plus thumb_url (small grid copy made by Asset Studio, null when none).
  * The thumb lookup is its own query and never fails the request: before the asset_thumbs
  * migration or grants are in place, every thumb_url is simply null and the grid uses view_url.
+ * Videos: when Asset Studio has made a playback copy (index at the start), view_url is that copy,
+ * poster_url its frame and playback_ready true. Otherwise view_url stays the original (old videos still play).
  */
-async function withThumbs<T extends { id?: string; storage_key?: string | null }>(rows: T[]) {
+async function withThumbs<T extends { id?: string; storage_key?: string | null; media_type?: string | null }>(rows: T[]) {
   const keys = new Map<string, string>();
+  const playback = new Map<string, { playback_key: string; poster_key: string | null }>();
   if (rows.length) {
     try {
       const { rows: found } = await db.query(
@@ -31,7 +34,28 @@ async function withThumbs<T extends { id?: string; storage_key?: string | null }
       console.error('catalog thumb lookup failed', { err: String(err) });
     }
   }
-  return Promise.all(rows.map(async (r) => ({ ...(await withView(r)), thumb_url: await viewUrl(r.id ? keys.get(r.id) : null) })));
+  const videos = rows.filter((r) => r.media_type === 'video' && r.id);
+  if (videos.length) {
+    try {
+      const { rows: found } = await db.query(
+        `SELECT asset_id, playback_key, poster_key FROM asset_playback WHERE asset_id IN (${videos.map((_, i) => `$${i + 1}`).join(', ')})`,
+        videos.map((r) => r.id)
+      );
+      for (const f of found) if (f.asset_id && f.playback_key) playback.set(String(f.asset_id), f);
+    } catch (err) {
+      console.error('catalog playback lookup failed', { err: String(err) });
+    }
+  }
+  return Promise.all(
+    rows.map(async (r) => {
+      const copy = r.id ? playback.get(r.id) : undefined;
+      return {
+        ...(await withView(r)),
+        ...(copy ? { view_url: await viewUrl(copy.playback_key), poster_url: await viewUrl(copy.poster_key), playback_ready: true } : {}),
+        thumb_url: await viewUrl(r.id ? keys.get(r.id) : null),
+      };
+    })
+  );
 }
 
 // The library holds photos of children. Only the marketing team may browse it.

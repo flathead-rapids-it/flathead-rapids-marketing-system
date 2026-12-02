@@ -168,6 +168,8 @@ data "aws_iam_policy_document" "service" {
       resources = [
         "${aws_s3_bucket.this["library"].arn}/variants/*",
         "${aws_s3_bucket.this["library"].arn}/thumbs/*", # library grid thumbnails
+        "${aws_s3_bucket.this["library"].arn}/playback/*", # video playback copies: Delete forever removes them
+        "${aws_s3_bucket.this["library"].arn}/posters/*",  # video poster frames
       ]
     }
   }
