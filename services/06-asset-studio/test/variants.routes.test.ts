@@ -72,9 +72,10 @@ describe('POST /assets/:id/variants/auto', () => {
     const res = await request(app()).post(`/assets/${ASSET}/variants/auto`).set(MGR);
     expect(res.status).toBe(201);
     expect(res.body.data).toHaveLength(4);
-    expect(puts).toHaveLength(4);
+    expect(puts).toHaveLength(5); // 4 post images + the library thumbnail
+    expect(puts.some((p) => p.Key === `thumbs/${ASSET}.jpg`)).toBe(true);
     const sizes: Record<string, [number, number]> = { facebook_feed: [1200, 630], square: [1080, 1080], ig_portrait: [1080, 1350], story: [1080, 1920] };
-    for (const p of puts) {
+    for (const p of puts.filter((p) => p.Key.startsWith('variants/'))) {
       const name = /\/([a-z_]+)\.jpg$/.exec(p.Key)![1];
       expect(p.Key).toBe(`variants/${ASSET}/${name}.jpg`);
       expect(p.Bucket).toBe('library');

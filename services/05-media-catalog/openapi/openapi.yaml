@@ -323,6 +323,10 @@ components:
           type: [string, 'null']
           format: uri
           description: Link to view the file. Works for 15 minutes.
+        thumb_url:
+          type: [string, 'null']
+          format: uri
+          description: Link to a small (400 px wide) copy for the grid. Works for 15 minutes. Null when Asset Studio has not made one yet.
         id:
           type: string
           format: uuid

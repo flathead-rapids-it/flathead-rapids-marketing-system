@@ -41,6 +41,8 @@ export type Asset = {
   /** When it was taken, from the file. Null when the file does not say. */
   captured_at: string | null;
   view_url: string | null;
+  /** Small grid copy (400 px wide). Null until Asset Studio has made one. */
+  thumb_url?: string | null;
 };
 
 /** GET /catalog/v1/assets/stats. `hidden` comes back for admins only. */

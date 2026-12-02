@@ -105,3 +105,6 @@ export function statsCells(stats: LibraryStats | null, admin: boolean): { label:
   if (admin) cells.splice(3, 0, { label: 'Hidden', value: n(stats?.hidden) });
   return cells;
 }
+
+/** The picture for a grid card: the small thumbnail when there is one, else the full file. */
+export const gridUrl = (a: { thumb_url?: string | null; view_url: string | null }) => a.thumb_url || a.view_url;

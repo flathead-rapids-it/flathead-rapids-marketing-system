@@ -1,4 +1,4 @@
-import { PURGE_WORD, canHidePhoto, canManageHidden, hideConfirmText, purgeAllowed, NO_FILTERS, PAGE_SIZE, formatSize, statsCells, formatWhen, parseTags, senderLabel, toQuery } from '../lib/library';
+import { gridUrl, PURGE_WORD, canHidePhoto, canManageHidden, hideConfirmText, purgeAllowed, NO_FILTERS, PAGE_SIZE, formatSize, statsCells, formatWhen, parseTags, senderLabel, toQuery } from '../lib/library';
 
 describe('toQuery', () => {
   const q = (f: Partial<typeof NO_FILTERS>, page = 0) => Object.fromEntries(new URLSearchParams(toQuery({ ...NO_FILTERS, ...f }, page)));
@@ -96,4 +96,9 @@ describe('statsCells', () => {
     ]));
   it('adds Hidden for admins', () => expect(statsCells(stats, true).map((c) => c.label)).toContain('Hidden'));
   it('keeps every cell, as dashes, when the call failed', () => expect(statsCells(null, true).every((c) => c.value === '—')).toBe(true));
+});
+
+describe('gridUrl', () => {
+  it('uses the thumbnail when there is one', () => expect(gridUrl({ thumb_url: 't', view_url: 'v' })).toBe('t'));
+  it.each([[null], [undefined]])('falls back to the full file when thumb_url is %s', (thumb_url) => expect(gridUrl({ thumb_url, view_url: 'v' })).toBe('v'));
 });

@@ -12,6 +12,27 @@ const withView = async <T extends { storage_key?: string | null }>(row: T) => ({
   view_url: await viewUrl(row.storage_key),
 });
 
+/**
+ * view_url plus thumb_url (small grid copy made by Asset Studio, null when none).
+ * The thumb lookup is its own query and never fails the request: before the asset_thumbs
+ * migration or grants are in place, every thumb_url is simply null and the grid uses view_url.
+ */
+async function withThumbs<T extends { id?: string; storage_key?: string | null }>(rows: T[]) {
+  const keys = new Map<string, string>();
+  if (rows.length) {
+    try {
+      const { rows: found } = await db.query(
+        `SELECT asset_id, storage_key FROM asset_thumbs WHERE asset_id IN (${rows.map((_, i) => `$${i + 1}`).join(', ')})`,
+        rows.map((r) => r.id)
+      );
+      for (const f of found) if (f.asset_id && f.storage_key) keys.set(String(f.asset_id), f.storage_key);
+    } catch (err) {
+      console.error('catalog thumb lookup failed', { err: String(err) });
+    }
+  }
+  return Promise.all(rows.map(async (r) => ({ ...(await withView(r)), thumb_url: await viewUrl(r.id ? keys.get(r.id) : null) })));
+}
+
 // The library holds photos of children. Only the marketing team may browse it.
 const TEAM = 'marketing_manager' as const;
 const MAX_LIMIT = 100;
@@ -104,14 +125,14 @@ assetsRouter.get('/', requireAuth(authConfig, TEAM), async (req: any, res) => {
     `SELECT COUNT(*) AS total FROM media_assets ${where}`,
     params.slice(0, params.length - 2)
   );
-  res.json({ data: await Promise.all(rows.map(withView)), total: parseInt(countRows[0].total, 10) });
+  res.json({ data: await withThumbs(rows), total: parseInt(countRows[0].total, 10) });
 });
 
 // GET /assets/:id
 assetsRouter.get('/:id', requireAuth(authConfig, TEAM), async (req, res) => {
   const { rows } = await db.query("SELECT * FROM media_assets WHERE id = $1 AND status = 'active'", [req.params.id]);
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Asset not found' });
-  res.json(await withView(rows[0]));
+  res.json((await withThumbs([rows[0]]))[0]);
 });
 
 // PATCH /assets/:id — update metadata
