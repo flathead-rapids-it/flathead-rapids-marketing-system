@@ -50,7 +50,7 @@ jobs:
       - name: Choose functions
         id: pick
         run: |
-          ALL="guard catalog playback identity-api ingest-api guard-api consent-api catalog-api studio-api planner-api publisher-api"
+          ALL="guard catalog playback reel-render reel-poller identity-api ingest-api guard-api consent-api catalog-api studio-api planner-api publisher-api"
           if [ "${{ github.event_name }}" != "push" ]; then echo "fns=$ALL" >> "$GITHUB_OUTPUT"; exit 0; fi
           FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }})
           if echo "$FILES" | grep -qv '^services/'; then echo "fns=$ALL" >> "$GITHUB_OUTPUT"; exit 0; fi
@@ -62,9 +62,9 @@ jobs:
               03-media-guard) FNS="$FNS guard guard-api" ;;
               04-consent-rights) FNS="$FNS consent-api" ;;
               05-media-catalog) FNS="$FNS catalog catalog-api" ;;
-              06-asset-studio) FNS="$FNS studio-api playback" ;;
+              06-asset-studio) FNS="$FNS studio-api playback reel-render" ;;
               07-campaign-planner) FNS="$FNS planner-api" ;;
-              08-channel-publisher) FNS="$FNS publisher-api" ;;
+              08-channel-publisher) FNS="$FNS publisher-api reel-poller" ;;
               *) echo "No Lambda for $d" ;;
             esac
           done
@@ -97,6 +97,9 @@ jobs:
           node scripts/package-lambda.mjs 05-media-catalog build/catalog.zip
           # Video playback copies (ffmpeg comes from a layer, see infra/terraform/playback.tf)
           node scripts/package-lambda.mjs 06-asset-studio build/playback.zip playback-lambda
+          # Reels (infra/terraform/reels.tf): the render and the poller, bundled once their entry files exist.
+          if [ -f services/06-asset-studio/src/reel-lambda.ts ]; then node scripts/package-lambda.mjs 06-asset-studio build/reel-render.zip reel-lambda; fi
+          if [ -f services/08-channel-publisher/src/reel-poller-lambda.ts ]; then node scripts/package-lambda.mjs 08-channel-publisher build/reel-poller.zip reel-poller-lambda; fi
           # The five web APIs (src/api.ts)
           node scripts/package-lambda.mjs 01-identity build/identity-api.zip api
           node scripts/package-lambda.mjs 02-media-ingest build/ingest-api.zip api
