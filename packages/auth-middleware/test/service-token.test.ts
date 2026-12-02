@@ -55,6 +55,14 @@ describe('route allow list', () => {
     expect(serviceRouteAllowed(u, 'GET', `/campaigns/v1/campaigns/${C1}/assets?x=1`, {})).toBe(true);
     expect(serviceRouteAllowed(u, 'GET', `/campaigns/v1/campaigns/${C1}/reel`, {})).toBe(true);
   });
+  it('allows only the GET of a Reel view-url, nothing else on /reels', () => {
+    expect(serviceRouteAllowed(u, 'GET', `/studio/v1/reels/${V}/view-url`, {})).toBe(true);
+    expect(serviceRouteAllowed(u, 'GET', `/studio/v1/reels/${V}/view-url?x=1`, {})).toBe(true);
+    expect(serviceRouteAllowed(u, 'GET', `/studio/v1/reels/${V}`, {})).toBe(false);
+    expect(serviceRouteAllowed(u, 'POST', '/studio/v1/reels', { kind: 'video' })).toBe(false);
+    expect(serviceRouteAllowed(u, 'POST', `/studio/v1/reels/${V}/view-url`, {})).toBe(false);
+    expect(serviceRouteAllowed(u, 'GET', `/studio/v1/reels/not-an-id/view-url`, {})).toBe(false);
+  });
   it('refuses another campaign', () => {
     expect(serviceRouteAllowed(u, 'POST', '/publisher/v1/publish', { campaign_id: C2 })).toBe(false);
     expect(serviceRouteAllowed(u, 'POST', '/publisher/v1/publish', {})).toBe(false);

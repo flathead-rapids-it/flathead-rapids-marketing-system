@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { requireAuth } from '@frys/auth-middleware';
-import { checkReelRequest, MAX_SOURCE_BYTES } from '../reel-args.js';
+import { MAX_SOURCE_BYTES } from '../reel-args.js';
+import { checkAnyReelRequest } from '../reel-beat-request.js';
 import type { Deps } from './variants.js';
 
 /** Seconds a reel link works. Meta fetches the file and processes it for minutes, so this is longer than a photo link. */
@@ -45,8 +46,8 @@ export function createReelsRouter(d: ReelsDeps): Router {
 
   // POST /reels: check the request and its sources, save a 'pending' row, start the render. Answers 202; poll GET /reels/:id.
   router.post('/reels', team, wrap(async (req: any, res) => {
-    const checked = checkReelRequest(req.body);
-    if (!checked.ok) return bad(res, 400, 'BAD_REQUEST', checked.message);
+    const checked = checkAnyReelRequest(req.body);
+    if (!checked.ok) return bad(res, checked.status, checked.code, checked.message);
     const { kind, spec } = checked.value;
     if (kind === 'video') {
       const { rows } = await d.db.query("SELECT media_type, size_bytes FROM media_assets WHERE id = $1 AND status = 'active'", [spec.asset_id]);

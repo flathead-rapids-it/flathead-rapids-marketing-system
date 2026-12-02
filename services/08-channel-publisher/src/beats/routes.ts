@@ -113,7 +113,7 @@ export function createAudioRouter(d: AudioDeps): express.Router {
 
     const g = d.graph();
     if (!g) return res.status(503).json({ code: 'NOT_CONFIGURED', message: 'Meta is not configured' });
-    if (!d.analyzer) return res.status(503).json({ code: 'NOT_CONFIGURED', message: 'The beat analyzer is not configured (BEAT_ANALYZER_FUNCTION)' });
+    if (!d.analyzer) return res.status(503).json({ code: 'NOT_CONFIGURED', message: 'The beat analyzer is not configured (BEAT_FUNCTION_NAME)' });
 
     // Claim first: one guarded write, so two callers cannot start two analyses.
     const jobId = randomUUID();
