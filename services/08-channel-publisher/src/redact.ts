@@ -14,6 +14,10 @@ export function scrub(text: string): string {
   }
   return out
     .replace(/access_token=[^&\s"'\\]+/gi, 'access_token=[redacted]')
+    // Meta's temporary preview link is signed: keep it out of logs and stored errors too.
+    .replace(/("?download_url"?\s*[:=]\s*"?)https?:[^"\s,}]+/gi, '$1[redacted]')
+    // Signed links (the Reel file, Meta's preview file): the signature is a credential.
+    .replace(/([?&](?:sig|signature|X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token)=)[^&\s"'\\]+/gi, '$1[redacted]')
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/g, 'Bearer [redacted]');
 }
 
