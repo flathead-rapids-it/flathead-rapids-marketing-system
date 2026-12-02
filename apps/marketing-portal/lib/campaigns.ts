@@ -1,7 +1,7 @@
 // Campaign rules as plain functions, so they can be tested without a screen.
 
 import { hasAnyRole } from '@frys/web-auth';
-import type { CampaignInput, CampaignStatus, Channel, PostStatus } from './api';
+import { ApiError, type CampaignInput, type CampaignPatch, type CampaignStatus, type Channel, type PostStatus } from './api';
 
 /** Posting for real is opt-in. Every Post now panel starts here. */
 export const DEFAULT_DRY_RUN = true;
@@ -36,11 +36,12 @@ export const POST_STATUS_LABEL: Record<PostStatus, string> = {
   deleted: 'Deleted',
 };
 
-export type Action = 'submit' | 'approve' | 'reject' | 'post';
+export type Action = 'submit' | 'edit' | 'delete' | 'approve' | 'reject' | 'post';
 
 /** Which buttons a campaign shows. Approve, reject and post need the decide role. */
 export function actionsFor(status: CampaignStatus, decider: boolean): Action[] {
-  if (status === 'draft' || status === 'rejected') return ['submit'];
+  // A rejected campaign is a dead end for now: the API refuses submit, edit and delete on it.
+  if (status === 'draft') return decider ? ['submit', 'edit', 'delete'] : ['submit'];
   if (status === 'pending_approval') return decider ? ['approve', 'reject'] : [];
   if (status === 'approved') return decider ? ['post'] : [];
   return [];
@@ -77,4 +78,25 @@ export function createProblem(f: { name: string; caption: string; targets: Chann
   if (f.targets.length === 0) return 'Choose Facebook, Instagram or both.';
   if (f.variantCount === 0) return 'Pick at least one post image.';
   return null;
+}
+
+/** The fields the Edit screen changes. Dates and goals stay as they are. */
+export function buildCampaignPatch(f: { name: string; caption: string; targets: Channel[] }): CampaignPatch {
+  return { name: f.name.trim(), caption: f.caption.trim(), targets: f.targets };
+}
+
+/** What stops an edit from being saved, in words. Null when it is fine. Images are changed one by one, so they are not checked here. */
+export function editProblem(f: { name: string; caption: string; targets: Channel[] }): string | null {
+  if (!f.name.trim()) return 'Give the campaign a name.';
+  if (f.caption.length > CAPTION_MAX) return `The caption is over ${CAPTION_MAX} characters.`;
+  if (f.targets.length === 0) return 'Choose Facebook, Instagram or both.';
+  return null;
+}
+
+/** Plain words for a failed edit, image change or delete. The API message is kept when it already reads well (for example the Instagram ratio 422). */
+export function editErrorText(e: unknown): string {
+  if (!(e instanceof ApiError)) return 'Something went wrong. Try again.';
+  if (e.status === 409) return 'This campaign is no longer a draft, so it cannot be changed. Reload the page.';
+  if (e.status === 404) return 'This campaign was not found. It may already be deleted.';
+  return e.message || 'Something went wrong. Try again.';
 }

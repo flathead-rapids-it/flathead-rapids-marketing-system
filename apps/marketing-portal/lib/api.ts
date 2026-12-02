@@ -80,6 +80,8 @@ export type Campaign = {
   flight_start: string;
   flight_end: string;
   created_at: string;
+  /** Why a manager rejected it. Null when it was never rejected. */
+  rejected_reason?: string | null;
 };
 
 export type CampaignInput = {
@@ -93,6 +95,9 @@ export type CampaignInput = {
   goal_metric: string;
   goal_value: number;
 };
+
+/** The part of a draft the Edit screen changes. */
+export type CampaignPatch = Pick<CampaignInput, 'name' | 'caption' | 'targets'>;
 
 export type CampaignAsset = { campaign_id: string; asset_variant_id: string };
 
@@ -176,9 +181,16 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     campaigns: (query = '') => call<Page<Campaign>>('GET', `/campaigns/v1/campaigns${query ? `?${query}` : ''}`),
     campaign: (id: string) => call<Campaign>('GET', `/campaigns/v1/campaigns/${encodeURIComponent(id)}`),
     createCampaign: (input: CampaignInput) => call<Campaign>('POST', '/campaigns/v1/campaigns', input),
+    /** Draft only. */
+    updateCampaign: (id: string, patch: Partial<CampaignInput>) =>
+      call<Campaign>('PATCH', `/campaigns/v1/campaigns/${encodeURIComponent(id)}`, patch),
+    /** Draft only. Deletes for good. Answers 204. */
+    deleteCampaign: (id: string) => call<unknown>('DELETE', `/campaigns/v1/campaigns/${encodeURIComponent(id)}`),
     campaignAssets: (id: string) => call<{ data: CampaignAsset[] }>('GET', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/assets`),
     addCampaignAsset: (id: string, variantId: string) =>
       call<CampaignAsset>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/assets`, { asset_variant_id: variantId }),
+    removeCampaignAsset: (id: string, variantId: string) =>
+      call<unknown>('DELETE', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/assets/${encodeURIComponent(variantId)}`),
     submitCampaign: (id: string) => call<Campaign>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/submit`),
     approveCampaign: (id: string) => call<Campaign>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/approve`),
     rejectCampaign: (id: string, reason: string) =>

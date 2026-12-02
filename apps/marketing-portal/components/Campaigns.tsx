@@ -3,16 +3,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import { useAuth } from './AuthProvider';
+import EditCampaign from './EditCampaign';
 import NewCampaign from './NewCampaign';
 import PostNow from './PostNow';
 import Schedule from './Schedule';
 import VariantThumb from './VariantThumb';
 import { Alert, StatusBadge, input, msg, primary, secondary } from './ui';
 import type { Campaign } from '../lib/api';
-import { actionsFor, canCreateCampaign, canDecide } from '../lib/campaigns';
+import { actionsFor, canCreateCampaign, canDecide, editErrorText } from '../lib/campaigns';
 import { formatWhen } from '../lib/library';
 
-function CampaignDetail({ id, notice, onChanged }: { id: string; notice?: string; onChanged: () => void }) {
+function CampaignDetail({ id, notice, onChanged, onDeleted }: { id: string; notice?: string; onChanged: () => void; onDeleted: () => void }) {
   const api = useApi();
   const { account } = useAuth();
   const decider = canDecide(account);
@@ -22,6 +23,8 @@ function CampaignDetail({ id, notice, onChanged }: { id: string; notice?: string
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -52,8 +55,35 @@ function CampaignDetail({ id, notice, onChanged }: { id: string; notice?: string
     }
   }
 
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deleteCampaign(id);
+      onDeleted();
+    } catch (e) {
+      setError(editErrorText(e));
+      setBusy(false);
+    }
+  }
+
   if (!campaign) return error ? <Alert>{error}</Alert> : <p aria-live="polite">Loading…</p>;
   const actions = actionsFor(campaign.status, decider);
+
+  if (editing)
+    return (
+      <EditCampaign
+        campaign={campaign}
+        variantIds={variantIds}
+        onVariantIds={setVariantIds}
+        onSaved={(c) => {
+          setCampaign(c);
+          setEditing(false);
+          onChanged();
+        }}
+        onCancel={() => setEditing(false)}
+      />
+    );
 
   return (
     <article className="grid max-w-3xl gap-4">
@@ -70,6 +100,11 @@ function CampaignDetail({ id, notice, onChanged }: { id: string; notice?: string
         <dt className="text-neutral-500">Caption</dt>
         <dd className="whitespace-pre-wrap break-words">{campaign.caption || '—'}</dd>
       </dl>
+      {campaign.status === 'rejected' && (
+        <p role="status" className="whitespace-pre-wrap break-words rounded-md bg-red-50 p-3 text-sm text-red-900 dark:bg-red-950 dark:text-red-100">
+          <strong>Rejected.</strong> {campaign.rejected_reason || 'No reason was given.'}
+        </p>
+      )}
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Post images">
         {variantIds.map((v) => (
           <li key={v}><VariantThumb variantId={v} className="aspect-square w-full rounded-md" /></li>
@@ -85,6 +120,12 @@ function CampaignDetail({ id, notice, onChanged }: { id: string; notice?: string
             Submit for approval
           </button>
         )}
+        {actions.includes('edit') && (
+          <button type="button" disabled={busy} onClick={() => setEditing(true)} className={secondary}>Edit</button>
+        )}
+        {actions.includes('delete') && !deleting && (
+          <button type="button" disabled={busy} onClick={() => setDeleting(true)} className={secondary}>Delete…</button>
+        )}
         {actions.includes('approve') && (
           <button type="button" disabled={busy} onClick={() => act(() => api.approveCampaign(id))} className={primary}>Approve</button>
         )}
@@ -92,6 +133,17 @@ function CampaignDetail({ id, notice, onChanged }: { id: string; notice?: string
           <button type="button" disabled={busy} onClick={() => setRejecting(true)} className={secondary}>Reject…</button>
         )}
       </div>
+      {deleting && (
+        <div role="alertdialog" aria-label="Delete this draft" className="grid gap-2 rounded-md border border-red-300 p-3 text-sm dark:border-red-800">
+          <p>Delete “{campaign.name}”? This cannot be undone.</p>
+          <div className="flex gap-2">
+            <button type="button" disabled={busy} onClick={() => void remove()} className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-50">
+              {busy ? 'Deleting…' : 'Yes, delete it'}
+            </button>
+            <button type="button" disabled={busy} onClick={() => setDeleting(false)} className="min-h-11 px-3 font-medium underline">Keep it</button>
+          </div>
+        </div>
+      )}
       {campaign.status === 'pending_approval' && !decider && (
         <p className="text-sm text-neutral-600 dark:text-neutral-400">A marketing manager or admin has to approve this.</p>
       )}
@@ -199,7 +251,13 @@ export default function Campaigns() {
               }}
             />
           ) : (
-            selected && <CampaignDetail key={selected} id={selected} notice={notice} onChanged={() => void load()} />
+            selected && <CampaignDetail
+              key={selected}
+              id={selected}
+              notice={notice}
+              onChanged={() => void load()}
+              onDeleted={() => { setSelected(null); void load(); }}
+            />
           )}
         </section>
       )}
