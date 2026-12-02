@@ -144,6 +144,21 @@ resource "aws_s3_bucket_lifecycle_configuration" "library" {
     }
   }
 
+  # Rendered Reels and their posters (reels.tf). Meta copies a posted Reel, so the file is only needed until
+  # then. The rule above removes old versions 30 days after this one makes them noncurrent.
+  rule {
+    id     = "expire-reel-renders"
+    status = "Enabled"
+
+    filter {
+      prefix = "reels/"
+    }
+
+    expiration {
+      days = 90
+    }
+  }
+
   depends_on = [aws_s3_bucket_versioning.keep_history]
 }
 

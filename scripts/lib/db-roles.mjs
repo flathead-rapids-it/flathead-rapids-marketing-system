@@ -29,16 +29,19 @@ export const SERVICE_GRANTS = {
   // Studio owns asset_thumbs (library grid thumbnails); catalog only reads it to sign thumb_url.
   // Studio reads media_assets (read-only) to find the original and check it is approved.
   // Studio also owns asset_playback (video playback copies). Its separate playback Lambda signs in as frys_studio too.
-  studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, asset_playback: RWD, reel_renders: RWD, media_assets: ['SELECT'] }, extraRoles: ['playback-lambda'] },
+  studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, asset_playback: RWD, reel_renders: RWD, media_assets: ['SELECT'] }, extraRoles: ['playback-lambda', 'reel-render-lambda'] },
   planner: { tables: { campaigns: RWD, campaign_assets: RWD, campaign_approvals: ['SELECT', 'INSERT'], campaign_schedules: RW, campaign_events: ['SELECT', 'INSERT'] } },
-  publisher: { tables: { published_posts: RW, publish_attempts: RW } },
+  // The Publisher also owns reel_jobs and audio_beat_grids (migrations 003 and 004). Its Reel poller Lambda signs in as frys_publisher.
+  publisher: { tables: { published_posts: RW, publish_attempts: RW, reel_jobs: RW, audio_beat_grids: RW }, extraRoles: ['reel-poller-lambda'] },
+  // The beat analyzer Lambda (no web API) may only read and update its result rows. It never inserts: the Publisher creates the pending row.
+  beat: { tables: { audio_beat_grids: ['SELECT', 'UPDATE'] }, noApiRole: true, extraRoles: ['beat-analyze-lambda'] },
 };
 
 export const roleName = (service) => `frys_${service}`;
 
 /** IAM role ARNs that may sign in as the service's database role. */
 export function iamRolesFor(service, { accountId, prefix }) {
-  const arns = [`arn:aws:iam::${accountId}:role/${prefix}-${service}-api`];
+  const arns = SERVICE_GRANTS[service].noApiRole ? [] : [`arn:aws:iam::${accountId}:role/${prefix}-${service}-api`];
   if (SERVICE_GRANTS[service].eventLambda) arns.push(`arn:aws:iam::${accountId}:role/${prefix}-${service}-lambda`);
   for (const name of SERVICE_GRANTS[service].extraRoles ?? []) arns.push(`arn:aws:iam::${accountId}:role/${prefix}-${name}`);
   return arns;

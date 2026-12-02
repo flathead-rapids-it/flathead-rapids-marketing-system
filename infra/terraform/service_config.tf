@@ -44,6 +44,8 @@ locals {
       META_PAGE_ID         = var.meta_page_id
       META_IG_USER_ID      = var.meta_ig_user_id
       META_GRAPH_VERSION   = var.meta_graph_version
+      REEL_POLL_QUEUE_URL  = aws_sqs_queue.reel_poll.url # reels.tf
+      BEAT_FUNCTION_NAME   = local.beat_function_name    # beat.tf
     }
   }
 

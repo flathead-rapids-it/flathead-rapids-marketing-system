@@ -32,6 +32,9 @@ jobs:
           node scripts/package-lambda.mjs 03-media-guard build/guard.zip
           node scripts/package-lambda.mjs 05-media-catalog build/catalog.zip
           node scripts/package-lambda.mjs 06-asset-studio build/playback.zip playback-lambda
+          # Reel Lambdas (infra/terraform/reels.tf), once their entry files exist.
+          if [ -f services/06-asset-studio/src/reel-lambda.ts ]; then node scripts/package-lambda.mjs 06-asset-studio build/reel-render.zip reel-lambda; fi
+          if [ -f services/08-channel-publisher/src/reel-poller-lambda.ts ]; then node scripts/package-lambda.mjs 08-channel-publisher build/reel-poller.zip reel-poller-lambda; fi
           # 06 to 08 are skipped until their src/api.ts exists.
           for s in 01-identity 02-media-ingest 03-media-guard 04-consent-rights 05-media-catalog 06-asset-studio 07-campaign-planner 08-channel-publisher; do
             if [ -f services/$s/src/api.ts ]; then node scripts/package-lambda.mjs $s build/$s-api.zip api; fi
