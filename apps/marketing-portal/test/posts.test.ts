@@ -1,3 +1,4 @@
+import * as P from '../lib/posts';
 import { canDeletePost, deleteConfirmText, postLink } from '../lib/posts';
 
 const acct = (roles: string[]) => ({ idTokenClaims: { roles } });
@@ -35,5 +36,25 @@ describe('live link', () => {
     expect(postLink({ status: 'deleted', permalink: 'https://www.instagram.com/p/ABC/' })).toBeNull();
     expect(postLink({ status: 'published', permalink: 'javascript:alert(1)' })).toBeNull();
     expect(postLink({ status: 'published', permalink: 'not a url' })).toBeNull();
+  });
+});
+
+describe('reel posts', () => {
+  it('spots a reel post', () => {
+    expect(P.isReelPost({ asset_variant_ids: [] })).toBe(true);
+    expect(P.isReelPost({ asset_variant_ids: ['a'] })).toBe(false);
+    expect(P.isReelPost({ asset_variant_ids: ['a'], reel_job: { phase: 'processing', polls: 1, last_status: null } })).toBe(true);
+  });
+  it('words the state', () => {
+    expect(P.reelPostLabel({ status: 'pending', channel: 'instagram' })).toBe('Processing at Instagram');
+    expect(P.reelPostLabel({ status: 'pending', channel: 'facebook', reel_job: { phase: 'publishing', polls: 3, last_status: null } })).toBe('Publishing on Facebook');
+    expect(P.reelPostLabel({ status: 'published', channel: 'instagram' })).toBe('Published');
+    expect(P.reelPostLabel({ status: 'failed', channel: 'instagram' })).toBe('Failed');
+    expect(P.reelPostLabel({ status: 'dry_run', channel: 'instagram' })).toBe('Practice run');
+  });
+  it('refreshes only while a reel is pending', () => {
+    expect(P.reelPostsBusy([{ status: 'pending', asset_variant_ids: [] }])).toBe(true);
+    expect(P.reelPostsBusy([{ status: 'pending', asset_variant_ids: ['a'] }])).toBe(false);
+    expect(P.reelPostsBusy([{ status: 'published', asset_variant_ids: [] }])).toBe(false);
   });
 });

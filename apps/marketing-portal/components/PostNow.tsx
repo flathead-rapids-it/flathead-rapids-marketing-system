@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useApi } from './Shell';
 import { Alert, msg, primary, secondary } from './ui';
 import type { Campaign, PostNowResult } from '../lib/api';
-import { DEFAULT_DRY_RUN, REAL_POST_WARNING } from '../lib/campaigns';
+import { DEFAULT_DRY_RUN, REAL_POST_WARNING, isReelCampaign } from '../lib/campaigns';
 
 /** Post an approved campaign. Dry run is on by default; a real post needs a confirmation. */
 export default function PostNow({ campaign, onDone }: { campaign: Campaign; onDone: (c: Campaign | undefined) => void }) {
@@ -30,6 +30,7 @@ export default function PostNow({ campaign, onDone }: { campaign: Campaign; onDo
     }
   }
 
+  const reel = isReelCampaign(campaign);
   const planned = result?.r.publish?.planned_requests?.length ?? 0;
   const posts = result?.r.publish?.posts ?? [];
 
@@ -40,6 +41,7 @@ export default function PostNow({ campaign, onDone }: { campaign: Campaign; onDo
         <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} className="size-5" />
         Dry run (practice only, nothing is posted)
       </label>
+      {reel && <p className="text-sm text-neutral-600 dark:text-neutral-400">Reel: music plays on Instagram only. Facebook posts the video with no music track.</p>}
       <button
         type="button"
         disabled={busy}
@@ -54,7 +56,7 @@ export default function PostNow({ campaign, onDone }: { campaign: Campaign; onDo
           {result.dry ? (
             <p>Practice run done. Nothing was posted. {planned} request{planned === 1 ? '' : 's'} would be sent to Meta.</p>
           ) : (
-            <p>Sent. See Post history for the result.</p>
+            <p>{reel ? 'Sent. Meta is processing the Reel. This can take a few minutes. See Post history for the result.' : 'Sent. See Post history for the result.'}</p>
           )}
           {posts.length > 0 && (
             <ul className="mt-1 list-disc pl-5">

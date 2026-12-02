@@ -6,20 +6,21 @@ import VariantThumb from './VariantThumb';
 import { ApiError, type PostStatus, type PublishedPost } from '../lib/api';
 import { useAuth } from './AuthProvider';
 import { POST_STATUS_LABEL } from '../lib/campaigns';
-import { canDeletePost, deleteConfirmText, postLink } from '../lib/posts';
+import { canDeletePost, deleteConfirmText, isReelPost, postLink, reelPostLabel, reelPostsBusy } from '../lib/posts';
+import { POST_POLL_MS } from '../lib/campaigns';
 import { formatWhen } from '../lib/library';
 
 const LIMIT = 50;
 const CHANNEL = { facebook: 'Facebook', instagram: 'Instagram' } as const;
 const alertCls = 'rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200';
 
-function Badge({ status }: { status: PostStatus }) {
+function Badge({ status, label }: { status: PostStatus; label?: string }) {
   const tone =
     status === 'published' ? 'bg-green-100 text-green-900 dark:bg-green-900 dark:text-green-100'
     : status === 'failed' ? 'bg-red-100 text-red-900 dark:bg-red-900 dark:text-red-100'
     : status === 'unknown' || status === 'pending' ? 'bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100'
     : 'bg-neutral-100 dark:bg-neutral-900';
-  return <span className={`rounded px-2 py-0.5 text-xs font-medium ${tone}`}>{POST_STATUS_LABEL[status] ?? status}</span>;
+  return <span className={`rounded px-2 py-0.5 text-xs font-medium ${tone}`}>{label ?? POST_STATUS_LABEL[status] ?? status}</span>;
 }
 
 function Detail({ id, onClose }: { id: string; onClose: () => void }) {
@@ -27,11 +28,20 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   const [post, setPost] = useState<PublishedPost | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // A Reel that Meta is still making is read again every 15 seconds.
   useEffect(() => {
     let live = true;
-    api.post(id).then((p) => live && setPost(p)).catch((e) => live && setError(e instanceof ApiError ? e.message : 'Could not load the post.'));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = () =>
+      api.post(id).then((p) => {
+        if (!live) return;
+        setPost(p);
+        if (reelPostsBusy([p])) timer = setTimeout(tick, POST_POLL_MS);
+      }).catch((e) => live && setError(e instanceof ApiError ? e.message : 'Could not load the post.'));
+    void tick();
     return () => {
       live = false;
+      if (timer) clearTimeout(timer);
     };
   }, [api, id]);
 
@@ -54,19 +64,26 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
           <>
             <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
               <dt className="text-neutral-500">Channel</dt><dd>{CHANNEL[post.channel]}</dd>
-              <dt className="text-neutral-500">Result</dt><dd><Badge status={post.status} /></dd>
+              <dt className="text-neutral-500">Result</dt><dd><Badge status={post.status} label={isReelPost(post) ? reelPostLabel(post) : undefined} /></dd>
               <dt className="text-neutral-500">Posted</dt><dd>{formatWhen(post.published_at, 'Not posted')}</dd>
               <dt className="text-neutral-500">Tried</dt><dd>{formatWhen(post.created_at)}</dd>
               <dt className="text-neutral-500">Meta post id</dt><dd className="break-all">{post.channel_post_id ?? '—'}</dd>
+              {isReelPost(post) && (<><dt className="text-neutral-500">Kind</dt><dd>Reel</dd></>)}
               <dt className="text-neutral-500">Campaign</dt><dd className="break-all">{post.campaign_id}</dd>
               <dt className="text-neutral-500">Caption</dt><dd className="whitespace-pre-wrap break-words">{post.caption || '—'}</dd>
             </dl>
             {post.error && <p role="alert" className={alertCls}>{post.error}</p>}
-            <ul className="grid grid-cols-2 gap-2" aria-label="Post images">
-              {post.asset_variant_ids.map((v) => (
-                <li key={v}><VariantThumb variantId={v} className="aspect-square w-full rounded-md" /></li>
-              ))}
-            </ul>
+            {isReelPost(post) ? (
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                {post.status === 'pending' ? 'Meta is making the Reel. This page checks again by itself.' : 'Reel. Open the campaign to see the video.'}
+              </p>
+            ) : (
+              <ul className="grid grid-cols-2 gap-2" aria-label="Post images">
+                {post.asset_variant_ids.map((v) => (
+                  <li key={v}><VariantThumb variantId={v} className="aspect-square w-full rounded-md" /></li>
+                ))}
+              </ul>
+            )}
           </>
         )}
       </div>
@@ -124,8 +141,8 @@ export default function PostHistory() {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError(null);
     const q = new URLSearchParams({ limit: String(LIMIT), offset: String(page * LIMIT) });
     if (status) q.set('status', status);
@@ -141,6 +158,14 @@ export default function PostHistory() {
   }, [api, status, page]);
 
   useEffect(() => void load(), [load]);
+
+  // While a Reel is processing at Meta, refresh the list quietly every 15 seconds.
+  const busy = reelPostsBusy(posts);
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(() => void load(true), POST_POLL_MS);
+    return () => clearInterval(t);
+  }, [busy, load]);
   const pages = Math.max(Math.ceil(total / LIMIT), 1);
 
   return (
@@ -164,8 +189,8 @@ export default function PostHistory() {
         {posts.map((p) => (
           <li key={p.id} className="grid gap-1">
             <button type="button" onClick={() => setOpen(p.id)} className="grid min-h-14 w-full gap-1 rounded-lg border border-neutral-200 p-3 text-left md:grid-cols-[8rem_9rem_1fr_12rem] md:items-center dark:border-neutral-800">
-              <span className="font-medium">{CHANNEL[p.channel]}</span>
-              <span><Badge status={p.status} /></span>
+              <span className="font-medium">{CHANNEL[p.channel]}{isReelPost(p) ? ' Reel' : ''}</span>
+              <span><Badge status={p.status} label={isReelPost(p) ? reelPostLabel(p) : undefined} /></span>
               <span className="truncate text-sm">{p.caption || '—'}</span>
               <span className="text-xs text-neutral-500">{formatWhen(p.published_at ?? p.created_at)}</span>
             </button>

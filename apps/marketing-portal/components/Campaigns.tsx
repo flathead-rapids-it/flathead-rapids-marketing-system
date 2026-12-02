@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import { useAuth } from './AuthProvider';
+import { AttachReel, ReelCard } from './CampaignReel';
 import Duplicate from './Duplicate';
 import EditCampaign from './EditCampaign';
 import History from './History';
@@ -11,8 +12,8 @@ import PostNow from './PostNow';
 import Schedule from './Schedule';
 import VariantThumb from './VariantThumb';
 import { Alert, StatusBadge, input, msg, primary, secondary } from './ui';
-import type { Campaign } from '../lib/api';
-import { actionsFor, canCreateCampaign, canDecide, editErrorText, lifecycleErrorText } from '../lib/campaigns';
+import { ApiError, type Campaign, type CampaignReel } from '../lib/api';
+import { actionsFor, canCreateCampaign, isReelCampaign, isRenderId, canDecide, editErrorText, lifecycleErrorText } from '../lib/campaigns';
 import { formatWhen } from '../lib/library';
 
 function CampaignDetail({ id, notice, onChanged, onDeleted, onDuplicated }: { id: string; notice?: string; onChanged: () => void; onDeleted: () => void; onDuplicated: (id: string, notice: string) => void }) {
@@ -28,6 +29,7 @@ function CampaignDetail({ id, notice, onChanged, onDeleted, onDuplicated }: { id
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmRevise, setConfirmRevise] = useState(false);
+  const [reel, setReel] = useState<CampaignReel | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -36,6 +38,10 @@ function CampaignDetail({ id, notice, onChanged, onDeleted, onDuplicated }: { id
         if (!live) return;
         setCampaign(c);
         setVariantIds(a.data.map((x) => x.asset_variant_id));
+        if (isReelCampaign(c))
+          api.campaignReel(id).then((r) => live && setReel(r)).catch((e) => {
+            if (live && !(e instanceof ApiError && e.status === 404)) setError(msg(e, 'Could not load the Reel.'));
+          });
       })
       .catch((e) => live && setError(msg(e, 'Could not load the campaign.')));
     return () => {
@@ -72,7 +78,8 @@ function CampaignDetail({ id, notice, onChanged, onDeleted, onDuplicated }: { id
   }
 
   if (!campaign) return error ? <Alert>{error}</Alert> : <p aria-live="polite">Loading…</p>;
-  const actions = actionsFor(campaign.status, decider);
+  const isReel = isReelCampaign(campaign);
+  const actions = actionsFor(campaign.status, decider, isReel);
 
   if (editing)
     return (
@@ -109,18 +116,25 @@ function CampaignDetail({ id, notice, onChanged, onDeleted, onDuplicated }: { id
           <strong>Rejected.</strong> {campaign.rejected_reason || 'No reason was given.'}
         </p>
       )}
-      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Post images">
-        {variantIds.map((v) => (
-          <li key={v}><VariantThumb variantId={v} className="aspect-square w-full rounded-md" /></li>
-        ))}
-        {variantIds.length === 0 && <li className="col-span-full text-sm text-neutral-500">No post images.</li>}
-      </ul>
+      {isReel ? (
+        <>
+          {reel ? <ReelCard renderId={reel.render_id} targets={campaign.targets} reel={reel} /> : <p className="text-sm text-neutral-500">No Reel attached yet.</p>}
+          {campaign.status === 'draft' && decider && <AttachReel campaignId={id} keep={reel} onAttached={setReel} />}
+        </>
+      ) : (
+        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Post images">
+          {variantIds.map((v) => (
+            <li key={v}><VariantThumb variantId={v} className="aspect-square w-full rounded-md" /></li>
+          ))}
+          {variantIds.length === 0 && <li className="col-span-full text-sm text-neutral-500">No post images.</li>}
+        </ul>
+      )}
 
       {error && <Alert>{error}</Alert>}
 
       <div className="flex flex-wrap gap-2">
         {actions.includes('submit') && (
-          <button type="button" disabled={busy || variantIds.length === 0} onClick={() => act(() => api.submitCampaign(id))} className={primary}>
+          <button type="button" disabled={busy || (isReel ? !reel : variantIds.length === 0)} onClick={() => act(() => api.submitCampaign(id))} className={primary}>
             Submit for approval
           </button>
         )}
@@ -218,6 +232,8 @@ export default function Campaigns() {
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | undefined>();
   const [creating, setCreating] = useState(false);
+  /** The Reel builder links here with ?reel=<render id> to start a Reel campaign. */
+  const [reelParam, setReelParam] = useState<string | undefined>();
   const { account } = useAuth();
   const canCreate = canCreateCampaign(account);
 
@@ -234,6 +250,13 @@ export default function Campaigns() {
   }, [api]);
 
   useEffect(() => void load(), [load]);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('reel');
+    if (id && isRenderId(id)) {
+      setReelParam(id);
+      if (canCreate) setCreating(true);
+    }
+  }, [canCreate]);
 
   const showRight = creating || selected;
 
@@ -268,6 +291,7 @@ export default function Campaigns() {
           <button type="button" onClick={() => { setCreating(false); setSelected(null); }} className="mb-3 min-h-11 font-medium underline md:hidden">← All campaigns</button>
           {creating ? (
             <NewCampaign
+              initialReelId={reelParam}
               onCancel={() => setCreating(false)}
               onCreated={(c, warning) => {
                 setCreating(false);

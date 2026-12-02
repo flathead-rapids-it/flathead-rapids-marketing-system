@@ -23,3 +23,42 @@ export function postLink(post: Pick<PublishedPost, 'status' | 'permalink'>): str
 export function deleteConfirmText(post: Pick<PublishedPost, 'channel'>): string {
   return `Delete this post from ${CHANNEL_NAME[post.channel]}? It will disappear from the public page. This cannot be undone.`;
 }
+
+// ---- Reels in history ----
+
+export type PostReelState = 'processing' | 'published' | 'failed' | 'unknown' | 'practice' | 'deleted';
+
+/**
+ * shortcut: the list has no reel_job and no post kind. A post with no images is taken to be a Reel
+ * (photo posts always have one or more). Use a real field when the Publisher adds one.
+ */
+export const isReelPost = (p: Pick<PublishedPost, 'asset_variant_ids' | 'reel_job'>): boolean => !!p.reel_job || p.asset_variant_ids.length === 0;
+
+/** A Reel post is "processing" while it is pending: Meta makes the video before it goes live. */
+export function postReelState(p: Pick<PublishedPost, 'status'>): PostReelState {
+  switch (p.status) {
+    case 'pending': return 'processing';
+    case 'published': return 'published';
+    case 'failed': return 'failed';
+    case 'unknown': return 'unknown';
+    case 'dry_run': return 'practice';
+    default: return 'deleted';
+  }
+}
+
+const NAME = { facebook: 'Facebook', instagram: 'Instagram' } as const;
+
+/** The status words for a Reel post. */
+export function reelPostLabel(p: Pick<PublishedPost, 'status' | 'channel' | 'reel_job'>): string {
+  const s = postReelState(p);
+  if (s === 'processing') return p.reel_job?.phase === 'publishing' ? `Publishing on ${NAME[p.channel]}` : `Processing at ${NAME[p.channel]}`;
+  if (s === 'published') return 'Published';
+  if (s === 'failed') return 'Failed';
+  if (s === 'unknown') return 'Unknown (check Meta)';
+  if (s === 'practice') return 'Practice run';
+  return 'Deleted';
+}
+
+/** The list is refreshed while any Reel post is still processing. */
+export const reelPostsBusy = (posts: Pick<PublishedPost, 'status' | 'asset_variant_ids' | 'reel_job'>[]): boolean =>
+  posts.some((p) => p.status === 'pending' && isReelPost(p));
