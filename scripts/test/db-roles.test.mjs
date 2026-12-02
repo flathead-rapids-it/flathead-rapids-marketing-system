@@ -58,3 +58,9 @@ test('apply skips what already exists and stops on a real error', async () => {
   await assert.rejects(applyRoles(db, [{ sql: 'GRANT boom', okIfExists: false }]), /permission denied/);
   await assert.rejects(applyRoles(db, [{ sql: 'CREATE ROLE a WITH LOGIN', okIfExists: false }]), /already exists/);
 });
+
+test('studio owns asset_thumbs; catalog may only read it', () => {
+  assert.ok(sqls().includes('GRANT SELECT, INSERT, UPDATE, DELETE ON asset_thumbs TO frys_studio'));
+  assert.ok(sqls().includes('GRANT SELECT ON asset_thumbs TO frys_catalog'));
+  assert.ok(sqls().filter((s) => s.includes(' ON asset_thumbs ')).length === 2);
+});

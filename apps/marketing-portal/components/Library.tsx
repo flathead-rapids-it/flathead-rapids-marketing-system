@@ -6,7 +6,7 @@ import { useAuth } from './AuthProvider';
 import Media from './Media';
 import PostImages from './PostImages';
 import { ApiError, type Asset } from '../lib/api';
-import { NO_FILTERS, PAGE_SIZE, PURGE_WORD, canHidePhoto, canManageHidden, formatSize, hideConfirmText, purgeAllowed, formatWhen, senderLabel, toQuery, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
+import { NO_FILTERS, PAGE_SIZE, PURGE_WORD, canHidePhoto, canManageHidden, formatSize, gridUrl, hideConfirmText, purgeAllowed, formatWhen, senderLabel, toQuery, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
@@ -154,7 +154,7 @@ export default function Library() {
           {assets.map((a) => (
             <li key={a.id}>
               <button type="button" onClick={() => setOpen(a)} className="block w-full overflow-hidden rounded-lg border border-neutral-200 text-left dark:border-neutral-800">
-                <Media url={a.view_url} mime={a.mime_type} alt={a.title ?? a.original_name} thumb className="aspect-[4/3] w-full" />
+                <Media url={gridUrl(a)} mime={a.mime_type} alt={a.title ?? a.original_name} thumb className="aspect-[4/3] w-full" />
                 <span className="block p-2 text-sm">
                   <span className="block truncate">{a.title ?? a.original_name}</span>
                   <span className="block truncate text-xs text-neutral-500">

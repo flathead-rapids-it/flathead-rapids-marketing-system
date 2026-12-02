@@ -70,6 +70,45 @@ describe('view links', () => {
   });
 });
 
+describe('thumbnails', () => {
+  const get = () => request(app).get('/assets').set('x-test-roles', 'marketing_manager');
+
+  it('thumb_url is a signed link when a thumb row exists, and view_url stays', async () => {
+    mockQuery.mockImplementation(async (q: string) => {
+      if (q.includes('COUNT(*)')) return { rows: [{ total: '1' }] };
+      if (q.includes('FROM asset_thumbs')) return { rows: [{ asset_id: 'a1', storage_key: 'thumbs/a1.jpg' }] };
+      return { rows: [row] };
+    });
+    const res = await get();
+    expect(res.body.data[0].thumb_url).toBe('https://signed/library/thumbs/a1.jpg?ttl=900');
+    expect(res.body.data[0].view_url).toContain('assets/uploads');
+  });
+
+  it('thumb_url is null when there is no thumb row', async () => {
+    mockQuery.mockImplementation(async (q: string) => {
+      if (q.includes('COUNT(*)')) return { rows: [{ total: '1' }] };
+      if (q.includes('FROM asset_thumbs')) return { rows: [] };
+      return { rows: [row] };
+    });
+    expect((await get()).body.data[0].thumb_url).toBeNull();
+    expect((await request(app).get('/assets/a1').set('x-test-roles', 'marketing_manager')).body.thumb_url).toBeNull();
+  });
+
+  it('the list still works when the thumb table is missing or not granted', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockQuery.mockImplementation(async (q: string) => {
+      if (q.includes('COUNT(*)')) return { rows: [{ total: '1' }] };
+      if (q.includes('FROM asset_thumbs')) throw new Error('relation "asset_thumbs" does not exist');
+      return { rows: [row] };
+    });
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.body.data[0].thumb_url).toBeNull();
+    expect(res.body.data[0].view_url).toBeTruthy();
+    expect(spy).toHaveBeenCalled();
+  });
+});
+
 describe('filters', () => {
   const get = (qs: string) => request(app).get(`/assets?${qs}`).set('x-test-roles', 'marketing_manager');
 

@@ -151,7 +151,7 @@ data "aws_iam_policy_document" "service" {
     }
   }
 
-  # Asset Studio reads the originals, writes finished variants under variants/ only,
+  # Asset Studio reads the originals, writes finished variants under variants/ and grid thumbnails under thumbs/ only,
   # and finds faces and subjects for smart crop.
   dynamic "statement" {
     for_each = each.key == "studio" ? [1] : []
@@ -164,8 +164,11 @@ data "aws_iam_policy_document" "service" {
   dynamic "statement" {
     for_each = each.key == "studio" ? [1] : []
     content {
-      actions   = ["s3:PutObject", "s3:DeleteObject"]
-      resources = ["${aws_s3_bucket.this["library"].arn}/variants/*"]
+      actions = ["s3:PutObject", "s3:DeleteObject"]
+      resources = [
+        "${aws_s3_bucket.this["library"].arn}/variants/*",
+        "${aws_s3_bucket.this["library"].arn}/thumbs/*", # library grid thumbnails
+      ]
     }
   }
 

@@ -2,6 +2,7 @@
 import { PRESETS, computeCrop, type Box, type Preset } from './crop.js';
 import { detectFocus } from './focus.js';
 import { detectionCopy, loadSource, putJpeg, renderVariant } from './render.js';
+import { tryMakeThumb } from './thumbs.js';
 import type { Deps } from './routes/variants.js';
 
 type AutoDeps = Pick<Deps, 'db' | 's3' | 'rekognition' | 'bucket'>;
@@ -30,6 +31,8 @@ export async function save(d: AutoDeps, old: any | undefined, assetId: string, p
 export async function autoCrop(d: AutoDeps, asset: { id: string; storage_key: string }, oid: string, reset?: string): Promise<unknown[]> {
   const id = asset.id;
   const src = await loadSource(d.s3, d.bucket, asset.storage_key);
+  // Library thumbnail from the same bytes. Never fails the post images.
+  await tryMakeThumb(d, id, src.data);
   const focus = await detectFocus(d.rekognition, await detectionCopy(src), src.width, src.height);
 
   const { rows: existing } = await d.db.query('SELECT * FROM asset_variants WHERE asset_id = $1', [id]);

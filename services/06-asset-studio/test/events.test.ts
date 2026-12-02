@@ -45,9 +45,28 @@ beforeEach(() => {
 describe('handleCatalogCreated', () => {
   it('makes all 4 post images for a photo', async () => {
     expect(await handleCatalogCreated(deps(), ev())).toBe('made');
-    expect(puts.map((p) => p.Key).sort()).toEqual(PRESETS.map((p) => `variants/${ASSET}/${p}.jpg`).sort());
-    expect(writes.filter((w) => w.sql.startsWith('INSERT'))).toHaveLength(4);
-    expect(writes[0].params).toContain('system:auto-crop');
+    expect(puts.map((p) => p.Key).sort()).toEqual([...PRESETS.map((p) => `variants/${ASSET}/${p}.jpg`), `thumbs/${ASSET}.jpg`].sort());
+    expect(writes.filter((w) => w.sql.startsWith('INSERT INTO asset_variants'))).toHaveLength(4);
+    expect(writes.find((w) => w.sql.startsWith('INSERT INTO asset_variants'))!.params).toContain('system:auto-crop');
+  });
+
+  it('also writes a 400 px upright thumbnail and its row', async () => {
+    await handleCatalogCreated(deps(), ev());
+    const thumb = puts.find((p) => p.Key === `thumbs/${ASSET}.jpg`);
+    expect(thumb.ContentType).toBe('image/jpeg');
+    expect((await sharp(thumb.Body).metadata()).width).toBe(400);
+    const row = writes.find((w) => w.sql.includes('INSERT INTO asset_thumbs'))!;
+    expect(row.params).toEqual([ASSET, `thumbs/${ASSET}.jpg`]);
+  });
+
+  it('a thumbnail failure does not fail the post images', async () => {
+    const d = deps();
+    const send = d.s3.send;
+    d.s3 = { send: async (cmd: any) => { if (cmd.input?.Key?.startsWith('thumbs/')) throw new Error('thumb denied'); return send(cmd); } } as any;
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await handleCatalogCreated(d, ev())).toBe('made');
+    expect(writes.filter((w) => w.sql.startsWith('INSERT INTO asset_variants'))).toHaveLength(4);
+    expect(spy).toHaveBeenCalledWith('studio thumb failed', expect.anything());
   });
 
   it('skips video', async () => {
@@ -65,7 +84,7 @@ describe('handleCatalogCreated', () => {
     variants = [{ id: 'm1', preset: 'square', focus_source: 'manual' }];
     expect(await handleCatalogCreated(deps(), ev())).toBe('made');
     expect(puts.some((p) => p.Key.endsWith('/square.jpg'))).toBe(false);
-    expect(puts).toHaveLength(3);
+    expect(puts).toHaveLength(4); // 3 post images + the thumbnail
   });
 
   it('does nothing on a repeat', async () => {
@@ -108,8 +127,14 @@ describe('handleCatalogPurged', () => {
 
   it('deletes the variant files and rows, and only files under variants/<asset>/', async () => {
     expect(await handleCatalogPurged(pdeps(), pev())).toBe('purged');
-    expect(deletes.sort()).toEqual([...VKEYS].sort());
+    expect(deletes.filter((k) => k.startsWith('variants/')).sort()).toEqual([...VKEYS].sort());
     expect(sqls.some((s) => s.startsWith('DELETE FROM asset_variants'))).toBe(true);
+  });
+
+  it('also deletes the thumbnail file and row', async () => {
+    await handleCatalogPurged(pdeps(), pev());
+    expect(deletes).toContain(`thumbs/${ASSET}.jpg`);
+    expect(sqls.some((s) => s.startsWith('DELETE FROM asset_thumbs'))).toBe(true);
   });
 
   it('does nothing when the catalog row is not marked purged', async () => {
