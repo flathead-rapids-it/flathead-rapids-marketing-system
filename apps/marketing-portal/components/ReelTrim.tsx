@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Asset } from '../lib/api';
 import { MAX_REEL_MS, MIN_REEL_MS, centeredCrop, videoProblems } from '../lib/reels';
 
-export type TrimResult = { startMs: number; endMs: number; crop: { x: number; y: number; w: number; h: number } | null; problems: string[] };
+export type TrimResult = { startMs: number; endMs: number; durationMs: number | null; crop: { x: number; y: number; w: number; h: number } | null; problems: string[] };
 
 const secs = (ms: number) => (ms / 1000).toFixed(1);
 
@@ -22,7 +22,7 @@ export default function ReelTrim({ asset, onResult }: { asset: Asset; onResult: 
   const result = useMemo<TrimResult>(() => {
     const problems = videoProblems(startMs, endMs, durationMs);
     if (size && !crop) problems.push('This video is too small for a Reel (it must be at least 360 pixels wide when cropped to portrait).');
-    return { startMs, endMs, crop, problems };
+    return { startMs, endMs, durationMs, crop, problems };
   }, [startMs, endMs, durationMs, size, crop]);
   useEffect(() => onResult(result), [result, onResult]);
 

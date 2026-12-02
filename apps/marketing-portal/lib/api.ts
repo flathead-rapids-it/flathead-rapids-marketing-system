@@ -239,6 +239,21 @@ export type ReelPlan = {
   errors: { code: string; message: string; clip_index: number | null }[];
 };
 
+/** The whole reel-plan/1 (the planner and the plan check return it; POST /reels takes it back inside `beat`). */
+export type FullPlan = ReelPlan & {
+  kind: 'slideshow' | 'video';
+  total_frames: number;
+  speed_ramps: { id: string; start_ms: number; end_ms: number; speed_from: number; speed_to: number; easing: string }[];
+  source: { src_start_ms: number; src_end_ms: number; source_used_ms: number; min_speed: number } | null;
+  [k: string]: unknown;
+};
+
+/** `beat` of POST /reels: a reel-plan-request/1 and the reel-plan/1 made from it. */
+export type BeatBody = { request: object; plan: object };
+
+/** POST /reels: a plain spec, or a beat plan (a video also needs spec.asset_id and spec.crop). */
+export type ReelCreate = ReelSpec | { kind: 'slideshow'; beat: BeatBody } | { kind: 'video'; spec: { asset_id: string; crop: { x: number; y: number; w: number; h: number } }; beat: BeatBody };
+
 type Fetch = typeof fetch;
 
 /** Builds an API client. base is the API address; getToken returns a fresh token or undefined. */
@@ -345,8 +360,10 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     analyzeAudio: (id: string) => call<{ status: 'ready' | 'pending' }>('POST', `/publisher/v1/audio/${encodeURIComponent(id)}/analyze`),
     audioBeats: (id: string) => call<BeatsAnswer>('GET', `/publisher/v1/audio/${encodeURIComponent(id)}/beats`),
     audioOffset: () => call<{ offset_ms: number }>('GET', '/publisher/v1/audio/offset'),
-    planReel: (request: unknown) => call<ReelPlan>('POST', '/studio/v1/reels/plan', request),
-    createReel: (body: ReelSpec) => call<{ data: ReelRender }>('POST', '/studio/v1/reels', body),
+    planReel: (request: unknown) => call<FullPlan>('POST', '/studio/v1/reels/plan', request),
+    /** Re-checks an edited plan. Returns it with ms rebuilt from frames, new warnings and errors. */
+    checkPlan: (b: BeatBody) => call<FullPlan>('POST', '/studio/v1/reels/plan/check', b),
+    createReel: (body: ReelCreate) => call<{ data: ReelRender }>('POST', '/studio/v1/reels', body),
     reel: (id: string) => call<{ data: ReelRender }>('GET', `/studio/v1/reels/${encodeURIComponent(id)}`),
     reelViewUrl: (id: string) => call<ReelViewUrl>('GET', `/studio/v1/reels/${encodeURIComponent(id)}/view-url`),
 

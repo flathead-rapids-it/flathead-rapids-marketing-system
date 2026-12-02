@@ -6,9 +6,11 @@ import { useApi } from './Shell';
 import MusicPicker from './MusicPicker';
 import ReelMediaPicker from './ReelMediaPicker';
 import ReelTrim, { type TrimResult } from './ReelTrim';
+import VideoBeatPlan from './beat/VideoBeatPlan';
 import SlideshowTimeline, { type SlideshowResult } from './SlideshowTimeline';
-import { ApiError, type Asset, type AudioTrack, type BeatGridData, type ReelRender, type ReelViewUrl } from '../lib/api';
+import { ApiError, type Asset, type AudioTrack, type BeatBody, type BeatGridData, type ReelCreate, type ReelRender, type ReelViewUrl } from '../lib/api';
 import { gridSummary } from '../lib/beat-grid';
+import { planMessages } from '../lib/beat-plan';
 import { gridUrl } from '../lib/library';
 import {
   BEATS_POLL_MS, MIN_PHOTOS, RENDER_GIVE_UP_MS, RENDER_POLL_MS, beatsStep, clampVolume, needsResync, audioTimeFor, renderDone, renderText, slideshowSpec, trackLabel, videoSpec,
@@ -45,6 +47,8 @@ export default function ReelBuilder() {
   const [error, setError] = useState<string | null>(null);
   const [slide, setSlide] = useState<SlideshowResult | null>(null);
   const [trim, setTrim] = useState<TrimResult | null>(null);
+  const [videoBeat, setVideoBeat] = useState<BeatBody | null>(null);
+  const [notes, setNotes] = useState<string[]>([]);
   const [render, setRender] = useState<ReelRender | null>(null);
   const [view, setView] = useState<ReelViewUrl | null>(null);
   const [starting, setStarting] = useState(false);
@@ -137,19 +141,27 @@ export default function ReelBuilder() {
     if (step === 'timing') setStep('render');
   }
 
-  const timingOk = kind === 'video' ? !!trim && trim.problems.length === 0 && !!trim.crop : !!slide && slide.problems.length === 0;
+  // With a video beat plan the plan sets the section and the length, so only the crop has to be valid.
+  const timingOk = kind === 'video' ? !!trim?.crop && (!!videoBeat || trim.problems.length === 0) : !!slide && slide.problems.length === 0;
+  const beatMode = kind === 'video' ? !!videoBeat : !!slide?.beat;
+  const plainNote = track && !grid && beats.state === 'failed' ? `Plain timing is used because the beat could not be read (${beats.error}).` : track && !grid && beats.state === 'pending' ? 'The beat is still being read.' : null;
 
   async function startRender() {
     setError(null);
     setStarting(true);
     setView(null);
+    setNotes([]);
     try {
-      const body =
-        kind === 'video' && trim?.crop && pickedVideo[0]
-          ? videoSpec(pickedVideo[0].id, trim.startMs, trim.endMs, trim.crop)
-          : slide
-            ? slideshowSpec(slide.photos, slide.photoMs, slide.motion, slide.fadeMs)
-            : null;
+      let body: ReelCreate | null = null;
+      if (kind === 'video' && trim?.crop && pickedVideo[0]) {
+        body = videoBeat ? { kind: 'video', spec: { asset_id: pickedVideo[0].id, crop: trim.crop }, beat: videoBeat } : videoSpec(pickedVideo[0].id, trim.startMs, trim.endMs, trim.crop);
+      } else if (kind === 'slideshow' && slide?.beat) {
+        // The plan is re-checked here so a problem shows in plain words before anything is rendered. The server checks it again.
+        const checked = await api.checkPlan(slide.beat);
+        if (checked.errors.length) return setError(checked.errors[0].message);
+        setNotes(planMessages({ errors: [], warnings: checked.warnings }));
+        body = { kind: 'slideshow', beat: { request: slide.beat.request, plan: checked } };
+      } else if (slide) body = slideshowSpec(slide.photos, slide.photoMs, slide.motion, slide.fadeMs);
       if (!body) return setError('Nothing to make yet.');
       setRender((await api.createReel(body)).data);
     } catch (e) {
@@ -264,7 +276,7 @@ export default function ReelBuilder() {
             {!grid && <p className="text-sm text-neutral-700 dark:text-neutral-300">{track ? 'No beat data for this song, so set seconds per photo.' : 'No song picked: set seconds per photo.'}</p>}
             {beats.state === 'pending' && <p aria-live="polite" className="text-sm">Still reading the beat…</p>}
             {beats.state !== 'pending' && (
-              <SlideshowTimeline key={`${trackId}-${grid ? 'g' : 'f'}-${photos.map((p) => p.variantId).join(',')}`} photos={photos} grid={grid} offsetMs={offsetMs} onResult={onSlide} />
+              <SlideshowTimeline key={`${trackId}-${grid ? 'g' : 'f'}-${photos.map((p) => p.variantId).join(',')}`} photos={photos} grid={grid} offsetMs={offsetMs} trackId={trackId} onResult={onSlide} />
             )}
             {grid && offsetMs === 0 && <p className="text-xs text-neutral-600 dark:text-neutral-400">Instagram start not yet checked. Timing may be off by a fraction of a second.</p>}
           </>
@@ -273,7 +285,7 @@ export default function ReelBuilder() {
         {step === 'timing' && kind === 'video' && pickedVideo[0] && (
           <>
             <ReelTrim asset={pickedVideo[0]} onResult={onTrim} />
-            {grid && <p className="text-sm text-neutral-700 dark:text-neutral-300">Beat view for videos (speed changes on the beat) comes later. The song is still added when you post.</p>}
+            {grid && trim?.durationMs ? <VideoBeatPlan grid={grid} offsetMs={offsetMs} trackId={trackId} durationMs={trim.durationMs} onPlan={setVideoBeat} /> : null}
           </>
         )}
 
@@ -282,6 +294,9 @@ export default function ReelBuilder() {
             <p className="text-sm">
               {kind === 'video' ? 'One video' : `${slide?.photos.length ?? 0} photos`}, {(((kind === 'video' ? (trim ? trim.endMs - trim.startMs : 0) : slide?.totalMs) ?? 0) / 1000).toFixed(1)} s{track ? `, music: ${trackLabel(track)}` : ', no music'}.
             </p>
+            {beatMode && <p className="text-sm">{kind === 'video' ? 'Speed changes follow the beat.' : 'Cuts land on the beat.'}</p>}
+            {plainNote && <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{plainNote} The Reel is made with plain timing: {kind === 'video' ? 'your trim' : 'seconds per photo'}, no cuts on the beat.</p>}
+            {notes.length > 0 && <ul className="list-disc pl-5 text-sm text-amber-900 dark:text-amber-100">{notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
             {track && <p className="text-xs text-neutral-600 dark:text-neutral-400">The music is added by Instagram when you post. Facebook gets no Meta music. This preview is approximate: Instagram cannot preview a Reel with attached audio.</p>}
             <button type="button" className={`${primary} justify-self-start`} disabled={starting || !timingOk || (!!render && !renderDone(render))} onClick={() => void startRender()}>
               {render?.status === 'failed' ? 'Try again' : render ? 'Make it again' : 'Make the Reel'}
