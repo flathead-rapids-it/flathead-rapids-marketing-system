@@ -137,7 +137,7 @@ export function verifyServiceToken(
 }
 
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const VIEW_URL = new RegExp(`/variants/${ID}/view-url$`, 'i'); // Studio
+const VIEW_URL = new RegExp(`/(?:variants|reels)/${ID}/view-url$`, 'i'); // Studio (photo variants and Reels)
 const CAMPAIGN_READ = new RegExp(`/campaigns/(${ID})(?:/assets|/reel)?$`, 'i'); // Planner, called back by the Publisher
 
 /**

@@ -14,9 +14,9 @@ variable "beat_image_uri" {
 }
 
 variable "beat_allowed_host_suffixes" {
-  description = "Comma-separated host suffixes the analyzer may download from (Meta preview CDN hosts). Empty = the analyzer refuses every URL. Fill it from one fresh Audio API response."
+  description = "Comma-separated host suffixes the analyzer may download from (Meta preview CDN hosts). Empty = the analyzer refuses every URL. The default is the Meta CDN suffix seen on all 25 preview URLs of a live Audio API response (video.fyyc*.fna.fbcdn.net); a suffix match, so other fbcdn.net hosts work too."
   type        = string
-  default     = ""
+  default     = "fbcdn.net"
 }
 
 locals {

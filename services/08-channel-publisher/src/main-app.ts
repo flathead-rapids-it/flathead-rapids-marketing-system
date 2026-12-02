@@ -9,5 +9,5 @@ export default createApp({
   fetch: globalThis.fetch,
   // Unset in an environment without Reels: Reel posts and beat analysis are then refused with NOT_CONFIGURED.
   queue: process.env.REEL_QUEUE_URL ? sqsQueue(process.env.REEL_QUEUE_URL) : undefined,
-  analyzer: process.env.BEAT_ANALYZER_FUNCTION ? lambdaInvoker(process.env.BEAT_ANALYZER_FUNCTION) : undefined,
+  analyzer: process.env.BEAT_FUNCTION_NAME ? lambdaInvoker(process.env.BEAT_FUNCTION_NAME) : undefined,
 });

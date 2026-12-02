@@ -558,11 +558,23 @@ components:
 
     ReelRequest:
       type: object
-      required: [kind, spec]
+      description: |
+        Without `beat`: `spec` is required (equal-length photos, or a plain trim). With `beat`: the server re-checks the plan, then the render cuts on the beats and uses the plan's speed ramps.
+        A slideshow with `beat` needs no `spec` (the photos are the plan's clip `photo_id`s, which must be story variant ids). A video with `beat` needs `spec.asset_id` and `spec.crop`; the trim and speed come from the plan.
+      required: [kind]
       properties:
         kind:
           type: string
           enum: [video, slideshow]
+        beat:
+          type: object
+          description: A `reel-plan/1` and the `reel-plan-request/1` it was made from (the same bodies as POST /reels/plan/check). A plan with errors is refused with 422 PLAN_HAS_ERRORS.
+          required: [request, plan]
+          properties:
+            request:
+              type: object
+            plan:
+              type: object
         spec:
           oneOf:
             - type: object

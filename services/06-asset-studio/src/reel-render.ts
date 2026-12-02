@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { posterArgs, runFfmpeg, type Ffmpeg } from './playback.js';
-import { checkOutput, MAX_SOURCE_BYTES, parseMediaInfo, slideshowArgs, slideshowTimeline, videoArgs, type SlideshowSpec, type VideoSpec } from './reel-args.js';
+import { checkBeatOutput, checkOutput, FPS, MAX_SOURCE_BYTES, parseMediaInfo, slideshowArgs, slideshowTimeline, videoArgs, type SlideshowSpec, type VideoSpec } from './reel-args.js';
+import { rampVideoArgs, videoFromPlan } from './reel-ramp.js';
+import { beatSlideshowArgs, slideshowFromPlan } from './reel-timeline.js';
 import type { Deps } from './routes/variants.js';
 
 export const reelKey = (id: string) => `reels/${id}.mp4`;
@@ -37,8 +39,14 @@ async function head(path: string, n: number): Promise<Buffer> {
   }
 }
 
+/** The last `frame=N` in ffmpeg's progress text, or null. */
+export function countFrames(stderr: string): number | null {
+  const all = [...stderr.matchAll(/frame=\s*(\d+)/g)];
+  return all.length ? Number(all[all.length - 1][1]) : null;
+}
+
 /** Builds the ffmpeg arguments for the row after fetching its sources into `dir`. Returns the arguments and the expected length. */
-async function prepare(d: ReelDeps, ff: Ffmpeg, row: any, dir: string, out: string): Promise<{ args: string[]; expectedMs: number }> {
+async function prepare(d: ReelDeps, ff: Ffmpeg, row: any, dir: string, out: string): Promise<{ args: string[]; expectedMs: number; totalFrames?: number }> {
   if (row.kind === 'video') {
     const spec = row.spec as VideoSpec;
     const { rows } = await d.db.query("SELECT media_type, storage_key, size_bytes FROM media_assets WHERE id = $1 AND status = 'active'", [spec.asset_id]);
@@ -52,6 +60,12 @@ async function prepare(d: ReelDeps, ff: Ffmpeg, row: any, dir: string, out: stri
     if (info.durationMs !== null && spec.end_ms > info.durationMs) throw new PermanentError('The end time is past the end of the video');
     const c = spec.crop;
     if (c.x + c.w > info.width || c.y + c.h > info.height) throw new PermanentError('The crop box is outside the video');
+    if (spec.beat) {
+      const v = videoFromPlan(spec.beat.plan, c, info.durationMs ?? undefined);
+      if (!v.ok) throw new PermanentError(v.message);
+      const opts = { beatMs: spec.beat.beat_ms, beatFrames: Math.round((spec.beat.beat_ms * FPS) / 1000) };
+      return { args: rampVideoArgs(v.value, src, out, opts), expectedMs: Math.round((v.value.total_frames * 1000) / FPS), totalFrames: v.value.total_frames };
+    }
     return { args: videoArgs(spec, info.audio !== null, src, out), expectedMs: spec.end_ms - spec.start_ms };
   }
   const spec = row.spec as SlideshowSpec;
@@ -66,6 +80,12 @@ async function prepare(d: ReelDeps, ff: Ffmpeg, row: any, dir: string, out: stri
     const to = join(dir, `photo-${files.size}.jpg`);
     await download(d, v.storage_key, to);
     files.set(p.variant_id, to);
+  }
+  if (spec.beat) {
+    const s = slideshowFromPlan(spec.beat.plan);
+    if (!s.ok) throw new PermanentError(s.message);
+    const opts = { beatFrames: Math.round((spec.beat.beat_ms * FPS) / 1000) };
+    return { args: beatSlideshowArgs(s.value, s.value.clips.map((c) => files.get(c.variant_id)!), out, opts), expectedMs: Math.round((s.value.total_frames * 1000) / FPS), totalFrames: s.value.total_frames };
   }
   const tl = slideshowTimeline(spec.photos.map((p) => p.ms), spec.fade_ms);
   return { args: slideshowArgs(spec, spec.photos.map((p) => files.get(p.variant_id)!), out), expectedMs: Math.round((tl.totalFrames * 1000) / 30) };
@@ -95,12 +115,15 @@ export async function renderReel(d: ReelDeps, id: string): Promise<'complete' | 
   try {
     const out = join(dir, 'out.mp4');
     const poster = join(dir, 'poster.jpg');
-    const { args, expectedMs } = await prepare(d, ff, row, dir, out);
+    const { args, expectedMs, totalFrames } = await prepare(d, ff, row, dir, out);
     await ff(args);
 
     const info = parseMediaInfo(await ff(['-hide_banner', '-nostdin', '-i', out], true));
     const size = (await stat(out)).size;
-    const problems = checkOutput(info, expectedMs, size, await head(out, 65536));
+    // A beat render must have exactly the planned number of frames. The layer has no ffprobe, so ffmpeg counts the packets (-c copy, no decode).
+    const problems = totalFrames === undefined
+      ? checkOutput(info, expectedMs, size, await head(out, 65536))
+      : checkBeatOutput({ ...info, frames: countFrames(await ff(['-hide_banner', '-nostdin', '-i', out, '-map', '0:v:0', '-c', 'copy', '-f', 'null', '-'], true)) }, totalFrames, size, await head(out, 65536));
     if (problems.length) throw new PermanentError(`The finished file failed its checks: ${problems.join('; ')}`);
 
     // A poster is nice to have: a failure there must not lose the video.

@@ -3,6 +3,8 @@
 // closed GOP of 2 s, AAC-LC stereo 48 kHz, index (moov) first. Every file has an audio track (silent when the
 // source has none): Instagram adds its own music at post time.
 
+import type { Plan } from '@frys/reel-plan';
+
 export const WIDTH = 1080;
 export const HEIGHT = 1920;
 export const FPS = 30;
@@ -27,8 +29,10 @@ export const MOTIONS = ['still', 'zoom_in', 'zoom_out', 'pan'] as const;
 export type Motion = (typeof MOTIONS)[number];
 
 export interface Crop { x: number; y: number; w: number; h: number }
-export interface VideoSpec { asset_id: string; start_ms: number; end_ms: number; crop: Crop }
-export interface SlideshowSpec { photos: { variant_id: string; ms: number }[]; motion: Motion; fade_ms: number }
+/** A checked beat plan (cuts on beats, speed ramps). When present the render uses the beat builders. beat_ms is one beat of the track. */
+export interface BeatInfo { plan: Plan; beat_ms: number }
+export interface VideoSpec { asset_id: string; start_ms: number; end_ms: number; crop: Crop; beat?: BeatInfo }
+export interface SlideshowSpec { photos: { variant_id: string; ms: number }[]; motion: Motion; fade_ms: number; beat?: BeatInfo }
 export type ReelSpec = { kind: 'video'; spec: VideoSpec } | { kind: 'slideshow'; spec: SlideshowSpec };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
