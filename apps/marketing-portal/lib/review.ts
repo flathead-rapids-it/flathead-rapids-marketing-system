@@ -22,6 +22,11 @@ export function scoresOf(item: ScoreSource) {
   ];
 }
 
+/** True when no AI score exists: the file type or size could not be screened. A person must decide. */
+export function isUnscreened(item: ScoreSource) {
+  return item.score_explicit == null && item.score_violence == null && item.score_hate == null;
+}
+
 /** How worried to be. Same cut-offs as the guard service: 90+ auto-rejects, 50+ needs review. */
 export function levelOf(score: number): Level {
   if (score >= 90) return 'high';

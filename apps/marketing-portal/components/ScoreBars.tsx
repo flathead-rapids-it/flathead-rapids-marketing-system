@@ -1,4 +1,4 @@
-import { levelOf, scoresOf, topScore, type Level, type ScoreSource } from '../lib/review';
+import { isUnscreened, levelOf, scoresOf, topScore, type Level, type ScoreSource } from '../lib/review';
 
 // Color plus a word, never color alone.
 const STYLE: Record<Level, { bar: string; text: string; word: string }> = {
@@ -9,6 +9,7 @@ const STYLE: Record<Level, { bar: string; text: string; word: string }> = {
 
 /** Small badge for a list row: the worst score. */
 export function ScoreBadge({ item }: { item: ScoreSource }) {
+  if (isUnscreened(item)) return <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">Not AI-checked · look at it</span>;
   const top = topScore(item);
   const s = STYLE[levelOf(top.value)];
   return (
@@ -20,6 +21,13 @@ export function ScoreBadge({ item }: { item: ScoreSource }) {
 
 /** All three AI scores as bars. */
 export default function ScoreBars({ item }: { item: ScoreSource }) {
+  if (isUnscreened(item)) {
+    return (
+      <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+        The AI could not check this file (it only checks JPEG and PNG photos up to 15 MB). Please look at it yourself before you approve it.
+      </p>
+    );
+  }
   return (
     <dl className="grid gap-2">
       {scoresOf(item).map((score) => {

@@ -24,7 +24,7 @@ process.env.AWS_S3_STAGING_BUCKET = 'staging';
 process.env.AWS_S3_QUARANTINE_BUCKET = 'quarantine';
 process.env.AWS_EVENTBRIDGE_BUS = 'bus';
 
-import { handler, mediaTypeFor } from '../src/lambda';
+import { handler, mediaTypeFor, isThrottle } from '../src/lambda';
 
 const KEY = 'uploads/s1/f1/a.jpg';
 
@@ -104,4 +104,41 @@ describe('mediaTypeFor', () => {
     ['video/quicktime', 'video'],
     ['application/pdf', 'document'],
   ])('%s -> %s', (mime, type) => expect(mediaTypeFor(mime)).toBe(type));
+});
+
+describe('Rekognition errors when tagging', () => {
+  const event = {
+    source: 'frys.guard',
+    'detail-type': 'media.guard.approved',
+    detail: { file_id: 'f1', storage_key: KEY, mime_type: 'image/jpeg', size_bytes: 5000, scores: {} },
+  };
+  const fail = (name: string) => rekSend.mockRejectedValue(Object.assign(new Error(name), { name }));
+
+  it.each(['ThrottlingException', 'ProvisionedThroughputExceededException'])('rethrows %s so EventBridge retries', async (name) => {
+    fail(name);
+    await expect(handler(event)).rejects.toThrow(name);
+    expect(mockQuery).not.toHaveBeenCalled();
+    expect(ebSend).not.toHaveBeenCalled();
+  });
+
+  it('still catalogs the file with no tags for other errors', async () => {
+    fail('InvalidImageFormatException');
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    await handler(event);
+    expect(insertParams()[6]).toBe('[]');
+    spy.mockRestore();
+  });
+
+  it('survives a retry when the file was already moved', async () => {
+    s3Send.mockRejectedValueOnce(Object.assign(new Error('gone'), { name: 'NoSuchKey' }));
+    await handler(event);
+    expect(rekSend.mock.calls[0][0].input.Image.S3Object.Name).toBe(`assets/${KEY}`);
+    expect(mockQuery).toHaveBeenCalled();
+  });
+
+  it('knows throttle errors', () => {
+    expect(isThrottle({ name: 'ThrottlingException' })).toBe(true);
+    expect(isThrottle(new Error('x'))).toBe(false);
+    expect(isThrottle(null)).toBe(false);
+  });
 });

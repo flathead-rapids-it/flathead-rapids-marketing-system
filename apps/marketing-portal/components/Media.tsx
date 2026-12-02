@@ -4,6 +4,12 @@
  * Shows a photo or a video from a short-lived link. Videos load only when played.
  * Grid thumbs fill their tile (cropped); a full view always shows the whole photo.
  */
+const canDraw = (mime: string | null | undefined) => {
+  if (!mime) return true;
+  if (mime.startsWith('video/')) return true;
+  return mime.startsWith('image/') && !/hei[cf]/i.test(mime) && !/tiff/i.test(mime);
+};
+
 export default function Media({
   url,
   mime,
@@ -21,6 +27,23 @@ export default function Media({
     return (
       <div className={`flex items-center justify-center bg-neutral-100 text-sm text-neutral-500 dark:bg-neutral-900 ${className}`}>
         No preview
+      </div>
+    );
+  }
+  // Browsers cannot draw HEIC/HEIF (or non-image files). Show a label and a link, not a broken image.
+  if (!canDraw(mime)) {
+    const kind = (mime ?? 'file').split('/')[1]?.toUpperCase() ?? 'FILE';
+    return (
+      <div className={`flex flex-col items-center justify-center gap-1 bg-neutral-100 p-2 text-center text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400 ${className}`}>
+        <span className={thumb ? 'text-xs font-semibold' : 'text-lg font-semibold'}>{kind}</span>
+        {!thumb && (
+          <>
+            <span className="text-sm">This browser cannot show this file.</span>
+            <a href={url} target="_blank" rel="noopener noreferrer" className="min-h-11 py-2 text-sm font-medium text-brand underline">
+              Open or download
+            </a>
+          </>
+        )}
       </div>
     );
   }
