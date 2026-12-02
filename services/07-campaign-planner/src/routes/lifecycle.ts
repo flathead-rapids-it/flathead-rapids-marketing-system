@@ -30,6 +30,10 @@ export function registerLifecycle(router: Router, team: RequestHandler[], manage
   const unsettled = async (id: string) =>
     (await db.query(`SELECT channel, state FROM campaign_schedules WHERE campaign_id = $1 AND state IN ('firing', 'unknown')`, [id])).rows;
 
+  const LIVE_MSG = 'A channel has already been posted for real, so this campaign cannot be revised. Create a new campaign for the changes';
+  const liveDone = async (id: string) =>
+    (await db.query(`SELECT 1 FROM campaign_schedules WHERE campaign_id = $1 AND state = 'done' AND dry_run = FALSE`, [id])).rows.length > 0;
+
   // Back to draft. From a rejection, or from an approval (then the content must be approved again).
   router.post('/:id/revise', ...managers, h(async (req, res) => {
     const c = await load(req.params.id, req.user);
@@ -38,13 +42,18 @@ export function registerLifecycle(router: Router, team: RequestHandler[], manage
 
     if (c.status === 'approved') {
       if (UNSAFE_PUBLISH.includes(c.publish_state)) {
-        return conflict(res, c.publish_state === 'unknown' ? 'UNKNOWN_OUTCOME' : 'IN_PROGRESS', 'A post for this campaign is in progress or may have gone out. Check the Page first');
+        // shortcut: a stale in_flight (Lambda cut off) is not auto-cleared here. Post now owns the 120 s stale rule; revise stays on the safe side.
+        return c.publish_state === 'unknown'
+          ? conflict(res, 'UNKNOWN_OUTCOME', 'A post for this campaign may have gone out. Check the Page first')
+          : conflict(res, 'IN_PROGRESS', 'A post for this campaign is in progress. If it was cut off more than 2 minutes ago, press Post now once to settle it, then try again. Check the Page first');
       }
       await settle(c.id);
       const busy = await unsettled(c.id);
       if (busy.length) {
         return conflict(res, busy.some((r) => r.state === 'unknown') ? 'UNKNOWN_OUTCOME' : 'IN_PROGRESS', 'A scheduled post is posting now or may have gone out. Check the Page first');
       }
+      // A channel already posted for real cannot be taken back, so the campaign cannot return to draft.
+      if (await liveDone(c.id)) return conflict(res, 'ALREADY_POSTED', LIVE_MSG);
       // Database first: a fire that still arrives finds no 'scheduled' row and does nothing.
       const cancelled = await db.query(
         `UPDATE campaign_schedules SET state = 'cancelled', updated_at = NOW()
@@ -63,13 +72,14 @@ export function registerLifecycle(router: Router, team: RequestHandler[], manage
       `UPDATE campaigns SET status = 'draft', approved_by = NULL, updated_at = NOW()
        WHERE id = $1 AND status IN ('rejected', 'approved')
          AND COALESCE(publish_state, '') NOT IN ('in_flight', 'unknown')
-         AND NOT EXISTS (SELECT 1 FROM campaign_schedules WHERE campaign_id = $1 AND state IN ('firing', 'unknown'))
+         AND NOT EXISTS (SELECT 1 FROM campaign_schedules WHERE campaign_id = $1 AND state IN ('firing', 'unknown', 'scheduled') OR campaign_id = $1 AND state = 'done' AND dry_run = FALSE)
        RETURNING ${COLS}`,
       [c.id]
     );
     if (!rows[0]) {
       const now = await load(c.id, req.user);
-      if (now && ['rejected', 'approved'].includes(now.status)) return conflict(res, 'IN_PROGRESS', 'A post started while revising. Nothing was changed; check the campaign and try again');
+      if (now && now.status === 'approved' && (await liveDone(c.id))) return conflict(res, 'ALREADY_POSTED', LIVE_MSG);
+      if (now && ['rejected', 'approved'].includes(now.status)) return conflict(res, 'IN_PROGRESS', 'A post or a new schedule appeared while revising. The campaign was not changed; check it and try again');
       return whyNot(res, c.id, req.user, 'only a rejected or approved campaign can be revised');
     }
     await event(c.id, 'revised', req.user.oid, c.status === 'rejected' ? 'from rejected' : 'from approved');

@@ -171,6 +171,75 @@ describe('campaign lifecycle API', () => {
       expect((await status(id)).status).toBe('approved');
     });
 
+    it('F1: refuses when a channel was posted for real, and cancels nothing', async () => {
+      const id = await make('approved', { targets: ['facebook', 'instagram'] });
+      await sched(id, 'facebook', 'done');
+      await sched(id, 'instagram', 'scheduled');
+      const res = await call('post', `/${id}/revise`);
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('ALREADY_POSTED');
+      expect((await status(id)).status).toBe('approved');
+      expect(await schedState(id, 'instagram')).toBe('scheduled');
+      expect(timers.has(`${id}:instagram`)).toBe(true);
+    });
+
+    it('F1: a dry-run done row does not block a revise', async () => {
+      const id = await make('approved');
+      await sched(id, 'facebook', 'done');
+      await pg.query(`UPDATE campaign_schedules SET dry_run = TRUE WHERE campaign_id = $1`, [id]);
+      expect((await call('post', `/${id}/revise`)).status).toBe(200);
+    });
+
+    it('F1: the guarded update refuses when a real post lands after the read', async () => {
+      const id = await make('approved');
+      const orig = db.query;
+      db.query = (text: string, params?: unknown[]) => {
+        if (text.startsWith('UPDATE campaigns SET status')) {
+          db.query = orig;
+          return pg.query(`INSERT INTO campaign_schedules (campaign_id, channel, scheduled_at, state, scheduled_by, dry_run) VALUES ($1, 'facebook', NOW(), 'done', $2, FALSE)`, [id, MANAGER]).then(() => orig(text, params));
+        }
+        return orig(text, params);
+      };
+      const res = await call('post', `/${id}/revise`);
+      db.query = orig;
+      expect(res.status).toBe(409);
+      expect((await status(id)).status).toBe('approved');
+    });
+
+    it('F2: a schedule set during the revise stops it and the campaign stays approved', async () => {
+      const id = await make('approved');
+      const orig = db.query;
+      db.query = (text: string, params?: unknown[]) => {
+        if (text.startsWith('UPDATE campaigns SET status')) {
+          db.query = orig;
+          return pg.query(`INSERT INTO campaign_schedules (campaign_id, channel, scheduled_at, state, scheduled_by) VALUES ($1, 'facebook', NOW() + INTERVAL '1 hour', 'scheduled', $2)`, [id, MANAGER]).then(() => orig(text, params));
+        }
+        return orig(text, params);
+      };
+      const res = await call('post', `/${id}/revise`);
+      db.query = orig;
+      expect(res.status).toBe(409);
+      expect((await status(id)).status).toBe('approved');
+      // A second try cancels it cleanly.
+      expect((await call('post', `/${id}/revise`)).status).toBe(200);
+      expect(await schedState(id, 'facebook')).toBe('cancelled');
+    });
+
+    it('F2: approve cancels a stray scheduled row and its timer', async () => {
+      const id = await make('pending_approval');
+      await sched(id, 'facebook', 'scheduled');
+      expect((await call('post', `/${id}/approve`)).status).toBe(200);
+      expect(await schedState(id, 'facebook')).toBe('cancelled');
+      expect(timers.size).toBe(0);
+    });
+
+    it('F3: a stuck in_flight says to press Post now first', async () => {
+      const id = await make('approved', { publish_state: 'in_flight' });
+      const res = await call('post', `/${id}/revise`);
+      expect(res.body.code).toBe('IN_PROGRESS');
+      expect(res.body.message).toMatch(/Post now/);
+    });
+
     it('needs a manager and an existing campaign', async () => {
       const id = await make('rejected');
       expect((await call('post', `/${id}/revise`, undefined, 'volunteer')).status).toBe(403);

@@ -291,6 +291,12 @@ export function createCampaignsRouter(deps: Deps): Router {
       [req.params.id, req.user.oid]
     );
     if (!rows[0]) return whyNot(res, req.params.id, req.user, 'only a pending campaign can be approved');
+    // Hardening: approval starts clean. A stray 'scheduled' row from a race must not fire on new content.
+    const stray = await db.query(
+      `UPDATE campaign_schedules SET state = 'cancelled', updated_at = NOW() WHERE campaign_id = $1 AND state = 'scheduled' RETURNING channel`,
+      [req.params.id]
+    );
+    if (deps.scheduler) for (const r of stray.rows) await deps.scheduler.remove(req.params.id, r.channel).catch(() => undefined);
     await audit(req.params.id, 'approved', req.user.oid);
     return res.json(rows[0]);
   }));
