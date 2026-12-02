@@ -163,6 +163,7 @@ paths:
   /campaigns/{id}/revise:
     post:
       tags: [campaigns]
+      operationId: reviseCampaign
       summary: Send a rejected or approved campaign back to draft
       description: >
         Requires marketing_manager or admin. From approved, schedules in scheduled or failed state are cancelled
@@ -193,6 +194,7 @@ paths:
   /campaigns/{id}/withdraw:
     post:
       tags: [campaigns]
+      operationId: withdrawCampaign
       summary: Pull a pending campaign back to draft
       description: Requires marketing_manager or admin. Only a pending_approval campaign; 409 otherwise (for example when it was just approved).
       security:
@@ -218,6 +220,7 @@ paths:
   /campaigns/{id}/history:
     get:
       tags: [campaigns]
+      operationId: getCampaignHistory
       summary: Who did what to a campaign
       description: >
         Readable by volunteer, marketing_manager and admin (a volunteer only for their own campaigns). Oldest first.
@@ -241,7 +244,7 @@ paths:
                       properties:
                         action: { type: string }
                         actor: { type: string, format: uuid }
-                        reason: { type: string, nullable: true }
+                        reason: { type: [string, 'null'] }
                         created_at: { type: string, format: date-time }
         '401':
           $ref: '#/components/responses/Unauthorized'
