@@ -1,0 +1,143 @@
+{
+  "schema": "reel-plan/1",
+  "engine_version": "1.0.0",
+  "plan_id": "sha256:129dd670a24e29f8b3d949c9f03f182d74934f8deb979bc8a2eee504214765b5",
+  "kind": "video",
+  "fps": 30,
+  "total_ms": 20267,
+  "total_frames": 608,
+  "audio": {
+    "audio_id": "123456789",
+    "offset_ms": 0
+  },
+  "clips": [
+    {
+      "index": 0,
+      "photo_id": null,
+      "start_frame": 0,
+      "end_frame": 608,
+      "start_ms": 0,
+      "end_ms": 20267,
+      "start_beat_idx": 0,
+      "length_beats": 40,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "source_clip"
+      ]
+    }
+  ],
+  "speed_ramps": [
+    {
+      "id": "r1",
+      "start_ms": 267,
+      "end_ms": 2267,
+      "start_frame": 8,
+      "end_frame": 68,
+      "speed_from": 1,
+      "speed_to": 2,
+      "easing": "smooth",
+      "hit_beat_idx": 4,
+      "reason": "speed_up_build"
+    },
+    {
+      "id": "r2",
+      "start_ms": 2267,
+      "end_ms": 2767,
+      "start_frame": 68,
+      "end_frame": 83,
+      "speed_from": 0.5,
+      "speed_to": 0.5,
+      "easing": "linear",
+      "hit_beat_idx": 4,
+      "reason": "slow_hit"
+    },
+    {
+      "id": "r3",
+      "start_ms": 2767,
+      "end_ms": 3267,
+      "start_frame": 83,
+      "end_frame": 98,
+      "speed_from": 0.5,
+      "speed_to": 1,
+      "easing": "smooth",
+      "hit_beat_idx": 4,
+      "reason": "ease_out"
+    },
+    {
+      "id": "r4",
+      "start_ms": 6267,
+      "end_ms": 8267,
+      "start_frame": 188,
+      "end_frame": 248,
+      "speed_from": 1,
+      "speed_to": 2,
+      "easing": "smooth",
+      "hit_beat_idx": 16,
+      "reason": "speed_up_build"
+    },
+    {
+      "id": "r5",
+      "start_ms": 8267,
+      "end_ms": 8767,
+      "start_frame": 248,
+      "end_frame": 263,
+      "speed_from": 0.5,
+      "speed_to": 0.5,
+      "easing": "linear",
+      "hit_beat_idx": 16,
+      "reason": "slow_hit"
+    },
+    {
+      "id": "r6",
+      "start_ms": 8767,
+      "end_ms": 9267,
+      "start_frame": 263,
+      "end_frame": 278,
+      "speed_from": 0.5,
+      "speed_to": 1,
+      "easing": "smooth",
+      "hit_beat_idx": 16,
+      "reason": "ease_out"
+    }
+  ],
+  "hits": [
+    {
+      "t_ms": 2267,
+      "frame": 68,
+      "type": "zoom_pulse",
+      "strength": 0.6,
+      "beat_idx": 4,
+      "reason": "ramp_hit"
+    },
+    {
+      "t_ms": 8267,
+      "frame": 248,
+      "type": "zoom_pulse",
+      "strength": 0.6,
+      "beat_idx": 16,
+      "reason": "drop"
+    }
+  ],
+  "source": {
+    "src_start_ms": 2108,
+    "src_end_ms": 23625,
+    "source_used_ms": 21517,
+    "min_speed": 0.5
+  },
+  "stats": {
+    "cuts": 0,
+    "cuts_on_downbeat": 0,
+    "max_cut_to_beat_ms": 0,
+    "min_hold_ms": 20267,
+    "max_hold_ms": 20267
+  },
+  "warnings": [],
+  "errors": []
+}

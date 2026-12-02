@@ -1,0 +1,119 @@
+{
+  "schema": "reel-plan/1",
+  "engine_version": "1.0.0",
+  "plan_id": "sha256:5275697cf5832910cbfaeefced4550dac326f3fb71278a5c10f899d308a55e57",
+  "kind": "video",
+  "fps": 30,
+  "total_ms": 20267,
+  "total_frames": 608,
+  "audio": {
+    "audio_id": "123456789",
+    "offset_ms": 0
+  },
+  "clips": [
+    {
+      "index": 0,
+      "photo_id": null,
+      "start_frame": 0,
+      "end_frame": 608,
+      "start_ms": 0,
+      "end_ms": 20267,
+      "start_beat_idx": 0,
+      "length_beats": 40,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "source_clip"
+      ]
+    }
+  ],
+  "speed_ramps": [
+    {
+      "id": "r1",
+      "start_ms": 7767,
+      "end_ms": 8267,
+      "start_frame": 233,
+      "end_frame": 248,
+      "speed_from": 1,
+      "speed_to": 0.5,
+      "easing": "smooth",
+      "hit_beat_idx": 16,
+      "reason": "slow_into_hit"
+    },
+    {
+      "id": "r2",
+      "start_ms": 8267,
+      "end_ms": 8367,
+      "start_frame": 248,
+      "end_frame": 251,
+      "speed_from": 0.5,
+      "speed_to": 1,
+      "easing": "linear",
+      "hit_beat_idx": 16,
+      "reason": "snap_back"
+    },
+    {
+      "id": "r3",
+      "start_ms": 15767,
+      "end_ms": 16267,
+      "start_frame": 473,
+      "end_frame": 488,
+      "speed_from": 1,
+      "speed_to": 0.5,
+      "easing": "smooth",
+      "hit_beat_idx": 32,
+      "reason": "slow_into_hit"
+    },
+    {
+      "id": "r4",
+      "start_ms": 16267,
+      "end_ms": 16367,
+      "start_frame": 488,
+      "end_frame": 491,
+      "speed_from": 0.5,
+      "speed_to": 1,
+      "easing": "linear",
+      "hit_beat_idx": 32,
+      "reason": "snap_back"
+    }
+  ],
+  "hits": [
+    {
+      "t_ms": 8267,
+      "frame": 248,
+      "type": "zoom_pulse",
+      "strength": 0.6,
+      "beat_idx": 16,
+      "reason": "drop"
+    },
+    {
+      "t_ms": 16267,
+      "frame": 488,
+      "type": "zoom_pulse",
+      "strength": 0.6,
+      "beat_idx": 32,
+      "reason": "ramp_hit"
+    }
+  ],
+  "source": {
+    "src_start_ms": 3858,
+    "src_end_ms": 23825,
+    "source_used_ms": 19967,
+    "min_speed": 0.5
+  },
+  "stats": {
+    "cuts": 0,
+    "cuts_on_downbeat": 0,
+    "max_cut_to_beat_ms": 0,
+    "min_hold_ms": 20267,
+    "max_hold_ms": 20267
+  },
+  "warnings": [],
+  "errors": []
+}
