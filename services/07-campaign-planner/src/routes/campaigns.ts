@@ -5,6 +5,7 @@ import type { PublisherClient, StudioClient } from '../clients.js';
 import { parseInput, OBJECTIVES, STATUSES, CHANNELS } from '../validate.js';
 import { registerPostNow } from './post-now.js';
 import { registerSchedule } from './schedule.js';
+import { registerLifecycle } from './lifecycle.js';
 import type { SchedulerPort } from '../scheduler.js';
 
 export interface Deps {
@@ -20,6 +21,13 @@ const MAX_LIMIT = 100;
 // Same limits the Publisher checks at post time.
 const IG_MIN_RATIO = 0.8;
 const IG_MAX_RATIO = 1.91;
+/** A message when the size is outside Instagram's range, else undefined. A size that is unknown passes. */
+export function instagramRatioProblem(width?: number, height?: number): string | undefined {
+  if (!width || !height) return undefined;
+  const ratio = width / height;
+  if (ratio >= IG_MIN_RATIO && ratio <= IG_MAX_RATIO) return undefined;
+  return `Instagram needs a ratio from 4:5 to 1.91:1. This image is ${width}x${height} (${ratio.toFixed(2)}). Pick another size or remove Instagram.`;
+}
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Dates and numbers come back as text and numbers, not Date objects and strings.
@@ -42,7 +50,7 @@ export const h = (fn: Handler) => (req: Request, res: Response, next: NextFuncti
 
 export const bad = (res: Response, message: string) => res.status(400).json({ code: 'BAD_REQUEST', message });
 export const notFound = (res: Response) => res.status(404).json({ code: 'NOT_FOUND', message: 'Campaign not found' });
-const wrongState = (res: Response, status: string, what: string) =>
+export const wrongState = (res: Response, status: string, what: string) =>
   res.status(409).json({ code: 'INVALID_STATE', message: `Campaign is ${status}; ${what}` });
 
 export function createCampaignsRouter(deps: Deps): Router {
@@ -147,6 +155,23 @@ export function createCampaignsRouter(deps: Deps): Router {
     const current = await load(req.params.id, req.user);
     if (!current) return notFound(res);
     if (current.status !== 'draft') return wrongState(res, current.status, 'only a draft can be changed');
+    // Adding Instagram to a campaign that already has images: every image that goes to it must fit.
+    if ((JSON.parse(String(v.targets ?? '[]')) as string[]).includes('instagram')) {
+      const attached = await db.query('SELECT asset_variant_id, channels FROM campaign_assets WHERE campaign_id = $1', [current.id]);
+      for (const a of attached.rows) {
+        if (Array.isArray(a.channels) && a.channels.length && !a.channels.includes('instagram')) continue;
+        const found = await studio.viewUrl(a.asset_variant_id, req.headers.authorization!);
+        if (!found.ok) {
+          if (found.kind === 'forbidden') return res.status(403).json({ code: 'FORBIDDEN', message: found.message });
+          return res.status(found.kind === 'error' ? 502 : 422).json({
+            code: found.kind === 'error' ? 'STUDIO_ERROR' : 'IMAGE_UNAVAILABLE',
+            message: `Cannot check image ${a.asset_variant_id} for Instagram: ${found.message}`,
+          });
+        }
+        const problem = instagramRatioProblem(found.width, found.height);
+        if (problem) return res.status(422).json({ code: 'INSTAGRAM_RATIO', message: problem });
+      }
+    }
     const start = (v.flight_start ?? current.flight_start) as string;
     const end = (v.flight_end ?? current.flight_end) as string;
     if (start > end) return bad(res, 'flight_end must not be before flight_start');
@@ -207,15 +232,8 @@ export function createCampaignsRouter(deps: Deps): Router {
     }
     // Instagram takes 4:5 to 1.91:1. Say so now, not at post time. A variant with no size is let through.
     const onInstagram = (channels?.length ? channels : c.targets ?? []).includes('instagram');
-    if (onInstagram && found.width && found.height) {
-      const ratio = found.width / found.height;
-      if (ratio < IG_MIN_RATIO || ratio > IG_MAX_RATIO) {
-        return res.status(422).json({
-          code: 'INSTAGRAM_RATIO',
-          message: `Instagram needs a ratio from 4:5 to 1.91:1. This image is ${found.width}x${found.height} (${ratio.toFixed(2)}). Pick another size or remove Instagram.`,
-        });
-      }
-    }
+    const problem = onInstagram ? instagramRatioProblem(found.width, found.height) : undefined;
+    if (problem) return res.status(422).json({ code: 'INSTAGRAM_RATIO', message: problem });
 
     // The EXISTS guard keeps a campaign that was just submitted from gaining assets.
     const { rows } = await db.query(
@@ -293,6 +311,7 @@ export function createCampaignsRouter(deps: Deps): Router {
 
   registerPostNow(router, asManager, { deps, load, audit });
   registerSchedule(router, asTeam, asManager, { deps, load });
+  registerLifecycle(router, asTeam, asManager, { deps, load, whyNot });
 
   return router;
 }
