@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { createContext, useContext, useMemo } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { displayName, hasAnyRole } from '@frys/web-auth';
 import { API_URL, useAuth } from './AuthProvider';
 import { createApi, type Api } from '../lib/api';
+import { REDIRECT_FLAG, hasUnsavedInput, shouldAutoRedirect } from '../lib/session';
 
 const NAV = [
   { href: '/moderation/', label: 'Moderation', icon: '⚑' },
@@ -34,7 +35,26 @@ function Centered({ children }: { children: React.ReactNode }) {
 export default function Shell({ children }: { children: React.ReactNode }) {
   const { enabled, ready, account, signIn, signOut, getToken } = useAuth();
   const path = usePathname();
-  const api = useMemo(() => createApi(API_URL, getToken), [getToken]);
+  const [ended, setEnded] = useState(false);
+  // getToken already tried a quiet renewal. If it still has no token, the sign-in has ended.
+  const watchedGetToken = useCallback(async () => {
+    const t = await getToken();
+    if (t) {
+      sessionStorage.removeItem(REDIRECT_FLAG);
+      setEnded(false);
+    } else setEnded(true);
+    return t;
+  }, [getToken]);
+  const api = useMemo(() => createApi(API_URL, watchedGetToken), [watchedGetToken]);
+
+  useEffect(() => {
+    if (!ended) return;
+    const fields = Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'));
+    if (shouldAutoRedirect({ alreadyRedirected: !!sessionStorage.getItem(REDIRECT_FLAG), unsavedInput: hasUnsavedInput(fields) })) {
+      sessionStorage.setItem(REDIRECT_FLAG, '1');
+      signIn(); // comes back to this same page
+    }
+  }, [ended, signIn]);
 
   if (!enabled) {
     return (
@@ -100,7 +120,17 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </nav>
 
-        <div className="flex min-w-0 flex-1 flex-col pb-16 md:pb-0">{children}</div>
+        <div className="flex min-w-0 flex-1 flex-col pb-16 md:pb-0">
+          {ended && (
+            <div role="alert" className="flex flex-wrap items-center gap-3 bg-amber-100 p-3 text-amber-950">
+              <span>Your sign-in has ended. Sign in again to keep working. Text you typed stays on this page.</span>
+              <button type="button" onClick={signIn} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white">
+                Sign in
+              </button>
+            </div>
+          )}
+          {children}
+        </div>
 
         <nav aria-label="Main" className="fixed inset-x-0 bottom-0 flex border-t border-neutral-200 bg-white md:hidden dark:border-neutral-800 dark:bg-neutral-950">
           {NAV.map((n) => (
