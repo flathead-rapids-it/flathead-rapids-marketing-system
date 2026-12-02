@@ -94,6 +94,48 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /assets/stats:
+    get:
+      tags: [assets]
+      summary: Library counts
+      description: Counts for the Library stats bar. Managers and admins. Cached for 30 seconds. `hidden` is returned to admins only. Hidden photos are left out of every other number.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Library counts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, by_type, with_post_images, without_post_images, by_month]
+                properties:
+                  total:
+                    type: integer
+                  by_type:
+                    type: object
+                    additionalProperties:
+                      type: integer
+                  hidden:
+                    type: integer
+                  with_post_images:
+                    type: integer
+                  without_post_images:
+                    type: integer
+                  by_month:
+                    type: array
+                    description: Last 24 months, oldest first. Month is taken date, else upload date.
+                    items:
+                      type: object
+                      properties:
+                        month:
+                          type: string
+                          example: '2026-11'
+                        count:
+                          type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /assets/{id}:
     get:
       tags: [assets]
