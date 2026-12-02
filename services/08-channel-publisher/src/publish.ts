@@ -2,6 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import { GraphError, planFor, type Graph, type PlannedRequest, type FetchFn } from './graph.js';
 import { requireApproval } from './campaign.js';
+import { parseReel, ReelError, type ReelInput } from './reel.js';
+import { publishReel, type PollQueue } from './reel-publish.js';
 import { checkInstagramRatio, ImageError, inspectImage } from './image.js';
 import { log, scrub } from './redact.js';
 import * as store from './store.js';
@@ -13,9 +15,13 @@ export type Channel = 'facebook' | 'instagram';
 export interface PublishInput {
   campaignId: string;
   caption: string;
-  variants: { variantId: string; imageUrl: string; storageKey: string }[];
+  kind: 'image' | 'reel';
+  variants: { variantId: string; imageUrl: string; storageKey: string }[]; // empty for a reel
+  reel?: ReelInput;
   targets: Channel[];
   dryRun: boolean;
+  /** dry_run "container": a Reel container is created at Meta but not published (admin only). */
+  containerMode: boolean;
   key?: string;
 }
 
@@ -31,25 +37,38 @@ export function parseInput(body: any): PublishInput {
   if (typeof body.campaign_id !== 'string' || !UUID.test(body.campaign_id)) bad('campaign_id must be a UUID');
   if (typeof body.caption !== 'string' || !body.caption.trim()) bad('caption is required');
   if (body.caption.length > 2200) bad('caption is longer than 2200 characters');
-  if (!Array.isArray(body.variants) || body.variants.length < 1) bad('variants needs at least one image');
-  // shortcut: one image per post. Carousels need a different Meta flow; add when Asset Studio needs them.
-  if (body.variants.length > 1) bad('Only one image per post is supported');
-  for (const v of body.variants) {
-    if (typeof v?.variant_id !== 'string' || !UUID.test(v.variant_id)) bad('variant_id must be a UUID');
-    if (typeof v?.image_url !== 'string') bad('image_url is required');
-    if (typeof v?.storage_key !== 'string' || !STORAGE_KEY.test(v.storage_key)) bad('storage_key must look like variants/<asset_id>/<preset>.jpg');
+  if (body.kind !== undefined && body.kind !== 'image' && body.kind !== 'reel') bad('kind must be image or reel');
+  const kind: 'image' | 'reel' = body.kind ?? 'image';
+  let reel: ReelInput | undefined;
+  if (kind === 'reel') {
+    if (body.variants !== undefined && !(Array.isArray(body.variants) && body.variants.length === 0)) bad('variants must be empty for a reel');
+    reel = parseReel(body.reel, bad);
+  } else {
+    if (!Array.isArray(body.variants) || body.variants.length < 1) bad('variants needs at least one image');
+    // shortcut: one image per post. Carousels need a different Meta flow; add when Asset Studio needs them.
+    if (body.variants.length > 1) bad('Only one image per post is supported');
+    for (const v of body.variants) {
+      if (typeof v?.variant_id !== 'string' || !UUID.test(v.variant_id)) bad('variant_id must be a UUID');
+      if (typeof v?.image_url !== 'string') bad('image_url is required');
+      if (typeof v?.storage_key !== 'string' || !STORAGE_KEY.test(v.storage_key)) bad('storage_key must look like variants/<asset_id>/<preset>.jpg');
+    }
   }
+  if (body.dry_run === 'container' && kind !== 'reel') bad('dry_run "container" is only for a reel');
   if (!Array.isArray(body.targets) || body.targets.length < 1) bad('targets needs facebook and/or instagram');
   for (const t of body.targets) if (t !== 'facebook' && t !== 'instagram') bad(`Unknown target: ${String(t).slice(0, 20)}`);
   const targets = [...new Set<Channel>(body.targets)];
   const dryRun = body.dry_run !== false;
+  const containerMode = body.dry_run === 'container';
   const key = body.idempotency_key;
   if (key !== undefined && (typeof key !== 'string' || !KEY.test(key))) bad('idempotency_key must be 8-128 letters, digits, _ . : -');
   if (!dryRun && !key) bad('idempotency_key is required for a real post');
   return {
     campaignId: body.campaign_id,
     caption: body.caption,
-    variants: body.variants.map((v: any) => ({ variantId: v.variant_id, imageUrl: v.image_url, storageKey: v.storage_key })),
+    kind,
+    reel,
+    containerMode,
+    variants: (body.variants ?? []).map((v: any) => ({ variantId: v.variant_id, imageUrl: v.image_url, storageKey: v.storage_key })),
     targets,
     dryRun,
     key,
@@ -65,14 +84,28 @@ export interface PublishDeps {
   imageBucket?: string;
   /** Base URL of the Planner API. Unset: real posts are refused. */
   plannerUrl?: string;
+  /** Where the first Reel poll is queued. Unset: real Reels are refused. */
+  queue?: PollQueue;
+  /** Timing of the container dry run's status reads (tests shorten it). */
+  container?: { attempts?: number; intervalMs?: number; sleep?: (ms: number) => Promise<void> };
 }
 
 export type PublishOutcome =
   | { status: 200; body: { dry_run: true; posts: any[]; planned_requests: PlannedRequest[] } }
+  | { status: 200; body: { dry_run: 'container'; posts: any[]; container: Record<string, unknown> } }
+  | { status: 202; body: { dry_run: false; status: 'processing'; posts: any[] } }
   | { status: 201 | 409; body: { dry_run: false; posts: any[] } };
 
 export async function publish(deps: PublishDeps, input: PublishInput, userOid: string, authorization?: string): Promise<PublishOutcome> {
   const { db } = deps;
+  if (input.kind === 'reel') {
+    try {
+      return await publishReel(deps, input, userOid, authorization);
+    } catch (err) {
+      if (err instanceof ReelError) throw new ValidationError(err.message);
+      throw err;
+    }
+  }
   const url = input.variants[0].imageUrl;
 
   // 0. A real post needs an approved campaign that matches the request. Dry runs may skip this.

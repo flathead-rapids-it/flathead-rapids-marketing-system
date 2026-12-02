@@ -6,12 +6,20 @@ import { log, scrub } from './redact.js';
 import { PolicyError } from './campaign.js';
 import { parseInput, publish, ValidationError } from './publish.js';
 import * as store from './store.js';
+import { getJob } from './reel-store.js';
+import { createAudioRouter } from './beats/routes.js';
+import type { AnalyzerInvoker } from './aws.js';
+import type { PollQueue } from './reel-publish.js';
 
 export interface AppDeps {
   db: store.Queryable;
   fetch: FetchFn;
   /** Test hooks for the Graph client (poll timing). */
   graphOptions?: Partial<GraphConfig>;
+  /** Queue for Reel polls. Unset: real Reels are refused. */
+  queue?: PollQueue;
+  /** Starts the beat analyzer. Unset: analyze is refused. */
+  analyzer?: AnalyzerInvoker;
 }
 
 const MAX_LIMIT = 100;
@@ -60,8 +68,16 @@ export function createApp(deps: AppDeps) {
   app.post('/publish', team, ah(async (req: any, res) => {
     try {
       const input = parseInput(req.body);
+      // dry_run "container" creates a container at Meta (one write, no post): admin only.
+      if (input.containerMode && !(Array.isArray(req.user.roles) && req.user.roles.includes('admin'))) {
+        return res.status(403).json({ code: 'FORBIDDEN', message: 'Only an admin can use dry_run "container"' });
+      }
       const out = await publish(
-        { db: deps.db, fetch: deps.fetch, graph: input.dryRun ? null : graph(), graphConfig: graphConfig(), imageBucket: process.env.AWS_S3_ASSETS_BUCKET, plannerUrl: process.env.PLANNER_API_URL },
+        {
+          db: deps.db, fetch: deps.fetch, graph: input.dryRun && !input.containerMode ? null : graph(), graphConfig: graphConfig(),
+          imageBucket: process.env.AWS_S3_ASSETS_BUCKET, plannerUrl: process.env.PLANNER_API_URL, queue: deps.queue,
+          container: { attempts: deps.graphOptions?.pollAttempts, intervalMs: deps.graphOptions?.pollIntervalMs, sleep: deps.graphOptions?.sleep },
+        },
         input,
         req.user.oid,
         req.headers.authorization
@@ -73,6 +89,8 @@ export function createApp(deps: AppDeps) {
       throw err;
     }
   }));
+
+  app.use(createAudioRouter({ db: deps.db, graph, analyzer: deps.analyzer, team, adminOnly }));
 
   app.get('/posts', team, ah(async (req, res) => {
     const q = req.query as Record<string, string>;
@@ -92,13 +110,18 @@ export function createApp(deps: AppDeps) {
   app.get('/posts/:id', team, ah(async (req, res) => {
     const post = UUID.test(req.params.id) ? await store.getPost(deps.db, req.params.id) : null;
     if (!post) return res.status(404).json({ code: 'NOT_FOUND', message: 'Post not found' });
-    res.json(post);
+    // A Reel that Meta is still processing shows its job state.
+    const job = post.status === 'pending' ? await getJob(deps.db, post.id) : null;
+    res.json(job ? { ...post, reel_job: { phase: job.phase, polls: job.polls, last_status: job.last_status } } : post);
   }));
 
   // Delete a published post on Facebook or Instagram. Admin only. Never retried: on a Meta error the row stays published.
   app.delete('/posts/:id', adminOnly, ah(async (req, res) => {
     const post = UUID.test(req.params.id) ? await store.getPost(deps.db, req.params.id) : null;
     if (!post) return res.status(404).json({ code: 'NOT_FOUND', message: 'Post not found' });
+    if (post.status === 'pending' && (await getJob(deps.db, post.id))) {
+      return res.status(409).json({ code: 'CONFLICT', message: 'This Reel is still processing. Wait until it finishes.' });
+    }
     if (post.status !== 'published' || !post.channel_post_id) {
       return res.status(409).json({ code: 'CONFLICT', message: 'Only a published post can be deleted' });
     }
