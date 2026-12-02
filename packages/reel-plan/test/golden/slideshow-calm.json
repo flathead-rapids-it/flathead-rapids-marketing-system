@@ -1,0 +1,202 @@
+{
+  "schema": "reel-plan/1",
+  "engine_version": "1.0.0",
+  "plan_id": "sha256:ada2d12d8fb6e5c992d335265ca29d150edebbf232237d6ddc592ac9ab650165",
+  "kind": "slideshow",
+  "fps": 30,
+  "total_ms": 12267,
+  "total_frames": 368,
+  "audio": {
+    "audio_id": "123456789",
+    "offset_ms": 0
+  },
+  "clips": [
+    {
+      "index": 0,
+      "photo_id": "p1",
+      "start_frame": 0,
+      "end_frame": 68,
+      "start_ms": 0,
+      "end_ms": 2267,
+      "start_beat_idx": 0,
+      "length_beats": 4,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "zoom_in",
+        "from": 1,
+        "to": 1.045,
+        "anchor": {
+          "x": 0.5,
+          "y": 0.425
+        }
+      },
+      "reasons": [
+        "first_clip",
+        "downbeat",
+        "hero"
+      ]
+    },
+    {
+      "index": 1,
+      "photo_id": "p2",
+      "start_frame": 68,
+      "end_frame": 128,
+      "start_ms": 2267,
+      "end_ms": 4267,
+      "start_beat_idx": 4,
+      "length_beats": 4,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "fade",
+        "ms": 233
+      },
+      "motion": {
+        "type": "zoom_in",
+        "from": 1,
+        "to": 1.04,
+        "anchor": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      },
+      "reasons": [
+        "downbeat"
+      ]
+    },
+    {
+      "index": 2,
+      "photo_id": "p3",
+      "start_frame": 128,
+      "end_frame": 188,
+      "start_ms": 4267,
+      "end_ms": 6267,
+      "start_beat_idx": 8,
+      "length_beats": 4,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "fade",
+        "ms": 233
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "downbeat"
+      ]
+    },
+    {
+      "index": 3,
+      "photo_id": "p4",
+      "start_frame": 188,
+      "end_frame": 248,
+      "start_ms": 6267,
+      "end_ms": 8267,
+      "start_beat_idx": 12,
+      "length_beats": 4,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "fade",
+        "ms": 233
+      },
+      "motion": {
+        "type": "pan",
+        "scale": 1.06,
+        "from": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "to": {
+          "x": 0.5,
+          "y": 0.6
+        }
+      },
+      "reasons": [
+        "downbeat"
+      ]
+    },
+    {
+      "index": 4,
+      "photo_id": "p5",
+      "start_frame": 248,
+      "end_frame": 308,
+      "start_ms": 8267,
+      "end_ms": 10267,
+      "start_beat_idx": 16,
+      "length_beats": 4,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "fade",
+        "ms": 233
+      },
+      "motion": {
+        "type": "zoom_in",
+        "from": 1,
+        "to": 1.04,
+        "anchor": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      },
+      "reasons": [
+        "downbeat",
+        "drop"
+      ]
+    },
+    {
+      "index": 5,
+      "photo_id": "p6",
+      "start_frame": 308,
+      "end_frame": 368,
+      "start_ms": 10267,
+      "end_ms": 12267,
+      "start_beat_idx": 20,
+      "length_beats": 4,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "fade",
+        "ms": 233
+      },
+      "motion": {
+        "type": "pan",
+        "scale": 1.06,
+        "from": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "to": {
+          "x": 0.5,
+          "y": 0.25
+        }
+      },
+      "reasons": [
+        "downbeat",
+        "hero"
+      ]
+    }
+  ],
+  "speed_ramps": [],
+  "hits": [
+    {
+      "t_ms": 8267,
+      "frame": 248,
+      "type": "zoom_pulse",
+      "strength": 0.5,
+      "beat_idx": 16,
+      "reason": "drop"
+    }
+  ],
+  "source": null,
+  "stats": {
+    "cuts": 5,
+    "cuts_on_downbeat": 5,
+    "max_cut_to_beat_ms": 17,
+    "min_hold_ms": 2000,
+    "max_hold_ms": 2267
+  },
+  "warnings": [],
+  "errors": []
+}

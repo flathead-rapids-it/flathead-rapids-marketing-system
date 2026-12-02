@@ -88,7 +88,7 @@ jobs:
       # The handlers import the shared packages from their compiled dist/.
       - name: Build shared packages
         if: steps.pick.outputs.fns != ''
-        run: npm run build -w packages/db -w packages/event-schemas -w packages/auth-middleware -w packages/lambda-http -w packages/media-meta
+        run: npm run build -w packages/db -w packages/event-schemas -w packages/auth-middleware -w packages/lambda-http -w packages/media-meta -w packages/reel-plan
 
       - name: Bundle
         if: steps.pick.outputs.fns != ''

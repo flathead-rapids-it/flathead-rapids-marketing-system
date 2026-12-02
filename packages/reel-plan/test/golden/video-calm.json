@@ -1,0 +1,99 @@
+{
+  "schema": "reel-plan/1",
+  "engine_version": "1.0.0",
+  "plan_id": "sha256:6c7570915d49bb9664a22deb1298f89c32e666d11db1adefd6369dc4fb0c8498",
+  "kind": "video",
+  "fps": 30,
+  "total_ms": 20267,
+  "total_frames": 608,
+  "audio": {
+    "audio_id": "123456789",
+    "offset_ms": 0
+  },
+  "clips": [
+    {
+      "index": 0,
+      "photo_id": null,
+      "start_frame": 0,
+      "end_frame": 608,
+      "start_ms": 0,
+      "end_ms": 20267,
+      "start_beat_idx": 0,
+      "length_beats": 40,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "source_clip"
+      ]
+    }
+  ],
+  "speed_ramps": [
+    {
+      "id": "r1",
+      "start_ms": 7267,
+      "end_ms": 8267,
+      "start_frame": 218,
+      "end_frame": 248,
+      "speed_from": 1,
+      "speed_to": 0.6,
+      "easing": "smooth",
+      "hit_beat_idx": 16,
+      "reason": "slow_into_section"
+    },
+    {
+      "id": "r2",
+      "start_ms": 8267,
+      "end_ms": 9267,
+      "start_frame": 248,
+      "end_frame": 278,
+      "speed_from": 0.6,
+      "speed_to": 0.6,
+      "easing": "linear",
+      "hit_beat_idx": 16,
+      "reason": "slow_hold"
+    },
+    {
+      "id": "r3",
+      "start_ms": 9267,
+      "end_ms": 9767,
+      "start_frame": 278,
+      "end_frame": 293,
+      "speed_from": 0.6,
+      "speed_to": 1,
+      "easing": "smooth",
+      "hit_beat_idx": 16,
+      "reason": "ease_out"
+    }
+  ],
+  "hits": [
+    {
+      "t_ms": 8267,
+      "frame": 248,
+      "type": "zoom_pulse",
+      "strength": 0.6,
+      "beat_idx": 16,
+      "reason": "drop"
+    }
+  ],
+  "source": {
+    "src_start_ms": 3933,
+    "src_end_ms": 23500,
+    "source_used_ms": 19567,
+    "min_speed": 0.5
+  },
+  "stats": {
+    "cuts": 0,
+    "cuts_on_downbeat": 0,
+    "max_cut_to_beat_ms": 0,
+    "min_hold_ms": 20267,
+    "max_hold_ms": 20267
+  },
+  "warnings": [],
+  "errors": []
+}

@@ -8,6 +8,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { db } from './db/client.js';
 import { createReelsRouter } from './routes/reels.js';
 import { createVariantsRouter } from './routes/variants.js';
+import { createPlanRouter } from './routes/plan.js';
 
 const region = process.env.AWS_REGION;
 const s3 = new S3Client({ region });
@@ -46,5 +47,7 @@ app.use(
     },
   })
 );
+
+app.use(createPlanRouter({ auth: { tenantId: process.env.ENTRA_TENANT_ID!, clientId: process.env.ENTRA_CLIENT_ID! } }));
 
 export default app;

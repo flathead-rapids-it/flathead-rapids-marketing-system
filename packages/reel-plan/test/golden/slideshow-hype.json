@@ -1,0 +1,947 @@
+{
+  "schema": "reel-plan/1",
+  "engine_version": "1.0.0",
+  "plan_id": "sha256:71eff6f2d6cb30bbacd624e1872892d8143ea1d3b920439c0f1f104f5db44e90",
+  "kind": "slideshow",
+  "fps": 30,
+  "total_ms": 20267,
+  "total_frames": 608,
+  "audio": {
+    "audio_id": "123456789",
+    "offset_ms": 0
+  },
+  "clips": [
+    {
+      "index": 0,
+      "photo_id": "p1",
+      "start_frame": 0,
+      "end_frame": 23,
+      "start_ms": 0,
+      "end_ms": 767,
+      "start_beat_idx": 0,
+      "length_beats": 1,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "first_clip",
+        "downbeat",
+        "hero"
+      ]
+    },
+    {
+      "index": 1,
+      "photo_id": "p2",
+      "start_frame": 23,
+      "end_frame": 38,
+      "start_ms": 767,
+      "end_ms": 1267,
+      "start_beat_idx": 1,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 2,
+      "photo_id": "p3",
+      "start_frame": 38,
+      "end_frame": 53,
+      "start_ms": 1267,
+      "end_ms": 1767,
+      "start_beat_idx": 2,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 3,
+      "photo_id": "p4",
+      "start_frame": 53,
+      "end_frame": 68,
+      "start_ms": 1767,
+      "end_ms": 2267,
+      "start_beat_idx": 3,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 4,
+      "photo_id": "p5",
+      "start_frame": 68,
+      "end_frame": 83,
+      "start_ms": 2267,
+      "end_ms": 2767,
+      "start_beat_idx": 4,
+      "length_beats": 1,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "downbeat"
+      ]
+    },
+    {
+      "index": 5,
+      "photo_id": "p6",
+      "start_frame": 83,
+      "end_frame": 98,
+      "start_ms": 2767,
+      "end_ms": 3267,
+      "start_beat_idx": 5,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "hero"
+      ]
+    },
+    {
+      "index": 6,
+      "photo_id": "p1",
+      "start_frame": 98,
+      "end_frame": 113,
+      "start_ms": 3267,
+      "end_ms": 3767,
+      "start_beat_idx": 6,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "hero"
+      ]
+    },
+    {
+      "index": 7,
+      "photo_id": "p2",
+      "start_frame": 113,
+      "end_frame": 128,
+      "start_ms": 3767,
+      "end_ms": 4267,
+      "start_beat_idx": 7,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 8,
+      "photo_id": "p3",
+      "start_frame": 128,
+      "end_frame": 143,
+      "start_ms": 4267,
+      "end_ms": 4767,
+      "start_beat_idx": 8,
+      "length_beats": 1,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "downbeat"
+      ]
+    },
+    {
+      "index": 9,
+      "photo_id": "p4",
+      "start_frame": 143,
+      "end_frame": 158,
+      "start_ms": 4767,
+      "end_ms": 5267,
+      "start_beat_idx": 9,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 10,
+      "photo_id": "p5",
+      "start_frame": 158,
+      "end_frame": 173,
+      "start_ms": 5267,
+      "end_ms": 5767,
+      "start_beat_idx": 10,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 11,
+      "photo_id": "p6",
+      "start_frame": 173,
+      "end_frame": 188,
+      "start_ms": 5767,
+      "end_ms": 6267,
+      "start_beat_idx": 11,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "hero"
+      ]
+    },
+    {
+      "index": 12,
+      "photo_id": "p1",
+      "start_frame": 188,
+      "end_frame": 203,
+      "start_ms": 6267,
+      "end_ms": 6767,
+      "start_beat_idx": 12,
+      "length_beats": 1,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "downbeat",
+        "hero"
+      ]
+    },
+    {
+      "index": 13,
+      "photo_id": "p2",
+      "start_frame": 203,
+      "end_frame": 218,
+      "start_ms": 6767,
+      "end_ms": 7267,
+      "start_beat_idx": 13,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 14,
+      "photo_id": "p3",
+      "start_frame": 218,
+      "end_frame": 233,
+      "start_ms": 7267,
+      "end_ms": 7767,
+      "start_beat_idx": 14,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 15,
+      "photo_id": "p4",
+      "start_frame": 233,
+      "end_frame": 248,
+      "start_ms": 7767,
+      "end_ms": 8267,
+      "start_beat_idx": 15,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 16,
+      "photo_id": "p5",
+      "start_frame": 248,
+      "end_frame": 263,
+      "start_ms": 8267,
+      "end_ms": 8767,
+      "start_beat_idx": 16,
+      "length_beats": 1,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "downbeat",
+        "drop"
+      ]
+    },
+    {
+      "index": 17,
+      "photo_id": "p6",
+      "start_frame": 263,
+      "end_frame": 278,
+      "start_ms": 8767,
+      "end_ms": 9267,
+      "start_beat_idx": 17,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "hero"
+      ]
+    },
+    {
+      "index": 18,
+      "photo_id": "p1",
+      "start_frame": 278,
+      "end_frame": 293,
+      "start_ms": 9267,
+      "end_ms": 9767,
+      "start_beat_idx": 18,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "hero"
+      ]
+    },
+    {
+      "index": 19,
+      "photo_id": "p2",
+      "start_frame": 293,
+      "end_frame": 308,
+      "start_ms": 9767,
+      "end_ms": 10267,
+      "start_beat_idx": 19,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 20,
+      "photo_id": "p3",
+      "start_frame": 308,
+      "end_frame": 323,
+      "start_ms": 10267,
+      "end_ms": 10767,
+      "start_beat_idx": 20,
+      "length_beats": 1,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "downbeat"
+      ]
+    },
+    {
+      "index": 21,
+      "photo_id": "p4",
+      "start_frame": 323,
+      "end_frame": 338,
+      "start_ms": 10767,
+      "end_ms": 11267,
+      "start_beat_idx": 21,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 22,
+      "photo_id": "p5",
+      "start_frame": 338,
+      "end_frame": 353,
+      "start_ms": 11267,
+      "end_ms": 11767,
+      "start_beat_idx": 22,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 23,
+      "photo_id": "p6",
+      "start_frame": 353,
+      "end_frame": 368,
+      "start_ms": 11767,
+      "end_ms": 12267,
+      "start_beat_idx": 23,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "hero"
+      ]
+    },
+    {
+      "index": 24,
+      "photo_id": "p1",
+      "start_frame": 368,
+      "end_frame": 383,
+      "start_ms": 12267,
+      "end_ms": 12767,
+      "start_beat_idx": 24,
+      "length_beats": 1,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "downbeat",
+        "hero"
+      ]
+    },
+    {
+      "index": 25,
+      "photo_id": "p2",
+      "start_frame": 383,
+      "end_frame": 398,
+      "start_ms": 12767,
+      "end_ms": 13267,
+      "start_beat_idx": 25,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 26,
+      "photo_id": "p3",
+      "start_frame": 398,
+      "end_frame": 413,
+      "start_ms": 13267,
+      "end_ms": 13767,
+      "start_beat_idx": 26,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 27,
+      "photo_id": "p4",
+      "start_frame": 413,
+      "end_frame": 428,
+      "start_ms": 13767,
+      "end_ms": 14267,
+      "start_beat_idx": 27,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 28,
+      "photo_id": "p5",
+      "start_frame": 428,
+      "end_frame": 443,
+      "start_ms": 14267,
+      "end_ms": 14767,
+      "start_beat_idx": 28,
+      "length_beats": 1,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "downbeat"
+      ]
+    },
+    {
+      "index": 29,
+      "photo_id": "p6",
+      "start_frame": 443,
+      "end_frame": 458,
+      "start_ms": 14767,
+      "end_ms": 15267,
+      "start_beat_idx": 29,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "hero"
+      ]
+    },
+    {
+      "index": 30,
+      "photo_id": "p1",
+      "start_frame": 458,
+      "end_frame": 473,
+      "start_ms": 15267,
+      "end_ms": 15767,
+      "start_beat_idx": 30,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "hero"
+      ]
+    },
+    {
+      "index": 31,
+      "photo_id": "p2",
+      "start_frame": 473,
+      "end_frame": 488,
+      "start_ms": 15767,
+      "end_ms": 16267,
+      "start_beat_idx": 31,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "section_start"
+      ]
+    },
+    {
+      "index": 32,
+      "photo_id": "p3",
+      "start_frame": 488,
+      "end_frame": 503,
+      "start_ms": 16267,
+      "end_ms": 16767,
+      "start_beat_idx": 32,
+      "length_beats": 1,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "downbeat",
+        "section_start"
+      ]
+    },
+    {
+      "index": 33,
+      "photo_id": "p4",
+      "start_frame": 503,
+      "end_frame": 518,
+      "start_ms": 16767,
+      "end_ms": 17267,
+      "start_beat_idx": 33,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 34,
+      "photo_id": "p5",
+      "start_frame": 518,
+      "end_frame": 533,
+      "start_ms": 17267,
+      "end_ms": 17767,
+      "start_beat_idx": 34,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 35,
+      "photo_id": "p6",
+      "start_frame": 533,
+      "end_frame": 548,
+      "start_ms": 17767,
+      "end_ms": 18267,
+      "start_beat_idx": 35,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "hero"
+      ]
+    },
+    {
+      "index": 36,
+      "photo_id": "p1",
+      "start_frame": 548,
+      "end_frame": 563,
+      "start_ms": 18267,
+      "end_ms": 18767,
+      "start_beat_idx": 36,
+      "length_beats": 1,
+      "on_downbeat": true,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": [
+        "downbeat",
+        "hero"
+      ]
+    },
+    {
+      "index": 37,
+      "photo_id": "p2",
+      "start_frame": 563,
+      "end_frame": 578,
+      "start_ms": 18767,
+      "end_ms": 19267,
+      "start_beat_idx": 37,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 38,
+      "photo_id": "p3",
+      "start_frame": 578,
+      "end_frame": 593,
+      "start_ms": 19267,
+      "end_ms": 19767,
+      "start_beat_idx": 38,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    },
+    {
+      "index": 39,
+      "photo_id": "p4",
+      "start_frame": 593,
+      "end_frame": 608,
+      "start_ms": 19767,
+      "end_ms": 20267,
+      "start_beat_idx": 39,
+      "length_beats": 1,
+      "on_downbeat": false,
+      "transition_in": {
+        "type": "cut",
+        "ms": 0
+      },
+      "motion": {
+        "type": "still"
+      },
+      "reasons": []
+    }
+  ],
+  "speed_ramps": [],
+  "hits": [
+    {
+      "t_ms": 267,
+      "frame": 8,
+      "type": "zoom_pulse",
+      "strength": 0.5,
+      "beat_idx": 0,
+      "reason": "strong_beat"
+    },
+    {
+      "t_ms": 2267,
+      "frame": 68,
+      "type": "zoom_pulse",
+      "strength": 0.5,
+      "beat_idx": 4,
+      "reason": "strong_beat"
+    },
+    {
+      "t_ms": 3267,
+      "frame": 98,
+      "type": "zoom_pulse",
+      "strength": 0.5,
+      "beat_idx": 6,
+      "reason": "strong_beat"
+    },
+    {
+      "t_ms": 5267,
+      "frame": 158,
+      "type": "zoom_pulse",
+      "strength": 0.5,
+      "beat_idx": 10,
+      "reason": "strong_beat"
+    },
+    {
+      "t_ms": 6267,
+      "frame": 188,
+      "type": "zoom_pulse",
+      "strength": 0.5,
+      "beat_idx": 12,
+      "reason": "strong_beat"
+    },
+    {
+      "t_ms": 8267,
+      "frame": 248,
+      "type": "flash",
+      "strength": 0.25,
+      "beat_idx": 16,
+      "reason": "drop"
+    },
+    {
+      "t_ms": 8267,
+      "frame": 248,
+      "type": "zoom_pulse",
+      "strength": 0.9,
+      "beat_idx": 16,
+      "reason": "drop"
+    },
+    {
+      "t_ms": 9267,
+      "frame": 278,
+      "type": "zoom_pulse",
+      "strength": 0.5,
+      "beat_idx": 18,
+      "reason": "strong_beat"
+    },
+    {
+      "t_ms": 11267,
+      "frame": 338,
+      "type": "zoom_pulse",
+      "strength": 0.5,
+      "beat_idx": 22,
+      "reason": "strong_beat"
+    },
+    {
+      "t_ms": 12267,
+      "frame": 368,
+      "type": "zoom_pulse",
+      "strength": 0.5,
+      "beat_idx": 24,
+      "reason": "strong_beat"
+    },
+    {
+      "t_ms": 14267,
+      "frame": 428,
+      "type": "zoom_pulse",
+      "strength": 0.5,
+      "beat_idx": 28,
+      "reason": "strong_beat"
+    },
+    {
+      "t_ms": 15267,
+      "frame": 458,
+      "type": "zoom_pulse",
+      "strength": 0.5,
+      "beat_idx": 30,
+      "reason": "strong_beat"
+    },
+    {
+      "t_ms": 17267,
+      "frame": 518,
+      "type": "zoom_pulse",
+      "strength": 0.5,
+      "beat_idx": 34,
+      "reason": "strong_beat"
+    },
+    {
+      "t_ms": 18267,
+      "frame": 548,
+      "type": "zoom_pulse",
+      "strength": 0.5,
+      "beat_idx": 36,
+      "reason": "strong_beat"
+    }
+  ],
+  "source": null,
+  "stats": {
+    "cuts": 39,
+    "cuts_on_downbeat": 9,
+    "max_cut_to_beat_ms": 17,
+    "min_hold_ms": 500,
+    "max_hold_ms": 767
+  },
+  "warnings": [],
+  "errors": []
+}
