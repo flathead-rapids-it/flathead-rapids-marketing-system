@@ -5,6 +5,7 @@ import { useApi } from './Shell';
 import { useAuth } from './AuthProvider';
 import Media from './Media';
 import PostImages from './PostImages';
+import LibraryStatsBar from './LibraryStatsBar';
 import { ApiError, type Asset } from '../lib/api';
 import { NO_FILTERS, PAGE_SIZE, PURGE_WORD, canHidePhoto, canManageHidden, formatSize, hideConfirmText, purgeAllowed, formatWhen, senderLabel, toQuery, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
 
@@ -145,6 +146,7 @@ export default function Library() {
       </form>
 
       <section aria-label="Results" className="min-w-0 flex-1 overflow-y-auto p-4">
+        <LibraryStatsBar admin={admin} refreshKey={assets.length} />
         <p aria-live="polite" className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
           {loading ? 'Loading…' : `${total} item${total === 1 ? '' : 's'}`}
         </p>

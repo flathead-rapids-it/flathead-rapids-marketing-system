@@ -1,6 +1,7 @@
 // Library filters as plain data, turned into the API's query string.
 
 import { hasAnyRole } from '@frys/web-auth';
+import type { LibraryStats } from './api';
 
 export type MediaType = '' | 'photo' | 'video' | 'document';
 
@@ -91,3 +92,16 @@ export const hideConfirmText = (name: string) =>
 /** The word an admin must type before Delete forever turns on. Exact, capitals included. */
 export const PURGE_WORD = 'DELETE';
 export const purgeAllowed = (typed: string) => typed.trim() === PURGE_WORD;
+
+/** The stats bar: label and number per cell. A missing stats object gives dashes, so the bar keeps its size. */
+export function statsCells(stats: LibraryStats | null, admin: boolean): { label: string; value: string }[] {
+  const n = (v: number | undefined) => (v === undefined ? '—' : v.toLocaleString('en-US'));
+  const cells = [
+    { label: 'Total', value: n(stats?.total) },
+    { label: 'Photos', value: n(stats ? (stats.by_type.photo ?? 0) : undefined) },
+    { label: 'Videos', value: n(stats ? (stats.by_type.video ?? 0) : undefined) },
+    { label: 'No post images', value: n(stats?.without_post_images) },
+  ];
+  if (admin) cells.splice(3, 0, { label: 'Hidden', value: n(stats?.hidden) });
+  return cells;
+}

@@ -1,4 +1,4 @@
-import { PURGE_WORD, canHidePhoto, canManageHidden, hideConfirmText, purgeAllowed, NO_FILTERS, PAGE_SIZE, formatSize, formatWhen, parseTags, senderLabel, toQuery } from '../lib/library';
+import { PURGE_WORD, canHidePhoto, canManageHidden, hideConfirmText, purgeAllowed, NO_FILTERS, PAGE_SIZE, formatSize, statsCells, formatWhen, parseTags, senderLabel, toQuery } from '../lib/library';
 
 describe('toQuery', () => {
   const q = (f: Partial<typeof NO_FILTERS>, page = 0) => Object.fromEntries(new URLSearchParams(toQuery({ ...NO_FILTERS, ...f }, page)));
@@ -83,4 +83,17 @@ describe('delete rules', () => {
     expect(new URLSearchParams(toQuery({ ...NO_FILTERS, hidden: true })).get('status')).toBe('deleted');
     expect(new URLSearchParams(toQuery(NO_FILTERS)).has('status')).toBe(false);
   });
+});
+
+describe('statsCells', () => {
+  const stats = { total: 12034, by_type: { photo: 11000, video: 1034 }, hidden: 7, with_post_images: 100, without_post_images: 11934, by_month: [] };
+  it('shows the counts', () =>
+    expect(statsCells(stats, false)).toEqual([
+      { label: 'Total', value: '12,034' },
+      { label: 'Photos', value: '11,000' },
+      { label: 'Videos', value: '1,034' },
+      { label: 'No post images', value: '11,934' },
+    ]));
+  it('adds Hidden for admins', () => expect(statsCells(stats, true).map((c) => c.label)).toContain('Hidden'));
+  it('keeps every cell, as dashes, when the call failed', () => expect(statsCells(null, true).every((c) => c.value === '—')).toBe(true));
 });

@@ -43,6 +43,16 @@ export type Asset = {
   view_url: string | null;
 };
 
+/** GET /catalog/v1/assets/stats. `hidden` comes back for admins only. */
+export type LibraryStats = {
+  total: number;
+  by_type: Record<string, number>;
+  hidden?: number;
+  with_post_images: number;
+  without_post_images: number;
+  by_month: { month: string; count: number }[];
+};
+
 export type Page<T> = { data: T[]; total: number };
 
 // ---- Asset Studio (services/06-asset-studio) ----
@@ -170,6 +180,7 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
       call<ModerationItem>('POST', `/guard/v1/moderation/queue/${encodeURIComponent(id)}/approve`, note ? { note } : {}),
     reject: (id: string, note: string) =>
       call<ModerationItem>('POST', `/guard/v1/moderation/queue/${encodeURIComponent(id)}/reject`, { note }),
+    libraryStats: () => call<LibraryStats>('GET', '/catalog/v1/assets/stats'),
     assets: (query: string) => call<Page<Asset>>('GET', `/catalog/v1/assets${query ? `?${query}` : ''}`),
     /** Manager or admin. Hides the photo from the Library and the campaign picker. The API refuses (409) when a live campaign uses it. */
     deleteAsset: (id: string) => call<unknown>('DELETE', `/catalog/v1/assets/${encodeURIComponent(id)}`),
