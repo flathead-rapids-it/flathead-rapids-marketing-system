@@ -1,0 +1,271 @@
+'use client';
+
+/* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import {
+  allowedCuts, barBeat, beatKinds, clampZoom, clipEnd, clipTimes, CONFIDENCE_TEXT, cutRange, cutValueText, decodeWave, goodCutBeats, gridSummary, handleKey, moveCut,
+  msToPx, nearestCut, pxToMs, snapBeats, clock, type BeatClip, type Grid, type Snap,
+} from '../../lib/beat-grid';
+
+export type TimelinePhoto = { name: string; thumbUrl: string | null };
+
+const LANE = { ruler: 24, sections: 30, energy: 10, wave: 84, clips: 76 } as const;
+
+type Props = {
+  grid: Grid;
+  /** Where Reel time 0 sits in the preview file. */
+  offsetMs: number;
+  clips: BeatClip[];
+  photos: Record<string, TimelinePhoto>;
+  /** A planner suggestion not yet accepted, drawn dashed under the clips. */
+  ghost?: BeatClip[] | null;
+  snap: Snap;
+  ripple: boolean;
+  /** Called with the new clips after a drag or a key press. `text` is for the live region. */
+  onChange: (clips: BeatClip[], text: string) => void;
+  onBlocked: (reason: string) => void;
+};
+
+/** Lanes 1 to 5 of the beat timeline: ruler, sections, energy, waveform with beat grid, clips with cut handles. */
+export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked }: Props) {
+  const [pxPerSec, setPxPerSec] = useState(80);
+  const [drag, setDrag] = useState<{ i: number; beat: number } | null>(null);
+  const [, redraw] = useState(0); // the minimap follows the scroll position
+  const scroller = useRef<HTMLDivElement>(null);
+  const laneRef = useRef<HTMLDivElement>(null);
+  const summaryId = useId();
+
+  const beats = grid.beats_ms;
+  const step = snapBeats(snap, grid.downbeats);
+  const barBeats = snapBeats({ unit: 'bar', custom: 4 }, grid.downbeats);
+  const allowed = useMemo(() => allowedCuts(beats.length, grid.downbeats, step), [beats.length, grid.downbeats, step]);
+  const kinds = useMemo(() => beatKinds(grid), [grid]);
+  const good = useMemo(() => goodCutBeats(grid), [grid]);
+  const times = clipTimes(clips, beats, offsetMs);
+  const lastBeatMs = Math.max(0, (beats[beats.length - 1] ?? 0) - offsetMs);
+  const spanMs = Math.max(lastBeatMs, times.length ? times[times.length - 1].endMs : 0) + 1000;
+  const widthPx = Math.ceil(msToPx(spanMs, pxPerSec));
+  const at = (i: number) => (beats[i] ?? 0) - offsetMs;
+  const x = (ms: number) => msToPx(ms, pxPerSec);
+
+  const peaks = useMemo(() => decodeWave(grid.wave?.peak_b64), [grid.wave]);
+  const lows = useMemo(() => decodeWave(grid.wave?.low_b64), [grid.wave]);
+  const hop = grid.wave?.hop_ms ?? 20;
+  const wavePath = useMemo(() => mirrored(peaks, hop, offsetMs, spanMs), [peaks, hop, offsetMs, spanMs]);
+  const lowPath = useMemo(() => mirrored(lows, hop, offsetMs, spanMs), [lows, hop, offsetMs, spanMs]);
+
+  const conf = CONFIDENCE_TEXT[grid.confidence.label];
+
+  const apply = useCallback(
+    (i: number, to: number) => {
+      const r = moveCut(clips, i, to, ripple, beats.length);
+      if (r.blocked) return onBlocked(r.blocked);
+      if (r.clips === clips) return;
+      const c = r.clips[i];
+      const { bar, beat } = barBeat(c.startBeat, grid.downbeats);
+      const t = clipTimes(r.clips, beats, offsetMs);
+      const total = t[t.length - 1].endMs;
+      onChange(r.clips, `Cut ${i} moved to bar ${bar} beat ${beat}. Photo ${i + 1} is now ${c.lenBeats} ${c.lenBeats === 1 ? 'beat' : 'beats'}, ${((t[i].endMs - t[i].startMs) / 1000).toFixed(1)} seconds. Total ${(total / 1000).toFixed(1)} seconds.`);
+    },
+    [clips, ripple, beats, grid.downbeats, offsetMs, onChange, onBlocked]
+  );
+
+  const beatUnderPointer = (clientX: number, i: number): number | null => {
+    const lane = laneRef.current;
+    if (!lane) return null;
+    const ms = pxToMs(clientX - lane.getBoundingClientRect().left, pxPerSec);
+    const [lo, hi] = cutRange(clips, i, ripple, beats.length);
+    return nearestCut(ms + offsetMs, beats, allowed.filter((b) => b >= lo && b <= hi));
+  };
+
+  function onKey(e: React.KeyboardEvent, i: number) {
+    const k = handleKey(e.key, e.shiftKey, step, barBeats);
+    if (!k) return;
+    e.preventDefault();
+    if ('cancel' in k) return setDrag(null);
+    const [lo, hi] = cutRange(clips, i, ripple, beats.length);
+    const inRange = allowed.filter((b) => b >= lo && b <= hi);
+    if (!inRange.length) return onBlocked('That cut cannot move.');
+    let target: number | null;
+    if ('jump' in k) target = k.jump === 'start' ? inRange[0] : inRange[inRange.length - 1];
+    else {
+      const want = clips[i].startBeat + k.move;
+      target = nearestCut(beats[Math.max(0, Math.min(beats.length - 1, want))], beats, inRange);
+      // Always move at least one allowed step in the pressed direction, when there is one.
+      if (target === clips[i].startBeat) target = (k.move > 0 ? inRange.find((b) => b > clips[i].startBeat) : [...inRange].reverse().find((b) => b < clips[i].startBeat)) ?? target;
+    }
+    if (target != null) apply(i, target);
+  }
+
+  function zoom(next: number) {
+    setPxPerSec(clampZoom(next));
+  }
+
+  const onWheel = (e: React.WheelEvent) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    zoom(pxPerSec * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
+  };
+
+  const view = scroller.current;
+  const miniScale = 100 / Math.max(1, widthPx);
+
+  return (
+    <div className="grid gap-2">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="rounded-full border border-neutral-300 px-3 py-1 font-medium dark:border-neutral-700" title={`Tempo steadiness ${pct(grid.confidence.tempo_stability)}, bar start ${pct(grid.confidence.downbeat)}`}>
+          <span aria-hidden>{conf.icon} </span>
+          {conf.label} ({Math.round(grid.confidence.overall * 100)}%)
+        </span>
+        {grid.confidence.half_double_risk && <span className="text-xs text-amber-800 dark:text-amber-200">The tempo may be half or double.</span>}
+        <span className="ml-auto flex items-center gap-1">
+          <button type="button" aria-label="Zoom out" onClick={() => zoom(pxPerSec / 1.5)} className="size-11 rounded-lg border border-neutral-300 dark:border-neutral-700">−</button>
+          <input type="range" aria-label="Zoom" min={20} max={400} value={pxPerSec} onChange={(e) => zoom(Number(e.target.value))} className="w-24" />
+          <button type="button" aria-label="Zoom in" onClick={() => zoom(pxPerSec * 1.5)} className="size-11 rounded-lg border border-neutral-300 dark:border-neutral-700">+</button>
+        </span>
+      </div>
+      <p id={summaryId} className="text-sm text-neutral-700 dark:text-neutral-300">{gridSummary(grid)}</p>
+
+      <div ref={scroller} onWheel={onWheel} onScroll={() => redraw((n) => n + 1)} className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800" role="group" aria-label="Beat timeline" aria-describedby={summaryId}>
+        <div ref={laneRef} className="relative" style={{ width: widthPx }}>
+          {/* 1 ruler */}
+          <div aria-hidden className="relative border-b border-neutral-200 text-[10px] text-neutral-600 dark:border-neutral-800 dark:text-neutral-400" style={{ height: LANE.ruler }}>
+            {grid.downbeats.map((b, n) => (at(b) >= 0 && at(b) <= spanMs ? <span key={b} className="absolute top-1 pl-1" style={{ left: x(at(b)) }}>{n + 1}<span className="text-neutral-500"> · {clock(at(b))}</span></span> : null))}
+          </div>
+          {/* 2 sections and drops */}
+          <div aria-hidden className="relative border-b border-neutral-200 dark:border-neutral-800" style={{ height: LANE.sections }}>
+            {grid.sections.map((s, n) => {
+              const l = s.start_ms - offsetMs;
+              return l >= 0 && l <= spanMs ? <span key={`s${n}`} className="absolute top-0 h-full border-l-2 border-neutral-500 pl-1 text-[10px] font-medium capitalize" style={{ left: x(l) }}>⚑ {s.energy}</span> : null;
+            })}
+            {grid.drops.map((d, n) => {
+              const l = d.t_ms - offsetMs;
+              return l >= 0 && l <= spanMs ? <span key={`d${n}`} className="absolute bottom-0 -translate-x-1/2 text-[10px] font-semibold text-red-700 dark:text-red-300" style={{ left: x(l) }}>▼ {d.kind === 'drop' ? 'Drop' : d.kind === 'break' ? 'Break' : 'Build'}</span> : null;
+            })}
+          </div>
+          {/* 3 energy strip: brightness plus dots, never colour alone */}
+          <div aria-hidden className="relative" style={{ height: LANE.energy }}>
+            {(grid.energy_per_beat ?? []).map((e, i) => {
+              const l = at(i);
+              const next = i + 1 < beats.length ? at(i + 1) : l + 500;
+              if (next < 0 || l > spanMs) return null;
+              return <span key={i} className="absolute top-0 h-full bg-neutral-900 dark:bg-neutral-100" style={{ left: x(Math.max(0, l)), width: Math.max(1, x(next) - x(Math.max(0, l))), opacity: 0.1 + (e / 100) * 0.8, backgroundImage: e >= 66 ? 'radial-gradient(circle, rgba(128,128,128,.9) 1px, transparent 1.5px)' : undefined, backgroundSize: '4px 4px' }} />;
+            })}
+          </div>
+          {/* 4 waveform and beat grid. One SVG in milliseconds, so zoom needs no redraw maths. */}
+          <svg aria-hidden className="block" width={widthPx} height={LANE.wave} viewBox={`0 0 ${spanMs} 100`} preserveAspectRatio="none">
+            <path d={wavePath} className="fill-neutral-400/70 dark:fill-neutral-500/70" />
+            <path d={lowPath} className="fill-blue-700/60 dark:fill-blue-300/60" />
+            {beats.map((_, i) => {
+              const t = at(i);
+              if (t < 0 || t > spanMs) return null;
+              const k = kinds[i];
+              const loose = i < grid.first_stable_beat_idx;
+              const h = k === 'downbeat' ? 100 : k === 'strong' ? 70 : 30;
+              const op = 0.35 + Math.min(1, (grid.strength[i] ?? 0) / 100) * 0.65;
+              return <line key={i} x1={t} x2={t} y1={100 - h} y2={100} vectorEffect="non-scaling-stroke" stroke="currentColor" strokeWidth={k === 'downbeat' ? 2 : 1} strokeDasharray={k === 'weak' || loose ? '2 3' : undefined} opacity={loose ? 0.3 : op} className="text-neutral-900 dark:text-neutral-100" />;
+            })}
+          </svg>
+          {/* 5 clips */}
+          <div className="relative" style={{ height: LANE.clips }}>
+            {clips.map((c, i) => {
+              const tt = times[i];
+              const p = photos[c.photoId];
+              return (
+                <div key={`${c.photoId}-${i}`} className="absolute top-0 h-full overflow-hidden rounded border border-neutral-500 bg-neutral-100 dark:bg-neutral-900" style={{ left: x(tt.startMs), width: Math.max(2, x(tt.endMs) - x(tt.startMs)) }}>
+                  {p?.thumbUrl && <img src={p.thumbUrl} alt="" draggable={false} className="size-full object-cover opacity-70" />}
+                  <span className="absolute bottom-0 left-0 max-w-full truncate bg-white/85 px-1 text-[11px] leading-tight dark:bg-black/70">
+                    {i + 1}. {c.lenBeats} {c.lenBeats === 1 ? 'beat' : 'beats'}, {((tt.endMs - tt.startMs) / 1000).toFixed(1)} s
+                  </span>
+                </div>
+              );
+            })}
+            {[...good].map((i) => (at(i) >= 0 && at(i) <= spanMs ? <span key={`g${i}`} aria-hidden title="Good place to cut" className="pointer-events-none absolute top-0 -translate-x-1/2 text-xs text-amber-600" style={{ left: x(at(i)) }}>★</span> : null))}
+            {clips.map((c, i) =>
+              i === 0 ? null : (
+                <button
+                  key={`h${i}`}
+                  type="button"
+                  role="slider"
+                  aria-label={`Cut between photo ${i} and ${i + 1}`}
+                  aria-valuemin={cutRange(clips, i, ripple, beats.length)[0]}
+                  aria-valuemax={cutRange(clips, i, ripple, beats.length)[1]}
+                  aria-valuenow={drag?.i === i ? drag.beat : c.startBeat}
+                  aria-valuetext={cutValueText(times[i].startMs, drag?.i === i ? drag.beat : c.startBeat, c.lenBeats, grid.downbeats)}
+                  onKeyDown={(e) => onKey(e, i)}
+                  onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    setDrag({ i, beat: c.startBeat });
+                  }}
+                  onPointerMove={(e) => {
+                    if (drag?.i !== i) return;
+                    const b = beatUnderPointer(e.clientX, i);
+                    if (b != null && b !== drag.beat) {
+                      setDrag({ i, beat: b });
+                      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(8);
+                    }
+                  }}
+                  onPointerUp={() => {
+                    if (drag?.i === i) apply(i, drag.beat);
+                    setDrag(null);
+                  }}
+                  onPointerCancel={() => setDrag(null)}
+                  className="group absolute top-0 z-10 flex h-full w-11 -translate-x-1/2 touch-none items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0"
+                  style={{ left: x(at(drag?.i === i ? drag.beat : c.startBeat)) }}
+                >
+                  <span className="h-12 w-2.5 rounded-full border border-white bg-brand shadow group-focus-visible:ring-2 group-focus-visible:ring-black" />
+                </button>
+              )
+            )}
+          </div>
+          {ghost && ghost.length > 0 && (
+            <div aria-hidden className="relative border-t border-dashed border-neutral-500" style={{ height: 34 }}>
+              {clipTimes(ghost, beats, offsetMs).map((tt, i) => (
+                <span key={i} className="absolute top-1 h-[26px] overflow-hidden rounded border border-dashed border-neutral-600 bg-white/60 px-1 text-[11px] dark:bg-black/40" style={{ left: x(tt.startMs), width: Math.max(2, x(tt.endMs) - x(tt.startMs)) }}>
+                  {i + 1}. {ghost[i].lenBeats}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* minimap */}
+      <div
+        aria-hidden
+        className="relative h-6 cursor-pointer overflow-hidden rounded border border-neutral-300 bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900"
+        onClick={(e) => {
+          const el = scroller.current;
+          if (!el) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          el.scrollLeft = ((e.clientX - r.left) / r.width) * widthPx - el.clientWidth / 2;
+        }}
+      >
+        {times.map((tt, i) => <span key={i} className="absolute top-1 h-4 border-r border-white bg-neutral-500" style={{ left: `${x(tt.startMs) * miniScale}%`, width: `${(x(tt.endMs) - x(tt.startMs)) * miniScale}%` }} />)}
+        {view && <span className="absolute top-0 h-full border-2 border-brand" style={{ left: `${view.scrollLeft * miniScale}%`, width: `${view.clientWidth * miniScale}%` }} />}
+      </div>
+    </div>
+  );
+}
+
+const pct = (n: number | undefined) => (n == null ? 'unknown' : `${Math.round(n * 100)}%`);
+
+/** A mirrored shape (0 to 255 per sample) as an SVG path in a 0..100 high box, x in Reel milliseconds. Over 3000 samples are thinned. */
+function mirrored(v: Uint8Array, hopMs: number, offsetMs: number, spanMs: number): string {
+  if (!v.length) return '';
+  const skip = Math.max(1, Math.ceil(v.length / 3000));
+  const up: string[] = [];
+  const down: string[] = [];
+  for (let k = 0; k < v.length; k += skip) {
+    const t = k * hopMs - offsetMs;
+    if (t < 0) continue;
+    if (t > spanMs) break;
+    let m = 0;
+    for (let j = k; j < Math.min(v.length, k + skip); j++) m = Math.max(m, v[j]);
+    const h = (m / 255) * 48;
+    up.push(`${t},${50 - h}`);
+    down.push(`${t},${50 + h}`);
+  }
+  if (!up.length) return '';
+  return `M${up.join('L')}L${down.reverse().join('L')}Z`;
+}

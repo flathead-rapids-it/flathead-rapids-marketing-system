@@ -1,0 +1,229 @@
+// Pure maths for the beat timeline: time to pixels, labels, snapping, clip editing and undo.
+// No React and no clock, so Jest can cover it. Grid times are milliseconds in preview-file time.
+
+import type { BeatGridData } from './api';
+
+export type Grid = Pick<BeatGridData, 'beats_ms' | 'strength' | 'downbeats' | 'sections' | 'drops' | 'bpm' | 'confidence' | 'first_stable_beat_idx'> &
+  Partial<Pick<BeatGridData, 'energy_per_beat' | 'wave' | 'beats_per_bar' | 'analyzed_to_ms' | 'bpm_alternates'>>;
+
+// ---- time and pixels ----
+export const msToPx = (ms: number, pxPerSec: number) => (ms / 1000) * pxPerSec;
+export const pxToMs = (px: number, pxPerSec: number) => Math.round((px / pxPerSec) * 1000);
+export const MIN_ZOOM = 20;
+export const MAX_ZOOM = 400;
+export const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number.isFinite(z) ? z : 80));
+
+/** 83400 -> "1:23". */
+export const clock = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, '0')}`;
+export const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+
+// ---- bars and beats ----
+/** Bar and beat number (both start at 1) of a beat index. Before the first downbeat the bar is 0. */
+export function barBeat(idx: number, downbeats: number[]): { bar: number; beat: number } {
+  let bar = 0;
+  let start = 0;
+  for (let i = 0; i < downbeats.length && downbeats[i] <= idx; i++) {
+    bar = i + 1;
+    start = downbeats[i];
+  }
+  return { bar, beat: idx - start + 1 };
+}
+
+/** The text a screen reader says for a cut handle. `startMs` is in Reel time. */
+export function cutValueText(startMs: number, idx: number, lenBeats: number, downbeats: number[]): string {
+  const { bar, beat } = barBeat(idx, downbeats);
+  return `${(startMs / 1000).toFixed(1)} seconds, bar ${bar}, beat ${beat}, ${lenBeats} ${lenBeats === 1 ? 'beat' : 'beats'} long`;
+}
+
+export type BeatKind = 'downbeat' | 'strong' | 'weak';
+
+/** Downbeat, strong (strength in the top 25%) or weak. */
+export function beatKinds(g: Pick<Grid, 'strength' | 'downbeats' | 'beats_ms'>): BeatKind[] {
+  const sorted = [...g.strength].sort((a, b) => a - b);
+  const cut = sorted.length ? sorted[Math.floor(sorted.length * 0.75)] : Infinity;
+  const down = new Set(g.downbeats);
+  return g.beats_ms.map((_, i) => (down.has(i) ? 'downbeat' : (g.strength[i] ?? 0) >= cut && cut > 0 ? 'strong' : 'weak'));
+}
+
+/** Beats whose cut score is in the top 20%: downbeat, strong, near a section start or a drop. */
+export function goodCutBeats(g: Pick<Grid, 'strength' | 'downbeats' | 'beats_ms' | 'sections' | 'drops'>): Set<number> {
+  const down = new Set(g.downbeats);
+  const gap = g.beats_ms.length > 1 ? (g.beats_ms[g.beats_ms.length - 1] - g.beats_ms[0]) / (g.beats_ms.length - 1) : 500;
+  const scores = g.beats_ms.map((t, i) => {
+    let s = (down.has(i) ? 30 : 0) + (g.strength[i] ?? 0) / 4;
+    if (g.sections.some((x) => Math.abs(x.start_ms - t) <= gap)) s += 25;
+    if (g.drops.some((d) => d.kind === 'drop' && d.beat_idx === i)) s += 60;
+    return s;
+  });
+  const order = scores.map((s, i) => [s, i] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  const keep = Math.max(1, Math.floor(order.length * 0.2));
+  return new Set(order.slice(0, keep).filter(([s]) => s > 0).map(([, i]) => i));
+}
+
+/** One sentence next to the waveform, also the aria-describedby text. */
+export function gridSummary(g: Pick<Grid, 'bpm' | 'confidence' | 'sections' | 'drops'>): string {
+  const drops = g.drops.filter((d) => d.kind === 'drop');
+  const n = (k: number, one: string, many: string) => (k === 1 ? `one ${one}` : `${k} ${many}`);
+  const parts = [`${Math.round(g.bpm)} BPM`, `beat match ${g.confidence.label}`, n(g.sections.length, 'section', 'sections')];
+  if (drops.length) parts.push(`${n(drops.length, 'drop', 'drops')} at ${drops.map((d) => clock(d.t_ms)).join(', ')}`);
+  return parts.join(', ');
+}
+
+export const CONFIDENCE_TEXT: Record<'good' | 'ok' | 'low', { label: string; icon: string }> = {
+  good: { label: 'Beat match: Good', icon: '✓' },
+  ok: { label: 'Beat match: OK', icon: '○' },
+  low: { label: 'Beat match: Low', icon: '⚠' },
+};
+
+/** The wave bytes (0 to 255) from base64. Empty when absent or broken. */
+export function decodeWave(b64: string | undefined): Uint8Array {
+  if (!b64) return new Uint8Array(0);
+  try {
+    const bin = atob(b64);
+    return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  } catch {
+    return new Uint8Array(0);
+  }
+}
+
+// ---- snapping ----
+export type SnapUnit = '1' | '2' | '4' | 'bar' | 'custom';
+export type Snap = { unit: SnapUnit; custom: number };
+export const SNAP_LABEL: Record<SnapUnit, string> = { '1': '1 beat', '2': '2 beats', '4': '4 beats', bar: '1 bar', custom: 'Custom' };
+export const clampCustom = (n: number) => Math.min(16, Math.max(1, Math.round(Number.isFinite(n) ? n : 1)));
+
+/** Beats per step for a snap setting. 'bar' is the median bar length in beats (4 when unknown). */
+export function snapBeats(s: Snap, downbeats: number[]): number {
+  if (s.unit === 'custom') return clampCustom(s.custom);
+  if (s.unit === 'bar') {
+    const gaps = downbeats.slice(1).map((d, i) => d - downbeats[i]).sort((a, b) => a - b);
+    return gaps.length ? gaps[Math.floor(gaps.length / 2)] : 4;
+  }
+  return Number(s.unit);
+}
+
+/**
+ * Beat indexes a cut may sit on: every `step` beats counted from the first downbeat.
+ * Step 1 allows every beat. Index 0 is never a cut (the Reel starts there).
+ */
+export function allowedCuts(beatCount: number, downbeats: number[], step: number): number[] {
+  const origin = downbeats.length ? downbeats[0] : 0;
+  const out: number[] = [];
+  for (let i = 1; i < beatCount; i++) if (step <= 1 || (((i - origin) % step) + step) % step === 0) out.push(i);
+  return out;
+}
+
+/** The allowed beat nearest a time (Reel time + offset = file time). Ties go to the earlier beat. */
+export function nearestCut(fileMs: number, beatsMs: number[], allowed: number[]): number | null {
+  let best: number | null = null;
+  let bestD = Infinity;
+  for (const i of allowed) {
+    const d = Math.abs(beatsMs[i] - fileMs);
+    if (d < bestD) {
+      best = i;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+// ---- clips on the beat grid ----
+/** One photo with its first beat and its length in beats. The first clip always starts at Reel time 0. */
+export type BeatClip = { photoId: string; startBeat: number; lenBeats: number };
+
+export const clipEnd = (c: BeatClip) => c.startBeat + c.lenBeats;
+
+/** Start and end (Reel time) of each clip. A clip ends where the next starts; the first starts at 0. */
+export function clipTimes(clips: BeatClip[], beatsMs: number[], offsetMs: number): { startMs: number; endMs: number }[] {
+  const at = (i: number) => Math.max(0, (beatsMs[Math.min(i, beatsMs.length - 1)] ?? 0) - offsetMs);
+  return clips.map((c, i) => ({ startMs: i === 0 ? 0 : at(c.startBeat), endMs: at(clipEnd(c)) }));
+}
+
+/** Where the last beat limit lies: clips may not run past the last beat of the grid. */
+const lastBeat = (beatCount: number) => beatCount - 1;
+
+/**
+ * Moves the cut in front of clip `i` (i >= 1) to beat `to`.
+ * Trim moves only the two clips next to it. Ripple keeps every later clip's length and shifts them.
+ * Returns the same array and a reason when the move is not allowed.
+ */
+export function moveCut(clips: BeatClip[], i: number, to: number, ripple: boolean, beatCount: number): { clips: BeatClip[]; blocked?: string } {
+  if (i < 1 || i >= clips.length) return { clips, blocked: 'There is no cut there.' };
+  const d = to - clips[i].startBeat;
+  if (d === 0) return { clips };
+  const prev = clips[i - 1];
+  if (prev.lenBeats + d < 1) return { clips, blocked: 'The photo before would be shorter than 1 beat.' };
+  if (!ripple && clips[i].lenBeats - d < 1) return { clips, blocked: 'The photo after would be shorter than 1 beat.' };
+  const next = clips.map((c) => ({ ...c }));
+  next[i - 1].lenBeats += d;
+  next[i].startBeat += d;
+  if (ripple) for (let k = i + 1; k < next.length; k++) next[k].startBeat += d;
+  else next[i].lenBeats -= d;
+  if (clipEnd(next[next.length - 1]) > lastBeat(beatCount)) return { clips, blocked: 'That runs past the end of the track data.' };
+  return { clips: next };
+}
+
+/** The lowest and highest beat the cut in front of clip `i` may take. */
+export function cutRange(clips: BeatClip[], i: number, ripple: boolean, beatCount: number): [number, number] {
+  const min = clips[i - 1].startBeat + 1;
+  const max = ripple ? clips[i].startBeat + (lastBeat(beatCount) - clipEnd(clips[clips.length - 1])) : clipEnd(clips[i]) - 1;
+  return max < min ? [clips[i].startBeat, clips[i].startBeat] : [min, max];
+}
+
+/** Sets the length of clip `i` in beats; later clips shift (ripple). */
+export function setLength(clips: BeatClip[], i: number, lenBeats: number, beatCount: number): { clips: BeatClip[]; blocked?: string } {
+  const len = Math.round(lenBeats);
+  if (i < 0 || i >= clips.length) return { clips, blocked: 'There is no photo there.' };
+  if (len < 1) return { clips, blocked: 'A photo needs at least 1 beat.' };
+  const d = len - clips[i].lenBeats;
+  if (d === 0) return { clips };
+  const next = clips.map((c) => ({ ...c }));
+  next[i].lenBeats = len;
+  for (let k = i + 1; k < next.length; k++) next[k].startBeat += d;
+  if (clipEnd(next[next.length - 1]) > lastBeat(beatCount)) return { clips, blocked: 'That runs past the end of the track data.' };
+  return { clips: next };
+}
+
+/** Moves the photo at `from` to `to`. Lengths and cut beats stay; only the pictures change places. */
+export function reorderPhotos(clips: BeatClip[], from: number, to: number): BeatClip[] {
+  if (from === to || from < 0 || to < 0 || from >= clips.length || to >= clips.length) return clips;
+  const ids = clips.map((c) => c.photoId);
+  const [x] = ids.splice(from, 1);
+  ids.splice(to, 0, x);
+  return clips.map((c, i) => ({ ...c, photoId: ids[i] }));
+}
+
+/** Reel length in ms: the end of the last clip. */
+export function totalMs(clips: BeatClip[], beatsMs: number[], offsetMs: number): number {
+  const t = clipTimes(clips, beatsMs, offsetMs);
+  return t.length ? t[t.length - 1].endMs : 0;
+}
+
+// ---- undo ----
+export const HISTORY_LIMIT = 50;
+export type History<T> = { past: T[]; present: T; future: T[] };
+export const startHistory = <T>(present: T): History<T> => ({ past: [], present, future: [] });
+export function commit<T>(h: History<T>, next: T): History<T> {
+  if (Object.is(next, h.present)) return h;
+  return { past: [...h.past, h.present].slice(-HISTORY_LIMIT), present: next, future: [] };
+}
+export const undo = <T>(h: History<T>): History<T> =>
+  h.past.length ? { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: [h.present, ...h.future] } : h;
+export const redo = <T>(h: History<T>): History<T> =>
+  h.future.length ? { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) } : h;
+
+// ---- keyboard ----
+/** What a key does on a focused cut handle, in beats (or a jump). Null for other keys. */
+export function handleKey(key: string, shift: boolean, step: number, barBeats: number): { move: number } | { jump: 'start' | 'end' } | { cancel: true } | null {
+  if (key === 'ArrowRight' || key === 'ArrowUp') return { move: shift ? barBeats : step };
+  if (key === 'ArrowLeft' || key === 'ArrowDown') return { move: -(shift ? barBeats : step) };
+  if (key === 'Home') return { jump: 'start' };
+  if (key === 'End') return { jump: 'end' };
+  if (key === 'Escape') return { cancel: true };
+  return null;
+}
+
+/** The sentence the live region says after a cut moved. */
+export function cutAnnouncement(cutNo: number, bar: number, beat: number, photoNo: number, lenBeats: number, lenMs: number, totalMsValue: number): string {
+  return `Cut ${cutNo} moved to bar ${bar} beat ${beat}. Photo ${photoNo} is now ${lenBeats} ${lenBeats === 1 ? 'beat' : 'beats'}, ${(lenMs / 1000).toFixed(1)} seconds. Total ${(totalMsValue / 1000).toFixed(1)} seconds.`;
+}

@@ -11,6 +11,7 @@ import { REDIRECT_FLAG, hasUnsavedInput, shouldAutoRedirect } from '../lib/sessi
 const NAV = [
   { href: '/moderation/', label: 'Moderation', icon: '⚑' },
   { href: '/library/', label: 'Library', icon: '▦' },
+  { href: '/reels/', label: 'Reels', icon: '▶' },
   { href: '/campaigns/', label: 'Campaigns', icon: '✉' },
   { href: '/posts/', label: 'Posts', icon: '☰' },
 ];

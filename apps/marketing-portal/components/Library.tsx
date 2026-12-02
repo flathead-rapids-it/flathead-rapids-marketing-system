@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import { useAuth } from './AuthProvider';
@@ -240,6 +241,11 @@ export default function Library() {
                 ))}
               </dd>
             </dl>
+            {!filters.hidden && (open.media_type === 'photo' || open.media_type === 'video') && (
+              <Link href={`/reels/?${open.media_type}=${encodeURIComponent(open.id)}`} className="inline-flex min-h-11 items-center self-start rounded-lg border border-neutral-300 px-4 font-medium dark:border-neutral-700">
+                Make a Reel
+              </Link>
+            )}
             {actionError && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{actionError}</p>}
             {!filters.hidden && canHide && (
               <button
