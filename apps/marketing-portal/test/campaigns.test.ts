@@ -1,5 +1,5 @@
 import { ApiError } from '../lib/api';
-import { DEFAULT_DRY_RUN, actionsFor, buildCampaignInput, canCreateCampaign, canDecide, createProblem, buildCampaignPatch, editProblem, editErrorText } from '../lib/campaigns';
+import { DEFAULT_DRY_RUN, actionsFor, buildCampaignInput, canCreateCampaign, canDecide, createProblem, buildCampaignPatch, editProblem, editErrorText, duplicateCampaign, lifecycleErrorText, whoText, historyLabel } from '../lib/campaigns';
 
 const acct = (roles: string[]) => ({ idTokenClaims: { roles } });
 
@@ -14,17 +14,18 @@ describe('role gating of approve', () => {
     expect(canDecide(null)).toBe(false);
   });
   it('shows approve and reject only to deciders', () => {
-    expect(actionsFor('pending_approval', true)).toEqual(['approve', 'reject']);
+    expect(actionsFor('pending_approval', true)).toEqual(['approve', 'reject', 'withdraw', 'duplicate']);
     expect(actionsFor('pending_approval', false)).toEqual([]);
   });
   it('shows post only for approved campaigns and only to deciders', () => {
-    expect(actionsFor('approved', true)).toEqual(['post']);
+    expect(actionsFor('approved', true)).toEqual(['post', 'revise_approved', 'duplicate']);
     expect(actionsFor('approved', false)).toEqual([]);
-    expect(actionsFor('draft', true)).toEqual(['submit', 'edit', 'delete']);
+    expect(actionsFor('draft', true)).toEqual(['submit', 'edit', 'delete', 'duplicate']);
     expect(actionsFor('draft', false)).toEqual(['submit']);
-    expect(actionsFor('rejected', true)).toEqual([]);
+    expect(actionsFor('rejected', true)).toEqual(['revise', 'duplicate']);
     expect(actionsFor('rejected', false)).toEqual([]);
-    expect(actionsFor('posted', true)).toEqual([]);
+    expect(actionsFor('posted', true)).toEqual(['duplicate']);
+    expect(actionsFor('posted', false)).toEqual([]);
   });
 });
 
@@ -72,5 +73,42 @@ describe('edit helpers', () => {
     expect(editErrorText(new ApiError('Instagram needs a ratio from 4:5 to 1.91:1.', 422, 'INSTAGRAM_RATIO'))).toMatch(/Instagram needs/);
     expect(editErrorText(new ApiError('x', 409))).toMatch(/no longer a draft/);
     expect(editErrorText(new Error('boom'))).toMatch(/Try again/);
+  });
+});
+
+describe('lifecycle words', () => {
+  it('explains 409s in plain words', () => {
+    expect(lifecycleErrorText(new ApiError('x', 409, 'ALREADY_POSTED'))).toMatch(/already posted/);
+    expect(lifecycleErrorText(new ApiError('x', 409, 'UNKNOWN_OUTCOME'))).toMatch(/Check the Facebook/);
+    expect(lifecycleErrorText(new ApiError('x', 409, 'IN_PROGRESS'))).toMatch(/right now/);
+    expect(lifecycleErrorText(new ApiError('x', 409))).toMatch(/Reload/);
+  });
+  it('names the actor as you or someone else, never an id', () => {
+    expect(whoText('abc', 'abc')).toBe('you');
+    expect(whoText('abc', 'zzz')).toBe('someone else');
+    expect(whoText('abc', undefined)).toBe('someone else');
+    expect(whoText(null, 'abc')).toBe('someone else');
+  });
+  it('labels history actions', () => {
+    expect(historyLabel('withdrawn')).toMatch(/draft/);
+    expect(historyLabel('new_thing')).toBe('new thing');
+  });
+});
+
+describe('duplicateCampaign', () => {
+  it('copies name, caption, channels and images, and counts skipped ones', async () => {
+    const created: unknown[] = [];
+    const added: string[] = [];
+    const api = {
+      createCampaign: async (i: unknown) => (created.push(i), { id: 'new1' }),
+      addCampaignAsset: async (_id: string, v: string) => {
+        if (v === 'hidden') throw new ApiError('gone', 400);
+        added.push(v);
+      },
+    };
+    const r = await duplicateCampaign(api, { name: 'Fall', caption: 'Hi', targets: ['facebook'] }, [{ variantId: 'a' }, { variantId: 'hidden' }, { variantId: 'b' }]);
+    expect(r).toEqual({ id: 'new1', added: 2, skipped: 1 });
+    expect(added).toEqual(['a', 'b']);
+    expect(created[0]).toMatchObject({ name: 'Fall copy', caption: 'Hi', targets: ['facebook'] });
   });
 });

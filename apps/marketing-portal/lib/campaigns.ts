@@ -36,15 +36,82 @@ export const POST_STATUS_LABEL: Record<PostStatus, string> = {
   deleted: 'Deleted',
 };
 
-export type Action = 'submit' | 'edit' | 'delete' | 'approve' | 'reject' | 'post';
+export type Action = 'submit' | 'edit' | 'delete' | 'approve' | 'reject' | 'post' | 'revise' | 'revise_approved' | 'withdraw' | 'duplicate';
 
-/** Which buttons a campaign shows. Approve, reject and post need the decide role. */
+/** Which buttons a campaign shows. Approve, reject, post, revise, withdraw and duplicate need the decide role. */
 export function actionsFor(status: CampaignStatus, decider: boolean): Action[] {
-  // A rejected campaign is a dead end for now: the API refuses submit, edit and delete on it.
-  if (status === 'draft') return decider ? ['submit', 'edit', 'delete'] : ['submit'];
-  if (status === 'pending_approval') return decider ? ['approve', 'reject'] : [];
-  if (status === 'approved') return decider ? ['post'] : [];
-  return [];
+  if (status === 'draft') return decider ? ['submit', 'edit', 'delete', 'duplicate'] : ['submit'];
+  if (!decider) return [];
+  if (status === 'pending_approval') return ['approve', 'reject', 'withdraw', 'duplicate'];
+  if (status === 'approved') return ['post', 'revise_approved', 'duplicate'];
+  if (status === 'rejected') return ['revise', 'duplicate'];
+  return ['duplicate'];
+}
+
+/** Plain words for a failed revise or withdraw. */
+export function lifecycleErrorText(e: unknown): string {
+  if (!(e instanceof ApiError)) return 'Something went wrong. Try again.';
+  if (e.code === 'ALREADY_POSTED') return 'This campaign was already posted for real, so it cannot go back to draft. Use Duplicate to make a new one.';
+  if (e.code === 'UNKNOWN_OUTCOME') return 'A post may have gone out, but we are not sure. Check the Facebook and Instagram pages first, then try again.';
+  if (e.code === 'IN_PROGRESS') return 'A post is going out right now. Wait a minute, then try again.';
+  if (e.status === 409) return 'The campaign changed while you were looking. Reload the page and try again.';
+  if (e.status === 404) return 'This campaign was not found.';
+  return e.message || 'Something went wrong. Try again.';
+}
+
+const HISTORY_LABEL: Record<string, string> = {
+  submitted: 'Sent for approval',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  withdrawn: 'Pulled back to draft',
+  revised: 'Reopened as a draft',
+  post_attempted: 'Post tried',
+};
+
+export function historyLabel(action: string): string {
+  return HISTORY_LABEL[action] ?? action.replace(/_/g, ' ');
+}
+
+/** "you" when the actor is the signed-in person, else "someone else". Ids are never shown. */
+export function whoText(actor: string | null | undefined, myId: string | undefined): string {
+  return actor && myId && actor === myId ? 'you' : 'someone else';
+}
+
+export type DuplicateImage = { variantId: string; caption?: string | null; channels?: Channel[] | null };
+
+/** Minimal API surface the duplicate flow needs, so tests can fake it. */
+type DuplicateApi = {
+  createCampaign: (i: CampaignInput) => Promise<{ id: string }>;
+  addCampaignAsset: (id: string, variantId: string, extra?: { caption?: string; channels?: Channel[] }) => Promise<unknown>;
+};
+
+/**
+ * Makes a new draft from an old campaign: name + " copy", caption, channels, images.
+ * An image that cannot be added (hidden or deleted in the Library, wrong shape) is skipped and counted.
+ */
+export async function duplicateCampaign(
+  api: DuplicateApi,
+  source: { name: string; caption: string | null; targets: Channel[] | null },
+  images: DuplicateImage[],
+  today = new Date()
+): Promise<{ id: string; added: number; skipped: number }> {
+  const created = await api.createCampaign(
+    buildCampaignInput({ name: `${source.name} copy`, caption: source.caption ?? '', targets: source.targets ?? [] }, today)
+  );
+  let added = 0;
+  let skipped = 0;
+  for (const img of images) {
+    try {
+      const extra: { caption?: string; channels?: Channel[] } = {};
+      if (img.caption) extra.caption = img.caption;
+      if (img.channels?.length) extra.channels = img.channels;
+      await api.addCampaignAsset(created.id, img.variantId, extra);
+      added++;
+    } catch {
+      skipped++;
+    }
+  }
+  return { id: created.id, added, skipped };
 }
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);

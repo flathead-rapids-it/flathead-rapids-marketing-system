@@ -99,7 +99,16 @@ export type CampaignInput = {
 /** The part of a draft the Edit screen changes. */
 export type CampaignPatch = Pick<CampaignInput, 'name' | 'caption' | 'targets'>;
 
-export type CampaignAsset = { campaign_id: string; asset_variant_id: string };
+export type CampaignAsset = {
+  campaign_id: string;
+  asset_variant_id: string;
+  /** Per-image caption and channels, when one was set. */
+  caption?: string | null;
+  channels?: Channel[] | null;
+};
+
+/** One line of a campaign's history. actor is an object id, not a name. */
+export type HistoryEntry = { action: string; actor: string | null; reason: string | null; created_at: string };
 
 // ---- Channel Publisher (services/08-channel-publisher) ----
 export type PostStatus = 'pending' | 'published' | 'failed' | 'unknown' | 'dry_run' | 'deleted';
@@ -187,14 +196,19 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     /** Draft only. Deletes for good. Answers 204. */
     deleteCampaign: (id: string) => call<unknown>('DELETE', `/campaigns/v1/campaigns/${encodeURIComponent(id)}`),
     campaignAssets: (id: string) => call<{ data: CampaignAsset[] }>('GET', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/assets`),
-    addCampaignAsset: (id: string, variantId: string) =>
-      call<CampaignAsset>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/assets`, { asset_variant_id: variantId }),
+    addCampaignAsset: (id: string, variantId: string, extra: { caption?: string; channels?: Channel[] } = {}) =>
+      call<CampaignAsset>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/assets`, { asset_variant_id: variantId, ...extra }),
     removeCampaignAsset: (id: string, variantId: string) =>
       call<unknown>('DELETE', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/assets/${encodeURIComponent(variantId)}`),
     submitCampaign: (id: string) => call<Campaign>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/submit`),
     approveCampaign: (id: string) => call<Campaign>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/approve`),
     rejectCampaign: (id: string, reason: string) =>
       call<Campaign>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/reject`, { reason }),
+    /** Manager or admin. Rejected or approved back to draft. An approved one loses its schedule. */
+    reviseCampaign: (id: string) => call<Campaign>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/revise`),
+    /** Manager or admin. Pending approval back to draft. */
+    withdrawCampaign: (id: string) => call<Campaign>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/withdraw`),
+    campaignHistory: (id: string) => call<{ data: HistoryEntry[] }>('GET', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/history`),
     /** Dry run is ON unless the caller passes false: nothing is posted publicly by accident. */
     postNow: (id: string, dryRun = true) =>
       call<PostNowResult>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/post-now`, { dry_run: dryRun }),

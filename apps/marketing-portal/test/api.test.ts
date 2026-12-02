@@ -121,3 +121,18 @@ describe('createApi', () => {
     ]);
   });
 });
+
+describe('lifecycle calls', () => {
+  it('calls revise, withdraw and history', async () => {
+    const f = jest.fn().mockResolvedValue(ok({ data: [] }));
+    const api = createApi('https://a', async () => 't', f);
+    await api.reviseCampaign('c 1');
+    await api.withdrawCampaign('c1');
+    await api.campaignHistory('c1');
+    expect(f.mock.calls.map((c) => [c[0], c[1].method])).toEqual([
+      ['https://a/campaigns/v1/campaigns/c%201/revise', 'POST'],
+      ['https://a/campaigns/v1/campaigns/c1/withdraw', 'POST'],
+      ['https://a/campaigns/v1/campaigns/c1/history', 'GET'],
+    ]);
+  });
+});

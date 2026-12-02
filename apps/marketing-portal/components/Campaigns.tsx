@@ -3,17 +3,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import { useAuth } from './AuthProvider';
+import Duplicate from './Duplicate';
 import EditCampaign from './EditCampaign';
+import History from './History';
 import NewCampaign from './NewCampaign';
 import PostNow from './PostNow';
 import Schedule from './Schedule';
 import VariantThumb from './VariantThumb';
 import { Alert, StatusBadge, input, msg, primary, secondary } from './ui';
 import type { Campaign } from '../lib/api';
-import { actionsFor, canCreateCampaign, canDecide, editErrorText } from '../lib/campaigns';
+import { actionsFor, canCreateCampaign, canDecide, editErrorText, lifecycleErrorText } from '../lib/campaigns';
 import { formatWhen } from '../lib/library';
 
-function CampaignDetail({ id, notice, onChanged, onDeleted }: { id: string; notice?: string; onChanged: () => void; onDeleted: () => void }) {
+function CampaignDetail({ id, notice, onChanged, onDeleted, onDuplicated }: { id: string; notice?: string; onChanged: () => void; onDeleted: () => void; onDuplicated: (id: string, notice: string) => void }) {
   const api = useApi();
   const { account } = useAuth();
   const decider = canDecide(account);
@@ -25,6 +27,7 @@ function CampaignDetail({ id, notice, onChanged, onDeleted }: { id: string; noti
   const [reason, setReason] = useState('');
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [confirmRevise, setConfirmRevise] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -40,16 +43,17 @@ function CampaignDetail({ id, notice, onChanged, onDeleted }: { id: string; noti
     };
   }, [api, id]);
 
-  async function act(fn: () => Promise<Campaign>) {
+  async function act(fn: () => Promise<Campaign>, words: (e: unknown) => string = (e) => msg(e, 'That did not work. Try again.')) {
     setBusy(true);
     setError(null);
     try {
       setCampaign(await fn());
       setRejecting(false);
+      setConfirmRevise(false);
       setReason('');
       onChanged();
     } catch (e) {
-      setError(msg(e, 'That did not work. Try again.'));
+      setError(words(e));
     } finally {
       setBusy(false);
     }
@@ -120,12 +124,22 @@ function CampaignDetail({ id, notice, onChanged, onDeleted }: { id: string; noti
             Submit for approval
           </button>
         )}
+        {actions.includes('revise') && (
+          <button type="button" disabled={busy} onClick={() => act(() => api.reviseCampaign(id), lifecycleErrorText)} className={primary}>Revise</button>
+        )}
+        {actions.includes('revise_approved') && !confirmRevise && (
+          <button type="button" disabled={busy} onClick={() => setConfirmRevise(true)} className={secondary}>Edit (needs new approval)</button>
+        )}
+        {actions.includes('withdraw') && (
+          <button type="button" disabled={busy} onClick={() => act(() => api.withdrawCampaign(id), lifecycleErrorText)} className={secondary}>Withdraw</button>
+        )}
         {actions.includes('edit') && (
           <button type="button" disabled={busy} onClick={() => setEditing(true)} className={secondary}>Edit</button>
         )}
         {actions.includes('delete') && !deleting && (
           <button type="button" disabled={busy} onClick={() => setDeleting(true)} className={secondary}>Delete…</button>
         )}
+        {actions.includes('duplicate') && <Duplicate campaign={campaign} onDuplicated={onDuplicated} />}
         {actions.includes('approve') && (
           <button type="button" disabled={busy} onClick={() => act(() => api.approveCampaign(id))} className={primary}>Approve</button>
         )}
@@ -141,6 +155,17 @@ function CampaignDetail({ id, notice, onChanged, onDeleted }: { id: string; noti
               {busy ? 'Deleting…' : 'Yes, delete it'}
             </button>
             <button type="button" disabled={busy} onClick={() => setDeleting(false)} className="min-h-11 px-3 font-medium underline">Keep it</button>
+          </div>
+        </div>
+      )}
+      {confirmRevise && (
+        <div role="alertdialog" aria-label="Edit an approved campaign" className="grid gap-2 rounded-md border border-amber-300 p-3 text-sm dark:border-amber-700">
+          <p>This turns “{campaign.name}” back into a draft. It cancels any schedule. It needs a new approval before it can post.</p>
+          <div className="flex gap-2">
+            <button type="button" disabled={busy} onClick={() => act(() => api.reviseCampaign(id), lifecycleErrorText)} className={primary}>
+              {busy ? 'Working…' : 'Yes, make it a draft'}
+            </button>
+            <button type="button" disabled={busy} onClick={() => setConfirmRevise(false)} className="min-h-11 px-3 font-medium underline">Keep it approved</button>
           </div>
         </div>
       )}
@@ -180,6 +205,7 @@ function CampaignDetail({ id, notice, onChanged, onDeleted }: { id: string; noti
           }}
         />
       )}
+      <History id={id} refresh={campaign.status} />
     </article>
   );
 }
@@ -257,6 +283,7 @@ export default function Campaigns() {
               notice={notice}
               onChanged={() => void load()}
               onDeleted={() => { setSelected(null); void load(); }}
+              onDuplicated={(newId, n) => { setNotice(n); setSelected(newId); void load(); }}
             />
           )}
         </section>
