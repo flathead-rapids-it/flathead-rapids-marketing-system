@@ -103,7 +103,7 @@ paths:
     patch:
       tags: [campaigns]
       summary: Update a campaign
-      description: Only allowed on draft campaigns.
+      description: Only allowed on draft campaigns. When targets include instagram, every attached image (not set for another channel only) is checked against the 4:5 to 1.91:1 ratio; 422 INSTAGRAM_RATIO if one does not fit.
       security:
         - BearerAuth: []
       parameters:
@@ -157,6 +157,99 @@ paths:
                 $ref: '#/components/schemas/Campaign'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /campaigns/{id}/revise:
+    post:
+      tags: [campaigns]
+      operationId: reviseCampaign
+      summary: Send a rejected or approved campaign back to draft
+      description: >
+        Requires marketing_manager or admin. From approved, schedules in scheduled or failed state are cancelled
+        (timers removed) and approved_by is cleared, so the content needs a fresh approval. rejected_reason stays
+        until the next approval. Refused with 409 when the campaign is not rejected or approved, when any schedule is
+        firing or unknown, or when publish_state is in_flight or unknown. The change is one guarded UPDATE, so two
+        callers cannot both win.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: Campaign is a draft again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Campaign'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Caller is not a marketing_manager or admin
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: INVALID_STATE, IN_PROGRESS or UNKNOWN_OUTCOME. Nothing was changed.
+
+  /campaigns/{id}/withdraw:
+    post:
+      tags: [campaigns]
+      operationId: withdrawCampaign
+      summary: Pull a pending campaign back to draft
+      description: Requires marketing_manager or admin. Only a pending_approval campaign; 409 otherwise (for example when it was just approved).
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: Campaign is a draft again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Campaign'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Caller is not a marketing_manager or admin
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: INVALID_STATE
+
+  /campaigns/{id}/history:
+    get:
+      tags: [campaigns]
+      operationId: getCampaignHistory
+      summary: Who did what to a campaign
+      description: >
+        Readable by volunteer, marketing_manager and admin (a volunteer only for their own campaigns). Oldest first.
+        Actions: submitted, approved, rejected, post_attempted, revised, withdrawn. actor is an Entra object id, not a name.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: History rows
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        action: { type: string }
+                        actor: { type: string, format: uuid }
+                        reason: { type: [string, 'null'] }
+                        created_at: { type: string, format: date-time }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Caller has no team role
         '404':
           $ref: '#/components/responses/NotFound'
 
