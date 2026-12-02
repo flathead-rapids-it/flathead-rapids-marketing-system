@@ -25,9 +25,10 @@ export const SERVICE_GRANTS = {
     },
   },
   // Catalog reads campaigns and variants only to refuse deleting a photo that a live campaign uses.
-  catalog: { tables: { media_assets: RW, usage_records: RW, events: RW, campaigns: ['SELECT'], campaign_assets: ['SELECT'], asset_variants: ['SELECT'] }, eventLambda: true },
+  catalog: { tables: { media_assets: RW, usage_records: RW, events: RW, campaigns: ['SELECT'], campaign_assets: ['SELECT'], asset_variants: ['SELECT'], asset_thumbs: ['SELECT'] }, eventLambda: true },
+  // Studio owns asset_thumbs (library grid thumbnails); catalog only reads it to sign thumb_url.
   // Studio reads media_assets (read-only) to find the original and check it is approved.
-  studio: { tables: { asset_variants: RWD, media_assets: ['SELECT'] } },
+  studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, media_assets: ['SELECT'] } },
   planner: { tables: { campaigns: RWD, campaign_assets: RWD, campaign_approvals: ['SELECT', 'INSERT'], campaign_schedules: RW, campaign_events: ['SELECT', 'INSERT'] } },
   publisher: { tables: { published_posts: RW, publish_attempts: RW } },
 };

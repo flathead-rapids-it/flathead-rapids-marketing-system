@@ -91,3 +91,6 @@ export const hideConfirmText = (name: string) =>
 /** The word an admin must type before Delete forever turns on. Exact, capitals included. */
 export const PURGE_WORD = 'DELETE';
 export const purgeAllowed = (typed: string) => typed.trim() === PURGE_WORD;
+
+/** The picture for a grid card: the small thumbnail when there is one, else the full file. */
+export const gridUrl = (a: { thumb_url?: string | null; view_url: string | null }) => a.thumb_url || a.view_url;
