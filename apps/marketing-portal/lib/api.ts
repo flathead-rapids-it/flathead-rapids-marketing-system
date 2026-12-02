@@ -227,14 +227,6 @@ export type ReelSpec =
   | { kind: 'video'; spec: { asset_id: string; start_ms: number; end_ms: number; crop: { x: number; y: number; w: number; h: number } } }
   | { kind: 'slideshow'; spec: { photos: { variant_id: string; ms: number }[]; motion: 'still' | 'zoom_in' | 'zoom_out' | 'pan'; fade_ms: number } };
 
-export type ReelRender = {
-  id: string;
-  kind: 'video' | 'slideshow';
-  status: 'pending' | 'processing' | 'complete' | 'failed';
-  duration_ms: number | null;
-  error: string | null;
-};
-
 export type ReelViewUrl = { url: string; poster_url?: string | null; expires_in: number; duration_ms?: number };
 
 /** reel-plan/1 (the parts the portal reads). */
