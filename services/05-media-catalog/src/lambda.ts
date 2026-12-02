@@ -89,8 +89,8 @@ async function createAsset(params: {
 
   const { rows } = await db.query(
     `INSERT INTO media_assets
-       (file_id, media_type, storage_key, original_name, mime_type, size_bytes, tags, uploaded_by, captured_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       (file_id, media_type, storage_key, original_name, mime_type, size_bytes, tags, uploaded_by, captured_at, sort_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($9::timestamptz, NOW()))
      ON CONFLICT (file_id) DO NOTHING
      RETURNING id`,
     [

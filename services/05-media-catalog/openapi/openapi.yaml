@@ -72,14 +72,21 @@ paths:
           schema:
             type: integer
             default: 50
+        - name: cursor
+          in: query
+          description: The next_cursor of the previous page. Opaque. Only valid with the same date_by it came from (else 400). Leave out for the first page.
+          schema:
+            type: string
         - name: offset
           in: query
+          deprecated: true
+          description: Old paging, kept while an old portal may still be cached. When sent without cursor, the response has total and no next_cursor. Use cursor instead.
           schema:
             type: integer
             default: 0
       responses:
         '200':
-          description: Matching assets
+          description: Matching assets. Newest first by sort_at then id (date_by=taken; sort_at is captured_at, else the upload time) or by created_at then id (date_by=added). No total is counted; use GET /assets/stats.
           content:
             application/json:
               schema:
@@ -89,8 +96,14 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/MediaAsset'
+                  next_cursor:
+                    type: [string, 'null']
+                    description: Pass as cursor to get the next page. Null on the last page.
                   total:
                     type: integer
+                    description: Only with the deprecated offset paging.
+        '400':
+          description: Bad filter or cursor
         '401':
           $ref: '#/components/responses/Unauthorized'
 

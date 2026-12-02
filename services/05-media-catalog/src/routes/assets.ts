@@ -6,6 +6,7 @@ import type { CatalogAssetUpdatedEvent, CatalogAssetDeletedEvent, CatalogAssetPu
 import { InvalidListError, jsonList } from '@frys/db';
 import { db } from '../db/client.js';
 import { viewUrl } from '../view-url.js';
+import { decodeCursor, encodeCursor } from '../cursor.js';
 
 const withView = async <T extends { storage_key?: string | null }>(row: T) => ({
   ...row,
@@ -67,9 +68,13 @@ async function publishEvent(
 // GET /assets — search / list assets
 // Query params: media_type, tags (comma-separated), q (title/description search),
 // date_from / date_to (ISO dates), date_by (added = upload time, the default; taken = from the file),
-// limit (max 100), offset
+// limit (max 100), cursor (from the last page's next_cursor).
+// Paging is by cursor: ORDER BY sort_at DESC, id DESC (taken) or created_at DESC, id DESC (added).
+// No total is counted; GET /assets/stats has the totals.
+// shortcut: `offset` still works (old portal during a deploy). It keeps the old query and the total.
+// Remove the offset branch once no old portal is cached.
 assetsRouter.get('/', requireAuth(authConfig, TEAM), async (req: any, res) => {
-  const { media_type, tags, q, date_from: from, date_to: to, date_by = 'added', limit = '50', offset = '0' } = req.query as Record<string, string>;
+  const { media_type, tags, q, date_from: from, date_to: to, date_by = 'added', limit = '50', offset, cursor } = req.query as Record<string, string>;
   if (date_by !== 'added' && date_by !== 'taken') {
     return res.status(400).json({ code: 'BAD_REQUEST', message: 'date_by must be added or taken' });
   }
@@ -81,7 +86,11 @@ assetsRouter.get('/', requireAuth(authConfig, TEAM), async (req: any, res) => {
     }
   }
   const take = Math.min(Math.max(parseInt(limit, 10) || 50, 1), MAX_LIMIT);
-  const skip = Math.max(parseInt(offset, 10) || 0, 0);
+  const legacy = offset !== undefined && cursor === undefined;
+  const after = cursor === undefined ? null : decodeCursor(String(cursor));
+  if (cursor !== undefined && (!after || after.m !== date_by)) {
+    return res.status(400).json({ code: 'BAD_REQUEST', message: 'cursor is not valid for this list' });
+  }
 
   // Hidden photos (soft-deleted, not yet purged) are for admins only. Purged rows never show.
   const hidden = req.query.status === 'deleted';
@@ -112,20 +121,36 @@ assetsRouter.get('/', requireAuth(authConfig, TEAM), async (req: any, res) => {
     conditions.push(`${dateCol} < $${params.length}`);
   }
 
-  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-  params.push(take, skip);
-  const limitIdx = params.length - 1;
-  const offsetIdx = params.length;
+  if (legacy) {
+    const skip = Math.max(parseInt(offset!, 10) || 0, 0);
+    const where = `WHERE ${conditions.join(' AND ')}`;
+    params.push(take, skip);
+    const { rows } = await db.query(
+      `SELECT * FROM media_assets ${where} ORDER BY ${dateCol} DESC NULLS LAST, created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
+      params
+    );
+    const { rows: countRows } = await db.query(`SELECT COUNT(*) AS total FROM media_assets ${where}`, params.slice(0, params.length - 2));
+    return res.json({ data: await withThumbs(rows), total: parseInt(countRows[0].total, 10) });
+  }
 
-  const { rows } = await db.query(
-    `SELECT * FROM media_assets ${where} ORDER BY ${dateCol} DESC NULLS LAST, created_at DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+  // taken orders by sort_at (captured_at, else created_at); rows not yet filled in by the backfill are left out.
+  const sortCol = date_by === 'taken' ? 'sort_at' : 'created_at';
+  if (date_by === 'taken') conditions.push('sort_at IS NOT NULL');
+  if (after) {
+    params.push(after.t, after.id);
+    conditions.push(`(${sortCol}, id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`);
+  }
+  params.push(take + 1);
+  const { rows: found } = await db.query(
+    `SELECT id, media_type, storage_key, original_name, mime_type, size_bytes, title, description, tags, uploaded_by, status, captured_at, created_at, ${sortCol}::text AS cursor_ts
+       FROM media_assets WHERE ${conditions.join(' AND ')} ORDER BY ${sortCol} DESC, id DESC LIMIT $${params.length}`,
     params
   );
-  const { rows: countRows } = await db.query(
-    `SELECT COUNT(*) AS total FROM media_assets ${where}`,
-    params.slice(0, params.length - 2)
-  );
-  res.json({ data: await withThumbs(rows), total: parseInt(countRows[0].total, 10) });
+  const more = found.length > take;
+  const page = found.slice(0, take);
+  const last = page[page.length - 1];
+  const next_cursor = more && last ? encodeCursor({ m: date_by, t: last.cursor_ts, id: last.id }) : null;
+  res.json({ data: await withThumbs(page.map(({ cursor_ts, ...row }) => row)), next_cursor });
 });
 
 // GET /assets/:id

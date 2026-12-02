@@ -57,6 +57,9 @@ export type LibraryStats = {
 
 export type Page<T> = { data: T[]; total: number };
 
+/** Library list: no total. next_cursor is null on the last page. */
+export type CursorPage<T> = { data: T[]; next_cursor: string | null };
+
 // ---- Asset Studio (services/06-asset-studio) ----
 export type Preset = 'facebook_feed' | 'square' | 'ig_portrait' | 'story';
 
@@ -183,7 +186,7 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     reject: (id: string, note: string) =>
       call<ModerationItem>('POST', `/guard/v1/moderation/queue/${encodeURIComponent(id)}/reject`, { note }),
     libraryStats: () => call<LibraryStats>('GET', '/catalog/v1/assets/stats'),
-    assets: (query: string) => call<Page<Asset>>('GET', `/catalog/v1/assets${query ? `?${query}` : ''}`),
+    assets: (query: string) => call<CursorPage<Asset>>('GET', `/catalog/v1/assets${query ? `?${query}` : ''}`),
     /** Manager or admin. Hides the photo from the Library and the campaign picker. The API refuses (409) when a live campaign uses it. */
     deleteAsset: (id: string) => call<unknown>('DELETE', `/catalog/v1/assets/${encodeURIComponent(id)}`),
     /** Admin only. Brings a hidden photo back. */
