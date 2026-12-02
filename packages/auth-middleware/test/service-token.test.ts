@@ -53,11 +53,13 @@ describe('route allow list', () => {
     expect(serviceRouteAllowed(u, 'POST', '/publisher/v1/publish', { campaign_id: C1 })).toBe(true);
     expect(serviceRouteAllowed(u, 'GET', `/campaigns/v1/campaigns/${C1}`, {})).toBe(true);
     expect(serviceRouteAllowed(u, 'GET', `/campaigns/v1/campaigns/${C1}/assets?x=1`, {})).toBe(true);
+    expect(serviceRouteAllowed(u, 'GET', `/campaigns/v1/campaigns/${C1}/reel`, {})).toBe(true);
   });
   it('refuses another campaign', () => {
     expect(serviceRouteAllowed(u, 'POST', '/publisher/v1/publish', { campaign_id: C2 })).toBe(false);
     expect(serviceRouteAllowed(u, 'POST', '/publisher/v1/publish', {})).toBe(false);
     expect(serviceRouteAllowed(u, 'GET', `/campaigns/v1/campaigns/${C2}`, {})).toBe(false);
+    expect(serviceRouteAllowed(u, 'GET', `/campaigns/v1/campaigns/${C2}/reel`, {})).toBe(false);
   });
   it('refuses everything else: approve, post-now, schedule, create, delete a post, list posts', () => {
     expect(serviceRouteAllowed(u, 'POST', `/campaigns/v1/campaigns/${C1}/approve`, {})).toBe(false);

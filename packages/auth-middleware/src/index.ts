@@ -138,7 +138,7 @@ export function verifyServiceToken(
 
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const VIEW_URL = new RegExp(`/variants/${ID}/view-url$`, 'i'); // Studio
-const CAMPAIGN_READ = new RegExp(`/campaigns/(${ID})(?:/assets)?$`, 'i'); // Planner, called back by the Publisher
+const CAMPAIGN_READ = new RegExp(`/campaigns/(${ID})(?:/assets|/reel)?$`, 'i'); // Planner, called back by the Publisher
 
 /**
  * The only requests a scheduler token may make: Studio view-url, Publisher publish for ITS campaign,
