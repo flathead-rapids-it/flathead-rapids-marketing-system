@@ -186,6 +186,67 @@ export type PostNowResult = {
   publish?: { dry_run?: boolean; posts?: PublishedPost[]; planned_requests?: unknown[] };
 };
 
+// ---- Reels (Asset Studio /reels, Channel Publisher /audio) ----
+export type AudioTrack = {
+  audio_id: string;
+  title: string | null;
+  artist: string | null;
+  duration_ms: number | null;
+  cover_url: string | null;
+  /** Meta's temporary preview link (about 1.5 days). Never stored. */
+  preview_url: string | null;
+  beats_status?: 'none' | 'pending' | 'ready' | 'failed';
+};
+
+/** beat-grid/1. Times are milliseconds in preview-file time. */
+export type BeatGridData = {
+  schema: 'beat-grid/1';
+  status: 'ready';
+  audio_id: string;
+  analyzer_version: number;
+  duration_ms?: number;
+  analyzed_to_ms: number;
+  bpm: number;
+  bpm_alternates?: { bpm: number; relation: 'half' | 'double' }[];
+  beats_per_bar?: number;
+  first_stable_beat_idx: number;
+  beats_ms: number[];
+  strength: number[];
+  energy_per_beat?: number[];
+  /** Indexes into beats_ms. */
+  downbeats: number[];
+  sections: { start_ms: number; end_ms: number; energy: 'low' | 'mid' | 'high'; change_strength: number }[];
+  drops: { t_ms: number; beat_idx: number; kind: 'drop' | 'break' | 'build_start'; strength: number }[];
+  wave?: { hop_ms: number; peak_b64: string; low_b64: string };
+  confidence: { overall: number; label: 'good' | 'ok' | 'low'; half_double_risk: boolean; tempo_stability?: number; downbeat?: number };
+};
+
+export type BeatsAnswer = BeatGridData | { status: 'pending'; job_id?: string | null } | { status: 'failed'; error: string };
+
+export type ReelSpec =
+  | { kind: 'video'; spec: { asset_id: string; start_ms: number; end_ms: number; crop: { x: number; y: number; w: number; h: number } } }
+  | { kind: 'slideshow'; spec: { photos: { variant_id: string; ms: number }[]; motion: 'still' | 'zoom_in' | 'zoom_out' | 'pan'; fade_ms: number } };
+
+export type ReelRender = {
+  id: string;
+  kind: 'video' | 'slideshow';
+  status: 'pending' | 'processing' | 'complete' | 'failed';
+  duration_ms: number | null;
+  error: string | null;
+};
+
+export type ReelViewUrl = { url: string; poster_url?: string | null; expires_in: number; duration_ms?: number };
+
+/** reel-plan/1 (the parts the portal reads). */
+export type ReelPlan = {
+  schema: 'reel-plan/1';
+  plan_id: string;
+  total_ms: number;
+  clips: { index: number; photo_id: string | null; start_ms: number; end_ms: number; start_beat_idx: number; length_beats: number; on_downbeat: boolean }[];
+  warnings: { code: string; message: string; clip_index: number | null }[];
+  errors: { code: string; message: string; clip_index: number | null }[];
+};
+
 type Fetch = typeof fetch;
 
 /** Builds an API client. base is the API address; getToken returns a fresh token or undefined. */
@@ -281,6 +342,21 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
       call<{ data: ScheduleRow[] }>('PUT', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/schedule`, { times, dry_run: dryRun }),
     cancelSchedule: (id: string, channel?: Channel) =>
       call<{ data: ScheduleRow[] }>('DELETE', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/schedule${channel ? `?channel=${channel}` : ''}`),
+
+    // Reels
+    /** One Library item (photo or video), with a fresh view link. */
+    asset: (id: string) => call<Asset>('GET', `/catalog/v1/assets/${encodeURIComponent(id)}`),
+    /** Music search. An empty q gives the trending list. Meta may refuse (502) or be off (503). */
+    audioSearch: (q: string) => call<{ data: AudioTrack[] }>('GET', `/publisher/v1/audio/search${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+    /** One track with a fresh preview link. */
+    audioTrack: (id: string) => call<AudioTrack>('GET', `/publisher/v1/audio/${encodeURIComponent(id)}`),
+    analyzeAudio: (id: string) => call<{ status: 'ready' | 'pending' }>('POST', `/publisher/v1/audio/${encodeURIComponent(id)}/analyze`),
+    audioBeats: (id: string) => call<BeatsAnswer>('GET', `/publisher/v1/audio/${encodeURIComponent(id)}/beats`),
+    audioOffset: () => call<{ offset_ms: number }>('GET', '/publisher/v1/audio/offset'),
+    planReel: (request: unknown) => call<ReelPlan>('POST', '/studio/v1/reels/plan', request),
+    createReel: (body: ReelSpec) => call<{ data: ReelRender }>('POST', '/studio/v1/reels', body),
+    reel: (id: string) => call<{ data: ReelRender }>('GET', `/studio/v1/reels/${encodeURIComponent(id)}`),
+    reelViewUrl: (id: string) => call<ReelViewUrl>('GET', `/studio/v1/reels/${encodeURIComponent(id)}/view-url`),
 
     // Channel Publisher
     posts: (query = '') => call<Page<PublishedPost>>('GET', `/publisher/v1/posts${query ? `?${query}` : ''}`),
