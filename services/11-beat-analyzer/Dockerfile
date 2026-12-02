@@ -17,7 +17,9 @@ COPY handler.py warm.py ${LAMBDA_TASK_ROOT}/
 
 # Pre-warm numba so the first request does not compile. Generic CPU so the cache works on any Graviton.
 ENV NUMBA_CPU_NAME=generic NUMBA_BAKED_CACHE=/opt/numba-cache FFMPEG_BIN=/usr/local/bin/ffmpeg
-RUN NUMBA_CACHE_DIR=/opt/numba-cache python warm.py
+# shortcut: the CI build runs arm64 under QEMU, where librosa gave non-finite numbers ("Input must be finite") and failed the
+# build. A failed warm-up only skips the cache (the first request compiles instead). Remove "|| ..." when CI builds on a native arm64 runner.
+RUN NUMBA_CACHE_DIR=/opt/numba-cache python warm.py || echo "WARN: numba pre-warm failed, first request will compile"
 
 # Runtime cache dir is /tmp (read-only image); handler copies the baked cache there before importing librosa.
 ENV NUMBA_CACHE_DIR=/tmp/numba-cache
