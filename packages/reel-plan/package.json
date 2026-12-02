@@ -1,0 +1,17 @@
+{
+  "name": "@frys/reel-plan",
+  "version": "1.0.0",
+  "description": "Deterministic Reel plan engine: beat grid + photos or a video in, cut list and speed ramps out. Pure code: no I/O, no clock, no randomness.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "jest --passWithNoTests",
+    "lint": "tsc --noEmit -p tsconfig.test.json"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "ts-jest": "^29.4.15",
+    "typescript": "^5.4.0"
+  }
+}

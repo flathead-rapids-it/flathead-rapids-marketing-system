@@ -79,3 +79,8 @@ test('studio owns asset_playback, its playback Lambda signs in as studio, catalo
   assert.ok(sqls().filter((s) => s.includes(' ON asset_playback ')).length === 2);
   assert.ok(sqls().some((s) => s.startsWith('AWS IAM GRANT frys_studio TO') && s.endsWith('-playback-lambda\'')));
 });
+
+test('studio owns reel_renders and no other role touches it', () => {
+  assert.ok(sqls().includes('GRANT SELECT, INSERT, UPDATE, DELETE ON reel_renders TO frys_studio'));
+  assert.ok(sqls().filter((s) => s.includes(' ON reel_renders ')).length === 1);
+});

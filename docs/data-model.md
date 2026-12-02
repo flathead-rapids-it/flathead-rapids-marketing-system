@@ -139,6 +139,22 @@ Template
   config          JSON     (overlay positions, font choices, color tokens)
   created_by      UUID
   created_at      timestamp
+
+ReelRender                       (table reel_renders, migration 004)
+  id              UUID
+  kind            enum(video | slideshow)
+  spec            JSON     (video: asset_id, start_ms, end_ms, crop{x,y,w,h};
+                            slideshow: photos[{variant_id, ms}], motion, fade_ms)
+  status          enum(pending | processing | complete | failed)
+  storage_key     string | null   (reels/<id>.mp4 in the library bucket)
+  poster_key      string | null   (reels/<id>.jpg)
+  width, height   int | null      (1080 x 1920 when complete)
+  duration_ms     int | null
+  size_bytes      bigint | null
+  error           string | null   (plain sentence, set when failed)
+  created_by      string          (Entra oid)
+  created_at      timestamp
+  updated_at      timestamp
 ```
 
 ---

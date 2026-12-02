@@ -29,13 +29,19 @@ export interface Approval {
   targets: string[];
 }
 
-/** Throws PolicyError unless the campaign is approved and the request matches it exactly. */
-export async function requireApproval(
+export interface ReelApproval extends Omit<Approval, 'variantIds'> {
+  renderId: string;
+  audio?: { audioId: string; audioVolume: number; videoVolume: number; offsetMs: number };
+}
+
+/** The shared first half: the campaign exists, is approved, and caption and targets match. Returns the Planner base URL. */
+async function checkCampaign(
   f: FetchFn,
   plannerUrl: string | undefined,
   authorization: string | undefined,
-  req: Approval
-): Promise<void> {
+  req: Pick<Approval, 'campaignId' | 'caption' | 'targets'>,
+  kind: 'image' | 'reel'
+): Promise<string> {
   if (!plannerUrl) throw new PolicyError(503, 'NOT_CONFIGURED', 'Approval check is not configured (PLANNER_API_URL). Real posts are refused.');
   if (!authorization) throw new PolicyError(401, 'UNAUTHORIZED', 'Missing token');
   const base = `${plannerUrl.replace(/\/+$/, '')}/campaigns/${encodeURIComponent(req.campaignId)}`;
@@ -47,10 +53,46 @@ export async function requireApproval(
   if (!Array.isArray(campaignTargets) || !req.targets.every((t) => campaignTargets.includes(t))) {
     throw new PolicyError(422, 'MISMATCH', 'Targets are not all approved for this campaign');
   }
-  const a = await get(f, `${base}/assets`, authorization);
+  // A missing post_kind means a photo post.
+  if ((c.post_kind ?? 'image') !== kind) throw new PolicyError(422, 'MISMATCH', `This campaign is not a ${kind} campaign`);
+  return base;
+}
+
+/** Throws PolicyError unless the campaign is approved and the request matches it exactly. */
+export async function requireApproval(
+  f: FetchFn,
+  plannerUrl: string | undefined,
+  authorization: string | undefined,
+  req: Approval
+): Promise<void> {
+  const base = await checkCampaign(f, plannerUrl, authorization, req, 'image');
+  const a = await get(f, `${base}/assets`, authorization!);
   const approved: string[] = Array.isArray(a?.data) ? a.data.map((r: any) => String(r.asset_variant_id).toLowerCase()) : [];
   const asked = req.variantIds.map((v) => v.toLowerCase());
   if (!approved.length || approved.length !== asked.length || !asked.every((v) => approved.includes(v))) {
     throw new PolicyError(422, 'MISMATCH', 'Images do not match the approved campaign');
+  }
+}
+
+/**
+ * Reel version. The Planner's saved reel (GET /campaigns/:id/reel) must equal the request: render, track, volumes
+ * and offset. Nobody can swap the track or the video after approval. Any doubt refuses the post.
+ */
+export async function requireReelApproval(
+  f: FetchFn,
+  plannerUrl: string | undefined,
+  authorization: string | undefined,
+  req: ReelApproval
+): Promise<void> {
+  const base = await checkCampaign(f, plannerUrl, authorization, req, 'reel');
+  const r = await get(f, `${base}/reel`, authorization!);
+  if (!r || typeof r !== 'object') throw new PolicyError(502, 'PLANNER_ERROR', 'Planner sent an unexpected answer. Nothing was posted.');
+  const mismatch = (what: string): never => { throw new PolicyError(422, 'MISMATCH', `${what} does not match the approved campaign`); };
+  if (String(r.render_id ?? '').toLowerCase() !== req.renderId.toLowerCase()) mismatch('The Reel video');
+  const approvedAudio = r.audio_id === null || r.audio_id === undefined ? null : String(r.audio_id);
+  if (approvedAudio !== (req.audio?.audioId ?? null)) mismatch('The music track');
+  if (req.audio) {
+    if (Number(r.audio_volume) !== req.audio.audioVolume || Number(r.video_volume) !== req.audio.videoVolume) mismatch('The volumes');
+    if (Number(r.audio_offset_ms ?? 0) !== req.audio.offsetMs) mismatch('The audio offset');
   }
 }
