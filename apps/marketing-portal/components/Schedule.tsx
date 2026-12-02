@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import { Alert, input, msg, primary, secondary } from './ui';
 import type { Campaign, Channel } from '../lib/api';
-import { DEFAULT_DRY_RUN, REAL_POST_WARNING } from '../lib/campaigns';
+import { DEFAULT_DRY_RUN, POST_POLL_MS, REAL_POST_WARNING, isReelCampaign, reelRowsBusy, scheduleRowState } from '../lib/campaigns';
 import {
   STATE_LABEL, TIME_ZONE, activeRows, canCancel, canChange, channelLabel, checkSchedule, defaultInput, formatDenver, sameTimes, toDenverInput,
   type ScheduleRow,
@@ -35,6 +35,15 @@ export default function Schedule({ campaign, onChanged }: { campaign: Campaign; 
     }
   }, [api, campaign.id]);
   useEffect(() => void load(), [load]);
+
+  // A Reel row stays "firing" while Meta makes the video. Ask again until it settles.
+  const reel = isReelCampaign(campaign);
+  const busyRows = reelRowsBusy(rows, reel);
+  useEffect(() => {
+    if (!busyRows) return;
+    const t = setInterval(() => void load(), POST_POLL_MS);
+    return () => clearInterval(t);
+  }, [busyRows, load]);
 
   const shown = activeRows(rows);
 
@@ -110,7 +119,7 @@ export default function Schedule({ campaign, onChanged }: { campaign: Campaign; 
           {shown.map((r) => (
             <li key={r.channel} className="rounded-md bg-neutral-50 p-3 text-sm dark:bg-neutral-900">
               <p>
-                <strong>{channelLabel(r.channel)}</strong>: {formatDenver(r.scheduled_at)} · {STATE_LABEL[r.state]}
+                <strong>{channelLabel(r.channel)}</strong>: {formatDenver(r.scheduled_at)} · {scheduleRowState(r, reel, STATE_LABEL[r.state])}
                 {r.dry_run ? ' · practice run' : ''}
               </p>
               {(r.state === 'failed' || r.state === 'unknown') && r.result?.message && <p className="mt-1">{r.result.message}</p>}
@@ -146,6 +155,7 @@ export default function Schedule({ campaign, onChanged }: { campaign: Campaign; 
             Dry run (practice only, nothing is posted)
           </label>
           <p className="text-sm text-neutral-600 dark:text-neutral-400">At least 5 minutes from now. Times are Denver time.</p>
+          {reel && <p className="text-sm text-neutral-600 dark:text-neutral-400">Reel: music plays on Instagram only. Facebook posts the video with no music track. Meta needs a few minutes to make the Reel, so it goes live a little after this time.</p>}
           {error && <Alert>{error}</Alert>}
           <div className="flex flex-wrap gap-2">
             <button type="submit" disabled={busy} className={primary}>{busy ? 'Working…' : shown.length ? 'Save new time' : 'Schedule'}</button>

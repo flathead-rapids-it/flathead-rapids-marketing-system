@@ -1,7 +1,7 @@
 // Campaign rules as plain functions, so they can be tested without a screen.
 
 import { hasAnyRole } from '@frys/web-auth';
-import { ApiError, type CampaignInput, type CampaignPatch, type CampaignStatus, type Channel, type PostStatus } from './api';
+import { ApiError, type CampaignInput, type CampaignPatch, type ReelInput, type CampaignStatus, type Channel, type PostStatus } from './api';
 
 /** Posting for real is opt-in. Every Post now panel starts here. */
 export const DEFAULT_DRY_RUN = true;
@@ -38,8 +38,16 @@ export const POST_STATUS_LABEL: Record<PostStatus, string> = {
 
 export type Action = 'submit' | 'edit' | 'delete' | 'approve' | 'reject' | 'post' | 'revise' | 'revise_approved' | 'withdraw' | 'duplicate';
 
-/** Which buttons a campaign shows. Approve, reject, post, revise, withdraw and duplicate need the decide role. */
-export function actionsFor(status: CampaignStatus, decider: boolean): Action[] {
+/**
+ * Which buttons a campaign shows. Approve, reject, post, revise, withdraw and duplicate need the decide role.
+ * shortcut: Edit and Duplicate only know photo posts, so a Reel campaign has neither. Add them with a Reel-aware editor.
+ */
+export function actionsFor(status: CampaignStatus, decider: boolean, reel = false): Action[] {
+  const all = allActions(status, decider);
+  return reel ? all.filter((a) => a !== 'edit' && a !== 'duplicate') : all;
+}
+
+function allActions(status: CampaignStatus, decider: boolean): Action[] {
   if (status === 'draft') return decider ? ['submit', 'edit', 'delete', 'duplicate'] : ['submit'];
   if (!decider) return [];
   if (status === 'pending_approval') return ['approve', 'reject', 'withdraw', 'duplicate'];
@@ -167,3 +175,95 @@ export function editErrorText(e: unknown): string {
   if (e.status === 404) return 'This campaign was not found. It may already be deleted.';
   return e.message || 'Something went wrong. Try again.';
 }
+
+// ---- Reel campaigns ----
+
+export type ReelCardState = 'processing' | 'ready' | 'failed';
+
+export const REEL_CARD_LABEL: Record<ReelCardState, string> = {
+  processing: 'Making the Reel…',
+  ready: 'Ready',
+  failed: 'Failed',
+};
+
+/** Asset Studio render status to the card state. Anything unknown counts as still processing. */
+export function reelCardState(renderStatus: string | null | undefined): ReelCardState {
+  if (renderStatus === 'complete') return 'ready';
+  if (renderStatus === 'failed') return 'failed';
+  return 'processing';
+}
+
+/** The render is checked again this often while it is processing. */
+export const RENDER_POLL_MS = 5_000;
+/** A post or schedule row of a Reel is checked again this often while Meta is processing it. */
+export const POST_POLL_MS = 15_000;
+
+export const isReelCampaign = (c: { post_kind?: string | null } | null | undefined): boolean => c?.post_kind === 'reel';
+
+/** The Reel limits the API checks again (3 to 90 s, 1080x1920). */
+export const REEL_MIN_MS = 3_000;
+export const REEL_MAX_MS = 90_000;
+
+/** Why a finished render cannot be attached, in words. Null when it can. */
+export function attachProblem(r: { status: string; width: number | null; height: number | null; duration_ms: number | null; error?: string | null } | null): string | null {
+  if (!r) return 'Enter the Reel id.';
+  const state = reelCardState(r.status);
+  if (state === 'processing') return 'This Reel is still being made. Wait until it says Ready.';
+  if (state === 'failed') return r.error || 'This Reel could not be made. Make it again.';
+  if (r.duration_ms === null || r.duration_ms < REEL_MIN_MS || r.duration_ms > REEL_MAX_MS) return 'A Reel must be 3 to 90 seconds long.';
+  if (r.width !== 1080 || r.height !== 1920) return 'A Reel must be 1080 by 1920 (tall).';
+  return null;
+}
+
+/** 83000 -> "1:23" */
+export function formatDuration(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || ms < 0) return '';
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Only a UUID can be a Reel id. Stops junk before it goes into a URL. */
+export const isRenderId = (t: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t.trim());
+
+/** Same defaults as a photo post, plus post_kind reel. */
+export function buildReelCampaignInput(f: { name: string; caption: string; targets: Channel[] }, today = new Date()): CampaignInput {
+  return { ...buildCampaignInput(f, today), post_kind: 'reel' };
+}
+
+/** What stops a reel draft from being created, in words. Null when it is fine. */
+export function reelCreateProblem(f: { name: string; caption: string; targets: Channel[]; renderId: string; render: Parameters<typeof attachProblem>[0] }): string | null {
+  if (!f.name.trim()) return 'Give the campaign a name.';
+  if (f.caption.length > CAPTION_MAX) return `The caption is over ${CAPTION_MAX} characters.`;
+  if (f.targets.length === 0) return 'Choose Facebook, Instagram or both.';
+  if (!isRenderId(f.renderId)) return 'Enter the Reel id.';
+  return attachProblem(f.render);
+}
+
+/** The body of PUT /campaigns/:id/reel. The track is kept when the reel is swapped. */
+export function buildReelInput(renderId: string, keep?: Pick<ReelInput, 'audio_id' | 'audio_title' | 'audio_artist' | 'audio_duration_ms' | 'audio_volume' | 'video_volume'> | null): ReelInput {
+  return { render_id: renderId.trim(), ...(keep?.audio_id ? keep : {}) };
+}
+
+/** Plain notes about sound. Music plays on Instagram only; Facebook posts the video with no music track. */
+export function reelNotes(targets: Channel[] | null | undefined, reel: { audio_id?: string | null; audio_title?: string | null; audio_artist?: string | null } | null): string[] {
+  const t = targets ?? [];
+  const notes: string[] = [];
+  const track = reel?.audio_id ? [reel.audio_title, reel.audio_artist].filter(Boolean).join(' by ') || 'the chosen track' : null;
+  if (track) {
+    if (t.includes('instagram')) notes.push(`Instagram: music plays (${track}).`);
+    if (t.includes('facebook')) notes.push('Facebook: silent. Facebook Reels cannot take music from here, so it posts the video with its own sound only.');
+    if (!t.includes('instagram')) notes.push('The music is only used on Instagram. It is not used for Facebook.');
+  } else if (t.includes('facebook') || t.includes('instagram')) {
+    notes.push('No music chosen. It posts the video with its own sound.');
+  }
+  return notes;
+}
+
+/** Wording for a schedule row. A Reel that is firing is being made at Meta, not just "posting". */
+export function scheduleRowState(row: { state: string; channel: Channel; result?: { reel_job?: unknown } | null }, reel: boolean, fallback: string): string {
+  if (reel && row.state === 'firing') return `Processing at ${row.channel === 'facebook' ? 'Facebook' : 'Instagram'}`;
+  return fallback;
+}
+
+/** True when a Reel schedule row still needs refreshing. */
+export const reelRowsBusy = (rows: { state: string }[], reel: boolean) => reel && rows.some((r) => r.state === 'firing');

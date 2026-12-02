@@ -103,6 +103,8 @@ export type Campaign = {
   created_at: string;
   /** Why a manager rejected it. Null when it was never rejected. */
   rejected_reason?: string | null;
+  /** Null or image is a photo post. reel keeps its content in /campaigns/:id/reel. */
+  post_kind?: 'image' | 'reel' | null;
 };
 
 export type CampaignInput = {
@@ -115,6 +117,7 @@ export type CampaignInput = {
   flight_end: string;
   goal_metric: string;
   goal_value: number;
+  post_kind?: 'image' | 'reel';
 };
 
 /** The part of a draft the Edit screen changes. */
@@ -127,6 +130,31 @@ export type CampaignAsset = {
   caption?: string | null;
   channels?: Channel[] | null;
 };
+
+/** A Reel render in Asset Studio (GET /studio/v1/reels/:id). */
+export type ReelRender = {
+  id: string;
+  kind: 'video' | 'slideshow';
+  status: Variant['status'];
+  width: number | null;
+  height: number | null;
+  duration_ms: number | null;
+  /** Plain sentence, set when status is failed. */
+  error: string | null;
+  created_at: string;
+};
+
+/** What PUT /campaigns/:id/reel takes. Music is Instagram only. */
+export type ReelInput = {
+  render_id: string;
+  audio_id?: string | null;
+  audio_title?: string | null;
+  audio_artist?: string | null;
+  audio_duration_ms?: number | null;
+  audio_volume?: number | null;
+  video_volume?: number | null;
+};
+export type CampaignReel = ReelInput & { campaign_id: string };
 
 /** One line of a campaign's history. actor is an object id, not a name. */
 export type HistoryEntry = { action: string; actor: string | null; reason: string | null; created_at: string };
@@ -147,7 +175,11 @@ export type PublishedPost = {
   error: string | null;
   /** Live link on Facebook or Instagram. Null for older posts. */
   permalink?: string | null;
+  /** Detail only. Present while a Reel is still being made at Meta. */
+  reel_job?: ReelJob | null;
 };
+
+export type ReelJob = { phase: 'container' | 'processing' | 'publishing' | 'done' | 'failed' | 'unknown'; polls: number; last_status: string | null };
 
 export type PostNowResult = {
   campaign?: Campaign;
@@ -234,6 +266,14 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     /** Dry run is ON unless the caller passes false: nothing is posted publicly by accident. */
     postNow: (id: string, dryRun = true) =>
       call<PostNowResult>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/post-now`, { dry_run: dryRun }),
+
+    // Reel campaigns (PR #80 planner, Asset Studio reels)
+    campaignReel: (id: string) => call<CampaignReel>('GET', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/reel`),
+    /** Draft reel campaign only. Replaces the saved reel; no audio_id clears the music. */
+    setCampaignReel: (id: string, reel: ReelInput) => call<CampaignReel>('PUT', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/reel`, reel),
+    reelRenderStatus: (renderId: string) => call<{ data: ReelRender }>('GET', `/studio/v1/reels/${encodeURIComponent(renderId)}`),
+    reelPlayUrl: (renderId: string) =>
+      call<{ url: string; poster_url?: string | null }>('GET', `/studio/v1/reels/${encodeURIComponent(renderId)}/view-url`),
 
     // Scheduled posts. `times` has one UTC time (ISO text) per channel.
     schedule: (id: string) => call<{ data: ScheduleRow[] }>('GET', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/schedule`),

@@ -15,7 +15,7 @@ export type ScheduleRow = {
   scheduled_at: string;
   state: ScheduleState;
   dry_run: boolean;
-  result?: { message?: string } | null;
+  result?: { message?: string; reel_job?: unknown } | null;
 };
 
 export const STATE_LABEL: Record<ScheduleState, string> = {

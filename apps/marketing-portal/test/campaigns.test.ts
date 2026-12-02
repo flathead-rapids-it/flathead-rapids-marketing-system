@@ -1,3 +1,4 @@
+import * as R from '../lib/campaigns';
 import { ApiError } from '../lib/api';
 import { DEFAULT_DRY_RUN, actionsFor, buildCampaignInput, canCreateCampaign, canDecide, createProblem, buildCampaignPatch, editProblem, editErrorText, duplicateCampaign, lifecycleErrorText, whoText, historyLabel } from '../lib/campaigns';
 
@@ -110,5 +111,70 @@ describe('duplicateCampaign', () => {
     expect(r).toEqual({ id: 'new1', added: 2, skipped: 1 });
     expect(added).toEqual(['a', 'b']);
     expect(created[0]).toMatchObject({ name: 'Fall copy', caption: 'Hi', targets: ['facebook'] });
+  });
+});
+
+describe('reel campaigns', () => {
+  const ok = { status: 'complete', width: 1080, height: 1920, duration_ms: 20_000 };
+
+  it('keeps practice runs as the default', () => {
+    expect(R.DEFAULT_DRY_RUN).toBe(true);
+  });
+  it('maps render status to card state', () => {
+    expect(R.reelCardState('pending')).toBe('processing');
+    expect(R.reelCardState('processing')).toBe('processing');
+    expect(R.reelCardState('complete')).toBe('ready');
+    expect(R.reelCardState('failed')).toBe('failed');
+    expect(R.reelCardState(undefined)).toBe('processing');
+  });
+  it('allows only a finished, right-sized reel', () => {
+    expect(R.attachProblem(ok)).toBeNull();
+    expect(R.attachProblem(null)).toMatch(/Reel id/);
+    expect(R.attachProblem({ ...ok, status: 'processing' })).toMatch(/still being made/);
+    expect(R.attachProblem({ ...ok, status: 'failed', error: 'Too big.' })).toBe('Too big.');
+    expect(R.attachProblem({ ...ok, duration_ms: 2_999 })).toMatch(/3 to 90/);
+    expect(R.attachProblem({ ...ok, duration_ms: 90_001 })).toMatch(/3 to 90/);
+    expect(R.attachProblem({ ...ok, duration_ms: 3_000 })).toBeNull();
+    expect(R.attachProblem({ ...ok, duration_ms: 90_000 })).toBeNull();
+    expect(R.attachProblem({ ...ok, width: 1920, height: 1080 })).toMatch(/1080 by 1920/);
+  });
+  it('checks the reel id shape', () => {
+    expect(R.isRenderId('3f2b8c1e-5a4d-4e6f-9a1b-0c2d3e4f5a6b')).toBe(true);
+    expect(R.isRenderId(' 3f2b8c1e-5a4d-4e6f-9a1b-0c2d3e4f5a6b ')).toBe(true);
+    expect(R.isRenderId('../x')).toBe(false);
+  });
+  it('builds a reel draft and the reel body', () => {
+    const i = R.buildReelCampaignInput({ name: ' A ', caption: 'c', targets: ['instagram'] }, new Date('2026-12-02T00:00:00Z'));
+    expect(i.post_kind).toBe('reel');
+    expect(i.name).toBe('A');
+    expect(R.buildReelInput(' abc ')).toEqual({ render_id: 'abc' });
+    const keep = { audio_id: '9', audio_title: 'T', audio_volume: 50 };
+    expect(R.buildReelInput('abc', keep)).toEqual({ render_id: 'abc', ...keep });
+    expect(R.buildReelInput('abc', { audio_id: null, audio_volume: 50 })).toEqual({ render_id: 'abc' });
+  });
+  it('explains where music plays', () => {
+    const track = { audio_id: '9', audio_title: 'Song', audio_artist: 'Band' };
+    const both = R.reelNotes(['facebook', 'instagram'], track).join(' ');
+    expect(both).toMatch(/Instagram: music plays \(Song by Band\)/);
+    expect(both).toMatch(/Facebook: silent/);
+    expect(R.reelNotes(['facebook'], track).join(' ')).toMatch(/only used on Instagram/);
+    expect(R.reelNotes(['instagram'], null).join(' ')).toMatch(/No music chosen/);
+  });
+  it('a reel campaign has no edit or duplicate button', () => {
+    expect(R.actionsFor('draft', true, true)).toEqual(['submit', 'delete']);
+    expect(R.actionsFor('draft', true)).toContain('edit');
+    expect(R.actionsFor('approved', true, true)).toEqual(['post', 'revise_approved']);
+  });
+  it('words a reel schedule row and knows when to refresh', () => {
+    const row = { state: 'firing', channel: 'instagram' as const };
+    expect(R.scheduleRowState(row, true, 'Posting now')).toBe('Processing at Instagram');
+    expect(R.scheduleRowState(row, false, 'Posting now')).toBe('Posting now');
+    expect(R.reelRowsBusy([row], true)).toBe(true);
+    expect(R.reelRowsBusy([{ state: 'done' }], true)).toBe(false);
+    expect(R.reelRowsBusy([row], false)).toBe(false);
+  });
+  it('formats length', () => {
+    expect(R.formatDuration(83_000)).toBe('1:23');
+    expect(R.formatDuration(null)).toBe('');
   });
 });

@@ -5,17 +5,22 @@ import { useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import CropPreview from './CropPreview';
 import CropEditor from './CropEditor';
+import { ReelCard, useRender } from './CampaignReel';
 import { Alert, input, msg, primary } from './ui';
 import type { Asset, Campaign, Channel, Variant } from '../lib/api';
-import { CAPTION_MAX, buildCampaignInput, createProblem } from '../lib/campaigns';
+import { CAPTION_MAX, buildCampaignInput, buildReelCampaignInput, buildReelInput, createProblem, isRenderId, reelCreateProblem } from '../lib/campaigns';
 import { PRESET_LABEL, toRect } from '../lib/crop';
 import { createErrorText, eachLimited, usableVariants } from '../lib/postImages';
 
 type Picked = { variant: Variant; asset: Asset };
 
 /** Name, caption, channels and post images. Saves a draft; submitting is a separate step. */
-export default function NewCampaign({ onCreated, onCancel }: { onCreated: (c: Campaign, warning?: string) => void; onCancel: () => void }) {
+export default function NewCampaign({ onCreated, onCancel, initialReelId }: { onCreated: (c: Campaign, warning?: string) => void; onCancel: () => void; initialReelId?: string }) {
   const api = useApi();
+  const [kind, setKind] = useState<'image' | 'reel'>(initialReelId ? 'reel' : 'image');
+  const [reelId, setReelId] = useState(initialReelId ?? '');
+  const reelIdText = reelId.trim();
+  const { render, error: renderError } = useRender(kind === 'reel' && isRenderId(reelIdText) ? reelIdText : null);
   const [name, setName] = useState('');
   const [caption, setCaption] = useState('');
   const [targets, setTargets] = useState<Channel[]>([]);
@@ -80,16 +85,30 @@ export default function NewCampaign({ onCreated, onCancel }: { onCreated: (c: Ca
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
-    const problem = createProblem({ name, caption, targets, variantCount: picked.length });
+    const reel = kind === 'reel';
+    const problem = reel
+      ? reelCreateProblem({ name, caption, targets, renderId: reelIdText, render })
+      : createProblem({ name, caption, targets, variantCount: picked.length });
     if (problem) return setError(problem);
     setBusy(true);
     setError(null);
     let campaign: Campaign;
     try {
-      campaign = await api.createCampaign(buildCampaignInput({ name, caption, targets }));
+      campaign = await api.createCampaign((reel ? buildReelCampaignInput : buildCampaignInput)({ name, caption, targets }));
     } catch (err) {
       setBusy(false);
       return setError(msg(err, 'Could not create the campaign.'));
+    }
+    if (reel) {
+      // The draft exists now. If the Reel is refused, keep the draft and say so.
+      let warning: string | undefined;
+      try {
+        await api.setCampaignReel(campaign.id, buildReelInput(reelIdText));
+      } catch (err) {
+        warning = `Draft saved, but the Reel was not attached. ${msg(err, 'Try again from the campaign.')}`;
+      }
+      setBusy(false);
+      return onCreated(campaign, warning);
     }
     // The draft exists now. If an image is refused (for example by consent rules), keep the draft and say so.
     const failed: string[] = [];
@@ -117,6 +136,15 @@ export default function NewCampaign({ onCreated, onCancel }: { onCreated: (c: Ca
         <span className="text-xs text-neutral-500">{caption.length} / {CAPTION_MAX}</span>
       </label>
       <fieldset className="grid gap-1 text-sm">
+        <legend className="mb-1">Kind of post</legend>
+        {([['image', 'Photo post'], ['reel', 'Reel']] as const).map(([k, label]) => (
+          <label key={k} className="flex min-h-11 items-center gap-2">
+            <input type="radio" name="post-kind" checked={kind === k} onChange={() => setKind(k)} className="size-5" />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="grid gap-1 text-sm">
         <legend className="mb-1">Post to</legend>
         {(['facebook', 'instagram'] as Channel[]).map((c) => (
           <label key={c} className="flex min-h-11 items-center gap-2">
@@ -126,6 +154,18 @@ export default function NewCampaign({ onCreated, onCancel }: { onCreated: (c: Ca
         ))}
       </fieldset>
 
+      {kind === 'reel' && (
+        <div className="grid gap-2 text-sm">
+          <label className="grid gap-1">
+            Reel id (from the Reel builder)
+            <input value={reelId} onChange={(e) => setReelId(e.target.value)} className={`${input} max-w-sm`} spellCheck={false} autoComplete="off" />
+          </label>
+          {reelIdText && !isRenderId(reelIdText) && <p className="text-neutral-600 dark:text-neutral-400">That does not look like a Reel id.</p>}
+          {renderError && <Alert>{renderError}</Alert>}
+          {isRenderId(reelIdText) && <ReelCard renderId={reelIdText} targets={targets} reel={null} />}
+        </div>
+      )}
+      {kind === 'image' && (
       <fieldset className="grid gap-2 text-sm">
         <legend className="mb-1">Post images ({picked.length} picked)</legend>
         {!asset ? (
@@ -184,6 +224,7 @@ export default function NewCampaign({ onCreated, onCancel }: { onCreated: (c: Ca
           </div>
         )}
       </fieldset>
+      )}
 
       {error && <Alert>{error}</Alert>}
       <div className="flex gap-2">
