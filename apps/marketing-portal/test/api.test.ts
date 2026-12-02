@@ -107,4 +107,17 @@ describe('createApi', () => {
     const f = jest.fn().mockResolvedValue(fail(409, { code: 'ASSET_IN_USE', message: 'in a campaign' }));
     await expect(createApi('https://a', async () => 't', f).deleteAsset('a1')).rejects.toMatchObject({ status: 409, message: 'in a campaign' });
   });
+
+  it('updates, deletes and removes an image on a draft', async () => {
+    const f = jest.fn().mockResolvedValue(ok({}));
+    const api = createApi('https://a', async () => 't', f);
+    await api.updateCampaign('c1', { name: 'N' });
+    await api.deleteCampaign('c1');
+    await api.removeCampaignAsset('c1', 'v 1');
+    expect(f.mock.calls.map((c) => [c[0], c[1].method])).toEqual([
+      ['https://a/campaigns/v1/campaigns/c1', 'PATCH'],
+      ['https://a/campaigns/v1/campaigns/c1', 'DELETE'],
+      ['https://a/campaigns/v1/campaigns/c1/assets/v%201', 'DELETE'],
+    ]);
+  });
 });

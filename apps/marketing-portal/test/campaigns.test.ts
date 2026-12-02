@@ -1,4 +1,5 @@
-import { DEFAULT_DRY_RUN, actionsFor, buildCampaignInput, canCreateCampaign, canDecide, createProblem } from '../lib/campaigns';
+import { ApiError } from '../lib/api';
+import { DEFAULT_DRY_RUN, actionsFor, buildCampaignInput, canCreateCampaign, canDecide, createProblem, buildCampaignPatch, editProblem, editErrorText } from '../lib/campaigns';
 
 const acct = (roles: string[]) => ({ idTokenClaims: { roles } });
 
@@ -19,7 +20,10 @@ describe('role gating of approve', () => {
   it('shows post only for approved campaigns and only to deciders', () => {
     expect(actionsFor('approved', true)).toEqual(['post']);
     expect(actionsFor('approved', false)).toEqual([]);
-    expect(actionsFor('draft', true)).toEqual(['submit']);
+    expect(actionsFor('draft', true)).toEqual(['submit', 'edit', 'delete']);
+    expect(actionsFor('draft', false)).toEqual(['submit']);
+    expect(actionsFor('rejected', true)).toEqual([]);
+    expect(actionsFor('rejected', false)).toEqual([]);
     expect(actionsFor('posted', true)).toEqual([]);
   });
 });
@@ -51,5 +55,22 @@ describe('new campaign button', () => {
     expect(canCreateCampaign(acct(['admin']))).toBe(true);
     expect(canCreateCampaign(acct(['volunteer']))).toBe(false);
     expect(canCreateCampaign(null)).toBe(false);
+  });
+});
+
+describe('edit helpers', () => {
+  it('builds a patch with trimmed text and only the three fields', () => {
+    expect(buildCampaignPatch({ name: ' A ', caption: ' hi ', targets: ['facebook'] })).toEqual({ name: 'A', caption: 'hi', targets: ['facebook'] });
+  });
+  it('names what stops a save', () => {
+    expect(editProblem({ name: ' ', caption: '', targets: ['facebook'] })).toMatch(/name/);
+    expect(editProblem({ name: 'A', caption: 'x'.repeat(2201), targets: ['facebook'] })).toMatch(/2200/);
+    expect(editProblem({ name: 'A', caption: '', targets: [] })).toMatch(/Facebook/);
+    expect(editProblem({ name: 'A', caption: '', targets: ['instagram'] })).toBeNull();
+  });
+  it('keeps the API words for a ratio error and rewrites a state clash', () => {
+    expect(editErrorText(new ApiError('Instagram needs a ratio from 4:5 to 1.91:1.', 422, 'INSTAGRAM_RATIO'))).toMatch(/Instagram needs/);
+    expect(editErrorText(new ApiError('x', 409))).toMatch(/no longer a draft/);
+    expect(editErrorText(new Error('boom'))).toMatch(/Try again/);
   });
 });
