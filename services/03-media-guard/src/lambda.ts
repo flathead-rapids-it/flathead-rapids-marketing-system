@@ -6,6 +6,7 @@
 import {
   RekognitionClient,
   DetectModerationLabelsCommand,
+  type DetectModerationLabelsCommandOutput,
 } from '@aws-sdk/client-rekognition';
 import { S3Client } from '@aws-sdk/client-s3';
 import { createDb } from '@frys/db';
@@ -27,6 +28,20 @@ const db = createDb({ ...process.env, DB_POOL_MAX: process.env.DB_POOL_MAX ?? '2
 const REVIEW_THRESHOLD = parseFloat(process.env.REKOGNITION_THRESHOLD ?? '50');
 const REJECT_THRESHOLD = 90;
 
+// Rekognition image calls take JPEG and PNG only, and an S3 object up to 15 MB.
+// https://docs.aws.amazon.com/rekognition/latest/dg/limits.html
+const MAX_SCREEN_BYTES = 15 * 1024 * 1024;
+const SCREENABLE_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png']);
+
+/** Why Rekognition cannot screen this file, or null when it can. A size that is unknown is tried. */
+export function cannotAutoScreen(mimeType: unknown, sizeBytes: unknown): string | null {
+  const type = String(mimeType ?? '').toLowerCase().split(';')[0].trim();
+  if (!SCREENABLE_TYPES.has(type)) return `unsupported_for_auto_screen: ${type || 'unknown type'} (Rekognition screens JPEG and PNG only)`;
+  const size = Number(sizeBytes);
+  if (Number.isFinite(size) && size > MAX_SCREEN_BYTES) return 'unsupported_for_auto_screen: file is over 15 MB (Rekognition limit)';
+  return null;
+}
+
 interface EventBridgeDetail {
   source: string;
   'detail-type': string;
@@ -47,44 +62,31 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
   const detail = event.detail as MediaUploadedAnonymousEvent['detail'];
   const { file_id, storage_key, mime_type, size_bytes } = detail;
 
-  // Run Rekognition moderation
-  const rekognitionResult = await rekognition.send(
-    new DetectModerationLabelsCommand({
-      Image: {
-        S3Object: {
-          Bucket: process.env.AWS_S3_QUARANTINE_BUCKET,
-          Name: storage_key,
-        },
-      },
-      MinConfidence: 10,
-    })
-  );
+  // Files Rekognition cannot read go to a person. Throwing would only retry and end in the DLQ.
+  const skipReason = cannotAutoScreen(mime_type, size_bytes);
 
-  const labels = rekognitionResult.ModerationLabels ?? [];
+  let labels: NonNullable<DetectModerationLabelsCommandOutput['ModerationLabels']> = [];
+  let scores = { explicit: 0, violence: 0, hate_symbols: 0 };
+  let status: 'approved' | 'rejected' | 'manual_review' = 'manual_review';
 
-  const scoreExplicit = labels
-    .filter(l => l.ParentName === 'Explicit Nudity' || l.Name === 'Explicit Nudity')
-    .reduce((max, l) => Math.max(max, l.Confidence ?? 0), 0);
-
-  const scoreViolence = labels
-    .filter(l => l.ParentName === 'Violence' || l.Name === 'Violence')
-    .reduce((max, l) => Math.max(max, l.Confidence ?? 0), 0);
-
-  const scoreHate = labels
-    .filter(l => l.ParentName === 'Hate Symbols' || l.Name === 'Hate Symbols')
-    .reduce((max, l) => Math.max(max, l.Confidence ?? 0), 0);
-
-  const scores = { explicit: scoreExplicit, violence: scoreViolence, hate_symbols: scoreHate };
-  const maxScore = Math.max(scoreExplicit, scoreViolence, scoreHate);
-
-  let status: 'approved' | 'rejected' | 'manual_review';
-  if (maxScore >= REJECT_THRESHOLD) {
-    status = 'rejected';
-  } else if (maxScore >= REVIEW_THRESHOLD) {
-    status = 'manual_review';
-  } else {
-    status = 'approved';
+  if (!skipReason) {
+    const rekognitionResult = await rekognition.send(
+      new DetectModerationLabelsCommand({
+        Image: { S3Object: { Bucket: process.env.AWS_S3_QUARANTINE_BUCKET, Name: storage_key } },
+        MinConfidence: 10,
+      })
+    );
+    labels = rekognitionResult.ModerationLabels ?? [];
+    const top = (name: string) =>
+      labels.filter(l => l.ParentName === name || l.Name === name).reduce((max, l) => Math.max(max, l.Confidence ?? 0), 0);
+    scores = { explicit: top('Explicit Nudity'), violence: top('Violence'), hate_symbols: top('Hate Symbols') };
+    const maxScore = Math.max(scores.explicit, scores.violence, scores.hate_symbols);
+    if (maxScore >= REJECT_THRESHOLD) status = 'rejected';
+    else if (maxScore >= REVIEW_THRESHOLD) status = 'manual_review';
+    else status = 'approved';
   }
+  // A file that was not screened has no scores. Stored as NULL, not 0, so the screen can say so.
+  const stored = skipReason ? [null, null, null] : [scores.explicit, scores.violence, scores.hate_symbols];
 
   // When it was taken, from the file. Shown to the reviewer next to the upload time.
   const capturedAt = await readCaptureTime(s3, process.env.AWS_S3_QUARANTINE_BUCKET!, storage_key, mime_type);
@@ -92,11 +94,11 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
   // Write result to DB
   const { rows } = await db.query(
     `INSERT INTO moderation_results
-       (file_id, status, score_explicit, score_violence, score_hate, storage_key, mime_type, size_bytes, captured_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       (file_id, status, score_explicit, score_violence, score_hate, storage_key, mime_type, size_bytes, captured_at, review_note)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      ON CONFLICT DO NOTHING
      RETURNING *`,
-    [file_id, status, scoreExplicit, scoreViolence, scoreHate, storage_key, mime_type, size_bytes, capturedAt]
+    [file_id, status, ...stored, storage_key, mime_type, size_bytes, capturedAt, skipReason]
   );
 
   if (!rows[0]) {
@@ -111,9 +113,9 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
       storage_key,
       mime_type,
       size_bytes,
-      score_explicit: scoreExplicit,
-      score_violence: scoreViolence,
-      score_hate: scoreHate,
+      score_explicit: scores.explicit,
+      score_violence: scores.violence,
+      score_hate: scores.hate_symbols,
     });
   } else if (status === 'rejected') {
     const topLabel = labels.sort((a, b) => (b.Confidence ?? 0) - (a.Confidence ?? 0))[0];

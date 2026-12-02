@@ -25,6 +25,8 @@ export type ModerationItem = {
   /** When it was taken, from the file. Null when the file does not say. */
   captured_at: string | null;
   preview_url: string | null;
+  /** For an unscreened file, why the AI check was skipped. */
+  review_note?: string | null;
 };
 
 export type Asset = {

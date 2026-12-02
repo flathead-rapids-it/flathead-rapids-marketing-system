@@ -1,4 +1,4 @@
-import { actionFor, afterRemoval, levelOf, move, scoresOf, topScore } from '../lib/review';
+import { isUnscreened, actionFor, afterRemoval, levelOf, move, scoresOf, topScore } from '../lib/review';
 
 describe('scores', () => {
   const item = { score_explicit: '12.50', score_violence: 61, score_hate: null };
@@ -61,4 +61,9 @@ describe('cursor', () => {
   });
 
   it('handles an emptied queue', () => expect(afterRemoval(items, new Set(['a', 'b', 'c', 'd']), 'a')).toEqual({ items: [], index: 0 }));
+});
+
+describe('unscreened files', () => {
+  it('has no scores at all', () => expect(isUnscreened({ score_explicit: null, score_violence: null, score_hate: null })).toBe(true));
+  it('a real 0 score is screened', () => expect(isUnscreened({ score_explicit: 0, score_violence: '0.00', score_hate: null })).toBe(false));
 });

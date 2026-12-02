@@ -34,7 +34,7 @@ beforeEach(() => {
 it('saves the file details and announces an approval', async () => {
   rekSend.mockResolvedValue({ ModerationLabels: [] });
   await handler(event);
-  expect(mockQuery.mock.calls[0][1]).toEqual(['f1', 'approved', 0, 0, 0, 'uploads/s1/f1/a.jpg', 'image/jpeg', 999, new Date('2026-09-12T20:30:00Z')]);
+  expect(mockQuery.mock.calls[0][1]).toEqual(['f1', 'approved', 0, 0, 0, 'uploads/s1/f1/a.jpg', 'image/jpeg', 999, new Date('2026-09-12T20:30:00Z'), null]);
   expect(mockCapture).toHaveBeenCalledWith(expect.anything(), undefined, 'uploads/s1/f1/a.jpg', 'image/jpeg');
   expect(mockPublishApproved).toHaveBeenCalledWith(
     expect.objectContaining({ file_id: 'f1', storage_key: 'uploads/s1/f1/a.jpg', mime_type: 'image/jpeg', size_bytes: 999 })
@@ -70,4 +70,38 @@ it('still screens a file whose time cannot be read', async () => {
   await handler(event);
   expect((mockQuery.mock.calls[0][1] as unknown[])[8]).toBeNull();
   expect(mockPublishApproved).toHaveBeenCalled();
+});
+
+describe('files Rekognition cannot screen', () => {
+  const big = (over: Record<string, unknown>) => ({ ...event, detail: { ...event.detail, ...over } });
+
+  it.each([
+    ['HEIC', { mime_type: 'image/heic' }],
+    ['HEIF', { mime_type: 'image/heif' }],
+    ['WebP', { mime_type: 'image/webp' }],
+    ['video', { mime_type: 'video/quicktime' }],
+    ['a JPEG over 15 MB', { size_bytes: 15 * 1024 * 1024 + 1 }],
+  ])('sends %s to manual review without calling Rekognition', async (_n, over) => {
+    await handler(big(over));
+    expect(rekSend).not.toHaveBeenCalled();
+    const params = mockQuery.mock.calls[0][1] as unknown[];
+    expect(params.slice(0, 5)).toEqual(['f1', 'manual_review', null, null, null]);
+    expect(params[9]).toMatch(/^unsupported_for_auto_screen/);
+    expect(mockPutEvent).toHaveBeenCalledWith('frys.guard', 'media.guard.manual_review', expect.objectContaining({ file_id: 'f1' }));
+    expect(mockPublishApproved).not.toHaveBeenCalled();
+    expect(mockDiscard).not.toHaveBeenCalled();
+  });
+
+  it('still screens a PNG and a JPEG of exactly 15 MB', async () => {
+    rekSend.mockResolvedValue({ ModerationLabels: [] });
+    await handler(big({ mime_type: 'image/png', size_bytes: 15 * 1024 * 1024 }));
+    expect(rekSend).toHaveBeenCalledTimes(1);
+    expect(mockPublishApproved).toHaveBeenCalled();
+  });
+
+  it('is quiet when the same file comes twice', async () => {
+    mockQuery.mockResolvedValue({ rows: [] });
+    await handler(big({ mime_type: 'image/heic' }));
+    expect(mockPutEvent).not.toHaveBeenCalled();
+  });
 });

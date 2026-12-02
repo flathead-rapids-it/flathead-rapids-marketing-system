@@ -39,6 +39,11 @@ interface EventBridgeDetail {
   detail: Record<string, unknown>;
 }
 
+export function isThrottle(err: unknown): boolean {
+  const name = (err as { name?: string } | null)?.name;
+  return name === 'ThrottlingException' || name === 'ProvisionedThroughputExceededException';
+}
+
 async function detectTags(bucket: string, key: string): Promise<string[]> {
   try {
     const result = await rekognition.send(
@@ -50,6 +55,8 @@ async function detectTags(bucket: string, key: string): Promise<string[]> {
     );
     return (result.Labels ?? []).map(l => (l.Name ?? '').toLowerCase()).filter(Boolean);
   } catch (err) {
+    // A busy Rekognition must not look like "no tags". Rethrow so EventBridge retries the event.
+    if (isThrottle(err)) throw err;
     // Rekognition may not support every file type. Log it so a permission problem is visible.
     console.error('detectTags failed', { bucket, key, err: String(err) });
     return [];
@@ -65,13 +72,19 @@ export function mediaTypeFor(mimeType: string): 'photo' | 'video' | 'document' {
 /** Copies a file into the library bucket and deletes the original. Returns the library key. */
 async function moveToAssets(sourceBucket: string, storageKey: string): Promise<string> {
   const destKey = `assets/${storageKey}`;
-  await s3.send(
-    new CopyObjectCommand({
-      Bucket: ASSETS_BUCKET,
-      CopySource: `${sourceBucket}/${storageKey}`,
-      Key: destKey,
-    })
-  );
+  try {
+    await s3.send(
+      new CopyObjectCommand({
+        Bucket: ASSETS_BUCKET,
+        CopySource: `${sourceBucket}/${storageKey}`,
+        Key: destKey,
+      })
+    );
+  } catch (err) {
+    // An EventBridge retry (for example after a Rekognition throttle) finds the file already moved.
+    if ((err as { name?: string })?.name !== 'NoSuchKey') throw err;
+    return destKey;
+  }
   await s3.send(new DeleteObjectCommand({ Bucket: sourceBucket, Key: storageKey }));
   return destKey;
 }
