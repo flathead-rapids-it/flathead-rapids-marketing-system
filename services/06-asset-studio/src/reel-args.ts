@@ -38,7 +38,7 @@ const isInt = (n: unknown): n is number => typeof n === 'number' && Number.isInt
 export const msToFrames = (ms: number): number => Math.round((ms * FPS) / 1000);
 /** Seconds as ffmpeg text, at most 6 decimals, no trailing zeros. */
 export const seconds = (frames: number): string => String(Number((frames / FPS).toFixed(6)));
-const secondsMs = (ms: number): string => String(Number((ms / 1000).toFixed(3)));
+export const secondsMs = (ms: number): string => String(Number((ms / 1000).toFixed(3)));
 
 export interface Timeline {
   clipFrames: number[]; // length of each photo's clip, including the fade overlap at its end
@@ -108,13 +108,13 @@ export function checkReelRequest(body: any): Checked {
 
 // ---- ffmpeg arguments ----
 
-const BASE = ['-hide_banner', '-nostdin', '-y'];
-const VIDEO_OUT = ['-c:v', 'libx264', '-profile:v', 'high', '-preset', 'veryfast', '-crf', '21', '-maxrate', '8M', '-bufsize', '16M', '-g', '60', '-keyint_min', '60', '-sc_threshold', '0', '-pix_fmt', 'yuv420p'];
-const AUDIO_OUT = ['-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2'];
-const TAIL = ['-movflags', '+faststart', '-map_metadata:g', '-1'];
-const SILENCE = 'anullsrc=r=48000:cl=stereo';
+export const BASE = ['-hide_banner', '-nostdin', '-y'];
+export const VIDEO_OUT = ['-c:v', 'libx264', '-profile:v', 'high', '-preset', 'veryfast', '-crf', '21', '-maxrate', '8M', '-bufsize', '16M', '-g', '60', '-keyint_min', '60', '-sc_threshold', '0', '-pix_fmt', 'yuv420p'];
+export const AUDIO_OUT = ['-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2'];
+export const TAIL = ['-movflags', '+faststart', '-map_metadata:g', '-1'];
+export const SILENCE = 'anullsrc=r=48000:cl=stereo';
 /** Limited-range 8-bit 4:2:0. JPEG stills are full range, and 'scale=out_range=tv' converts them. */
-const NORMALISE = 'scale=out_range=tv,format=yuv420p';
+export const NORMALISE = 'scale=out_range=tv,format=yuv420p';
 
 /** Trim and crop a video clip. The crop box is on the upright picture (ffmpeg turns phone video upright first). */
 export function videoArgs(spec: VideoSpec, hasAudio: boolean, input: string, output: string): string[] {
@@ -243,5 +243,49 @@ export function checkOutput(info: MediaInfo, expectedMs: number, bytes: number, 
   if (info.durationMs === null || info.durationMs < expectedMs - 1000 / FPS || info.durationMs > expectedMs + 3000 / FPS) bad.push(`duration is ${info.durationMs} ms, expected ${expectedMs} ms`);
   if (bytes > MAX_OUTPUT_BYTES) bad.push(`file is ${bytes} bytes, over ${MAX_OUTPUT_BYTES}`);
   if (!moovFirst(head)) bad.push('index (moov) is not at the start of the file');
+  return bad;
+}
+
+// ---- ffprobe (B5): the same MediaInfo from `ffprobe -print_format json`, plus an exact frame count ----
+
+/** Arguments for ffprobe. `-count_frames` decodes the file once so `nb_read_frames` is exact (a Reel is at most 90 s). */
+export const probeArgs = (file: string): string[] => ['-v', 'error', '-count_frames', '-show_streams', '-show_format', '-print_format', 'json', file];
+
+export interface ProbeInfo extends MediaInfo { frames: number | null }
+
+const ratio = (s: unknown): number | null => {
+  const m = /^(\d+)\/(\d+)$/.exec(String(s ?? ''));
+  return m && Number(m[2]) > 0 ? Number(m[1]) / Number(m[2]) : null;
+};
+
+/** Reads ffprobe JSON. Anything missing becomes null, so checkOutput reports it instead of this function throwing. */
+export function mediaInfoFromProbe(json: any): ProbeInfo {
+  const streams: any[] = Array.isArray(json?.streams) ? json.streams : [];
+  const v = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
+  const a = streams.find((s) => s.codec_type === 'audio');
+  const rot = Number(v?.side_data_list?.find((d: any) => d.rotation !== undefined)?.rotation ?? v?.tags?.rotate ?? 0);
+  const turned = Math.abs(Math.round(rot)) % 180 === 90;
+  let width = Number(v?.width ?? 0);
+  let height = Number(v?.height ?? 0);
+  if (turned) [width, height] = [height, width];
+  const dur = Number(json?.format?.duration);
+  const fps = ratio(v?.avg_frame_rate) ?? ratio(v?.r_frame_rate);
+  return {
+    width,
+    height,
+    durationMs: Number.isFinite(dur) ? Math.round(dur * 1000) : null,
+    fps: fps === null ? null : Math.round(fps * 1000) / 1000,
+    video: v ? String(v.codec_name ?? '').toLowerCase() || null : null,
+    pixFmt: v?.pix_fmt ?? null,
+    audio: a ? String(a.codec_name ?? '').toLowerCase() || null : null,
+    sampleRate: a ? Number(a.sample_rate) || null : null,
+    frames: v && Number.isInteger(Number(v.nb_read_frames)) ? Number(v.nb_read_frames) : null,
+  };
+}
+
+/** checkOutput plus: the picture has exactly the planned number of frames (0 frames of drift). */
+export function checkBeatOutput(info: ProbeInfo, totalFrames: number, bytes: number, head: Buffer): string[] {
+  const bad = checkOutput(info, Math.round((totalFrames * 1000) / FPS), bytes, head);
+  if (info.frames !== totalFrames) bad.push(`picture has ${info.frames} frames, expected ${totalFrames}`);
   return bad;
 }
