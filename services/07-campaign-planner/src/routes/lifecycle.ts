@@ -1,5 +1,6 @@
 import type { RequestHandler, Router, Response } from 'express';
 import type { AuthUser } from '@frys/auth-middleware';
+import { STALE_FIRING_SQL } from '../schedule-rules.js';
 import { h, notFound, wrongState, type Deps } from './campaigns.js';
 
 interface Helpers {
@@ -15,16 +16,16 @@ const UNSAFE_PUBLISH = ['in_flight', 'unknown'];
 
 export function registerLifecycle(router: Router, team: RequestHandler[], managers: RequestHandler[], { deps, load, whyNot }: Helpers): void {
   const { db } = deps;
-  const COLS = 'id, name, objective, status, media_type, budget_total::float8 AS budget_total, budget_spent::float8 AS budget_spent, flight_start::text AS flight_start, flight_end::text AS flight_end, target_audience, goal_metric, goal_value::float8 AS goal_value, caption, targets, created_by, approved_by, rejected_reason, publish_attempts, publish_state, publish_result, posted_at, created_at, updated_at';
+  const COLS = 'id, name, objective, status, media_type, budget_total::float8 AS budget_total, budget_spent::float8 AS budget_spent, flight_start::text AS flight_start, flight_end::text AS flight_end, target_audience, goal_metric, goal_value::float8 AS goal_value, caption, targets, post_kind, created_by, approved_by, rejected_reason, publish_attempts, publish_state, publish_result, posted_at, created_at, updated_at';
 
   const event = (campaignId: string, action: string, actor: string, reason?: string) =>
     db.query('INSERT INTO campaign_events (campaign_id, action, actor, reason) VALUES ($1, $2, $3, $4)', [campaignId, action, actor, reason ?? null]);
 
-  // A schedule whose fire was cut off stays 'firing'. After 5 minutes it is 'unknown' (same rule as schedule.ts).
+  // A schedule whose fire was cut off stays 'firing'. After 5 minutes (30 for a Reel job) it is 'unknown' (same rule as schedule.ts).
   const settle = (id: string) =>
     db.query(
       `UPDATE campaign_schedules SET state = 'unknown', reuse_key = TRUE, updated_at = NOW()
-       WHERE campaign_id = $1 AND state = 'firing' AND fired_at < NOW() - INTERVAL '5 minutes'`,
+       WHERE campaign_id = $1 AND ${STALE_FIRING_SQL}`,
       [id]
     );
   const unsettled = async (id: string) =>

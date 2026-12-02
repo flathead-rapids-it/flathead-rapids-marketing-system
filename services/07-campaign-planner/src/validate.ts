@@ -1,6 +1,7 @@
 export const OBJECTIVES = ['competitive_registration', 'rec_registration', 'tournament_indoor', 'tournament_outdoor', 'donation', 'awareness'];
 export const MEDIA_TYPES = ['free', 'paid', 'both'];
 export const CHANNELS = ['facebook', 'instagram'];
+export const POST_KINDS = ['image', 'reel'];
 export const STATUSES = ['draft', 'pending_approval', 'approved', 'rejected', 'posted'];
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -19,6 +20,7 @@ const RULES: Record<string, [required: boolean, ok: (x: any) => boolean, message
   budget_total: [false, (x) => x === null || (typeof x === 'number' && Number.isFinite(x) && x >= 0), 'budget_total must be a number or null'],
   caption: [false, (x) => typeof x === 'string' && x.length <= 2200, 'caption must be text of at most 2200 characters'],
   target_audience: [false, isObject, 'target_audience must be an object'],
+  post_kind: [false, (x) => POST_KINDS.includes(x), "post_kind must be 'image' or 'reel'"],
   targets: [
     false,
     (x) => Array.isArray(x) && x.every((c) => CHANNELS.includes(c)) && new Set(x).size === x.length,

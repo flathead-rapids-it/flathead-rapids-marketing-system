@@ -1,9 +1,12 @@
 import type { RequestHandler, Router } from 'express';
 import type { AuthUser } from '@frys/auth-middleware';
+import { hasContent, isReel, reelFields } from '../reel.js';
 import { COLS, bad, h, notFound, type Deps } from './campaigns.js';
 
 // A post that has been "in flight" this long is treated as lost (the Lambda is cut at 29 s).
 const STALE_IN_FLIGHT_SECONDS = 120;
+// A Reel is made in the background by the Publisher (minutes), so one that says reel_job waits 30 minutes.
+const STALE_REEL_MINUTES = 30;
 
 interface Helpers {
   deps: Deps;
@@ -25,9 +28,10 @@ export function registerPostNow(router: Router, guard: RequestHandler[], { deps,
     if (c.status !== 'approved') {
       return res.status(409).json({ code: 'INVALID_STATE', message: `Campaign is ${c.status}; only an approved campaign can be posted` });
     }
-    const assets = await db.query('SELECT asset_variant_id FROM campaign_assets WHERE campaign_id = $1 ORDER BY added_at', [c.id]);
-    if (!assets.rows.length || !c.targets?.length || !c.caption?.trim()) {
-      return res.status(409).json({ code: 'INCOMPLETE', message: 'Campaign has no assets, targets or caption' });
+    const reel = isReel(c);
+    const assets = reel ? { rows: [] as { asset_variant_id: string }[] } : await db.query('SELECT asset_variant_id FROM campaign_assets WHERE campaign_id = $1 ORDER BY added_at', [c.id]);
+    if (!(reel ? await hasContent(db, c) : assets.rows.length > 0) || !c.targets?.length || !c.caption?.trim()) {
+      return res.status(409).json({ code: 'INCOMPLETE', message: 'Campaign has no assets (or reel), targets or caption' });
     }
 
     // A real post must not run beside a schedule: it could post a channel twice.
@@ -51,7 +55,14 @@ export function registerPostNow(router: Router, guard: RequestHandler[], { deps,
       }
       variants.push({ variant_id: a.asset_variant_id, image_url: r.url, storage_key: r.storage_key });
     }
-    const payload = { campaign_id: c.id, caption: c.caption, variants, targets: c.targets };
+    // A reel campaign sends a signed link to the video instead of images. The Publisher answers 202 for a real post.
+    let reelPart: Record<string, unknown> = {};
+    if (reel) {
+      const f = await reelFields(db, studio, c.id, authorization);
+      if (!f.ok) return res.status(f.status).json({ code: f.code, message: f.message });
+      reelPart = { kind: f.kind, reel: f.reel };
+    }
+    const payload = { campaign_id: c.id, caption: c.caption, variants, targets: c.targets, ...reelPart };
 
     if (dryRun) {
       let out;
@@ -68,7 +79,7 @@ export function registerPostNow(router: Router, guard: RequestHandler[], { deps,
     // while a post is in flight gets 409. A definite failure moves to the next number. An
     // unknown outcome (or a stale in-flight) reuses the SAME number, so the Publisher sees the
     // same idempotency key and cannot post twice.
-    const stale = `publish_state = 'in_flight' AND publish_started_at < NOW() - INTERVAL '${STALE_IN_FLIGHT_SECONDS} seconds'`;
+    const stale = `publish_state = 'in_flight' AND publish_started_at < NOW() - CASE WHEN publish_result->>'reel_job' = 'true' THEN INTERVAL '${STALE_REEL_MINUTES} minutes' ELSE INTERVAL '${STALE_IN_FLIGHT_SECONDS} seconds' END`;
     const claim = await db.query(
       `UPDATE campaigns SET
          publish_attempts = CASE WHEN publish_state = 'unknown' OR (${stale}) THEN publish_attempts ELSE publish_attempts + 1 END,
@@ -100,6 +111,16 @@ export function registerPostNow(router: Router, guard: RequestHandler[], { deps,
       return res.status(504).json({ code: 'PUBLISH_UNKNOWN', message: 'Publisher did not answer. The post may or may not have gone out. Retrying is safe.' });
     }
 
+    // 202: the Publisher is making the Reel. Stay in_flight; the Publisher settles through
+    // POST /internal/schedules/:id/post_now/settle (see routes/internal.ts), or the 30 minute rule ends it.
+    if (reel && out.status === 202 && out.body?.status === 'processing') {
+      await db.query(
+        `UPDATE campaigns SET publish_result = $3::jsonb, updated_at = NOW()
+         WHERE id = $1 AND publish_attempts = $2 AND publish_state = 'in_flight'`,
+        [c.id, attempt, JSON.stringify({ reel_job: true, publish: out.body })]
+      );
+      return res.status(202).json({ campaign: { ...c, publish_state: 'in_flight' }, publish: out.body });
+    }
     const posts: { status?: string }[] = Array.isArray(out.body?.posts) ? out.body.posts : [];
     const answered = [200, 201, 409].includes(out.status) && posts.length > 0 && out.body?.dry_run !== true;
     if (answered && posts.some((p) => p.status === 'published')) {

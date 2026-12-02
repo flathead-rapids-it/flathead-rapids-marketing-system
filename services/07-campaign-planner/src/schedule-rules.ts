@@ -40,5 +40,11 @@ export function parseSchedule(body: any, targets: string[], now: Date = new Date
   return { ok: true, times: out, dryRun: body.dry_run !== false };
 }
 
+/**
+ * A 'firing' row whose fire was cut off is 'unknown' after this long. A Reel is made by the Publisher in
+ * the background (minutes), so a row marked result.reel_job waits longer. Used as a WHERE clause.
+ */
+export const STALE_FIRING_SQL = `state = 'firing' AND fired_at < NOW() - CASE WHEN result->>'reel_job' = 'true' THEN INTERVAL '30 minutes' ELSE INTERVAL '5 minutes' END`;
+
 /** `at()` expression for EventBridge Scheduler, in UTC: at(2026-12-05T17:00:00). */
 export const atExpression = (d: Date): string => `at(${d.toISOString().slice(0, 19)})`;

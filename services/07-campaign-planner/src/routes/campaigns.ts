@@ -6,6 +6,8 @@ import { parseInput, OBJECTIVES, STATUSES, CHANNELS } from '../validate.js';
 import { registerPostNow } from './post-now.js';
 import { registerSchedule } from './schedule.js';
 import { registerLifecycle } from './lifecycle.js';
+import { registerReel } from './reel.js';
+import { hasContent, isReel, reelFields } from '../reel.js';
 import type { SchedulerPort } from '../scheduler.js';
 
 export interface Deps {
@@ -33,7 +35,7 @@ export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 // Dates and numbers come back as text and numbers, not Date objects and strings.
 export const COLS = `id, name, objective, status, media_type, budget_total::float8 AS budget_total,
   budget_spent::float8 AS budget_spent, flight_start::text AS flight_start, flight_end::text AS flight_end,
-  target_audience, goal_metric, goal_value::float8 AS goal_value, caption, targets, created_by, approved_by,
+  target_audience, goal_metric, goal_value::float8 AS goal_value, caption, targets, post_kind, created_by, approved_by,
   rejected_reason, publish_attempts, publish_state, publish_result, posted_at, created_at, updated_at`;
 
 export const isManager = (u: AuthUser) => u.roles.includes('marketing_manager') || u.roles.includes('admin');
@@ -155,6 +157,14 @@ export function createCampaignsRouter(deps: Deps): Router {
     const current = await load(req.params.id, req.user);
     if (!current) return notFound(res);
     if (current.status !== 'draft') return wrongState(res, current.status, 'only a draft can be changed');
+    // The kind cannot change once content is attached: a reel campaign has a reel, an image campaign has images.
+    if (v.post_kind !== undefined && isReel({ post_kind: v.post_kind as string }) !== isReel(current)) {
+      const other = await db.query(
+        isReel(current) ? 'SELECT 1 FROM campaign_reels WHERE campaign_id = $1' : 'SELECT 1 FROM campaign_assets WHERE campaign_id = $1',
+        [current.id]
+      );
+      if (other.rows.length) return res.status(409).json({ code: 'INVALID_STATE', message: 'Remove the campaign content before changing its kind' });
+    }
     // Adding Instagram to a campaign that already has images: every image that goes to it must fit.
     if ((JSON.parse(String(v.targets ?? '[]')) as string[]).includes('instagram')) {
       const attached = await db.query('SELECT asset_variant_id, channels FROM campaign_assets WHERE campaign_id = $1', [current.id]);
@@ -197,6 +207,7 @@ export function createCampaignsRouter(deps: Deps): Router {
     );
     if (!rows[0]) return whyNot(res, req.params.id, req.user, 'only a draft can be deleted');
     await db.query('DELETE FROM campaign_assets WHERE campaign_id = $1', [req.params.id]);
+    await db.query('DELETE FROM campaign_reels WHERE campaign_id = $1', [req.params.id]);
     return res.status(204).end();
   }));
 
@@ -221,6 +232,7 @@ export function createCampaignsRouter(deps: Deps): Router {
     const c = await load(req.params.id, req.user);
     if (!c) return notFound(res);
     if (c.status !== 'draft') return wrongState(res, c.status, 'assets can only change on a draft');
+    if (isReel(c)) return res.status(409).json({ code: 'INVALID_STATE', message: 'A reel campaign has a reel, not image assets. Use PUT /campaigns/:id/reel' });
 
     // The variant must exist and be finished in Asset Studio.
     const found = await studio.viewUrl(variantId, req.headers.authorization!);
@@ -266,9 +278,13 @@ export function createCampaignsRouter(deps: Deps): Router {
     const c = await load(req.params.id, req.user);
     if (!c) return notFound(res);
     if (c.status !== 'draft') return wrongState(res, c.status, 'only a draft can be submitted');
-    const count = await db.query('SELECT COUNT(*) AS n FROM campaign_assets WHERE campaign_id = $1', [c.id]);
     const missing: string[] = [];
-    if (!Number(count.rows[0]?.n)) missing.push('at least one asset');
+    if (isReel(c)) {
+      // A complete reel: saved, and its render still finished in Asset Studio. Reels skip the Instagram ratio rule (the render is 9:16).
+      const found = (await hasContent(db, c)) ? await reelFields(db, studio, c.id, req.headers.authorization!) : null;
+      if (!found) missing.push('a reel');
+      else if (!found.ok) return res.status(found.status === 403 ? 403 : found.status === 502 ? 502 : 409).json({ code: found.status === 409 ? 'INCOMPLETE' : found.code, message: found.status === 409 ? `Campaign needs a complete reel before it can be submitted. ${found.message}` : found.message });
+    } else if (!(await hasContent(db, c))) missing.push('at least one asset');
     if (!c.caption?.trim()) missing.push('a caption');
     if (!c.targets?.length) missing.push('at least one target channel');
     if (missing.length) return res.status(409).json({ code: 'INCOMPLETE', message: `Campaign needs ${missing.join(', ')} before it can be submitted` });
@@ -315,6 +331,7 @@ export function createCampaignsRouter(deps: Deps): Router {
     return res.json(rows[0]);
   }));
 
+  registerReel(router, asTeam, asManager, { deps, load });
   registerPostNow(router, asManager, { deps, load, audit });
   registerSchedule(router, asTeam, asManager, { deps, load });
   registerLifecycle(router, asTeam, asManager, { deps, load, whyNot });

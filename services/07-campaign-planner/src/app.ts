@@ -5,6 +5,7 @@ import { publisherClient, studioClient } from './clients.js';
 import { createCampaignsRouter } from './routes/campaigns.js';
 import { awsScheduler, schedulerConfigFromEnv } from './scheduler.js';
 import { fireScheduledPost } from './fire.js';
+import { createInternalRouter } from './routes/internal.js';
 
 const app = express();
 app.use(express.json());
@@ -25,6 +26,9 @@ app.use(
     scheduler: schedulerConfig ? awsScheduler(schedulerConfig) : undefined,
   })
 );
+
+// The Publisher reports how a Reel ended. Auth is a scheduler service token, checked inside the router.
+app.use('/internal', createInternalRouter({ db }));
 
 /** Called by api.ts when EventBridge Scheduler fires. Reads the key at fire time, after secrets are loaded. */
 export const fire = (event: { campaign_id?: unknown; channel?: unknown }, remainingMs?: () => number) =>

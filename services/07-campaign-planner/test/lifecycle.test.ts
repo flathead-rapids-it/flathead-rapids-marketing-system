@@ -32,6 +32,7 @@ describe('campaign lifecycle API', () => {
   let removeFails = false;
 
   const studio: StudioClient = {
+    reelViewUrl: async () => ({ ok: false, kind: 'error', message: 'not used' }),
     async viewUrl(id) {
       const [width, height] = id === STORY ? [1080, 1920] : [1080, 1080];
       return { ok: true, url: `https://img.example/${id}.jpg`, storage_key: `variants/asset-${id}/square.jpg`, width, height };

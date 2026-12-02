@@ -1,6 +1,6 @@
 import express from 'express';
 import request from 'supertest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 
@@ -33,6 +33,7 @@ let publishImpl: (r: PublishRequest) => Promise<PublishResponse>;
 let app: express.Express;
 
 const studio: StudioClient = {
+  reelViewUrl: async () => ({ ok: false, kind: 'error', message: 'not used' }),
   async viewUrl(id) {
     if (id === GHOST) return { ok: false, kind: 'not_found', message: 'Variant does not exist' };
     if (id === DENIED) return { ok: false, kind: 'forbidden', message: 'Asset Studio did not allow this user to use the image' };
@@ -59,7 +60,7 @@ afterEach(() => pg.close());
 
 beforeEach(async () => {
   pg = new PGlite();
-  for (const f of ['001_create_planner_tables.sql', '002_create_campaign_schedules.sql']) {
+  for (const f of readdirSync(join(__dirname, '../src/db/migrations')).sort()) {
     await pg.exec(readFileSync(join(__dirname, '../src/db/migrations', f), 'utf8').replace(/CREATE INDEX ASYNC/g, 'CREATE INDEX'));
   }
   publishCalls = [];

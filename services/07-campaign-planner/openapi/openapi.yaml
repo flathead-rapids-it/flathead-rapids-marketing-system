@@ -15,6 +15,10 @@ tags:
     description: Campaign management
   - name: assets
     description: Asset assignment to campaigns
+  - name: reels
+    description: Reel campaigns (one finished Asset Studio reel render, optional Instagram music)
+  - name: internal
+    description: Service-to-service calls (not for the portal)
 
 paths:
   /campaigns:
@@ -312,7 +316,10 @@ paths:
         Requires marketing_manager or admin. Campaign must be approved. Planner resolves each
         variant to a public-fetchable URL via Asset Studio view-url, then calls Publisher
         POST /publish with the caption, variants and targets. dry_run defaults to true.
-        Real posting needs dry_run=false. No scheduling.
+        Real posting needs dry_run=false. No scheduling. A reel campaign sends a signed link to the
+        video (kind `reel`, no variants); the Publisher then answers 202 `processing`, the campaign
+        stays in flight (30 minutes before it counts as lost) and the Publisher settles it through
+        the internal settle call.
       security:
         - BearerAuth: []
       parameters:
@@ -339,6 +346,17 @@ paths:
                   publish:
                     type: object
                     description: Publisher POST /publish response
+        '202':
+          description: Reel campaign only. The Publisher is making the Reel and will settle the post
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  campaign:
+                    $ref: '#/components/schemas/Campaign'
+                  publish:
+                    type: object
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -346,7 +364,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Campaign is not approved, or has no assets or targets
+          description: Campaign is not approved, or has no assets (or reel) or targets
           content:
             application/json:
               schema:
@@ -405,6 +423,143 @@ paths:
                 $ref: '#/components/schemas/Campaign'
         '401':
           $ref: '#/components/responses/Unauthorized'
+
+  /campaigns/{id}/reel:
+    get:
+      tags: [reels]
+      summary: Read the reel of a reel campaign
+      description: The Publisher reads this before posting, to check that what it is asked to post is what was approved.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: The saved reel
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignReel'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: No such campaign, or the campaign has no reel yet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags: [reels]
+      summary: Save (replace) the reel of a draft reel campaign
+      description: |
+        marketing_manager or admin only. The campaign must be a draft with post_kind `reel`.
+        Asset Studio must report the render complete, 3 to 90 seconds and 1080x1920 (400 when it
+        is missing or unfinished, 422 when length or size is wrong, 403 when Studio refuses the caller).
+        A body without audio_id clears the track and both volumes. With audio_id, the volumes
+        default to 100. Volumes are whole numbers from 1 to 100. Instagram only uses the track.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReelInput'
+      responses:
+        '200':
+          description: The saved reel
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignReel'
+        '400':
+          description: Invalid body, or the render is missing or not complete
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Not a draft, or not a reel campaign
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: The render is not 3 to 90 seconds or not 1080x1920
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /internal/schedules/{campaign}/{channel}/settle:
+    post:
+      tags: [internal]
+      summary: The Publisher reports how a Reel ended
+      security:
+        - ServiceToken: []
+      description: |
+        Not behind the user login. The caller sends `Authorization: Bearer <scheduler service token>`
+        (mintServiceToken, valid 5 minutes) for THIS campaign. `channel` is facebook, instagram, or
+        `post_now` for a Post now. Only a Reel job (result.reel_job) that is still firing or in_flight
+        (or was marked unknown) is changed; a repeat answers `settled: false`. `done` on the last
+        channel makes the campaign `posted`.
+      parameters:
+        - name: campaign
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: channel
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [facebook, instagram, post_now]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state]
+              properties:
+                state:
+                  type: string
+                  enum: [done, failed, unknown]
+                result:
+                  type: object
+                  description: The final Publisher result (post ids, permalink, or a scrubbed error)
+      responses:
+        '200':
+          description: Whether anything changed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  settled:
+                    type: boolean
+        '400':
+          description: Bad state or result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /campaigns/{id}/assets:
     get:
@@ -502,6 +657,10 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    ServiceToken:
+      type: http
+      scheme: bearer
+      description: Scheduler service token from mintServiceToken (sched:<oid>:<campaign>:<exp>:<mac>), valid 5 minutes, for one campaign
 
   parameters:
     CampaignId:
@@ -539,6 +698,10 @@ components:
           $ref: '#/components/schemas/CampaignStatus'
         media_type:
           $ref: '#/components/schemas/MediaType'
+        post_kind:
+          type: [string, 'null']
+          enum: [image, reel, null]
+          description: NULL or image is a photo post. reel keeps its content in /campaigns/{id}/reel instead of assets.
         budget_total:
           type: [number, 'null']
         budget_spent:
@@ -610,6 +773,9 @@ components:
           $ref: '#/components/schemas/CampaignObjective'
         media_type:
           $ref: '#/components/schemas/MediaType'
+        post_kind:
+          type: string
+          enum: [image, reel]
         budget_total:
           type: [number, 'null']
         flight_start:
@@ -640,6 +806,57 @@ components:
         added_at:
           type: string
           format: date-time
+
+    ReelInput:
+      type: object
+      required: [render_id]
+      properties:
+        render_id:
+          type: string
+          format: uuid
+          description: Asset Studio reel render id
+        audio_id:
+          type: [string, 'null']
+          description: Meta audio id. Omit for no music.
+        audio_title:
+          type: [string, 'null']
+          maxLength: 200
+        audio_artist:
+          type: [string, 'null']
+          maxLength: 200
+        audio_duration_ms:
+          type: [integer, 'null']
+        audio_volume:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 100
+        video_volume:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 100
+        share_to_feed:
+          type: boolean
+          default: true
+        cover_ms:
+          type: [integer, 'null']
+        is_ai_generated:
+          type: boolean
+          default: false
+
+    CampaignReel:
+      allOf:
+        - $ref: '#/components/schemas/ReelInput'
+        - type: object
+          properties:
+            campaign_id:
+              type: string
+              format: uuid
+            added_by:
+              type: string
+              format: uuid
+            added_at:
+              type: string
+              format: date-time
 
     Error:
       type: object
