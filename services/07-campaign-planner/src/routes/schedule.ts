@@ -1,7 +1,8 @@
 import type { RequestHandler, Router } from 'express';
 import type { AuthUser } from '@frys/auth-middleware';
 import { bad, h, notFound, type Deps } from './campaigns.js';
-import { parseSchedule } from '../schedule-rules.js';
+import { hasContent } from '../reel.js';
+import { parseSchedule, STALE_FIRING_SQL } from '../schedule-rules.js';
 
 interface Helpers {
   deps: Deps;
@@ -14,12 +15,12 @@ const conflict = (res: any, code: string, message: string) => res.status(409).js
 export function registerSchedule(router: Router, team: RequestHandler[], managers: RequestHandler[], { deps, load }: Helpers): void {
   const { db } = deps;
 
-  // A fire that was cut off (Lambda timeout) leaves its row 'firing'. After 5 minutes it is 'unknown':
-  // the post may have gone out, and a retry reuses the same key.
+  // A fire that was cut off (Lambda timeout) leaves its row 'firing'. After 5 minutes (30 for a Reel
+  // the Publisher is still making) it is 'unknown': the post may have gone out, and a retry reuses the same key.
   const list = async (campaignId: string) => {
     await db.query(
       `UPDATE campaign_schedules SET state = 'unknown', reuse_key = TRUE, updated_at = NOW()
-       WHERE campaign_id = $1 AND state = 'firing' AND fired_at < NOW() - INTERVAL '5 minutes'`,
+       WHERE campaign_id = $1 AND ${STALE_FIRING_SQL}`,
       [campaignId]
     );
     return (await db.query(`SELECT ${SCHEDULE_COLS} FROM campaign_schedules WHERE campaign_id = $1 ORDER BY channel`, [campaignId])).rows;
@@ -37,9 +38,8 @@ export function registerSchedule(router: Router, team: RequestHandler[], manager
     const c = await load(req.params.id, req.user);
     if (!c) return notFound(res);
     if (c.status !== 'approved') return conflict(res, 'INVALID_STATE', `Campaign is ${c.status}; only an approved campaign can be scheduled`);
-    const assets = await db.query('SELECT 1 FROM campaign_assets WHERE campaign_id = $1', [c.id]);
-    if (!assets.rows.length || !c.targets?.length || !c.caption?.trim()) {
-      return conflict(res, 'INCOMPLETE', 'Campaign has no assets, targets or caption');
+    if (!(await hasContent(db, c)) || !c.targets?.length || !c.caption?.trim()) {
+      return conflict(res, 'INCOMPLETE', 'Campaign has no assets (or reel), targets or caption');
     }
     const parsed = parseSchedule(req.body, c.targets);
     if (!parsed.ok) return bad(res, parsed.message);

@@ -4,6 +4,7 @@ import type { Db } from '@frys/db';
 import { mintServiceToken } from '@frys/auth-middleware';
 import type { PublisherClient, StudioClient } from './clients.js';
 import type { SchedulerPort } from './scheduler.js';
+import { hasContent, isReel, reelFields } from './reel.js';
 
 export interface FireDeps {
   db: Pick<Db, 'query'>;
@@ -22,6 +23,7 @@ const MIN_TIME_LEFT_MS = 8000;
 export type FireResult =
   | 'posted'
   | 'dry_run_done'
+  | 'processing' // a Reel: the Publisher is making it and settles the row later
   | 'failed'
   | 'unknown'
   | 'skipped:not_scheduled' // cancelled, already fired, or no such schedule: a repeat fire lands here
@@ -34,6 +36,14 @@ const EARLY_GRACE_SECONDS = 120;
 
 // Logs name the campaign, channel and `via`, never a token or key.
 const log = (message: string, extra: Record<string, unknown>) => console.log(JSON.stringify({ message, via: 'scheduler', ...extra }));
+
+/** The campaign is 'posted' once every one of its channels has posted for real. */
+export async function markPostedIfAllDone(db: Pick<Db, 'query'>, id: string, targets: string[]): Promise<void> {
+  const done = await db.query(`SELECT COUNT(*) AS n FROM campaign_schedules WHERE campaign_id = $1 AND state = 'done' AND dry_run = FALSE`, [id]);
+  if (Number(done.rows[0]?.n) >= targets.length) {
+    await db.query(`UPDATE campaigns SET status = 'posted', posted_at = NOW(), updated_at = NOW() WHERE id = $1 AND status = 'approved'`, [id]);
+  }
+}
 
 export async function fireScheduledPost(deps: FireDeps, event: { campaign_id?: unknown; channel?: unknown }): Promise<FireResult> {
   const { db, studio, publisher } = deps;
@@ -52,7 +62,7 @@ export async function fireScheduledPost(deps: FireDeps, event: { campaign_id?: u
       log('scheduled post skipped: too early, timer set again', { ...tag, scheduled_at: sched.scheduled_at });
       return 'skipped:too_early';
     }
-    const c = (await db.query('SELECT id, status, caption, targets, publish_state FROM campaigns WHERE id = $1', [id])).rows[0];
+    const c = (await db.query('SELECT id, status, caption, targets, publish_state, post_kind FROM campaigns WHERE id = $1', [id])).rows[0];
     if (!c || c.status !== 'approved' || !(c.targets ?? []).includes(channel)) {
       await db.query(
         `UPDATE campaign_schedules SET state = 'cancelled', result = $3::jsonb, updated_at = NOW()
@@ -100,9 +110,10 @@ export async function fireScheduledPost(deps: FireDeps, event: { campaign_id?: u
       log('scheduled post failed: out of time', tag);
       return 'failed' as const;
     };
-    const assets = await db.query('SELECT asset_variant_id FROM campaign_assets WHERE campaign_id = $1 ORDER BY added_at', [id]);
-    if (!assets.rows.length || !c.caption?.trim()) {
-      await settle('failed', { code: 'INCOMPLETE', message: 'Campaign has no assets or caption' });
+    const reel = isReel(c);
+    const assets = reel ? { rows: [] as { asset_variant_id: string }[] } : await db.query('SELECT asset_variant_id FROM campaign_assets WHERE campaign_id = $1 ORDER BY added_at', [id]);
+    if (!(reel ? await hasContent(db, c) : assets.rows.length > 0) || !c.caption?.trim()) {
+      await settle('failed', { code: 'INCOMPLETE', message: 'Campaign has no assets (or reel) or caption' });
       log('scheduled post failed: incomplete', tag);
       return 'failed';
     }
@@ -117,7 +128,18 @@ export async function fireScheduledPost(deps: FireDeps, event: { campaign_id?: u
       }
       variants.push({ variant_id: a.asset_variant_id, image_url: r.url, storage_key: r.storage_key });
     }
-    const payload = { campaign_id: id, caption: c.caption, variants, targets: [channel] };
+    let reelPart: Record<string, unknown> = {};
+    if (reel) {
+      if (outOfTime()) return giveUp();
+      const f = await reelFields(db, studio, id, authorization);
+      if (!f.ok) {
+        await settle('failed', { code: 'VARIANT_UNAVAILABLE', message: f.message });
+        log('scheduled post failed: reel unavailable', tag);
+        return 'failed';
+      }
+      reelPart = { kind: f.kind, reel: f.reel };
+    }
+    const payload = { campaign_id: id, caption: c.caption, variants, targets: [channel], ...reelPart };
     if (outOfTime()) return giveUp();
 
     if (mine.dry_run) {
@@ -146,15 +168,21 @@ export async function fireScheduledPost(deps: FireDeps, event: { campaign_id?: u
       log('scheduled post outcome unknown', tag);
       return 'unknown';
     }
+    // 202: the Publisher is making the Reel. The row stays 'firing', marked reel_job (30 minutes
+    // before it counts as unknown). The Publisher settles it through POST /internal/schedules/.../settle.
+    if (reel && out.status === 202 && out.body?.status === 'processing') {
+      await db.query(
+        `UPDATE campaign_schedules SET result = $3::jsonb, updated_at = NOW() WHERE campaign_id = $1 AND channel = $2 AND state = 'firing'`,
+        [id, channel, JSON.stringify({ reel_job: true, publish: out.body })]
+      );
+      log('scheduled reel handed to the Publisher', tag);
+      return 'processing';
+    }
     const posts: { status?: string }[] = Array.isArray(out.body?.posts) ? out.body.posts : [];
     const answered = [200, 201, 409].includes(out.status) && posts.length > 0 && out.body?.dry_run !== true;
     if (answered && posts.some((p) => p.status === 'published')) {
       await settle('done', out.body);
-      // The campaign is 'posted' once every one of its channels has posted for real.
-      const done = await db.query(`SELECT COUNT(*) AS n FROM campaign_schedules WHERE campaign_id = $1 AND state = 'done' AND dry_run = FALSE`, [id]);
-      if (Number(done.rows[0]?.n) >= (c.targets as string[]).length) {
-        await db.query(`UPDATE campaigns SET status = 'posted', posted_at = NOW(), updated_at = NOW() WHERE id = $1 AND status = 'approved'`, [id]);
-      }
+      await markPostedIfAllDone(db, id, c.targets as string[]);
       log('scheduled post published', tag);
       return 'posted';
     }

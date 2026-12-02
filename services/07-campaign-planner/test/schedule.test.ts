@@ -1,6 +1,6 @@
 import express from 'express';
 import request from 'supertest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 
@@ -125,6 +125,7 @@ describe('schedule API and fire handler', () => {
   let publishImpl: (r: PublishRequest) => Promise<PublishResponse>;
 
   const studio: StudioClient = {
+    reelViewUrl: async () => ({ ok: false, kind: 'error', message: 'not used' }),
     viewUrl: async (id) => ({ ok: true, url: `https://img.example/${id}.jpg`, storage_key: `variants/asset-${id}/square.jpg`, width: 1080, height: 1080 }),
   };
   const publisher: PublisherClient = {
@@ -148,7 +149,7 @@ describe('schedule API and fire handler', () => {
 
   beforeEach(async () => {
     pg = new PGlite();
-    for (const f of ['001_create_planner_tables.sql', '002_create_campaign_schedules.sql']) {
+    for (const f of readdirSync(join(__dirname, '../src/db/migrations')).sort()) {
       await pg.exec(readFileSync(join(__dirname, '../src/db/migrations', f), 'utf8').replace(/CREATE INDEX ASYNC/g, 'CREATE INDEX'));
     }
     timers = new Map();

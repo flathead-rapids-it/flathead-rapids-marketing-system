@@ -168,6 +168,7 @@ Campaign
   objective       enum(competitive_registration | rec_registration | tournament | donation | awareness)
   status          enum(draft | pending_approval | approved | active | paused | complete)
   media_type      enum(free | paid | both)
+  post_kind       NULL | image | reel   (reel: content is in CampaignReel, not CampaignAsset)
   budget_total    decimal | null
   budget_spent    decimal
   flight_start    date
@@ -183,6 +184,16 @@ Campaign
 CampaignAsset
   campaign_id     UUID
   asset_variant_id UUID
+  added_by        UUID
+  added_at        timestamp
+
+CampaignReel                 (one per reel campaign; migration 004)
+  campaign_id     UUID PK
+  render_id       UUID       (Asset Studio reel_renders.id)
+  audio_id        string | null   (Meta audio id; Instagram only)
+  audio_title, audio_artist string | null; audio_duration_ms int | null
+  audio_volume, video_volume int 1-100 | null   (set only with audio_id)
+  share_to_feed   bool; cover_ms int | null; is_ai_generated bool
   added_by        UUID
   added_at        timestamp
 ```
