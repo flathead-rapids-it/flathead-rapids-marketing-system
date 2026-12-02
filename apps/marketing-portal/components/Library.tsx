@@ -1,13 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import { useAuth } from './AuthProvider';
 import Media from './Media';
 import PostImages from './PostImages';
 import LibraryStatsBar from './LibraryStatsBar';
 import { ApiError, type Asset } from '../lib/api';
-import { NO_FILTERS, PAGE_SIZE, PURGE_WORD, canHidePhoto, canManageHidden, formatSize, gridUrl, hideConfirmText, purgeAllowed, formatWhen, senderLabel, toQuery, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
+import { NO_FILTERS, PURGE_WORD, appendUnique, canHidePhoto, canManageHidden, formatSize, gridUrl, hideConfirmText, purgeAllowed, formatWhen, senderLabel, toQuery, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
@@ -23,28 +23,65 @@ export default function Library() {
   const [typed, setTyped] = useState('');
   const [draft, setDraft] = useState<LibraryFilters>(NO_FILTERS);
   const [filters, setFilters] = useState<LibraryFilters>(NO_FILTERS);
-  const [page, setPage] = useState(0);
   const [assets, setAssets] = useState<Asset[]>([]);
-  const [total, setTotal] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
   const [open, setOpen] = useState<Asset | null>(null);
+  const sentinel = useRef<HTMLDivElement>(null);
+  // Each first-page load gets a number. An answer for an older number is dropped (the filter changed meanwhile).
+  const run = useRef(0);
 
+  /** First page for the current filters. Replaces the list and starts the cursor over. */
   const load = useCallback(async () => {
+    const mine = ++run.current;
     setLoading(true);
+    setLoadingMore(false);
     setError(null);
     try {
-      const res = await api.assets(toQuery(filters, page));
+      const res = await api.assets(toQuery(filters));
+      if (mine !== run.current) return;
       setAssets(res.data);
-      setTotal(res.total);
+      setNextCursor(res.next_cursor ?? null);
     } catch (e) {
+      if (mine !== run.current) return;
       setError(e instanceof ApiError ? e.message : 'Could not load the library.');
     } finally {
-      setLoading(false);
+      if (mine === run.current) setLoading(false);
     }
-  }, [api, filters, page]);
+  }, [api, filters]);
 
   useEffect(() => void load(), [load]);
+
+  /** The next page, appended. Does nothing while a load is running or at the end. */
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loading || loadingMore) return;
+    const mine = run.current;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const res = await api.assets(toQuery(filters, nextCursor));
+      if (mine !== run.current) return;
+      setAssets((have) => appendUnique(have, res.data));
+      setNextCursor(res.next_cursor ?? null);
+    } catch (e) {
+      if (mine !== run.current) return;
+      setError(e instanceof ApiError ? e.message : 'Could not load more.');
+    } finally {
+      if (mine === run.current) setLoadingMore(false);
+    }
+  }, [api, filters, nextCursor, loading, loadingMore]);
+
+  // Loads the next page by itself when the bottom of the list comes near. After an error it waits for the button.
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !nextCursor || error || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void loadMore(), { rootMargin: '600px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [nextCursor, error, loadMore, assets.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -67,6 +104,7 @@ export default function Library() {
     try {
       await run();
       close();
+      setVersion((v) => v + 1);
       await load();
     } catch (e) {
       setActionError(e instanceof ApiError ? e.message : failText);
@@ -75,15 +113,12 @@ export default function Library() {
     }
   }
 
-  const pages = Math.max(Math.ceil(total / PAGE_SIZE), 1);
-
   return (
     <main className="flex min-h-0 flex-1 flex-col md:flex-row">
       <form
         aria-label="Filters"
         onSubmit={(e) => {
           e.preventDefault();
-          setPage(0);
           setFilters(draft);
         }}
         className="grid shrink-0 gap-3 border-b border-neutral-200 p-4 md:w-64 md:content-start md:border-r md:border-b-0 dark:border-neutral-800"
@@ -136,7 +171,6 @@ export default function Library() {
             onClick={() => {
               setDraft(NO_FILTERS);
               setFilters(NO_FILTERS);
-              setPage(0);
             }}
             className="min-h-11 px-3 font-medium underline"
           >
@@ -146,9 +180,9 @@ export default function Library() {
       </form>
 
       <section aria-label="Results" className="min-w-0 flex-1 overflow-y-auto p-4">
-        <LibraryStatsBar admin={admin} refreshKey={assets.length} />
+        <LibraryStatsBar admin={admin} refreshKey={version} />
         <p aria-live="polite" className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
-          {loading ? 'Loading…' : `${total} item${total === 1 ? '' : 's'}`}
+          {loading ? 'Loading…' : `${assets.length} shown${nextCursor ? ', more below' : ''}`}
         </p>
         {error && <p className="mb-3 rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
 
@@ -168,19 +202,14 @@ export default function Library() {
           ))}
         </ul>
 
-        {pages > 1 && (
-          <nav aria-label="Pages" className="mt-4 flex items-center justify-center gap-4">
-            <button type="button" disabled={page === 0} onClick={() => setPage((p) => p - 1)} className="min-h-11 px-3 font-medium underline disabled:opacity-40">
-              ← Newer
+        {nextCursor && (
+          <div ref={sentinel} className="mt-4 flex justify-center">
+            <button type="button" disabled={loading || loadingMore} onClick={() => void loadMore()} className="min-h-11 rounded-lg border border-neutral-300 px-6 font-medium disabled:opacity-40 dark:border-neutral-700">
+              {loadingMore ? 'Loading…' : 'Load more'}
             </button>
-            <span className="text-sm">
-              Page {page + 1} of {pages}
-            </span>
-            <button type="button" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)} className="min-h-11 px-3 font-medium underline disabled:opacity-40">
-              Older →
-            </button>
-          </nav>
+          </div>
         )}
+        {!loading && !nextCursor && assets.length === 0 && !error && <p className="text-sm text-neutral-600 dark:text-neutral-400">Nothing here.</p>}
       </section>
 
       {open && (

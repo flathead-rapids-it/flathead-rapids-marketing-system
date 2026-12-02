@@ -139,7 +139,7 @@ try {
     track('media_assets', assetId);
     const insert = (id) =>
       db.query(
-        `INSERT INTO media_assets (id, file_id, media_type, storage_key, original_name, mime_type, size_bytes, tags, uploaded_by) VALUES ($1, $2, 'photo', $3, 'a.jpg', 'image/jpeg', 100, $4, $5) ON CONFLICT (file_id) DO NOTHING RETURNING id`,
+        `INSERT INTO media_assets (id, file_id, media_type, storage_key, original_name, mime_type, size_bytes, tags, uploaded_by, sort_at) VALUES ($1, $2, 'photo', $3, 'a.jpg', 'image/jpeg', 100, $4, $5, NOW()) ON CONFLICT (file_id) DO NOTHING RETURNING id`,
         [id, assetFile, `smoke/${tag}/asset.jpg`, JSON.stringify([tag, 'goal', 'celebration']), null]
       );
     assert.equal((await insert(assetId)).rows.length, 1);

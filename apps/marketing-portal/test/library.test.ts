@@ -1,10 +1,10 @@
-import { gridUrl, PURGE_WORD, canHidePhoto, canManageHidden, hideConfirmText, purgeAllowed, NO_FILTERS, PAGE_SIZE, formatSize, statsCells, formatWhen, parseTags, senderLabel, toQuery } from '../lib/library';
+import { appendUnique, gridUrl, PURGE_WORD, canHidePhoto, canManageHidden, hideConfirmText, purgeAllowed, NO_FILTERS, PAGE_SIZE, formatSize, statsCells, formatWhen, parseTags, senderLabel, toQuery } from '../lib/library';
 
 describe('toQuery', () => {
-  const q = (f: Partial<typeof NO_FILTERS>, page = 0) => Object.fromEntries(new URLSearchParams(toQuery({ ...NO_FILTERS, ...f }, page)));
+  const q = (f: Partial<typeof NO_FILTERS>, cursor?: string) => Object.fromEntries(new URLSearchParams(toQuery({ ...NO_FILTERS, ...f }, cursor)));
 
   it('sends only paging when nothing is filtered', () => {
-    expect(q({})).toEqual({ date_by: 'taken', limit: String(PAGE_SIZE), offset: '0' });
+    expect(q({})).toEqual({ date_by: 'taken', limit: String(PAGE_SIZE) });
   });
 
   it('uses the API names for type, tags and dates', () => {
@@ -16,13 +16,20 @@ describe('toQuery', () => {
       // "to" includes the whole last day
       date_to: '2026-12-01',
       limit: String(PAGE_SIZE),
-      offset: '0',
     });
   });
 
   it('ignores a half-typed date', () => expect(q({ from: '2026-1' })).not.toHaveProperty('date_from'));
 
-  it('pages by PAGE_SIZE', () => expect(q({}, 2).offset).toBe(String(2 * PAGE_SIZE)));
+  it('sends the cursor only when there is one, and never an offset', () => {
+    expect(q({})).not.toHaveProperty('cursor');
+    expect(q({}, 'abc').cursor).toBe('abc');
+    expect(q({}, 'abc')).not.toHaveProperty('offset');
+  });
+
+  it('appendUnique skips photos already shown', () => {
+    expect(appendUnique([{ id: 'a' }, { id: 'b' }], [{ id: 'b' }, { id: 'c' }])).toEqual([{ id: 'a' }, { id: 'b' }, { id: 'c' }]);
+  });
 });
 
 it('parses tags case-free, without duplicates', () => expect(parseTags(' Team,team  field ')).toEqual(['team', 'field']));

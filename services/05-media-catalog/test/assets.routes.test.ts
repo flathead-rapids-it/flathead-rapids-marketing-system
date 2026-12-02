@@ -55,8 +55,8 @@ describe('GET /assets: searching by tag (tags is JSONB)', () => {
     expect(params(0)[0]).toEqual(['goal', 'celebration']);
   });
 
-  it('counts with the same tag filter, so the total matches the page', async () => {
-    await request(app).get('/assets').query({ tags: 'goal' });
+  it('old portal (offset): counts with the same tag filter, so the total matches the page', async () => {
+    await request(app).get('/assets').query({ tags: 'goal', offset: '0' });
     expect(sql(1)).toContain('COUNT(*)');
     expect(sql(1)).toContain('tags ?| $1');
     expect(params(1)).toEqual([['goal']]);

@@ -124,7 +124,7 @@ describe('filters', () => {
     await get('date_by=taken&date_from=2026-11-01');
     const [sql] = mockQuery.mock.calls[0];
     expect(sql).toMatch(/captured_at >= \$\d+/);
-    expect(sql).toMatch(/ORDER BY captured_at DESC NULLS LAST/);
+    expect(sql).toMatch(/ORDER BY sort_at DESC, id DESC/);
   });
 
   it('rejects any other date_by', async () => {
@@ -140,6 +140,6 @@ describe('filters', () => {
   it('caps the page size at 100', async () => {
     await get('limit=5000');
     const params = mockQuery.mock.calls[0][1] as unknown[];
-    expect(params[params.length - 2]).toBe(100);
+    expect(params[params.length - 1]).toBe(101); // one extra row tells us whether there is a next page
   });
 });

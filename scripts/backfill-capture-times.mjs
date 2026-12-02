@@ -33,7 +33,9 @@ try {
       console.log(`${table} ${row.id}: ${at ? at.toISOString() : 'no time in file'}`);
       if (!at) continue;
       found += 1;
-      if (!dry) await db.query(`UPDATE ${table} SET captured_at = $1, updated_at = NOW() WHERE id = $2 AND captured_at IS NULL`, [at, row.id]);
+      // media_assets also keeps sort_at (the Library's "taken" order) = captured_at, else created_at.
+      const sortAt = table === 'media_assets' ? ', sort_at = $1' : '';
+      if (!dry) await db.query(`UPDATE ${table} SET captured_at = $1${sortAt}, updated_at = NOW() WHERE id = $2 AND captured_at IS NULL`, [at, row.id]);
     }
     console.log(`${table}: ${found} of ${rows.length} have a capture time${dry ? ' (dry run, nothing written)' : ''}.\n`);
   }

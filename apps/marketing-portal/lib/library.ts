@@ -38,7 +38,8 @@ export function parseTags(raw: string): string[] {
   return [...new Set(raw.split(/[\s,]+/).map((t) => t.trim().toLowerCase()).filter(Boolean))];
 }
 
-export function toQuery(f: LibraryFilters, page = 0): string {
+/** `cursor` is the next_cursor of the page before; leave it out for the first page. */
+export function toQuery(f: LibraryFilters, cursor?: string | null): string {
   const q = new URLSearchParams();
   if (f.mediaType) q.set('media_type', f.mediaType);
   q.set('date_by', f.dateBy);
@@ -48,8 +49,14 @@ export function toQuery(f: LibraryFilters, page = 0): string {
   if (isDay(f.from)) q.set('date_from', f.from);
   if (isDay(f.to)) q.set('date_to', nextDay(f.to));
   q.set('limit', String(PAGE_SIZE));
-  q.set('offset', String(Math.max(page, 0) * PAGE_SIZE));
+  if (cursor) q.set('cursor', cursor);
   return q.toString();
+}
+
+/** Adds a page to the list, skipping any photo already shown, so a card never repeats. */
+export function appendUnique<T extends { id: string }>(have: T[], page: T[]): T[] {
+  const seen = new Set(have.map((a) => a.id));
+  return [...have, ...page.filter((a) => !seen.has(a.id))];
 }
 
 /** "Sep 12, 2026, 2:30 PM" in the viewer's time zone, or the fallback. */

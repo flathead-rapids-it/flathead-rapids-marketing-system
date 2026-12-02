@@ -98,6 +98,7 @@ MediaAsset
   ai_tags         string[]  (auto-generated)
   event_id        UUID | null
   captured_at     timestamp
+  sort_at         timestamp  (captured_at, else created_at; set by the app; the Library "taken" order, paged by (sort_at, id))
   uploaded_by     UUID | null
   consent_status  enum(pending | cleared | blocked)
   storage_url     string   (CDN URL after clearing quarantine)
