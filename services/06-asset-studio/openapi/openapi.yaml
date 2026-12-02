@@ -17,6 +17,8 @@ tags:
     description: Reusable design templates
   - name: video
     description: Video operations
+  - name: reels
+    description: Reel planning
 
 paths:
   /assets/{assetId}/variants/auto:
@@ -311,6 +313,79 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /reels/plan:
+    post:
+      tags: [reels]
+      operationId: planReel
+      summary: Plan a Reel from a beat grid (cuts, motion, hits, speed ramps)
+      description: |
+        Deterministic: the same request gives the same plan. The request and the plan follow the
+        JSON Schemas exported by @frys/reel-plan (reel-plan-request/1 and reel-plan/1).
+        Nothing is rendered, stored or sent to Meta. Problems with the plan come back in
+        `warnings` and `errors`; any error blocks Render.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: reel-plan-request/1
+      responses:
+        '200':
+          description: The plan (reel-plan/1)
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: The request does not match the schema
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /reels/plan/check:
+    post:
+      tags: [reels]
+      operationId: checkReelPlan
+      summary: Check an edited Reel plan against the same rules
+      description: |
+        Takes the request and a plan (reel-plan/1) that a person or an agent edited. Returns the plan
+        with ms fields rebuilt from frames, recomputed stats, warnings and errors, and a new plan_id.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [request, plan]
+              properties:
+                request:
+                  type: object
+                plan:
+                  type: object
+      responses:
+        '200':
+          description: The checked plan (reel-plan/1)
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: The body does not match the schema
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
 components:
   securitySchemes:
