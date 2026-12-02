@@ -4,6 +4,7 @@ import { PRESETS } from './crop.js';
 import { autoCrop } from './auto.js';
 import { thumbKey } from './thumbs.js';
 import { playbackKey, posterKey } from './playback.js';
+import { purgeReelsFor } from './reel-render.js';
 import type { Deps } from './routes/variants.js';
 
 export const SYSTEM_USER = 'system:auto-crop';
@@ -67,6 +68,8 @@ export async function handleCatalogPurged(d: Pick<Deps, 'db' | 's3' | 'bucket'>,
       await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: v.storage_key }));
     }
   }
+  // Reels made from this video or these photos go too (their files and rows).
+  await purgeReelsFor(d, [assetId, ...variants.map((v) => v.id)]);
   await d.db.query('DELETE FROM asset_variants WHERE asset_id = $1', [assetId]);
   // The thumbnail has a fixed key, so it goes even if its row is missing. Row after file, as above.
   await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: thumbKey(assetId) }));
