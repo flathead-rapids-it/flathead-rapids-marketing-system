@@ -39,7 +39,7 @@ test('only the publisher role may read the history; studio cannot write media_as
   assert.ok(sqls().includes('GRANT SELECT ON media_assets TO frys_studio'));
   assert.ok(sqls().every((s) => !/published_posts|publish_attempts/.test(s) || s.endsWith('TO frys_publisher')));
   // Catalog may only read campaigns, to refuse deleting a photo a live campaign uses.
-  assert.ok(sqls().every((s) => !/campaigns|campaign_assets|campaign_approvals|campaign_schedules|campaign_events/.test(s) || s.endsWith('TO frys_planner') || (s.startsWith('GRANT SELECT ON') && s.endsWith('TO frys_catalog'))));
+  assert.ok(sqls().every((s) => !/campaigns|campaign_assets|campaign_approvals|campaign_schedules|campaign_events/.test(s) || s.endsWith('TO frys_planner') || (s.startsWith('GRANT SELECT ON') && (s.endsWith('TO frys_catalog') || s.endsWith('TO frys_studio')))));
   assert.ok(sqls().includes('GRANT SELECT ON campaigns TO frys_catalog'));
 });
 
@@ -83,4 +83,9 @@ test('studio owns asset_playback, its playback Lambda signs in as studio, catalo
 test('studio owns reel_renders and no other role touches it', () => {
   assert.ok(sqls().includes('GRANT SELECT, INSERT, UPDATE, DELETE ON reel_renders TO frys_studio'));
   assert.ok(sqls().filter((s) => s.includes(' ON reel_renders ')).length === 1);
+});
+
+test('studio may only read campaigns and campaign_reels (to refuse deleting a Reel in use)', () => {
+  assert.ok(sqls().includes('GRANT SELECT ON campaign_reels TO frys_studio'));
+  assert.ok(sqls().includes('GRANT SELECT ON campaigns TO frys_studio'));
 });

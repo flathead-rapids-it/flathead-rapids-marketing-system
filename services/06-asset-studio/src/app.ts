@@ -33,6 +33,7 @@ const events = new EventBridgeClient({ region });
 app.use(
   createReelsRouter({
     db,
+    s3,
     bucket,
     sign,
     auth,

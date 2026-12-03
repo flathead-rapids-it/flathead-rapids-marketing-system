@@ -214,3 +214,9 @@ export function audioErrorText(status: number | undefined, fallback: string): st
   if (status === 503) return 'Music search is not turned on yet. You can go on without music.';
   return fallback;
 }
+
+/** "0:09" for a Reel length in ms, or "" while unknown. */
+export const reelLength = (ms: number | null | undefined) => trackLength(ms);
+
+export const reelDeleteConfirmText = (id: string) =>
+  `Delete Reel ${shortId(id)}? Its video and picture are removed for good. A Reel already posted on Facebook or Instagram stays there.`;

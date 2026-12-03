@@ -1,5 +1,6 @@
 import type { BeatGridData } from '../lib/api';
 import {
+  reelDeleteConfirmText, reelLength,
   audioErrorText, audioTimeFor, beatClipsToPhotoMs, beatsStep, centeredCrop, clampVolume, evenClips, needsResync, planRequest, planToClips, renderDone, renderText,
   slideshowProblems, slideshowSpec, slideshowTotalMs, totalOutOfRange, trackLabel, trackLength, videoProblems, videoSpec,
 } from '../lib/reels';
@@ -165,5 +166,17 @@ describe('drops', () => {
   it('fits the whole song into the width', () => {
     expect(fitZoom(120_000, 600)).toBe(20);
     expect(fitZoom(10_000, 600)).toBe(60);
+  });
+});
+
+describe('Reel history text', () => {
+  it('shows a length as m:ss and nothing while unknown', () => {
+    expect(reelLength(9000)).toBe('0:09');
+    expect(reelLength(null)).toBe('');
+  });
+  it('the delete question names the Reel and says posted copies stay', () => {
+    const t = reelDeleteConfirmText('12345678-aaaa-bbbb-cccc-dddddddddddd');
+    expect(t).toContain('12345678');
+    expect(t).toMatch(/stays there/);
   });
 });

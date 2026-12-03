@@ -131,7 +131,10 @@ export type CampaignAsset = {
   channels?: Channel[] | null;
 };
 
-export type ReelRenderSummary = Pick<ReelRender, 'id' | 'kind' | 'status' | 'error' | 'created_at' | 'duration_ms'>;
+export type ReelRenderSummary = Pick<ReelRender, 'id' | 'kind' | 'status' | 'error' | 'created_at' | 'duration_ms'> & {
+  /** One-hour link, only for a finished Reel that has a poster. */
+  poster_url?: string | null;
+};
 
 /** A Reel render in Asset Studio (GET /studio/v1/reels/:id). */
 export type ReelRender = {
@@ -343,7 +346,11 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     setCampaignReel: (id: string, reel: ReelInput) => call<CampaignReel>('PUT', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/reel`, reel),
     reelRenderStatus: (renderId: string) => call<{ data: ReelRender }>('GET', `/studio/v1/reels/${encodeURIComponent(renderId)}`),
     /** Newest first; no spec and no links. */
-    reelRenders: (limit = 20) => call<{ data: ReelRenderSummary[] }>('GET', `/studio/v1/reels?limit=${limit}`),
+    /** Newest first. Pass the previous page's next_cursor as `before` for the next page. */
+    reelRenders: (limit = 20, before?: string | null) =>
+      call<{ data: ReelRenderSummary[]; next_cursor?: string | null }>('GET', `/studio/v1/reels?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ''}`),
+    /** Answers 204. 409 while it renders or while a campaign uses it. */
+    deleteReel: (id: string) => call<unknown>('DELETE', `/studio/v1/reels/${encodeURIComponent(id)}`),
     reelPlayUrl: (renderId: string) =>
       call<{ url: string; poster_url?: string | null }>('GET', `/studio/v1/reels/${encodeURIComponent(renderId)}/view-url`),
 

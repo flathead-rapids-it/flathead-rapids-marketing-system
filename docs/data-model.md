@@ -155,6 +155,8 @@ ReelRender                       (table reel_renders, migration 004)
   created_by      string          (Entra oid)
   created_at      timestamp
   updated_at      timestamp
+  Deleted with DELETE /studio/v1/reels/:id: files first (mp4, poster), then the row. Refused while it renders
+  and while campaign_reels.render_id points at it (Studio reads campaign_reels and campaigns, read-only).
 ```
 
 ---
