@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element -- Meta cover links; Next image optimizing needs a server */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
+import Wait from './Wait';
 import { ApiError, type AudioTrack } from '../lib/api';
 import { audioErrorText, trackLength } from '../lib/reels';
 
@@ -83,9 +84,9 @@ export default function MusicPicker({ selectedId, onPick }: { selectedId: string
       </label>
       <h2 className="text-sm font-semibold">{q ? `Results for “${q}”` : 'Trending'}</h2>
       <p className="text-xs text-neutral-600 dark:text-neutral-400">Facebook gets no Meta music. Preview is approximate: Instagram cannot preview a Reel with attached audio.</p>
-      {error && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{error}</p>}
+      <Wait active={loading} message={q ? 'Searching for music' : 'Loading the music'} usually="This takes a few seconds." error={error} onRetry={() => void load()} scroll={false} />
       {playError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{playError}</p>}
-      <p aria-live="polite" className="text-sm text-neutral-600 dark:text-neutral-400">{loading ? 'Loading…' : tracks.length ? '' : error ? '' : 'No tracks found.'}</p>
+      {!loading && !error && tracks.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">No tracks found.</p>}
       <ul className="grid gap-2">
         {tracks.map((t) => {
           const on = playing === t.audio_id;

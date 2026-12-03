@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import PostLog from './PostLog';
+import Wait from './Wait';
 import { DriftBadge } from './beat/Transport';
 import { Alert, input, msg, primary, secondary } from './ui';
 import { findPreview } from '../lib/reelPreview';
@@ -38,6 +39,12 @@ export default function ReelDetail() {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Plain words for what is running now (rename, hide, delete, open the post page). Null when nothing is.
+  const [working, setWorking] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+  const [viewTry, setViewTry] = useState(0);
+  const [viewError, setViewError] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState(false);
 
   useEffect(() => setId(new URLSearchParams(window.location.search).get('id')), []);
 
@@ -56,22 +63,24 @@ export default function ReelDetail() {
         if (live) setError(e instanceof ApiError && e.status === 404 ? 'That Reel could not be found.' : msg(e, 'Could not open that Reel.'));
       }
     };
+    setError(null);
     void load();
     return () => {
       live = false;
       if (timer) clearTimeout(timer);
     };
-  }, [api, id]);
+  }, [api, id, reload]);
 
   const complete = render?.status === 'complete';
   useEffect(() => {
     if (!id || !complete) return;
     let live = true;
-    api.reelViewUrl(id).then((v) => live && setView(v)).catch((e) => live && setError(msg(e, 'Could not load the video.')));
+    setViewError(null);
+    api.reelViewUrl(id).then((v) => live && setView(v)).catch((e) => live && setViewError(msg(e, 'Could not load the video.')));
     return () => {
       live = false;
     };
-  }, [api, id, complete]);
+  }, [api, id, complete, viewTry]);
 
   // The Post log. A 404 means Studio has no usage call yet (PR 1 not deployed): say so and hide the badges.
   const loadUsage = useCallback(() => {
@@ -99,19 +108,25 @@ export default function ReelDetail() {
   useEffect(() => {
     if (!id || !complete || !audioId) return setPreview(null);
     let live = true;
-    void findPreview(api, id, audioId, { live: () => live }).then((u) => live && setPreview(u));
+    setPreviewing(true);
+    void findPreview(api, id, audioId, { live: () => live }).then((u) => {
+      if (!live) return;
+      setPreview(u);
+      setPreviewing(false);
+    });
     return () => {
       live = false;
+      setPreviewing(false);
     };
   }, [api, id, complete, audioId]);
   useEffect(() => {
     api.audioOffset().then((r) => setOffsetMs(r.offset_ms)).catch(() => setOffsetMs(0));
   }, [api]);
 
-  if (id === undefined) return <p className="p-4" aria-live="polite">Loading…</p>;
+  if (id === undefined) return <main className="mx-auto w-full max-w-5xl p-4"><Wait active message="Opening the Reel" /></main>;
   if (id === null) {
     return (
-      <main className="mx-auto grid max-w-3xl gap-3 p-4">
+      <main className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 gap-3 p-4">
         <Alert>No Reel was chosen.</Alert>
         <Link href="/reels/" className={secondary}>Back to Reels</Link>
       </main>
@@ -124,9 +139,16 @@ export default function ReelDetail() {
   const warning = repostWarning(usage);
   const hidden = !!render?.archived_at;
 
+  function openPost(reelId: string) {
+    setBusy(true);
+    setWorking('Opening the post page');
+    router.push(`/campaigns/?reel=${encodeURIComponent(reelId)}`);
+  }
+
   async function rename() {
     if (renaming === null || !render) return;
     setBusy(true);
+    setWorking('Saving the name');
     setError(null);
     try {
       const r = (await api.patchReel(render.id, { title: renaming.trim() || null })).data;
@@ -136,12 +158,14 @@ export default function ReelDetail() {
       setError(e instanceof ApiError && (e.status === 404 || e.status === 405) ? 'Renaming is not available yet.' : msg(e, 'Could not rename the Reel.'));
     } finally {
       setBusy(false);
+      setWorking(null);
     }
   }
 
   async function hide(archived: boolean) {
     if (!render) return;
     setBusy(true);
+    setWorking(archived ? 'Hiding the Reel' : 'Showing the Reel again');
     setError(null);
     try {
       await api.patchReel(render.id, { archived });
@@ -152,6 +176,7 @@ export default function ReelDetail() {
       setError(e instanceof ApiError && (e.status === 404 || e.status === 405) ? 'Hiding is not available yet.' : msg(e, 'Could not change the Reel.'));
     } finally {
       setBusy(false);
+      setWorking(null);
       setSheet(null);
     }
   }
@@ -159,6 +184,7 @@ export default function ReelDetail() {
   async function remove() {
     if (!render) return;
     setBusy(true);
+    setWorking('Deleting the Reel');
     setError(null);
     try {
       await api.deleteReel(render.id);
@@ -166,15 +192,18 @@ export default function ReelDetail() {
     } catch (e) {
       setError(msg(e, 'Could not delete the Reel.'));
       setSheet(null);
-    } finally {
       setBusy(false);
+      setWorking(null);
     }
   }
 
   return (
-    <main className="mx-auto grid max-w-5xl gap-4 p-4">
+    <main className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 content-start gap-4 p-4">
       <Link href="/reels/" className="text-sm underline">‹ Reels</Link>
-      {error && <Alert>{error}</Alert>}
+      {!render && !error && <Wait active message="Opening the Reel" usually="This takes a few seconds." />}
+      {error && !render && <Wait active={false} message="" error={error} onRetry={error.includes('could not be found') ? undefined : () => setReload((n) => n + 1)} />}
+      {error && render && <Alert>{error}</Alert>}
+      <Wait active={!!working} message={working ?? ''} />
       {notice && <p role="status" className="text-sm">{notice}</p>}
       {render && (
         <>
@@ -195,18 +224,25 @@ export default function ReelDetail() {
             {hidden && <p className="text-sm text-amber-900 dark:text-amber-200">Hidden from the library. <button type="button" className="underline" disabled={busy} onClick={() => void hide(false)}>Show it again</button></p>}
           </header>
 
-          <div className="grid gap-4 md:grid-cols-[18rem_1fr]">
+          <div className="grid gap-4 md:grid-cols-[18rem_minmax(0,1fr)]">
             <div>
               {complete && preview ? (
                 <video src={preview} poster={view?.poster_url ?? undefined} controls playsInline loop className="aspect-[9/16] w-full max-w-72 rounded-lg bg-black object-cover" aria-label="Reel preview with music" />
               ) : complete && view ? (
                 <SyncedPlayer view={view} track={track} offsetMs={offsetMs} />
               ) : (
-                <div className="grid aspect-[9/16] max-w-72 place-items-center rounded-lg bg-neutral-200 p-3 text-center text-sm dark:bg-neutral-800" aria-live="polite">{complete ? 'Loading the video…' : renderText(render)}</div>
+                <div className="grid aspect-[9/16] w-full max-w-72 content-center gap-2 rounded-lg bg-neutral-200 p-3 text-center text-sm dark:bg-neutral-800">
+                  {render.status === 'failed' ? (
+                    <Wait active={false} message="" error={renderText(render)} scroll={false} />
+                  ) : (
+                    <Wait active message={complete ? 'Loading the video' : renderText(render)} usually={complete ? undefined : 'A Reel takes about 1 minute. This page updates by itself.'} error={viewError} onRetry={() => setViewTry((n) => n + 1)} />
+                  )}
+                </div>
               )}
+              {complete && preview == null && previewing && <Wait active message="Adding the music to the preview" usually="Up to 1 minute. You can play the Reel meanwhile." scroll={false} className="mt-2 max-w-72" />}
             </div>
             <div className="grid content-start gap-3">
-              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
                 <dt className="text-neutral-600 dark:text-neutral-400">Length</dt>
                 <dd>{render.duration_ms ? reelLength(render.duration_ms) : 'unknown'}{render.width && render.height ? ` · ${render.width}x${render.height}` : ''} · {render.kind === 'video' ? 'video' : 'slideshow'}</dd>
                 <dt className="text-neutral-600 dark:text-neutral-400">Music</dt>
@@ -216,7 +252,7 @@ export default function ReelDetail() {
                 {render.photo_count ? (<><dt className="text-neutral-600 dark:text-neutral-400">Photos</dt><dd>{render.photo_count}</dd></>) : null}
               </dl>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={primary} disabled={!complete || busy} onClick={() => (warning ? setSheet('post') : router.push(`/campaigns/?reel=${encodeURIComponent(render.id)}`))}>Post this Reel</button>
+                <button type="button" className={primary} disabled={!complete || busy} onClick={() => (warning ? setSheet('post') : openPost(render.id))}>Post this Reel</button>
                 <Link href={`/reels/new/?from=${encodeURIComponent(render.id)}`} className={`${secondary} grid place-items-center`}>Edit plan</Link>
                 <Link href={`/reels/new/?from=${encodeURIComponent(render.id)}`} className={`${secondary} grid place-items-center`}>Duplicate</Link>
                 <button type="button" className={secondary} disabled={busy || usageState === 'loading'} onClick={() => setSheet('delete')}>{posted ? 'Hide from library' : 'Delete'}</button>
@@ -231,7 +267,7 @@ export default function ReelDetail() {
                   </ul>
                   <p className="text-xs">A new campaign starts as a dry run and needs approval, as always.</p>
                   <div className="flex gap-2">
-                    <button type="button" className={primary} onClick={() => router.push(`/campaigns/?reel=${encodeURIComponent(render.id)}`)}>Yes, post it again</button>
+                    <button type="button" className={primary} onClick={() => openPost(render.id)}>Yes, post it again</button>
                     <button type="button" className={secondary} onClick={() => setSheet(null)}>Cancel</button>
                   </div>
                 </div>
@@ -251,7 +287,7 @@ export default function ReelDetail() {
               )}
             </div>
           </div>
-          <PostLog usage={usage} state={usageState} />
+          <PostLog usage={usage} state={usageState} onRetry={() => { setUsageState('loading'); loadUsage(); }} />
         </>
       )}
     </main>

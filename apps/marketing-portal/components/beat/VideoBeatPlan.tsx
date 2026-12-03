@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Wait from '../Wait';
 import { useApi } from '../Shell';
 import BeatTimeline from './BeatTimeline';
 import Transport from './Transport';
@@ -71,6 +72,7 @@ export default function VideoBeatPlan({ grid, offsetMs, trackId, durationMs, onP
         <button type="button" disabled={busy || !durationMs} onClick={() => void suggest()} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-50">{busy ? 'Working…' : plan ? 'Suggest again' : 'Suggest speed changes'}</button>
         {plan && <button type="button" onClick={() => { setPlan(null); setMessage(''); onPlan(null); }} className={btn}>Use my plain trim</button>}
       </div>
+      <Wait active={busy} message="Working out the speed changes" usually="About 5 s." />
       {message && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{message}</p>}
       {usable && plan && (
         <>

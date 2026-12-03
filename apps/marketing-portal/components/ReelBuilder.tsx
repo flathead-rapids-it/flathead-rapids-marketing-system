@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import MusicPicker from './MusicPicker';
+import Wait from './Wait';
 import ReelMediaPicker from './ReelMediaPicker';
 import ReelTrim, { type TrimResult } from './ReelTrim';
 import VideoBeatPlan from './beat/VideoBeatPlan';
@@ -66,6 +67,9 @@ export default function ReelBuilder() {
   const [songUrl, setSongUrl] = useState<string | null>(null);
   const [initial, setInitial] = useState<SlideshowInitial | null>(null);
   const [opening, setOpening] = useState(false);
+  const [beatTry, setBeatTry] = useState(0);
+  // Saving our own copy of the song. The Reel can be made without it, so a failure only warns.
+  const [copy, setCopy] = useState<'idle' | 'pending' | 'done' | 'failed'>('idle');
 
   // A Library button opens this page as /reels/?photo=ID or /reels/?video=ID.
   useEffect(() => {
@@ -89,11 +93,15 @@ export default function ReelBuilder() {
   // Read the beat of the picked track: start the analysis, then ask every 2 s for up to 90 s.
   const trackId = track?.audio_id ?? null;
   useEffect(() => {
-    if (!trackId) return setBeats({ state: 'idle' });
+    if (!trackId) {
+      setCopy('idle');
+      return setBeats({ state: 'idle' });
+    }
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const t0 = Date.now();
     setBeats({ state: 'pending' });
+    setCopy('pending');
     const poll = async () => {
       try {
         const a = await api.audioBeats(trackId);
@@ -108,7 +116,7 @@ export default function ReelBuilder() {
       }
     };
     // Keep our own copy of the song for the one-file preview. Best effort: the Reel is made without it, only the music preview file is skipped.
-    api.copyAudio(trackId).catch(() => undefined);
+    api.copyAudio(trackId).then(() => live && setCopy('done')).catch(() => live && setCopy('failed'));
     api.analyzeAudio(trackId).then(() => {
       if (live) void poll();
     }).catch((e) => live && setBeats({ state: 'failed', error: errText(e, 'Could not start reading the beat.') }));
@@ -116,7 +124,7 @@ export default function ReelBuilder() {
       live = false;
       clearTimeout(timer);
     };
-  }, [api, trackId]);
+  }, [api, trackId, beatTry]);
 
   const grid = beats.state === 'ready' ? beats.grid : null;
 
@@ -246,7 +254,7 @@ export default function ReelBuilder() {
   const idx = STEPS.findIndex((s) => s.id === step);
 
   return (
-    <main className="mx-auto grid w-full max-w-5xl content-start gap-4 p-4">
+    <main className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 content-start gap-4 p-4">
       <h1 className="text-xl font-semibold">Make a Reel</h1>
       <ol className="flex flex-wrap gap-1" aria-label="Steps">
         {STEPS.map((s, i) => (
@@ -258,8 +266,8 @@ export default function ReelBuilder() {
         ))}
       </ol>
 
-      {opening && <p role="status" className="text-sm">Opening your Reel…</p>}
-      {error && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
+      <Wait active={opening} message="Opening your Reel" usually="This takes a few seconds." scroll={false} />
+      <Wait active={false} message="" error={error} />
 
       {step === 'music' && (
         <>
@@ -268,11 +276,9 @@ export default function ReelBuilder() {
           {track && (
             <div className="grid gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
               <p className="text-sm font-medium">Picked: {trackLabel(track)}</p>
-              <p aria-live="polite" className="text-sm">
-                {beats.state === 'pending' && 'Reading the beat… (a few seconds)'}
-                {beats.state === 'ready' && `Beat found: ${gridSummary(beats.grid)}.`}
-                {beats.state === 'failed' && `Could not read the beat: ${beats.error} You can still go on and set seconds per photo.`}
-              </p>
+              <Wait active={beats.state === 'pending'} message="Finding the beats" usually="About 15-20 s. You can keep choosing meanwhile." error={beats.state === 'failed' ? `Could not read the beat: ${beats.error} You can still go on and set seconds per photo.` : null} onRetry={() => setBeatTry((n) => n + 1)} />
+              {beats.state === 'ready' && <p role="status" className="text-sm">{`Beat found: ${gridSummary(beats.grid)}.`}</p>}
+              <Wait active={copy === 'pending' && beats.state !== 'pending'} message="Saving the song for the preview" usually="A few seconds." error={copy === 'failed' ? 'The song could not be saved, so the finished Reel page has no one-file preview with music. The Reel itself is not affected.' : null} onRetry={() => setBeatTry((n) => n + 1)} scroll={false} />
               <label className="grid gap-1 text-sm">
                 Music volume: {musicVol}
                 <input type="range" min={1} max={100} value={musicVol} onChange={(e) => setMusicVol(clampVolume(Number(e.target.value)))} className="h-11" />
@@ -301,14 +307,14 @@ export default function ReelBuilder() {
             ))}
           </fieldset>
           {kind === 'slideshow' ? <ReelMediaPicker key="p" mode="photo" selected={pickedPhotos} onChange={setPickedPhotos} /> : <ReelMediaPicker key="v" mode="video" selected={pickedVideo} onChange={setPickedVideo} />}
-          {prep && <p aria-live="polite" className="text-sm">{prep}</p>}
+          <Wait active={!!prep} message={prep ?? ''} usually="New photos take longer the first time." />
         </>
       )}
 
       {step === 'timing' && kind === 'slideshow' && (
         <>
           {!grid && <p className="text-sm text-neutral-700 dark:text-neutral-300">{track ? 'No beat data for this song, so set seconds per photo.' : 'No song picked: set seconds per photo.'}</p>}
-          {beats.state === 'pending' && <p aria-live="polite" className="text-sm">Still reading the beat…</p>}
+          <Wait active={beats.state === 'pending'} message="Still finding the beats" usually="About 15-20 s." />
           {beats.state !== 'pending' && (
             <SlideshowTimeline key={`${trackId}-${grid ? 'g' : 'f'}-${photos.map((p) => p.variantId).join(',')}`} photos={photos} grid={grid} offsetMs={offsetMs} songUrl={songUrl} volume={musicVol / 100} initial={initial} onResult={onSlide} />
           )}
@@ -338,13 +344,15 @@ export default function ReelBuilder() {
           </label>
           {track && <p className="text-xs text-neutral-600 dark:text-neutral-400">The music is added by Instagram when you post. Facebook gets no Meta music.</p>}
           <button type="button" className={`${primary} justify-self-start`} disabled={starting || !timingOk} onClick={() => void startRender()}>
-            {starting ? 'Starting…' : 'Make the Reel'}
+            Make the Reel
           </button>
+          <Wait active={starting} message="Sending your Reel to be made" usually="Its page opens next." />
           <p className="text-xs text-neutral-600 dark:text-neutral-400">The file is made on the server. Its page opens next, with the progress, the finished Reel and the button to post it.</p>
         </section>
       )}
 
-      <div className="flex flex-wrap justify-between gap-2">
+      {/* Stays in view above the phone's bottom tabs, so Back and Next never need a scroll. */}
+      <div className="sticky bottom-14 z-10 -mx-4 flex flex-wrap justify-between gap-2 border-t border-neutral-200 bg-white/95 px-4 py-2 md:bottom-0 dark:border-neutral-800 dark:bg-neutral-950/95">
         <button type="button" className={btn} disabled={idx === 0 || !!prep || starting} onClick={() => setStep(STEPS[idx - 1].id)}>Back</button>
         {step !== 'render' && (
           <button type="button" className={primary} disabled={!!prep || opening || (step === 'timing' && !timingOk)} onClick={next}>

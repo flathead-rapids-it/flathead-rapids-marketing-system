@@ -1,0 +1,47 @@
+'use client';
+
+import { useEffect, useRef } from 'react';
+import { waitView, type WaitState } from '../lib/wait';
+
+/**
+ * One notice for every wait on the Reels pages. While `active` it shows a spinner (a steady one when the
+ * person prefers less motion) and a plain message, announced to screen readers. On `error` it shows the
+ * reason and a Try again button. It scrolls itself into view when it appears, so nobody has to hunt for it.
+ * Its box is the same size in every state, so the page does not jump.
+ */
+export default function Wait(props: WaitState & { onRetry?: () => void; scroll?: boolean; className?: string }) {
+  const { onRetry, scroll = true, className = '', ...state } = props;
+  const view = waitView(state);
+  const box = useRef<HTMLDivElement>(null);
+  const shown = view.kind !== 'idle';
+  useEffect(() => {
+    if (!shown || !scroll) return;
+    const calm = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    box.current?.scrollIntoView?.({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
+  }, [shown, scroll, view.kind]);
+
+  if (view.kind === 'idle') return null;
+  if (view.kind === 'error') {
+    return (
+      <div ref={box} role="alert" className={`flex min-h-12 flex-wrap items-center gap-3 rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200 ${className}`}>
+        <span className="min-w-0 flex-1 break-words">{view.text}</span>
+        {onRetry && <button type="button" onClick={onRetry} className="min-h-11 rounded-lg border border-red-700 px-4 font-semibold">Try again</button>}
+      </div>
+    );
+  }
+  return (
+    <div ref={box} role="status" aria-live="polite" className={`grid min-h-12 gap-2 rounded-md border border-neutral-300 p-3 text-sm dark:border-neutral-700 ${className}`}>
+      <div className="flex items-center gap-3">
+        <span aria-hidden className="size-5 shrink-0 rounded-full border-2 border-neutral-300 border-t-brand motion-safe:animate-spin dark:border-neutral-700 dark:border-t-brand" />
+        <span className="min-w-0 flex-1">{view.text}</span>
+      </div>
+      <div aria-hidden className="h-1.5 overflow-hidden rounded bg-neutral-200 dark:bg-neutral-800">
+        {view.progress == null ? (
+          <div className="h-full w-1/3 rounded bg-brand motion-safe:animate-pulse" />
+        ) : (
+          <div className="h-full rounded bg-brand" style={{ width: `${Math.round(view.progress * 100)}%` }} />
+        )}
+      </div>
+    </div>
+  );
+}

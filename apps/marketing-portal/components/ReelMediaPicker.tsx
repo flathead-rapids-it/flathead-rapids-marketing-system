@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import Media from './Media';
+import Wait from './Wait';
 import { ApiError, type Asset } from '../lib/api';
 import { NO_FILTERS, appendUnique, gridUrl, toQuery } from '../lib/library';
 import { MAX_PHOTOS } from '../lib/reels';
@@ -67,8 +68,7 @@ export default function ReelMediaPicker({ mode, selected, onChange }: { mode: 'p
       <p aria-live="polite" className="text-sm text-neutral-600 dark:text-neutral-400">
         {mode === 'photo' ? `${selected.length} of ${MAX_PHOTOS} photos picked (at least 3).` : selected.length ? 'Video picked.' : 'Pick one video.'}
       </p>
-      {error && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
-      {loading && <p className="text-sm">Loading…</p>}
+      <Wait active={loading || more} message={more ? 'Loading more' : 'Loading the Library'} usually="This takes a few seconds." error={error} onRetry={() => (assets.length ? void loadMore() : void first())} />
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         {assets.map((a) => {
           const i = order(a.id);
@@ -93,7 +93,7 @@ export default function ReelMediaPicker({ mode, selected, onChange }: { mode: 'p
       </ul>
       {cursor && (
         <button type="button" disabled={more} onClick={() => void loadMore()} className="min-h-11 justify-self-center rounded-lg border border-neutral-300 px-6 font-medium disabled:opacity-40 dark:border-neutral-700">
-          {more ? 'Loading…' : 'Load more'}
+          Load more
         </button>
       )}
       {!loading && !error && assets.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">Nothing here.</p>}
