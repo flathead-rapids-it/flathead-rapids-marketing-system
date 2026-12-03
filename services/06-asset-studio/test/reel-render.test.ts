@@ -101,6 +101,23 @@ describe('renderReel: video', () => {
     const done = sql.find((q) => q.text.includes("status = 'complete'"))!;
     expect(done.params).toEqual([ID, `reels/${ID}.mp4`, `reels/${ID}.jpg`, 1080, 1920, 7000, MP4_OK.length]);
   });
+  it('with a track: also stores a separate preview file; the final file key is unchanged', async () => {
+    row.audio_id = '555';
+    expect(await renderReel(deps(), ID)).toBe('complete');
+    expect(puts).toEqual([reelPosterKey(ID), reelKey(ID), `reels/${ID}-preview.mp4`]);
+    expect(calls.some((a) => a.includes('-c:v') && a.includes('copy') && a.includes('-map') && a.includes('1:a:0'))).toBe(true);
+    // the render itself stays silent: no track input in its ffmpeg call
+    expect(calls[0].join(' ')).not.toContain('track');
+  });
+  it('a preview that fails never fails the Reel', async () => {
+    row.audio_id = '555';
+    const d = deps();
+    const base = d.ffmpeg;
+    d.ffmpeg = async (args: string[], allow?: boolean) => { if (args.includes('1:a:0')) throw new Error('mux boom'); return base(args, allow); };
+    expect(await renderReel(d, ID)).toBe('complete');
+    expect(puts).toEqual([reelPosterKey(ID), reelKey(ID)]);
+    expect(statusUpdates().at(-1)).toBe('complete');
+  });
   it('still completes when the poster cannot be made', async () => {
     posterFails = true;
     expect(await renderReel(deps(), ID)).toBe('complete');
@@ -209,7 +226,7 @@ describe('purge', () => {
   it('deletes the files and row of a reel that used the asset, once', async () => {
     row.spec_text = JSON.stringify(row.spec);
     expect(await purgeReelsFor(deps(), [ASSET, ASSET, 'bad id', V1])).toBe(1);
-    expect(deletes).toEqual([reelKey(ID), reelPosterKey(ID)]);
+    expect(deletes).toEqual([reelKey(ID), reelPosterKey(ID), `reels/${ID}-preview.mp4`]);
     expect(sql.some((q) => q.text.startsWith('DELETE FROM reel_renders') && q.params[0] === ID)).toBe(true);
     expect(sql.every((q) => !q.params.includes('bad id'))).toBe(true);
   });

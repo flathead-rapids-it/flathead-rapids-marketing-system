@@ -162,6 +162,34 @@ resource "aws_iam_role_policy" "studio_reels" {
   policy = data.aws_iam_policy_document.studio_reels.json
 }
 
+# Track copies (audio/<track id>): the Publisher stores a Meta preview file when a track is chosen, the render Lambda reads it
+# (it already reads the whole library) to make the preview with music, and Studio deletes it with the last Reel that uses it.
+data "aws_iam_policy_document" "studio_track_copies" {
+  statement {
+    actions   = ["s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.this["library"].arn}/audio/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "studio_track_copies" {
+  name   = "track-copies"
+  role   = aws_iam_role.api["studio"].id
+  policy = data.aws_iam_policy_document.studio_track_copies.json
+}
+
+data "aws_iam_policy_document" "publisher_track_copies" {
+  statement {
+    actions   = ["s3:PutObject", "s3:GetObject"] # GetObject lets HeadObject tell "stored" from "not stored"
+    resources = ["${aws_s3_bucket.this["library"].arn}/audio/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "publisher_track_copies" {
+  name   = "track-copies"
+  role   = aws_iam_role.api["publisher"].id
+  policy = data.aws_iam_policy_document.publisher_track_copies.json
+}
+
 # ------------------------------------------------------------------ poller and queue
 
 # One message per Reel being processed. The poller re-sends it with a delay until Meta is done (SQS delay max 900 s).

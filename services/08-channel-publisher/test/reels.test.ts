@@ -560,3 +560,38 @@ describe('secrets', () => {
     expect(logged).not.toContain('SECRETSIGNATURE');
   });
 });
+
+describe('track copy', () => {
+  const stored = new Map<string, { body: Buffer; type: string }>();
+  const tracks = {
+    has: async (id: string) => stored.has(id),
+    put: async (id: string, body: Buffer, type: string) => { stored.set(id, { body, type }); },
+  };
+  let copyApp: ReturnType<typeof createApp>;
+  beforeEach(() => {
+    stored.clear();
+    handlers['GET /preview/abc.mp4'] = () => new Response(Buffer.from('AUDIOBYTES'), { status: 200, headers: { 'content-type': 'audio/mp4' } });
+    copyApp = createApp({ db, fetch: fakeFetch, tracks, graphOptions: { sleep: async () => {} } });
+  });
+
+  it('downloads the preview from the link Meta gave and stores it once', async () => {
+    const r = await request(copyApp).post('/audio/555/copy').send({ download_url: 'https://evil.test/x' });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ status: 'stored', reused: false, bytes: 10 });
+    expect(stored.get('555')).toEqual({ body: Buffer.from('AUDIOBYTES'), type: 'audio/mp4' });
+    expect(calls.some((c) => c.url.includes('evil.test'))).toBe(false);
+    expect(JSON.stringify(r.body)).not.toContain('SECRETSIGNATURE');
+    calls = [];
+    const again = await request(copyApp).post('/audio/555/copy');
+    expect(again.body).toEqual({ status: 'stored', reused: true });
+    expect(calls).toHaveLength(0); // reuse: no Meta call at all
+  });
+
+  it('refuses a bad id, a missing store, and an empty download', async () => {
+    expect((await request(copyApp).post('/audio/12ab/copy')).status).toBe(404);
+    expect((await request(app).post('/audio/555/copy')).status).toBe(503);
+    handlers['GET /preview/abc.mp4'] = () => new Response('', { status: 200 });
+    expect((await request(copyApp).post('/audio/555/copy')).status).toBe(502);
+    expect(stored.size).toBe(0);
+  });
+});

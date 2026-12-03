@@ -107,6 +107,8 @@ export default function ReelBuilder() {
         if (live) setBeats({ state: 'failed', error: errText(e, 'Could not read the beat.') });
       }
     };
+    // Keep our own copy of the song for the one-file preview. Best effort: the Reel is made without it, only the music preview file is skipped.
+    api.copyAudio(trackId).catch(() => undefined);
     api.analyzeAudio(trackId).then(() => {
       if (live) void poll();
     }).catch((e) => live && setBeats({ state: 'failed', error: errText(e, 'Could not start reading the beat.') }));

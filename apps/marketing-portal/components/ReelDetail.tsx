@@ -7,6 +7,7 @@ import { useApi } from './Shell';
 import PostLog from './PostLog';
 import { DriftBadge } from './beat/Transport';
 import { Alert, input, msg, primary, secondary } from './ui';
+import { findPreview } from '../lib/reelPreview';
 import { ApiError, type AudioTrack, type ReelRender, type ReelUsage, type ReelViewUrl } from '../lib/api';
 import { alreadyPosted, deleteSheetText, repostWarning, reelMusic, reelTitle } from '../lib/reel-library';
 import { audioTimeFor, driftMs, reelLength, renderDone, renderText, resyncTarget, trackLabel } from '../lib/reels';
@@ -28,6 +29,7 @@ export default function ReelDetail() {
   const [render, setRender] = useState<ReelRender | null>(null);
   const [view, setView] = useState<ReelViewUrl | null>(null);
   const [track, setTrack] = useState<AudioTrack | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   const [offsetMs, setOffsetMs] = useState(0);
   const [usage, setUsage] = useState<ReelUsage | null>(null);
   const [usageState, setUsageState] = useState<'loading' | 'ready' | 'unavailable' | 'error'>('loading');
@@ -93,6 +95,15 @@ export default function ReelDetail() {
       live = false;
     };
   }, [api, audioId]);
+  // The one-file preview with music, when there is one. Until then (or without one) the silent video plays with the song beside it.
+  useEffect(() => {
+    if (!id || !complete || !audioId) return setPreview(null);
+    let live = true;
+    void findPreview(api, id, audioId, { live: () => live }).then((u) => live && setPreview(u));
+    return () => {
+      live = false;
+    };
+  }, [api, id, complete, audioId]);
   useEffect(() => {
     api.audioOffset().then((r) => setOffsetMs(r.offset_ms)).catch(() => setOffsetMs(0));
   }, [api]);
@@ -186,7 +197,9 @@ export default function ReelDetail() {
 
           <div className="grid gap-4 md:grid-cols-[18rem_1fr]">
             <div>
-              {complete && view ? (
+              {complete && preview ? (
+                <video src={preview} poster={view?.poster_url ?? undefined} controls playsInline loop className="aspect-[9/16] w-full max-w-72 rounded-lg bg-black object-cover" aria-label="Reel preview with music" />
+              ) : complete && view ? (
                 <SyncedPlayer view={view} track={track} offsetMs={offsetMs} />
               ) : (
                 <div className="grid aspect-[9/16] max-w-72 place-items-center rounded-lg bg-neutral-200 p-3 text-center text-sm dark:bg-neutral-800" aria-live="polite">{complete ? 'Loading the video…' : renderText(render)}</div>

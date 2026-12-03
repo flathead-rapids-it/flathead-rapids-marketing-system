@@ -8,7 +8,7 @@ import { parseInput, publish, ValidationError } from './publish.js';
 import * as store from './store.js';
 import { getJob } from './reel-store.js';
 import { createAudioRouter } from './beats/routes.js';
-import type { AnalyzerInvoker } from './aws.js';
+import type { AnalyzerInvoker, TrackStore } from './aws.js';
 import type { PollQueue } from './reel-publish.js';
 
 export interface AppDeps {
@@ -20,6 +20,8 @@ export interface AppDeps {
   queue?: PollQueue;
   /** Starts the beat analyzer. Unset: analyze is refused. */
   analyzer?: AnalyzerInvoker;
+  /** Keeps our own copy of a track preview. Unset: POST /audio/:id/copy is refused. */
+  tracks?: TrackStore;
 }
 
 const MAX_LIMIT = 100;
@@ -90,7 +92,7 @@ export function createApp(deps: AppDeps) {
     }
   }));
 
-  app.use(createAudioRouter({ db: deps.db, graph, analyzer: deps.analyzer, team, adminOnly }));
+  app.use(createAudioRouter({ db: deps.db, graph, analyzer: deps.analyzer, tracks: deps.tracks, fetch: deps.fetch, team, adminOnly }));
 
   app.get('/posts', team, ah(async (req, res) => {
     const q = req.query as Record<string, string>;
