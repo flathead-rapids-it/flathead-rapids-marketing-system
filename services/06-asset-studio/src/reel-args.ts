@@ -4,6 +4,7 @@
 // source has none): Instagram adds its own music at post time.
 
 import type { Plan } from '@frys/reel-plan';
+import { validateRect } from './crop.js';
 
 export const WIDTH = 1080;
 export const HEIGHT = 1920;
@@ -32,7 +33,8 @@ export interface Crop { x: number; y: number; w: number; h: number }
 /** A checked beat plan (cuts on beats, speed ramps). When present the render uses the beat builders. beat_ms is one beat of the track. */
 export interface BeatInfo { plan: Plan; beat_ms: number }
 export interface VideoSpec { asset_id: string; start_ms: number; end_ms: number; crop: Crop; beat?: BeatInfo }
-export interface SlideshowSpec { photos: { variant_id: string; ms: number }[]; motion: Motion; fade_ms: number; beat?: BeatInfo }
+/** crops: variant_id -> crop box in pixels of the upright original (1080:1920 shape). A missing key means the Story variant is used. */
+export interface SlideshowSpec { photos: { variant_id: string; ms: number }[]; motion: Motion; fade_ms: number; beat?: BeatInfo; crops?: Record<string, Crop> }
 export type ReelSpec = { kind: 'video'; spec: VideoSpec } | { kind: 'slideshow'; spec: SlideshowSpec };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -72,6 +74,25 @@ export function slideshowTimeline(photoMs: number[], fadeMs: number): Timeline {
 export type Checked = { ok: true; value: ReelSpec; durationMs: number } | { ok: false; message: string };
 const fail = (message: string): Checked => ({ ok: false, message });
 
+/**
+ * Checks `spec.crops` (a trust boundary). Returns the clean map, limited to `keep` ids, undefined when empty, or a message.
+ * Only the shape and size are checked here; the bounds need the image size and are checked in the render.
+ */
+export function checkCrops(raw: any, keep: string[]): { crops?: Record<string, Crop> } | { error: string } {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { error: 'crops must be an object of variant ids' };
+  const out: Record<string, Crop> = {};
+  for (const [id, c] of Object.entries<any>(raw)) {
+    if (!UUID.test(id)) return { error: 'crops keys must be photo ids' };
+    if (!keep.includes(id)) continue; // not in this Reel: dropped
+    const rect = { x: c?.x, y: c?.y, w: c?.w, h: c?.h };
+    const problem = validateRect(rect, Infinity, Infinity, WIDTH, HEIGHT);
+    if (problem) return { error: `Crop for photo ${id}: ${problem}` };
+    out[id] = rect;
+  }
+  return Object.keys(out).length ? { crops: out } : {};
+}
+
 /** Checks a request body (a trust boundary) and returns a clean copy: only known fields, integers, ranges. */
 export function checkReelRequest(body: any): Checked {
   const kind = body?.kind;
@@ -105,7 +126,9 @@ export function checkReelRequest(body: any): Checked {
     const durationMs = Math.round((total * 1000) / FPS);
     if (durationMs < MIN_REEL_MS) return fail('A Reel must be at least 3 seconds');
     if (durationMs > MAX_REEL_MS) return fail('A Reel can be at most 90 seconds');
-    return { ok: true, durationMs, value: { kind, spec: { photos: clean, motion, fade_ms: fade } } };
+    const cc = checkCrops(s.crops, clean.map((p: { variant_id: string }) => p.variant_id));
+    if ('error' in cc) return fail(cc.error);
+    return { ok: true, durationMs, value: { kind, spec: { photos: clean, motion, fade_ms: fade, ...cc } } };
   }
   return fail('kind must be video or slideshow');
 }

@@ -1,13 +1,15 @@
 // Reel render job: reads a reel_renders row, makes the MP4 and poster with ffmpeg, stores them, updates the row.
 // Output keys are fixed per render (reels/<id>.mp4, reels/<id>.jpg), so a repeat overwrites and never duplicates.
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdtemp, open, rm, stat, readFile } from 'node:fs/promises';
+import { mkdtemp, open, rm, stat, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { validateRect } from './crop.js';
+import { loadSource, renderVariant } from './render.js';
 import { posterArgs, runFfmpeg, type Ffmpeg } from './playback.js';
-import { checkBeatOutput, checkOutput, FPS, MAX_SOURCE_BYTES, parseMediaInfo, slideshowArgs, slideshowTimeline, videoArgs, type SlideshowSpec, type VideoSpec } from './reel-args.js';
+import { checkBeatOutput, checkOutput, FPS, HEIGHT, WIDTH, MAX_SOURCE_BYTES, parseMediaInfo, slideshowArgs, slideshowTimeline, videoArgs, type SlideshowSpec, type VideoSpec } from './reel-args.js';
 import { rampVideoArgs, videoFromPlan } from './reel-ramp.js';
 import { beatSlideshowArgs, slideshowFromPlan } from './reel-timeline.js';
 import type { Deps } from './routes/variants.js';
@@ -75,10 +77,20 @@ async function prepare(d: ReelDeps, ff: Ffmpeg, row: any, dir: string, out: stri
     const { rows } = await d.db.query('SELECT asset_id, preset, status, storage_key FROM asset_variants WHERE id = $1', [p.variant_id]);
     const v = rows[0];
     if (!v || v.preset !== 'story' || v.status !== 'complete') throw new PermanentError('A photo is missing its 1080x1920 post image');
-    const { rows: a } = await d.db.query("SELECT id FROM media_assets WHERE id = $1 AND status = 'active'", [v.asset_id]);
+    const { rows: a } = await d.db.query("SELECT id, storage_key, size_bytes FROM media_assets WHERE id = $1 AND status = 'active'", [v.asset_id]);
     if (!a[0]) throw new PermanentError('A photo is no longer in the Library');
     const to = join(dir, `photo-${files.size}.jpg`);
-    await download(d, v.storage_key, to);
+    const crop = spec.crops?.[p.variant_id];
+    if (crop) {
+      // A Reel-only crop: cut it from the original, the same way a manual Library crop is made.
+      if (Number(a[0].size_bytes) > MAX_SOURCE_BYTES) throw new PermanentError('A photo is too large to crop here');
+      const src = await loadSource(d.s3, d.bucket, a[0].storage_key);
+      const problem = validateRect(crop, src.width, src.height, WIDTH, HEIGHT);
+      if (problem) throw new PermanentError(`Crop for a photo is not usable: ${problem}`);
+      await writeFile(to, await renderVariant(src, crop, WIDTH, HEIGHT));
+    } else {
+      await download(d, v.storage_key, to);
+    }
     files.set(p.variant_id, to);
   }
   if (spec.beat) {

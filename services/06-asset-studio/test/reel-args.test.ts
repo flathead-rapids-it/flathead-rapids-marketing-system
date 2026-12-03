@@ -82,6 +82,31 @@ describe('request check', () => {
   });
 });
 
+describe('slideshow crops', () => {
+  const C = { x: 10, y: 20, w: 540, h: 960 };
+  it('accepts a valid crop and keeps only its four numbers', () => {
+    const r: any = checkReelRequest(show({ crops: { [V1]: { ...C, evil: 1 } } }));
+    expect(r.ok).toBe(true);
+    expect(r.value.spec.crops).toEqual({ [V1]: C });
+  });
+  it('no crops means no crops key; a missing key is fine', () => {
+    expect((checkReelRequest(show()) as any).value.spec).not.toHaveProperty('crops');
+    expect((checkReelRequest(show({ crops: { [V1]: C } })) as any).value.spec.crops).not.toHaveProperty(V2);
+  });
+  it('drops a key that is not a photo of this Reel', () => {
+    const other = '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e69';
+    expect((checkReelRequest(show({ crops: { [other]: C } })) as any).value.spec).not.toHaveProperty('crops');
+  });
+  it('refuses a wrong shape, fractions, a tiny box and bad keys', () => {
+    for (const bad of [{ ...C, h: 540 }, { ...C, x: 1.5 }, { x: 0, y: 0, w: 9, h: 16 }, { ...C, x: -1 }]) {
+      const r = checkReelRequest(show({ crops: { [V1]: bad } }));
+      expect(r.ok).toBe(false);
+    }
+    expect(checkReelRequest(show({ crops: { nope: C } })).ok).toBe(false);
+    expect(checkReelRequest(show({ crops: [C] })).ok).toBe(false);
+  });
+});
+
 describe('golden ffmpeg arguments', () => {
   const spec = (video() as any).spec as VideoSpec;
   it('video with sound: trim, crop, scale, 30 fps, AAC', () => {
