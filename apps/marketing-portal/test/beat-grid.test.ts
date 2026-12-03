@@ -19,7 +19,7 @@ describe('time and pixels', () => {
   });
   it('keeps zoom in range and survives NaN', () => {
     expect(clampZoom(1)).toBe(20);
-    expect(clampZoom(9999)).toBe(400);
+    expect(clampZoom(99999)).toBe(3000);
     expect(clampZoom(NaN)).toBe(80);
   });
 });

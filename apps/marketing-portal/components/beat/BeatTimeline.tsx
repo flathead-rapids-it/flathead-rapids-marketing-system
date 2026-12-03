@@ -1,16 +1,16 @@
 'use client';
 
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { followScroll, type LaneRamp } from '../../lib/beat-plan';
 import {
   allowedCuts, barBeat, beatKinds, clampZoom, clipEnd, clipTimes, CONFIDENCE_TEXT, cutRange, cutValueText, decodeWave, goodCutBeats, gridSummary, handleKey, moveCut,
-  fitZoom, msToPx, nearestCut, pxToMs, snapBeats, clock, type BeatClip, type Grid, type Snap,
+  dragBeat, fitZoom, msToPx, nearestCut, pinchFactor, pxToMs, snapBeats, sliderToZoom, tickLabel, tickStepMs, ticksIn, zoomAround, zoomToSlider, clock, type BeatClip, type Grid, type Snap,
 } from '../../lib/beat-grid';
 
 export type TimelinePhoto = { name: string; thumbUrl: string | null };
 
-const LANE = { ruler: 24, sections: 30, energy: 10, wave: 84, clips: 76 } as const;
+const LANE = { ruler: 44, sections: 30, energy: 10, wave: 84, clips: 76 } as const;
 
 type Props = {
   grid: Grid;
@@ -37,7 +37,13 @@ type Props = {
 /** Lanes 1 to 5 of the beat timeline: ruler, sections, energy, waveform with beat grid, clips with cut handles. */
 export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked, playheadMs = null, playing = false, ramps, windowMs }: Props) {
   const [pxPerSec, setPxPerSec] = useState(80);
-  const [drag, setDrag] = useState<{ i: number; beat: number } | null>(null);
+  // A drag lives in refs, so a pointer move does not re-render the tree. Only the handle and the readout are touched, once per frame.
+  const [dragging, setDragging] = useState<number | null>(null);
+  const dragRef = useRef<{ i: number; beat: number; x: number; alt: boolean; raf: number } | null>(null);
+  const handles = useRef<(HTMLButtonElement | null)[]>([]);
+  const readout = useRef<HTMLDivElement>(null);
+  const zRef = useRef(80);
+  const pendingScroll = useRef<number | null>(null);
   const [, redraw] = useState(0); // the minimap follows the scroll position
   const scroller = useRef<HTMLDivElement>(null);
   const laneRef = useRef<HTMLDivElement>(null);
@@ -55,6 +61,7 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
   const widthPx = Math.ceil(msToPx(spanMs, pxPerSec));
   const at = (i: number) => (beats[i] ?? 0) - offsetMs;
   const x = (ms: number) => msToPx(ms, pxPerSec);
+  zRef.current = pxPerSec;
 
   const peaks = useMemo(() => decodeWave(grid.wave?.peak_b64), [grid.wave]);
   const lows = useMemo(() => decodeWave(grid.wave?.low_b64), [grid.wave]);
@@ -78,19 +85,52 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
     [clips, ripple, beats, grid.downbeats, offsetMs, onChange, onBlocked]
   );
 
-  const beatUnderPointer = (clientX: number, i: number): number | null => {
+  const beatUnderPointer = (clientX: number, i: number, alt: boolean): number | null => {
     const lane = laneRef.current;
     if (!lane) return null;
-    const ms = pxToMs(clientX - lane.getBoundingClientRect().left, pxPerSec);
-    const [lo, hi] = cutRange(clips, i, ripple, beats.length);
-    return nearestCut(ms + offsetMs, beats, allowed.filter((b) => b >= lo && b <= hi));
+    // Alt (Option) snaps to every beat; without it the cut follows the Snap setting.
+    const set = alt ? allowedCuts(beats.length, grid.downbeats, 1) : allowed;
+    return dragBeat(clientX - lane.getBoundingClientRect().left, pxPerSec, offsetMs, beats, set, cutRange(clips, i, ripple, beats.length));
+  };
+
+  const readoutText = (beat: number) => {
+    const { bar, beat: b } = barBeat(beat, grid.downbeats);
+    return `${(at(beat) / 1000).toFixed(2)} s · bar ${bar} beat ${b}`;
+  };
+
+  /** Move the handle and the readout for the pointer's latest position. Runs at most once per frame. */
+  const paintDrag = () => {
+    const d = dragRef.current;
+    if (!d) return;
+    d.raf = 0;
+    const b = beatUnderPointer(d.x, d.i, d.alt);
+    if (b == null || b === d.beat) return;
+    d.beat = b;
+    const h = handles.current[d.i];
+    if (h) h.style.left = `${x(at(b))}px`;
+    if (readout.current) {
+      readout.current.textContent = readoutText(b);
+      readout.current.style.left = `${x(at(b))}px`;
+    }
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(8);
+  };
+
+  const endDrag = (i: number, commit: boolean) => {
+    const d = dragRef.current;
+    if (!d || d.i !== i) return;
+    if (d.raf) cancelAnimationFrame(d.raf);
+    dragRef.current = null;
+    const h = handles.current[i];
+    if (h) h.style.left = `${x(at(clips[i].startBeat))}px`; // React moves it again when the clips change
+    setDragging(null);
+    if (commit) apply(i, d.beat);
   };
 
   function onKey(e: React.KeyboardEvent, i: number) {
     const k = handleKey(e.key, e.shiftKey, step, barBeats);
     if (!k) return;
     e.preventDefault();
-    if ('cancel' in k) return setDrag(null);
+    if ('cancel' in k) return endDrag(i, false);
     const [lo, hi] = cutRange(clips, i, ripple, beats.length);
     const inRange = allowed.filter((b) => b >= lo && b <= hi);
     if (!inRange.length) return onBlocked('That cut cannot move.');
@@ -105,15 +145,69 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
     if (target != null) apply(i, target);
   }
 
-  function zoom(next: number) {
-    setPxPerSec(clampZoom(next));
-  }
-
-  const onWheel = (e: React.WheelEvent) => {
-    if (!(e.ctrlKey || e.metaKey)) return;
-    e.preventDefault();
-    zoom(pxPerSec * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
+  /** Zoom keeping the time under viewport x `anchorX` still. Several calls in one frame build on each other. */
+  const zoomTo = useCallback((next: number, anchorX: number) => {
+    const el = scroller.current;
+    if (!el) return;
+    const r = zoomAround(zRef.current, next, pendingScroll.current ?? el.scrollLeft, anchorX);
+    zRef.current = r.pxPerSec;
+    pendingScroll.current = r.scrollLeft;
+    setPxPerSec(r.pxPerSec);
+  }, []);
+  /** Buttons and slider zoom around the playhead when it is in view, else around the middle. */
+  const buttonAnchor = () => {
+    const el = scroller.current;
+    if (!el) return 0;
+    if (playheadMs != null) {
+      const px = x(playheadMs) - el.scrollLeft;
+      if (px >= 0 && px <= el.clientWidth) return px;
+    }
+    return el.clientWidth / 2;
   };
+  const zoom = (next: number) => zoomTo(next, buttonAnchor());
+
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && pendingScroll.current != null) el.scrollLeft = pendingScroll.current;
+    pendingScroll.current = null;
+  }, [pxPerSec]);
+
+  // Ctrl/Cmd + wheel (a trackpad pinch sends the same) and a two-finger pinch. Native listeners, because React's are passive and cannot stop the page zooming.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      zoomTo(zRef.current * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.01)), e.clientX - el.getBoundingClientRect().left);
+    };
+    let start: { dist: number; z: number } | null = null;
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const touchStart = (e: TouchEvent) => {
+      start = e.touches.length === 2 ? { dist: dist(e.touches), z: zRef.current } : null;
+    };
+    const touchMove = (e: TouchEvent) => {
+      if (!start || e.touches.length !== 2) return;
+      e.preventDefault();
+      const mid = (e.touches[0].clientX + e.touches[1].clientX) / 2 - el.getBoundingClientRect().left;
+      zoomTo(start.z * pinchFactor(start.dist, dist(e.touches)), mid);
+    };
+    const touchEnd = () => {
+      start = null;
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    el.addEventListener('touchstart', touchStart, { passive: true });
+    el.addEventListener('touchmove', touchMove, { passive: false });
+    el.addEventListener('touchend', touchEnd);
+    el.addEventListener('touchcancel', touchEnd);
+    return () => {
+      el.removeEventListener('wheel', wheel);
+      el.removeEventListener('touchstart', touchStart);
+      el.removeEventListener('touchmove', touchMove);
+      el.removeEventListener('touchend', touchEnd);
+      el.removeEventListener('touchcancel', touchEnd);
+    };
+  }, [zoomTo]);
 
   // While playing, keep the playhead in view.
   useEffect(() => {
@@ -124,6 +218,11 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
   }, [playing, playheadMs, pxPerSec]);
 
   const view = scroller.current;
+  // Ruler ticks only for what is on screen: at frame zoom the whole song would be thousands of nodes.
+  const tickStep = tickStepMs(pxPerSec);
+  const viewFrom = pxToMs(view?.scrollLeft ?? 0, pxPerSec);
+  const viewTo = pxToMs((view?.scrollLeft ?? 0) + (view?.clientWidth ?? 1200), pxPerSec);
+  const ticks = ticksIn(viewFrom - tickStep, Math.min(spanMs, viewTo + tickStep), tickStep);
   const miniScale = 100 / Math.max(1, widthPx);
 
   return (
@@ -137,13 +236,13 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
         <span className="ml-auto flex items-center gap-1">
           <button type="button" onClick={() => zoom(fitZoom(spanMs, scroller.current?.clientWidth ?? 320))} className="min-h-11 rounded-lg border border-neutral-300 px-3 text-sm dark:border-neutral-700">Whole song</button>
           <button type="button" aria-label="Zoom out" onClick={() => zoom(pxPerSec / 1.5)} className="size-11 rounded-lg border border-neutral-300 dark:border-neutral-700">−</button>
-          <input type="range" aria-label="Zoom" min={20} max={400} value={pxPerSec} onChange={(e) => zoom(Number(e.target.value))} className="w-24" />
+          <input type="range" aria-label="Zoom" min={0} max={100} step={1} value={Math.round(zoomToSlider(pxPerSec))} onChange={(e) => zoom(sliderToZoom(Number(e.target.value)))} className="w-24" />
           <button type="button" aria-label="Zoom in" onClick={() => zoom(pxPerSec * 1.5)} className="size-11 rounded-lg border border-neutral-300 dark:border-neutral-700">+</button>
         </span>
       </div>
       <p id={summaryId} className="text-sm text-neutral-700 dark:text-neutral-300">{gridSummary(grid)}</p>
 
-      <div ref={scroller} onWheel={onWheel} onScroll={() => redraw((n) => n + 1)} className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800" role="group" aria-label="Beat timeline" aria-describedby={summaryId}>
+      <div ref={scroller} onScroll={() => redraw((n) => n + 1)} className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800" role="group" aria-label="Beat timeline" aria-describedby={summaryId}>
         <div ref={laneRef} className="relative" style={{ width: widthPx }}>
           {playheadMs != null && <span aria-hidden data-testid="playhead" className="pointer-events-none absolute inset-y-0 z-20 w-0.5 bg-red-600" style={{ left: x(playheadMs) }} />}
           {windowMs != null && windowMs > 0 && (
@@ -153,7 +252,10 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
           )}
           {/* 1 ruler */}
           <div aria-hidden className="relative border-b border-neutral-200 text-[10px] text-neutral-600 dark:border-neutral-800 dark:text-neutral-400" style={{ height: LANE.ruler }}>
-            {grid.downbeats.map((b, n) => (at(b) >= 0 && at(b) <= spanMs ? <span key={b} className="absolute top-1 pl-1" style={{ left: x(at(b)) }}>{n + 1}<span className="text-neutral-500"> · {clock(at(b))}</span></span> : null))}
+            {grid.downbeats.map((b, n) => (at(b) >= 0 && at(b) <= spanMs ? <span key={b} className="absolute top-0.5 pl-1" style={{ left: x(at(b)) }}>{n + 1}<span className="text-neutral-500"> · {clock(at(b))}</span></span> : null))}
+            {ticks.map((t) => (
+              <span key={t} className="absolute bottom-0 h-3 border-l border-neutral-500 pl-0.5 text-[10px] leading-3 tabular-nums" style={{ left: x(t) }}>{tickLabel(t, tickStep)}</span>
+            ))}
           </div>
           {/* 2 sections and drops */}
           <div aria-hidden className="relative border-b border-neutral-200 dark:border-neutral-800" style={{ height: LANE.sections }}>
@@ -207,37 +309,42 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
               );
             })}
             {[...good].map((i) => (at(i) >= 0 && at(i) <= spanMs ? <span key={`g${i}`} aria-hidden title="Good place to cut" className="pointer-events-none absolute top-0 -translate-x-1/2 text-xs text-amber-600" style={{ left: x(at(i)) }}>★</span> : null))}
+            {dragging != null && (
+              <div ref={readout} aria-hidden data-testid="drag-readout" className="pointer-events-none absolute -top-6 z-30 -translate-x-1/2 whitespace-nowrap rounded bg-black px-2 py-0.5 text-xs font-medium tabular-nums text-white" style={{ left: x(at(clips[dragging].startBeat)) }}>
+                {readoutText(clips[dragging].startBeat)}
+              </div>
+            )}
             {clips.map((c, i) =>
               i === 0 ? null : (
                 <button
                   key={`h${i}`}
+                  ref={(el) => {
+                    handles.current[i] = el;
+                  }}
                   type="button"
                   role="slider"
                   aria-label={`Cut between photo ${i} and ${i + 1}`}
                   aria-valuemin={cutRange(clips, i, ripple, beats.length)[0]}
                   aria-valuemax={cutRange(clips, i, ripple, beats.length)[1]}
-                  aria-valuenow={drag?.i === i ? drag.beat : c.startBeat}
-                  aria-valuetext={cutValueText(times[i].startMs, drag?.i === i ? drag.beat : c.startBeat, c.lenBeats, grid.downbeats)}
+                  aria-valuenow={c.startBeat}
+                  aria-valuetext={cutValueText(times[i].startMs, c.startBeat, c.lenBeats, grid.downbeats)}
                   onKeyDown={(e) => onKey(e, i)}
                   onPointerDown={(e) => {
                     e.currentTarget.setPointerCapture(e.pointerId);
-                    setDrag({ i, beat: c.startBeat });
+                    dragRef.current = { i, beat: c.startBeat, x: e.clientX, alt: e.altKey, raf: 0 };
+                    setDragging(i);
                   }}
                   onPointerMove={(e) => {
-                    if (drag?.i !== i) return;
-                    const b = beatUnderPointer(e.clientX, i);
-                    if (b != null && b !== drag.beat) {
-                      setDrag({ i, beat: b });
-                      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(8);
-                    }
+                    const d = dragRef.current;
+                    if (!d || d.i !== i) return;
+                    d.x = e.clientX;
+                    d.alt = e.altKey;
+                    if (!d.raf) d.raf = requestAnimationFrame(paintDrag);
                   }}
-                  onPointerUp={() => {
-                    if (drag?.i === i) apply(i, drag.beat);
-                    setDrag(null);
-                  }}
-                  onPointerCancel={() => setDrag(null)}
+                  onPointerUp={() => endDrag(i, true)}
+                  onPointerCancel={() => endDrag(i, false)}
                   className="group absolute top-0 z-10 flex h-full w-11 -translate-x-1/2 touch-none items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0"
-                  style={{ left: x(at(drag?.i === i ? drag.beat : c.startBeat)) }}
+                  style={{ left: x(at(c.startBeat)) }}
                 >
                   <span className="h-12 w-2.5 rounded-full border border-white bg-brand shadow group-focus-visible:ring-2 group-focus-visible:ring-black" />
                 </button>
