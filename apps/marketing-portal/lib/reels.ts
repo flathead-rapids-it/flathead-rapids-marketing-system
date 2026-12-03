@@ -159,6 +159,16 @@ export function renderText(r: Pick<ReelRender, 'status' | 'error'> | null): stri
   }
 }
 
+/** Short form of a render id for display. */
+export const shortId = (id: string) => id.slice(0, 8);
+
+/** One line to paste into a message. Only ids, status, time and our own error text: no token, no link. */
+export function copyErrorText(r: Pick<ReelRender, 'id' | 'status' | 'created_at' | 'error'>): string {
+  const when = new Date(r.created_at);
+  const utc = Number.isNaN(when.getTime()) ? r.created_at : when.toISOString().slice(0, 19).replace('T', ' ');
+  return `render ${r.id} | ${r.status} | ${utc} UTC | ${(r.error ?? 'no error text').replace(/\s+/g, ' ').trim()}`;
+}
+
 export const renderDone = (r: Pick<ReelRender, 'status'>) => r.status === 'complete' || r.status === 'failed';
 
 /** Where the music should be when the video is at `videoSec`. Offset is how far into the preview file Reel time 0 sits. */

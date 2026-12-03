@@ -131,6 +131,8 @@ export type CampaignAsset = {
   channels?: Channel[] | null;
 };
 
+export type ReelRenderSummary = Pick<ReelRender, 'id' | 'kind' | 'status' | 'error' | 'created_at' | 'duration_ms'>;
+
 /** A Reel render in Asset Studio (GET /studio/v1/reels/:id). */
 export type ReelRender = {
   id: string;
@@ -340,6 +342,8 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     /** Draft reel campaign only. Replaces the saved reel; no audio_id clears the music. */
     setCampaignReel: (id: string, reel: ReelInput) => call<CampaignReel>('PUT', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/reel`, reel),
     reelRenderStatus: (renderId: string) => call<{ data: ReelRender }>('GET', `/studio/v1/reels/${encodeURIComponent(renderId)}`),
+    /** Newest first; no spec and no links. */
+    reelRenders: (limit = 20) => call<{ data: ReelRenderSummary[] }>('GET', `/studio/v1/reels?limit=${limit}`),
     reelPlayUrl: (renderId: string) =>
       call<{ url: string; poster_url?: string | null }>('GET', `/studio/v1/reels/${encodeURIComponent(renderId)}/view-url`),
 

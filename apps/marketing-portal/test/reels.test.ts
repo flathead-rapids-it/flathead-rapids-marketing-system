@@ -135,3 +135,34 @@ describe('small helpers', () => {
     expect(trackLabel({ title: null, artist: null })).toBe('Untitled');
   });
 });
+
+import { copyErrorText, shortId } from '../lib/reels';
+import { cutOnDrop, dropTimes, fitZoom, lengthToReachDrop } from '../lib/beat-grid';
+
+describe('render ids and copy text', () => {
+  it('shortens an id and builds the copy line without links', () => {
+    expect(shortId('5aa94c35-0269-4212-b94f-61e5cdf83baf')).toBe('5aa94c35');
+    expect(copyErrorText({ id: 'X', status: 'failed', created_at: '2026-12-03T00:36:50.123Z', error: 'bad\nthing' })).toBe('render X | failed | 2026-12-03 00:36:50 UTC | bad thing');
+  });
+});
+
+describe('drops', () => {
+  const g: any = { drops: [{ t_ms: 6400, kind: 'build_start' }, { t_ms: 21400, kind: 'drop' }, { t_ms: 13900, kind: 'drop' }, { t_ms: 53300, kind: 'break' }] };
+  it('lists real drops in Reel time, earliest first', () => {
+    expect(dropTimes(g, 0)).toEqual([13900, 21400]);
+    expect(dropTimes(g, 1000)).toEqual([12900, 20400]);
+  });
+  it('sets a length that keeps a tail after the drop', () => {
+    expect(lengthToReachDrop(13900)).toBe(16);
+    expect(lengthToReachDrop(100)).toBe(3);
+    expect(lengthToReachDrop(200_000)).toBe(90);
+  });
+  it('finds a cut on the drop, ignoring the first clip start', () => {
+    expect(cutOnDrop([{ startMs: 0 }, { startMs: 13950 }], 13900)).toBe(true);
+    expect(cutOnDrop([{ startMs: 13900 }, { startMs: 5000 }], 13900)).toBe(false);
+  });
+  it('fits the whole song into the width', () => {
+    expect(fitZoom(120_000, 600)).toBe(20);
+    expect(fitZoom(10_000, 600)).toBe(60);
+  });
+});

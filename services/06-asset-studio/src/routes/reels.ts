@@ -76,6 +76,17 @@ export function createReelsRouter(d: ReelsDeps): Router {
     res.status(202).json({ data: present(row) });
   }));
 
+  // GET /reels?limit=20: newest first. A short summary of each render: no spec, no storage keys, no links.
+  router.get('/reels', team, wrap(async (req, res) => {
+    const n = Number.parseInt(String(req.query.limit ?? '20'), 10);
+    const limit = Number.isFinite(n) ? Math.min(Math.max(n, 1), 50) : 20;
+    const { rows } = await d.db.query(
+      'SELECT id, kind, status, error, created_by, created_at, duration_ms FROM reel_renders ORDER BY created_at DESC, id DESC LIMIT $1',
+      [limit]
+    );
+    res.json({ data: rows.map((r: any) => ({ id: r.id, kind: r.kind, status: r.status, error: r.error, created_by: r.created_by, created_at: r.created_at, duration_ms: r.duration_ms })) });
+  }));
+
   // GET /reels/:id
   router.get('/reels/:id', team, wrap(async (req, res) => {
     const id = req.params.id;

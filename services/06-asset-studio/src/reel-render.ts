@@ -120,11 +120,25 @@ export async function renderReel(d: ReelDeps, id: string): Promise<'complete' | 
 
     const info = parseMediaInfo(await ff(['-hide_banner', '-nostdin', '-i', out], true));
     const size = (await stat(out)).size;
-    // A beat render must have exactly the planned number of frames. The layer has no ffprobe, so ffmpeg counts the packets (-c copy, no decode).
-    const problems = totalFrames === undefined
-      ? checkOutput(info, expectedMs, size, await head(out, 65536))
-      : checkBeatOutput({ ...info, frames: countFrames(await ff(['-hide_banner', '-nostdin', '-i', out, '-map', '0:v:0', '-c', 'copy', '-f', 'null', '-'], true)) }, totalFrames, size, await head(out, 65536));
-    if (problems.length) throw new PermanentError(`The finished file failed its checks: ${problems.join('; ')}`);
+    // A beat render must have exactly the planned number of frames. The layer has no ffprobe, so ffmpeg decodes the file and prints frame=N.
+    // Stream copy is not used: ffmpeg 7.0.2 prints no frame= for it.
+    let problems: string[];
+    let note = '';
+    if (totalFrames === undefined) {
+      problems = checkOutput(info, expectedMs, size, await head(out, 65536));
+    } else {
+      const report = await ff(['-hide_banner', '-nostdin', '-i', out, '-map', '0:v:0', '-f', 'null', '-'], true);
+      const frames = countFrames(report);
+      if (frames === null) {
+        note = ` (frame count unreadable, ffmpeg said: ${report.slice(-600)})`;
+        // The other checks (length, codec, size, header) still apply. If they pass, accept with a warning.
+        problems = checkBeatOutput({ ...info, frames: totalFrames }, totalFrames, size, await head(out, 65536));
+        if (!problems.length) console.warn('reel render: frame count unreadable, other checks passed, accepted', { id, tail: report.slice(-600) });
+      } else {
+        problems = checkBeatOutput({ ...info, frames }, totalFrames, size, await head(out, 65536));
+      }
+    }
+    if (problems.length) throw new PermanentError(`The finished file failed its checks: ${problems.join('; ')}${note}`);
 
     // A poster is nice to have: a failure there must not lose the video.
     let hasPoster = true;

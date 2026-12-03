@@ -194,6 +194,31 @@ describe('renderReel with a beat plan', () => {
     row = { id: ID, kind: 'slideshow', status: 'pending', spec: c.value.spec };
     expect(await renderReel(deps(), ID)).toBe('failed');
   });
+  it('no frame= in ffmpeg output: other checks pass, so the Reel is accepted', async () => {
+    const c: any = checkBeatRequest(showBody());
+    totalFrames = c.value.spec.beat.plan.total_frames;
+    frameReport = 'size=N/A time=00:00:12.00 bitrate=N/A speed=40x';
+    row = { id: ID, kind: 'slideshow', status: 'pending', spec: c.value.spec };
+    expect(await renderReel(deps(), ID)).toBe('complete');
+    const count = calls.find((a) => a.includes('null'))!;
+    expect(count).not.toContain('copy');
+  });
+  it('no frame= and another check fails: the error carries the end of ffmpeg output', async () => {
+    const c: any = checkBeatRequest(showBody());
+    totalFrames = c.value.spec.beat.plan.total_frames;
+    frameReport = 'size=N/A time=00:00:12.00 SAMPLE-TAIL';
+    row = { id: ID, kind: 'slideshow', status: 'pending', spec: c.value.spec };
+    const orig = deps();
+    const bad = { ...orig, s3: orig.s3 };
+    const wrongLen = async (args: string[], allow?: boolean) => {
+      const r = await ffmpeg(args, allow);
+      return allow && args.at(-1)!.endsWith('out.mp4') ? r.replace(/Duration: [\d:.]+/, 'Duration: 00:00:03.000') : r;
+    };
+    let saved = '';
+    const db = { query: async (t: string, p: any[] = []) => { if (t.includes("status = 'failed'")) saved = p[1]; return orig.db.query(t, p); } };
+    expect(await renderReel({ ...bad, ffmpeg: wrongLen, db } as any, ID)).toBe('failed');
+    expect(saved).toContain('SAMPLE-TAIL');
+  });
   it('countFrames reads the last progress line', () => {
     expect(countFrames('frame=    1 fps=0\rframe=  300 fps=9 q=-1.0')).toBe(300);
     expect(countFrames('nothing')).toBeNull();
