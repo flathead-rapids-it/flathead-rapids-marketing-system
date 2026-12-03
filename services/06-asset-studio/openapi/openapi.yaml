@@ -257,7 +257,9 @@ paths:
     get:
       tags: [reels]
       summary: List recent Reel renders
-      description: Newest first. A short summary of each render (no spec, no storage keys, no links). Marketing team only.
+      description: |
+        Newest first. A short summary of each render (no spec, no storage keys). A finished render with a poster also has a one-hour `poster_url`. Marketing team only.
+        Page with `before`: pass the `next_cursor` of the page before. `next_cursor` is null on the last page.
       security:
         - BearerAuth: []
       parameters:
@@ -268,9 +270,14 @@ paths:
             minimum: 1
             maximum: 50
             default: 20
+        - name: before
+          in: query
+          description: The `next_cursor` of the previous page.
+          schema:
+            type: string
       responses:
         '200':
-          description: Recent renders
+          description: Renders, newest first
           content:
             application/json:
               schema:
@@ -280,6 +287,14 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/ReelRenderSummary'
+                  next_cursor:
+                    type: [string, 'null']
+        '400':
+          description: The before value is not a cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
 
@@ -305,6 +320,37 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [reels]
+      summary: Delete a Reel render
+      description: |
+        Removes the video and poster files from the library bucket, then the render row. Marketing team only.
+        If a file cannot be deleted the row stays (502), so nothing points at a missing file, and the call can be repeated.
+        Refused with 409 `REEL_RENDERING` while the render is pending or processing (a render that has not moved for 20 minutes counts as stuck and may be deleted)
+        and with 409 `REEL_IN_USE` while any campaign uses the Reel.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReelId'
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Still rendering (REEL_RENDERING) or used by a campaign (REEL_IN_USE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: A file could not be deleted (DELETE_FAILED). Nothing was removed from the list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /reels/{id}/view-url:
     get:
@@ -708,6 +754,9 @@ components:
           format: date-time
         duration_ms:
           type: [integer, 'null']
+        poster_url:
+          type: [string, 'null']
+          description: One-hour link to the poster. Null unless the render is complete and has a poster.
 
     AssetVariant:
       type: object

@@ -1,16 +1,24 @@
 import { Router } from 'express';
+import { DeleteObjectCommand } from '@aws-sdk/client-s3';
+import type { S3Client } from '@aws-sdk/client-s3';
 import type { Request, Response } from 'express';
 import { requireAuth } from '@frys/auth-middleware';
 import { MAX_SOURCE_BYTES } from '../reel-args.js';
 import { checkAnyReelRequest } from '../reel-beat-request.js';
+import { reelKey, reelPosterKey } from '../reel-render.js';
 import type { Deps } from './variants.js';
 
 /** Seconds a reel link works. Meta fetches the file and processes it for minutes, so this is longer than a photo link. */
 export const REEL_LINK_SECONDS = 3600;
 
+const CURSOR = /^(\d{4}-\d\d-\d\d[ T][0-9:.+\-Z]+)_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** A render that has not moved for this long is stuck (the render Lambda stops after 15 minutes), so it may be deleted. */
+export const STUCK_MS = 20 * 60_000;
+
 export type ReelsDeps = Pick<Deps, 'db' | 'bucket' | 'sign' | 'auth'> & {
+  s3: Pick<S3Client, 'send'>;
   /** Asks the render Lambda to start (EventBridge 'studio.reel.requested'). */
   publish: (renderId: string) => Promise<void>;
 };
@@ -76,15 +84,57 @@ export function createReelsRouter(d: ReelsDeps): Router {
     res.status(202).json({ data: present(row) });
   }));
 
-  // GET /reels?limit=20: newest first. A short summary of each render: no spec, no storage keys, no links.
+  // GET /reels?limit=20&before=<next_cursor>: newest first. A short summary of each render: no spec, no storage keys.
+  // poster_url is a one-hour link, set for a finished render that has a poster. next_cursor is null on the last page.
   router.get('/reels', team, wrap(async (req, res) => {
     const n = Number.parseInt(String(req.query.limit ?? '20'), 10);
     const limit = Number.isFinite(n) ? Math.min(Math.max(n, 1), 50) : 20;
+    const before = req.query.before === undefined ? null : CURSOR.exec(String(req.query.before));
+    if (req.query.before !== undefined && !before) return bad(res, 400, 'BAD_REQUEST', 'before is not a valid cursor');
+    // The cursor carries created_at as text from the database: a JS Date would cut it to milliseconds and skip rows.
     const { rows } = await d.db.query(
-      'SELECT id, kind, status, error, created_by, created_at, duration_ms FROM reel_renders ORDER BY created_at DESC, id DESC LIMIT $1',
-      [limit]
+      `SELECT id, kind, status, error, created_by, created_at, duration_ms, poster_key, created_at::text AS cursor_ts FROM reel_renders
+       ${before ? 'WHERE (created_at, id) < ($2::timestamptz, $3::uuid)' : ''} ORDER BY created_at DESC, id DESC LIMIT $1`,
+      before ? [limit + 1, before[1], before[2]] : [limit + 1]
     );
-    res.json({ data: rows.map((r: any) => ({ id: r.id, kind: r.kind, status: r.status, error: r.error, created_by: r.created_by, created_at: r.created_at, duration_ms: r.duration_ms })) });
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    const data = await Promise.all(page.map(async (r: any) => ({
+      id: r.id, kind: r.kind, status: r.status, error: r.error, created_by: r.created_by, created_at: r.created_at, duration_ms: r.duration_ms,
+      poster_url: r.status === 'complete' && r.poster_key ? await d.sign(d.bucket, r.poster_key, REEL_LINK_SECONDS) : null,
+    })));
+    res.json({ data, next_cursor: rows.length > limit ? `${last.cursor_ts}_${last.id}` : null });
+  }));
+
+  // DELETE /reels/:id: the files first, then the row. A failed file delete leaves the row, so nothing points at a missing file
+  // and the call can be repeated. Refused while it renders or while a campaign has it.
+  // shortcut: check, then delete, not one transaction. A campaign that attaches this Reel in the same second can slip
+  // through, and PUT /campaigns/:id/reel would then fail at Post now (the file is gone). Upgrade if that is ever seen.
+  router.delete('/reels/:id', team, wrap(async (req, res) => {
+    const id = req.params.id;
+    if (!UUID.test(id)) return bad(res, 404, 'NOT_FOUND', 'Reel not found');
+    const { rows } = await d.db.query('SELECT id, status, updated_at FROM reel_renders WHERE id = $1', [id]);
+    const r = rows[0];
+    if (!r) return bad(res, 404, 'NOT_FOUND', 'Reel not found');
+    if ((r.status === 'pending' || r.status === 'processing') && Date.now() - new Date(r.updated_at).getTime() < STUCK_MS) {
+      return bad(res, 409, 'REEL_RENDERING', 'This Reel is still being made. Wait until it finishes, then delete it.');
+    }
+    const { rows: used } = await d.db.query(
+      'SELECT c.name, c.status FROM campaign_reels cr JOIN campaigns c ON c.id = cr.campaign_id WHERE cr.render_id = $1',
+      [id]
+    );
+    if (used.length) {
+      return bad(res, 409, 'REEL_IN_USE', `Cannot delete: this Reel is in a campaign (${used.map((u: any) => `${u.name}: ${u.status}`).join(', ')}). Delete or change that campaign first.`);
+    }
+    try {
+      await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: reelKey(id) }));
+      await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: reelPosterKey(id) }));
+    } catch (err) {
+      console.error('studio reel: file delete failed, row kept', { id, err: String(err) });
+      return bad(res, 502, 'DELETE_FAILED', 'Could not delete the Reel files. Nothing was removed from the list. Try again.');
+    }
+    await d.db.query('DELETE FROM reel_renders WHERE id = $1', [id]);
+    res.status(204).send();
   }));
 
   // GET /reels/:id

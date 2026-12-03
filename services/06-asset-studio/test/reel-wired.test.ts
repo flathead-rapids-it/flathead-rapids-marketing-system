@@ -77,6 +77,7 @@ const app = () => {
   a.use(
     createReelsRouter({
       bucket: 'b',
+      s3: { send: async () => ({}) } as any,
       auth: { tenantId: 't', clientId: 'c' },
       sign: async () => 'u',
       publish: async () => {},

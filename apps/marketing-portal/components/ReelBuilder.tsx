@@ -342,7 +342,17 @@ export default function ReelBuilder() {
                 {render.status === 'failed' && <CopyButton text={copyErrorText(render)} label="Copy error" />}
               </div>
             )}
-            <ReelRecent key={render ? `${render.id}-${render.status}` : 'none'} onOpen={(id) => void openRender(id)} />
+            <ReelRecent
+              key={render ? `${render.id}-${render.status}` : 'none'}
+              openId={render?.id ?? null}
+              onOpen={(id) => void openRender(id)}
+              onDeleted={(id) => {
+                if (render?.id !== id) return;
+                setRender(null);
+                setView(null);
+                router.replace('/reels/');
+              }}
+            />
             {render?.status === 'complete' && view && <ReelPlayer view={view} track={track} offsetMs={offsetMs} musicVol={musicVol} id={render.id} />}
           </section>
         )}
