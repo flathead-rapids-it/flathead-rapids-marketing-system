@@ -143,11 +143,16 @@ export const STAGE_W = { normal: 1080, low: 720 } as const;
  * Not run in a browser by the tests: see the PR report.
  */
 export async function decodePhoto(url: string, crop: Rect | null, width: number = STAGE_W.normal): Promise<Source> {
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.decoding = 'async';
-  img.src = url;
-  await img.decode();
+  const load = async (cors: boolean) => {
+    const i = new Image();
+    if (cors) i.crossOrigin = 'anonymous';
+    i.decoding = 'async';
+    i.src = url;
+    await i.decode();
+    return i;
+  };
+  // A link without CORS headers fails with crossOrigin set. Without it the picture still draws on a canvas (the canvas is only marked as read-protected, which the stage never reads back).
+  const img = await load(true).catch(() => load(false));
   const r = crop ?? ((): Rect => { const c = coverWindow(img.naturalWidth, img.naturalHeight, 1080, 1920); return { x: c.sx, y: c.sy, w: c.sw, h: c.sh }; })();
   const height = Math.round(width / STORY_AR);
   const canvas = document.createElement('canvas');
