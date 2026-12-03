@@ -140,7 +140,7 @@ Template
   created_by      UUID
   created_at      timestamp
 
-ReelRender                       (table reel_renders, migration 004)
+ReelRender                       (table reel_renders, migrations 004 and 005)
   id              UUID
   kind            enum(video | slideshow)
   spec            JSON     (video: asset_id, start_ms, end_ms, crop{x,y,w,h};
@@ -155,6 +155,11 @@ ReelRender                       (table reel_renders, migration 004)
   created_by      string          (Entra oid)
   created_at      timestamp
   updated_at      timestamp
+  title, audio_id, audio_title, audio_artist   string | null   (migration 005; from POST /reels meta)
+  photo_count     int | null      (slideshow photos)
+  archived_at     timestamp | null  (hidden from the library; PATCH /studio/v1/reels/:id)
+  GET /studio/v1/reels adds a posts summary per Reel and GET /reels/:id/usage lists campaigns and posts
+  (Studio reads published_posts, SELECT only).
   Deleted with DELETE /studio/v1/reels/:id: files first (mp4, poster), then the row. Refused while it renders
   and while campaign_reels.render_id points at it (Studio reads campaign_reels and campaigns, read-only).
 ```

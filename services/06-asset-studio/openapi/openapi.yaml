@@ -258,7 +258,7 @@ paths:
       tags: [reels]
       summary: List recent Reel renders
       description: |
-        Newest first. A short summary of each render (no spec, no storage keys). A finished render with a poster also has a one-hour `poster_url`. Marketing team only.
+        Newest first. A short summary of each render (no spec, no storage keys), with title, music, photo count, `archived_at` (hidden Reels are listed too; the caller filters) and a `posts` summary from one grouped query. A finished render with a poster also has a one-hour `poster_url`. Marketing team only.
         Page with `before`: pass the `next_cursor` of the page before. `next_cursor` is null on the last page.
       security:
         - BearerAuth: []
@@ -320,6 +320,42 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [reels]
+      summary: Rename or hide a Reel
+      description: Send `title` (text up to 120 characters, null or blank clears it) and/or `archived` (true hides, false shows again). Marketing team only.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReelId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: [string, 'null']
+                  maxLength: 120
+                archived:
+                  type: boolean
+      responses:
+        '200':
+          description: The updated render
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ReelRender'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
     delete:
       tags: [reels]
       summary: Delete a Reel render
@@ -351,6 +387,30 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
+  /reels/{id}/usage:
+    get:
+      tags: [reels]
+      summary: Campaigns and posts that use a Reel
+      description: The campaigns that use the Reel and the posts they made (dry runs included), newest first. No storage keys. Marketing team only.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReelId'
+      responses:
+        '200':
+          description: Usage
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ReelUsage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /reels/{id}/view-url:
     get:
@@ -640,6 +700,26 @@ components:
         kind:
           type: string
           enum: [video, slideshow]
+        meta:
+          type: object
+          description: Optional library details, saved on the render. Types and sizes are checked (400 otherwise).
+          properties:
+            title:
+              type: [string, 'null']
+              maxLength: 120
+            audio:
+              type: [object, 'null']
+              required: [id]
+              properties:
+                id:
+                  type: string
+                  maxLength: 64
+                title:
+                  type: [string, 'null']
+                  maxLength: 200
+                artist:
+                  type: [string, 'null']
+                  maxLength: 200
         beat:
           type: object
           description: A `reel-plan/1` and the `reel-plan-request/1` it was made from (the same bodies as POST /reels/plan/check). A plan with errors is refused with 422 PLAN_HAS_ERRORS.
@@ -733,6 +813,23 @@ components:
         updated_at:
           type: string
           format: date-time
+        title:
+          type: [string, 'null']
+          description: Name given by the team. Null for older Reels.
+        audio_id:
+          type: [string, 'null']
+          description: Meta audio id of the chosen music. Null for older Reels and Reels without music.
+        audio_title:
+          type: [string, 'null']
+        audio_artist:
+          type: [string, 'null']
+        photo_count:
+          type: [integer, 'null']
+          description: Photos in a slideshow. Null for a video and for older Reels.
+        archived_at:
+          type: [string, 'null']
+          format: date-time
+          description: Set when the Reel is hidden (PATCH archived true). The row and files stay.
 
     ReelRenderSummary:
       type: object
@@ -757,6 +854,99 @@ components:
         poster_url:
           type: [string, 'null']
           description: One-hour link to the poster. Null unless the render is complete and has a poster.
+        title:
+          type: [string, 'null']
+          description: Name given by the team. Null for older Reels.
+        audio_id:
+          type: [string, 'null']
+          description: Meta audio id of the chosen music. Null for older Reels and Reels without music.
+        audio_title:
+          type: [string, 'null']
+        audio_artist:
+          type: [string, 'null']
+        photo_count:
+          type: [integer, 'null']
+          description: Photos in a slideshow. Null for a video and for older Reels.
+        archived_at:
+          type: [string, 'null']
+          format: date-time
+          description: Set when the Reel is hidden (PATCH archived true). The row and files stay.
+        posts:
+          $ref: '#/components/schemas/ReelPostsSummary'
+
+    ReelPostsSummary:
+      type: object
+      description: Posts of every campaign that uses the Reel, counted by status. A dry run is a rehearsal, not a post.
+      properties:
+        published:
+          type: object
+          properties:
+            facebook:
+              type: integer
+            instagram:
+              type: integer
+        dry_run:
+          type: integer
+        failed:
+          type: integer
+        unknown:
+          type: integer
+          description: Meta did not answer. Check before posting again.
+        last_posted_at:
+          type: [string, 'null']
+          format: date-time
+          description: Newest published_at among published posts.
+
+    ReelUsage:
+      type: object
+      properties:
+        campaigns:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+              status:
+                type: string
+              created_at:
+                type: string
+                format: date-time
+        posts:
+          type: array
+          description: Newest first, at most 200.
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              campaign_id:
+                type: string
+                format: uuid
+              channel:
+                type: string
+                enum: [facebook, instagram]
+              status:
+                type: string
+                enum: [pending, published, failed, unknown, dry_run, deleted]
+              channel_post_id:
+                type: [string, 'null']
+              permalink:
+                type: [string, 'null']
+              error:
+                type: [string, 'null']
+              caption:
+                type: string
+              published_at:
+                type: [string, 'null']
+                format: date-time
+              created_at:
+                type: string
+                format: date-time
 
     AssetVariant:
       type: object

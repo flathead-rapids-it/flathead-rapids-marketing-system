@@ -39,7 +39,73 @@ const present = (r: any) => ({
   created_by: r.created_by,
   created_at: r.created_at,
   updated_at: r.updated_at,
+  ...libraryFields(r),
 });
+
+const libraryFields = (r: any) => ({
+  title: r.title ?? null,
+  audio_id: r.audio_id ?? null,
+  audio_title: r.audio_title ?? null,
+  audio_artist: r.audio_artist ?? null,
+  photo_count: r.photo_count ?? null,
+  archived_at: r.archived_at ?? null,
+});
+
+const TITLE_MAX = 120;
+const AUDIO_ID_MAX = 64;
+const AUDIO_TEXT_MAX = 200;
+
+type Meta = { title: string | null; audio: { id: string; title: string | null; artist: string | null } | null };
+type MetaChecked = { ok: true; value: Meta } | { ok: false; message: string };
+
+const str = (v: unknown, max: number): string | null | undefined =>
+  v === undefined || v === null ? null : typeof v === 'string' && v.trim().length <= max ? v.trim() || null : undefined;
+
+/** Checks the optional `meta` of POST /reels: types and sizes only. */
+export function checkReelMeta(meta: unknown): MetaChecked {
+  if (meta === undefined) return { ok: true, value: { title: null, audio: null } };
+  if (meta === null || typeof meta !== 'object' || Array.isArray(meta)) return { ok: false, message: 'meta must be an object' };
+  const m = meta as any;
+  const title = str(m.title, TITLE_MAX);
+  if (title === undefined) return { ok: false, message: `meta.title must be text of at most ${TITLE_MAX} characters` };
+  if (m.audio === undefined || m.audio === null) return { ok: true, value: { title, audio: null } };
+  if (typeof m.audio !== 'object' || Array.isArray(m.audio)) return { ok: false, message: 'meta.audio must be an object' };
+  const id = str(m.audio.id, AUDIO_ID_MAX);
+  if (!id) return { ok: false, message: `meta.audio.id must be text of 1 to ${AUDIO_ID_MAX} characters` };
+  const at = str(m.audio.title, AUDIO_TEXT_MAX);
+  const artist = str(m.audio.artist, AUDIO_TEXT_MAX);
+  if (at === undefined || artist === undefined) return { ok: false, message: `meta.audio.title and artist must be text of at most ${AUDIO_TEXT_MAX} characters` };
+  return { ok: true, value: { title, audio: { id, title: at, artist } } };
+}
+
+export type PostsSummary = {
+  published: { facebook: number; instagram: number };
+  dry_run: number;
+  failed: number;
+  unknown: number;
+  last_posted_at: string | null;
+};
+
+const emptySummary = (): PostsSummary => ({ published: { facebook: 0, instagram: 0 }, dry_run: 0, failed: 0, unknown: 0, last_posted_at: null });
+
+/** Folds grouped rows {render_id, channel, status, n, last_at} into one summary per render id. */
+export function summarizePosts(rows: any[]): Map<string, PostsSummary> {
+  const out = new Map<string, PostsSummary>();
+  for (const r of rows) {
+    const s = out.get(r.render_id) ?? emptySummary();
+    out.set(r.render_id, s);
+    const n = Number(r.n);
+    if (r.status === 'published') {
+      if (r.channel === 'facebook' || r.channel === 'instagram') s.published[r.channel as 'facebook' | 'instagram'] += n;
+      if (r.last_at && (!s.last_posted_at || new Date(r.last_at) > new Date(s.last_posted_at))) s.last_posted_at = r.last_at;
+    } else if (r.status === 'dry_run') s.dry_run += n;
+    else if (r.status === 'failed') s.failed += n;
+    else if (r.status === 'unknown') s.unknown += n;
+  }
+  return out;
+}
+
+const placeholders = (n: number, from = 1) => Array.from({ length: n }, (_, i) => `$${i + from}`).join(', ');
 
 export function createReelsRouter(d: ReelsDeps): Router {
   const router = Router();
@@ -55,6 +121,9 @@ export function createReelsRouter(d: ReelsDeps): Router {
   // POST /reels: check the request and its sources, save a 'pending' row, start the render. Answers 202; poll GET /reels/:id.
   router.post('/reels', team, wrap(async (req: any, res) => {
     const checked = checkAnyReelRequest(req.body);
+    const metaChecked = checkReelMeta(req.body?.meta);
+    if (!metaChecked.ok) return bad(res, 400, 'BAD_REQUEST', metaChecked.message);
+    const meta = metaChecked.value;
     if (!checked.ok) return bad(res, checked.status, checked.code, checked.message);
     const { kind, spec } = checked.value;
     if (kind === 'video') {
@@ -72,7 +141,11 @@ export function createReelsRouter(d: ReelsDeps): Router {
         if (!a[0]) return bad(res, 404, 'NOT_FOUND', 'Photo not found');
       }
     }
-    const { rows } = await d.db.query('INSERT INTO reel_renders (kind, spec, created_by) VALUES ($1, $2, $3) RETURNING *', [kind, JSON.stringify(spec), req.user.oid]);
+    const photoCount = kind === 'slideshow' && Array.isArray((spec as any).photos) ? (spec as any).photos.length : null;
+    const { rows } = await d.db.query(
+      'INSERT INTO reel_renders (kind, spec, created_by, title, audio_id, audio_title, audio_artist, photo_count) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *',
+      [kind, JSON.stringify(spec), req.user.oid, meta.title, meta.audio?.id ?? null, meta.audio?.title ?? null, meta.audio?.artist ?? null, photoCount]
+    );
     const row = rows[0];
     try {
       await d.publish(row.id);
@@ -93,17 +166,82 @@ export function createReelsRouter(d: ReelsDeps): Router {
     if (req.query.before !== undefined && !before) return bad(res, 400, 'BAD_REQUEST', 'before is not a valid cursor');
     // The cursor carries created_at as text from the database: a JS Date would cut it to milliseconds and skip rows.
     const { rows } = await d.db.query(
-      `SELECT id, kind, status, error, created_by, created_at, duration_ms, poster_key, created_at::text AS cursor_ts FROM reel_renders
+      `SELECT id, kind, status, error, created_by, created_at, duration_ms, poster_key, title, audio_id, audio_title, audio_artist, photo_count, archived_at, created_at::text AS cursor_ts FROM reel_renders
        ${before ? 'WHERE (created_at, id) < ($2::timestamptz, $3::uuid)' : ''} ORDER BY created_at DESC, id DESC LIMIT $1`,
       before ? [limit + 1, before[1], before[2]] : [limit + 1]
     );
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
+    // One grouped query for the whole page: posts of every campaign that uses one of these Reels.
+    const { rows: postRows } = page.length
+      ? await d.db.query(
+          `SELECT cr.render_id, pp.channel, pp.status, COUNT(*) AS n, MAX(pp.published_at) AS last_at
+           FROM campaign_reels cr JOIN published_posts pp ON pp.campaign_id = cr.campaign_id
+           WHERE cr.render_id IN (${placeholders(page.length)}) GROUP BY cr.render_id, pp.channel, pp.status`,
+          page.map((r: any) => r.id)
+        )
+      : { rows: [] };
+    const sums = summarizePosts(postRows);
     const data = await Promise.all(page.map(async (r: any) => ({
       id: r.id, kind: r.kind, status: r.status, error: r.error, created_by: r.created_by, created_at: r.created_at, duration_ms: r.duration_ms,
+      ...libraryFields(r),
+      posts: sums.get(r.id) ?? emptySummary(),
       poster_url: r.status === 'complete' && r.poster_key ? await d.sign(d.bucket, r.poster_key, REEL_LINK_SECONDS) : null,
     })));
     res.json({ data, next_cursor: rows.length > limit ? `${last.cursor_ts}_${last.id}` : null });
+  }));
+
+  // PATCH /reels/:id {title?, archived?}: rename, hide (archived: true) or show again. Hiding keeps the row and the files.
+  router.patch('/reels/:id', team, wrap(async (req: any, res) => {
+    const id = req.params.id;
+    if (!UUID.test(id)) return bad(res, 404, 'NOT_FOUND', 'Reel not found');
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return bad(res, 400, 'BAD_REQUEST', 'Send a JSON object');
+    const sets: string[] = [];
+    const params: unknown[] = [id];
+    if (body.title !== undefined) {
+      const t = str(body.title, TITLE_MAX);
+      if (t === undefined) return bad(res, 400, 'BAD_REQUEST', `title must be text of at most ${TITLE_MAX} characters, or null`);
+      params.push(t);
+      sets.push(`title = $${params.length}`);
+    }
+    if (body.archived !== undefined) {
+      if (typeof body.archived !== 'boolean') return bad(res, 400, 'BAD_REQUEST', 'archived must be true or false');
+      sets.push(body.archived ? 'archived_at = COALESCE(archived_at, NOW())' : 'archived_at = NULL');
+    }
+    if (!sets.length) return bad(res, 400, 'BAD_REQUEST', 'Send title or archived');
+    const { rows } = await d.db.query(`UPDATE reel_renders SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $1 RETURNING *`, params);
+    if (!rows[0]) return bad(res, 404, 'NOT_FOUND', 'Reel not found');
+    res.json({ data: present(rows[0]) });
+  }));
+
+  // GET /reels/:id/usage: the campaigns that use this Reel and their posts, newest first. No storage keys.
+  // shortcut: newest 200 posts, no paging. A Reel posted that often needs a cursor.
+  router.get('/reels/:id/usage', team, wrap(async (req, res) => {
+    const id = req.params.id;
+    if (!UUID.test(id)) return bad(res, 404, 'NOT_FOUND', 'Reel not found');
+    const { rows: found } = await d.db.query('SELECT id FROM reel_renders WHERE id = $1', [id]);
+    if (!found[0]) return bad(res, 404, 'NOT_FOUND', 'Reel not found');
+    const { rows: campaigns } = await d.db.query(
+      'SELECT c.id, c.name, c.status, c.created_at FROM campaign_reels cr JOIN campaigns c ON c.id = cr.campaign_id WHERE cr.render_id = $1 ORDER BY c.created_at DESC LIMIT 100',
+      [id]
+    );
+    const { rows: posts } = campaigns.length
+      ? await d.db.query(
+          `SELECT id, campaign_id, channel, status, channel_post_id, permalink, error, caption, published_at, created_at FROM published_posts
+           WHERE campaign_id IN (${placeholders(campaigns.length)}) ORDER BY created_at DESC LIMIT 200`,
+          campaigns.map((c: any) => c.id)
+        )
+      : { rows: [] };
+    res.json({
+      data: {
+        campaigns: campaigns.map((c: any) => ({ id: c.id, name: c.name, status: c.status, created_at: c.created_at })),
+        posts: posts.map((p: any) => ({
+          id: p.id, campaign_id: p.campaign_id, channel: p.channel, status: p.status, channel_post_id: p.channel_post_id ?? null,
+          permalink: p.permalink ?? null, error: p.error ?? null, caption: p.caption, published_at: p.published_at ?? null, created_at: p.created_at,
+        })),
+      },
+    });
   }));
 
   // DELETE /reels/:id: the files first, then the row. A failed file delete leaves the row, so nothing points at a missing file
