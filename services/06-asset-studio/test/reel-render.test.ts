@@ -2,6 +2,12 @@ import { writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { handleReelRequested, PermanentError, purgeReelsFor, reelKey, reelPosterKey, renderReel } from '../src/reel-render';
 
+const mockRender = { loads: [] as string[], crops: [] as any[], width: 4000, height: 6000 };
+jest.mock('../src/render', () => ({
+  loadSource: async (_s3: any, _b: string, key: string) => { mockRender.loads.push(key); return { data: Buffer.from('orig'), width: mockRender.width, height: mockRender.height }; },
+  renderVariant: async (_src: any, crop: any, w: number, h: number) => { mockRender.crops.push({ crop, w, h }); return Buffer.from('cropped'); },
+}));
+
 const ID = '11111111-2222-4333-8444-555555555555';
 const ASSET = '3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
 const V1 = '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e61';
@@ -55,7 +61,7 @@ const deps = () => ({
       sql.push({ text, params });
       if (text.startsWith('SELECT * FROM reel_renders')) return { rows: row ? [row] : [] };
       if (text.includes('FROM media_assets') && text.includes('media_type')) return { rows: assetRow ? [assetRow] : [] };
-      if (text.includes('FROM media_assets')) return { rows: assetActive ? [{ id: ASSET }] : [] };
+      if (text.includes('FROM media_assets')) return { rows: assetActive ? [{ id: ASSET, storage_key: 'originals/p.jpg', size_bytes: '1000' }] : [] };
       if (text.includes('FROM asset_variants')) return { rows: variants[params[0]] ? [variants[params[0]]] : [] };
       if (text.includes('FROM reel_renders WHERE spec')) return { rows: row && row.spec_text?.includes(params[0].slice(1, -1)) ? [{ id: row.id }] : [] };
       return { rows: [] };
@@ -79,6 +85,7 @@ const deps = () => ({
 const statusUpdates = () => sql.filter((q) => q.text.startsWith('UPDATE reel_renders')).map((q) => q.text.match(/status = '(\w+)'/)?.[1]);
 
 beforeEach(() => {
+  mockRender.loads = []; mockRender.crops = []; mockRender.width = 4000; mockRender.height = 6000;
   sql = []; puts = []; deletes = []; calls = [];
   outSeconds = '07.00'; posterFails = false; assetActive = true; encodeFails = false;
   assetRow = { media_type: 'video', storage_key: 'originals/a.mov', size_bytes: '1000' };
@@ -161,6 +168,29 @@ describe('renderReel: slideshow', () => {
   it('refuses a photo that was deleted from the Library', async () => {
     assetActive = false;
     expect(await renderReel(deps(), ID)).toBe('failed');
+  });
+});
+
+describe('renderReel: per-Reel crops', () => {
+  const CROP = { x: 100, y: 200, w: 1080, h: 1920 };
+  beforeEach(() => {
+    row = { id: ID, kind: 'slideshow', status: 'pending', spec: { photos: [V1, V2, V3].map((v) => ({ variant_id: v, ms: 3000 })), motion: 'zoom_in', fade_ms: 500, crops: { [V2]: CROP } } };
+    outSeconds = '08.00';
+  });
+  it('cuts the cropped photo from the original at 1080x1920 and uses the Story variant for the rest', async () => {
+    expect(await renderReel(deps(), ID)).toBe('complete');
+    expect(mockRender.loads).toEqual(['originals/p.jpg']);
+    expect(mockRender.crops).toEqual([{ crop: CROP, w: 1080, h: 1920 }]);
+  });
+  it('without a crop key it never reads the original', async () => {
+    row.spec.crops = {};
+    expect(await renderReel(deps(), ID)).toBe('complete');
+    expect(mockRender.loads).toEqual([]);
+  });
+  it('fails for good when the crop is outside the original', async () => {
+    mockRender.width = 1000; mockRender.height = 1800;
+    expect(await renderReel(deps(), ID)).toBe('failed');
+    expect(calls.some((a) => a.includes('-filter_complex'))).toBe(false);
   });
 });
 

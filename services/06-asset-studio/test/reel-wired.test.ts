@@ -33,6 +33,21 @@ const videoReq = (): PlanRequest => ({ schema: 'reel-plan-request/1', kind: 'vid
 const showBody = () => { const r = showReq(); return { kind: 'slideshow', beat: { request: r, plan: plan(r) } }; };
 const videoBody = () => { const r = videoReq(); return { kind: 'video', spec: { asset_id: ASSET, crop: CROP }, beat: { request: r, plan: plan(r) } }; };
 
+describe('checkBeatRequest crops', () => {
+  const C = { x: 10, y: 20, w: 540, h: 960 };
+  it('keeps crops for photos in the plan and drops the rest', () => {
+    const body: any = { ...showBody(), spec: { crops: { [PHOTOS[0]]: C, '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e69': C } } };
+    const c = checkBeatRequest(body);
+    if (!c.ok) throw new Error(c.message);
+    expect((c.value.spec as any).crops).toEqual({ [PHOTOS[0]]: C });
+  });
+  it('refuses a crop of the wrong shape with a clear message', () => {
+    const c = checkBeatRequest({ ...showBody(), crops: { [PHOTOS[0]]: { ...C, h: 500 } } });
+    expect(c).toMatchObject({ ok: false, status: 400 });
+    expect((c as any).message).toMatch(/shape/);
+  });
+});
+
 describe('checkBeatRequest', () => {
   it('turns a slideshow plan into a spec that carries the checked plan', () => {
     const c = checkBeatRequest(showBody());

@@ -2,7 +2,7 @@
 // The server re-runs the plan check (a trust boundary: the plan comes from the browser) and stores only the checked plan.
 // The render then uses the beat builders (cuts on beats, speed ramps) instead of the plain reel-spec/1 builders.
 import { check, PlanInputError, type Plan } from '@frys/reel-plan';
-import { FPS, MAX_REEL_MS, MIN_REEL_MS, checkReelRequest, type BeatInfo, type ReelSpec } from './reel-args.js';
+import { FPS, MAX_REEL_MS, MIN_REEL_MS, checkCrops, checkReelRequest, type BeatInfo, type ReelSpec } from './reel-args.js';
 import { slideshowFromPlan } from './reel-timeline.js';
 import { videoFromPlan } from './reel-ramp.js';
 
@@ -34,7 +34,9 @@ export function checkBeatRequest(body: any): BeatChecked {
     if (!s.ok) return fail(422, 'PLAN_UNUSABLE', s.message);
     if (s.value.clips.some((c) => !UUID.test(c.variant_id))) return fail(400, 'BAD_REQUEST', 'Each clip needs a photo id');
     const photos = s.value.clips.map((c) => ({ variant_id: c.variant_id, ms: Math.round(((c.end_frame - c.start_frame) * 1000) / FPS) }));
-    return { ok: true, durationMs, value: { kind, spec: { photos, motion: 'still', fade_ms: 0, beat } } };
+    const cc = checkCrops(body.crops ?? body.spec?.crops, photos.map((p) => p.variant_id));
+    if ('error' in cc) return fail(400, 'BAD_REQUEST', cc.error);
+    return { ok: true, durationMs, value: { kind, spec: { photos, motion: 'still', fade_ms: 0, beat, ...cc } } };
   }
   // Video: the asset and the crop come from `spec`; the trim and the speed come from the plan.
   // shortcut: reuses checkReelRequest for the asset id and the 9:16 crop with a dummy 3 s trim; fold into one checker if a third caller appears.
