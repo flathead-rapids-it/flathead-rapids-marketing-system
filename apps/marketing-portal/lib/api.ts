@@ -131,13 +131,52 @@ export type CampaignAsset = {
   channels?: Channel[] | null;
 };
 
-export type ReelRenderSummary = Pick<ReelRender, 'id' | 'kind' | 'status' | 'error' | 'created_at' | 'duration_ms'> & {
-  /** One-hour link, only for a finished Reel that has a poster. */
-  poster_url?: string | null;
+/** Posts of the campaigns that use a Reel, summed (GET /studio/v1/reels, Studio PR 1). Absent until PR 1 is deployed. */
+export type ReelPostsSummary = {
+  published: { facebook: number; instagram: number };
+  dry_run: number;
+  failed: number;
+  unknown: number;
+  last_posted_at: string | null;
+};
+
+/** Library fields of a Reel (Studio PR 1). All optional: older Studio versions send none of them. */
+export type ReelLibraryFields = {
+  title?: string | null;
+  audio_id?: string | null;
+  audio_title?: string | null;
+  audio_artist?: string | null;
+  photo_count?: number | null;
+  /** Set when the Reel is hidden from the library. */
+  archived_at?: string | null;
+};
+
+export type ReelRenderSummary = Pick<ReelRender, 'id' | 'kind' | 'status' | 'error' | 'created_at' | 'duration_ms'> &
+  ReelLibraryFields & {
+    /** One-hour link, only for a finished Reel that has a poster. */
+    poster_url?: string | null;
+    posts?: ReelPostsSummary;
+  };
+
+/** GET /studio/v1/reels/:id/usage (Studio PR 1). */
+export type ReelUsage = {
+  campaigns: { id: string; name: string; status: string; created_at: string }[];
+  posts: {
+    id: string;
+    campaign_id: string;
+    channel: Channel;
+    status: PostStatus;
+    channel_post_id: string | null;
+    permalink: string | null;
+    error: string | null;
+    caption: string;
+    published_at: string | null;
+    created_at: string;
+  }[];
 };
 
 /** A Reel render in Asset Studio (GET /studio/v1/reels/:id). */
-export type ReelRender = {
+export type ReelRender = ReelLibraryFields & {
   id: string;
   kind: 'video' | 'slideshow';
   status: Variant['status'];
@@ -147,6 +186,8 @@ export type ReelRender = {
   /** Plain sentence, set when status is failed. */
   error: string | null;
   created_at: string;
+  /** What the Reel was made from (a plan for beat Reels). Opaque to the portal except `beat.plan.audio.audio_id`. */
+  spec?: unknown;
 };
 
 /** What PUT /campaigns/:id/reel takes. Music is Instagram only. */
@@ -257,7 +298,12 @@ export type FullPlan = ReelPlan & {
 export type BeatBody = { request: object; plan: object };
 
 /** POST /reels: a plain spec, or a beat plan (a video also needs spec.asset_id and spec.crop). */
-export type ReelCreate = ReelSpec | { kind: 'slideshow'; beat: BeatBody } | { kind: 'video'; spec: { asset_id: string; crop: { x: number; y: number; w: number; h: number } }; beat: BeatBody };
+export type ReelCreate = (ReelSpec | { kind: 'slideshow'; beat: BeatBody } | { kind: 'video'; spec: { asset_id: string; crop: { x: number; y: number; w: number; h: number } }; beat: BeatBody }) & {
+  /** Studio PR 1: a title and the music, for the library. */
+  meta?: { title?: string | null; audio?: { id: string; title?: string | null; artist?: string | null } | null };
+  /** Studio PR 2: a crop per photo, keyed by photo variant id. Not sent until PR 5. */
+  crops?: Record<string, { x: number; y: number; w: number; h: number }>;
+};
 
 type Fetch = typeof fetch;
 
@@ -351,6 +397,11 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
       call<{ data: ReelRenderSummary[]; next_cursor?: string | null }>('GET', `/studio/v1/reels?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ''}`),
     /** Answers 204. 409 while it renders or while a campaign uses it. */
     deleteReel: (id: string) => call<unknown>('DELETE', `/studio/v1/reels/${encodeURIComponent(id)}`),
+    /** Studio PR 1. 404 on an older Studio. */
+    reelUsage: (id: string) => call<{ data: ReelUsage }>('GET', `/studio/v1/reels/${encodeURIComponent(id)}/usage`),
+    /** Studio PR 1. title null clears it; archived true hides the Reel from the library, false shows it again. */
+    patchReel: (id: string, body: { title?: string | null; archived?: boolean }) =>
+      call<{ data: ReelRender }>('PATCH', `/studio/v1/reels/${encodeURIComponent(id)}`, body),
     reelPlayUrl: (renderId: string) =>
       call<{ url: string; poster_url?: string | null }>('GET', `/studio/v1/reels/${encodeURIComponent(renderId)}/view-url`),
 
