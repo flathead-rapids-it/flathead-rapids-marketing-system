@@ -1,10 +1,12 @@
 'use client';
 
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import MusicPicker from './MusicPicker';
 import ReelMediaPicker from './ReelMediaPicker';
+import ReelRecent, { CopyButton } from './ReelRecent';
 import ReelTrim, { type TrimResult } from './ReelTrim';
 import VideoBeatPlan from './beat/VideoBeatPlan';
 import SlideshowTimeline, { type SlideshowResult } from './SlideshowTimeline';
@@ -13,7 +15,7 @@ import { gridSummary } from '../lib/beat-grid';
 import { planMessages } from '../lib/beat-plan';
 import { gridUrl } from '../lib/library';
 import {
-  BEATS_POLL_MS, MIN_PHOTOS, RENDER_GIVE_UP_MS, RENDER_POLL_MS, beatsStep, clampVolume, needsResync, audioTimeFor, renderDone, renderText, slideshowSpec, trackLabel, videoSpec,
+  BEATS_POLL_MS, MIN_PHOTOS, RENDER_GIVE_UP_MS, RENDER_POLL_MS, beatsStep, clampVolume, copyErrorText, needsResync, audioTimeFor, renderDone, renderText, shortId, slideshowSpec, trackLabel, videoSpec,
   type Photo,
 } from '../lib/reels';
 
@@ -33,6 +35,7 @@ const errText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.mes
 /** Start from a track, add photos or a video, set the timing on the beat, then make the Reel. */
 export default function ReelBuilder() {
   const api = useApi();
+  const router = useRouter();
   const [step, setStep] = useState<Step>('music');
   const [track, setTrack] = useState<AudioTrack | null>(null);
   const [beats, setBeats] = useState<Beats>({ state: 'idle' });
@@ -67,6 +70,29 @@ export default function ReelBuilder() {
       })
       .catch((e) => setError(errText(e, 'Could not open that item from the Library.')));
   }, [api]);
+
+  // /reels/?render=ID opens a render that was started before (a reload, a shared link, or Recent Reels).
+  const openRender = useCallback(
+    async (id: string) => {
+      setError(null);
+      try {
+        const r = (await api.reel(id)).data;
+        setRender(r);
+        setView(null);
+        setStep('render');
+        router.replace(`/reels/?render=${encodeURIComponent(r.id)}`);
+      } catch (e) {
+        setError(e instanceof ApiError && e.status === 404 ? 'That Reel could not be found.' : errText(e, 'Could not open that Reel.'));
+      }
+    },
+    [api, router]
+  );
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('render');
+    if (id) void openRender(id);
+    // Only on first load: later changes of the address come from this page itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     api.audioOffset().then((r) => setOffsetMs(r.offset_ms)).catch(() => setOffsetMs(0));
@@ -163,7 +189,9 @@ export default function ReelBuilder() {
         body = { kind: 'slideshow', beat: { request: slide.beat.request, plan: checked } };
       } else if (slide) body = slideshowSpec(slide.photos, slide.photoMs, slide.motion, slide.fadeMs);
       if (!body) return setError('Nothing to make yet.');
-      setRender((await api.createReel(body)).data);
+      const made = (await api.createReel(body)).data;
+      setRender(made);
+      router.replace(`/reels/?render=${encodeURIComponent(made.id)}`);
     } catch (e) {
       setError(errText(e, 'Could not start making the Reel.'));
     } finally {
@@ -301,7 +329,19 @@ export default function ReelBuilder() {
             <button type="button" className={`${primary} justify-self-start`} disabled={starting || !timingOk || (!!render && !renderDone(render))} onClick={() => void startRender()}>
               {render?.status === 'failed' ? 'Try again' : render ? 'Make it again' : 'Make the Reel'}
             </button>
-            {render && <p aria-live="polite" className={`text-sm ${render.status === 'failed' ? 'text-red-700 dark:text-red-300' : ''}`}>{renderText(render)}</p>}
+            {render && (
+              <div className="grid gap-1 text-sm">
+                <p className="flex flex-wrap items-center gap-2">
+                  <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${render.status === 'failed' ? 'border-red-700 text-red-700 dark:border-red-300 dark:text-red-300' : 'border-neutral-400'}`}>{render.status}</span>
+                  <span>Render <code title={render.id}>{shortId(render.id)}</code></span>
+                  <CopyButton text={render.id} label="Copy ID" />
+                  <time dateTime={render.created_at} className="text-xs text-neutral-600 dark:text-neutral-400">{new Date(render.created_at).toLocaleString()}</time>
+                </p>
+                <p aria-live="polite" className={render.status === 'failed' ? 'text-red-700 dark:text-red-300' : ''}>{renderText(render)}</p>
+                {render.status === 'failed' && <CopyButton text={copyErrorText(render)} label="Copy error" />}
+              </div>
+            )}
+            <ReelRecent key={render ? `${render.id}-${render.status}` : 'none'} onOpen={(id) => void openRender(id)} />
             {render?.status === 'complete' && view && <ReelPlayer view={view} track={track} offsetMs={offsetMs} musicVol={musicVol} id={render.id} />}
           </section>
         )}

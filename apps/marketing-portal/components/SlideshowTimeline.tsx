@@ -8,7 +8,7 @@ import Transport from './beat/Transport';
 import { beatSlideshowProblems, slideshowBeatBody } from '../lib/beat-plan';
 import { ApiError, type BeatBody, type BeatGridData } from '../lib/api';
 import {
-  SNAP_LABEL, barBeat, clampCustom, clipTimes, commit, reorderPhotos, redo, setLength, snapBeats, startHistory, totalMs, undo, type BeatClip, type SnapUnit,
+  SNAP_LABEL, barBeat, clampCustom, clipTimes, commit, cutOnDrop, dropTimes, lengthToReachDrop, reorderPhotos, redo, setLength, snapBeats, startHistory, totalMs, undo, type BeatClip, type SnapUnit,
 } from '../lib/beat-grid';
 import {
   DEFAULT_FADE_MS, DEFAULT_PHOTO_MS, MAX_PHOTO_MS, MIN_PHOTO_MS, MOTION_LABEL, STYLE_LABEL, beatClipsToPhotoMs, evenClips, planRequest, planToClips, slideshowProblems,
@@ -67,18 +67,25 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, trackId, onR
     setMessage('');
   };
 
-  async function fit() {
+  const drops = useMemo(() => (grid ? dropTimes(grid, offsetMs) : []), [grid, offsetMs]);
+
+  /** `secs` overrides the length box. `dropMs` (Reel time) is checked afterwards: a cut should land on it. */
+  async function fit(secs?: number, dropMs?: number) {
     if (!grid) return;
     setPlanning(true);
     setMessage('');
     setPlanNotes([]);
     try {
-      const secs = Number(target);
-      const plan = await api.planReel(planRequest(grid, ids, style, snap, offsetMs, secs > 0 ? Math.round(secs * 1000) : undefined));
+      const want = secs ?? Number(target);
+      const plan = await api.planReel(planRequest(grid, ids, style, snap, offsetMs, want > 0 ? Math.round(want * 1000) : undefined));
       const notes = [...plan.errors, ...plan.warnings].map((m) => m.message);
-      setPlanNotes(notes);
       if (plan.errors.length) setGhost(null);
-      else setGhost(planToClips(plan, ids));
+      else {
+        const sug = planToClips(plan, ids);
+        setGhost(sug);
+        if (dropMs != null) notes.push(cutOnDrop(clipTimes(sug, beats, offsetMs), dropMs) ? 'A cut lands on the drop.' : 'No cut landed on the drop. Move a cut onto it by hand, or try another style.');
+      }
+      setPlanNotes(notes);
     } catch (e) {
       setGhost(null);
       setMessage(e instanceof ApiError ? e.message : 'Auto-fit did not work. You can still set the cuts by hand.');
@@ -157,6 +164,16 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, trackId, onR
             </label>
             <button type="button" disabled={planning} onClick={() => void fit()} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-50">{planning ? 'Working…' : 'Suggest cuts'}</button>
           </div>
+          {drops.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {drops.slice(0, 2).map((d, n) => (
+                <button key={d} type="button" disabled={planning} onClick={() => { const secs = lengthToReachDrop(d); setTarget(String(secs)); void fit(secs, d); }} className={btn}>
+                  Reach the {n === 0 ? 'first' : 'second'} drop ({(d / 1000).toFixed(1)} s)
+                </button>
+              ))}
+              <span className="text-xs text-neutral-600 dark:text-neutral-400">Sets the length so a cut lands on the drop, then suggests cuts.</span>
+            </div>
+          )}
           {planNotes.length > 0 && <ul className="list-disc pl-5 text-sm text-amber-900 dark:text-amber-100">{planNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
           {ghost && (
             <div className="flex flex-wrap gap-2">
@@ -199,8 +216,8 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, trackId, onR
             </label>
           </div>
           <Transport trackId={trackId} beatsMs={beats} offsetMs={offsetMs} totalMs={result.totalMs} downbeats={grid.downbeats} head={head} onHead={setHead} onPlaying={setPlaying} />
-          <BeatTimeline playheadMs={head} playing={playing} grid={grid} offsetMs={offsetMs} clips={clips} photos={Object.fromEntries(photos.map((p) => [p.variantId, { name: p.name, thumbUrl: p.thumbUrl }]))} ghost={ghost} snap={snap} ripple={ripple} onChange={edit} onBlocked={setMessage} />
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">Drag a cut, or focus it and use the arrow keys (Shift = one bar, Home and End = the limits). Stars mark good places to cut. Pinch zoom is not built yet: use the zoom buttons.</p>
+          <BeatTimeline playheadMs={head} playing={playing} grid={grid} offsetMs={offsetMs} clips={clips} photos={Object.fromEntries(photos.map((p) => [p.variantId, { name: p.name, thumbUrl: p.thumbUrl }]))} ghost={ghost} windowMs={result.totalMs} snap={snap} ripple={ripple} onChange={edit} onBlocked={setMessage} />
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">Drag a cut, or focus it and use the arrow keys (Shift = one bar, Home and End = the limits). Stars mark good places to cut. Pinch zoom is not built yet: use the zoom buttons or Whole song. The box shows the part of the song the Reel uses. Instagram starts the track at 0:00 (not yet checked) and cannot start it later, so the Reel always uses the start of the song.</p>
         </>
       )}
 

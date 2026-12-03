@@ -13,6 +13,23 @@ export const MIN_ZOOM = 20;
 export const MAX_ZOOM = 400;
 export const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number.isFinite(z) ? z : 80));
 
+/** Pixels per second that fit `spanMs` into `widthPx` (clamped to the zoom range). Used by "Whole song". */
+export const fitZoom = (spanMs: number, widthPx: number) => clampZoom((widthPx / Math.max(1, spanMs)) * 1000);
+
+/** Reel-time ms of each real drop (not breaks or builds), earliest first. Drops before Reel time 0 are left out. */
+export function dropTimes(g: Pick<Grid, 'drops'>, offsetMs: number): number[] {
+  return g.drops.filter((d) => d.kind === 'drop' && d.t_ms - offsetMs > 0).map((d) => d.t_ms - offsetMs).sort((x, y) => x - y);
+}
+
+/** Seconds of picture kept after the drop, so the cut on the drop has a photo to show. */
+export const DROP_TAIL_MS = 2000;
+
+/** Reel length in whole seconds that reaches the drop at `dropMs` (Reel time) and keeps a short tail. At least 3 s, at most 90 s. */
+export const lengthToReachDrop = (dropMs: number) => Math.min(90, Math.max(3, Math.ceil((dropMs + DROP_TAIL_MS) / 1000)));
+
+/** True when one cut (the start of any clip after the first) lies within `tolMs` of `dropMs`. Times are Reel time. */
+export const cutOnDrop = (times: { startMs: number }[], dropMs: number, tolMs = 100) => times.some((t, i) => i > 0 && Math.abs(t.startMs - dropMs) <= tolMs);
+
 /** 83400 -> "1:23". */
 export const clock = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, '0')}`;
 export const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;

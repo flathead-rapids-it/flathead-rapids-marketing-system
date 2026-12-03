@@ -254,6 +254,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+    get:
+      tags: [reels]
+      summary: List recent Reel renders
+      description: Newest first. A short summary of each render (no spec, no storage keys, no links). Marketing team only.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: Recent renders
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ReelRenderSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /reels/{id}:
     get:
@@ -659,6 +687,27 @@ components:
         updated_at:
           type: string
           format: date-time
+
+    ReelRenderSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [video, slideshow]
+        status:
+          $ref: '#/components/schemas/VariantStatus'
+        error:
+          type: [string, 'null']
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        duration_ms:
+          type: [integer, 'null']
 
     AssetVariant:
       type: object

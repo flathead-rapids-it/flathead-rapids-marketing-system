@@ -148,3 +148,15 @@ describe('GET /reels/:id/view-url', () => {
     expect((await request(app()).get(`/reels/${ID}/view-url`)).status).toBe(403);
   });
 });
+
+describe('GET /reels', () => {
+  it('needs the marketing role', async () => {
+    expect((await request(app()).get('/reels')).status).toBe(403);
+  });
+  it('lists a short summary: no spec, no storage keys', async () => {
+    reel = { id: ID, kind: 'slideshow', status: 'failed', error: 'x', created_by: 'u1', created_at: 'T', duration_ms: null, spec: { secret: 1 }, storage_key: 'reels/a.mp4' };
+    const res = await request(app()).get('/reels?limit=500').set(MGR);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([{ id: ID, kind: 'slideshow', status: 'failed', error: 'x', created_by: 'u1', created_at: 'T', duration_ms: null }]);
+  });
+});
