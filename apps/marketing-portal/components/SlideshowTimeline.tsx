@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
 import { useEffect, useMemo, useState } from 'react';
 import { useApi } from './Shell';
+import Wait from './Wait';
 import BeatTimeline from './beat/BeatTimeline';
 import ReelPreviewPane from './ReelPreviewPane';
 import { beatSlideshowProblems, slideshowBeatBody } from '../lib/beat-plan';
@@ -208,6 +209,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
         </div>
       )}
 
+      <Wait active={planning} message="Working out the cuts" usually="About 5 s." />
       {message && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{message}</p>}
       <p className="sr-only" role="status" aria-live="polite">{announce}</p>
 

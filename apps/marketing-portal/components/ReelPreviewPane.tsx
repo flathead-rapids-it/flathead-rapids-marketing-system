@@ -62,7 +62,7 @@ export default function ReelPreviewPane({
   const custom = (id: string) => !!crops[id];
 
   return (
-    <div className="grid content-start gap-3 md:grid-cols-[minmax(0,16rem)_1fr] md:items-start">
+    <div className="grid content-start gap-3 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] md:items-start">
       <div className="sticky top-0 z-10 grid gap-2 bg-white/95 py-2 md:static dark:bg-neutral-950/95">
         <div className="mx-auto w-full max-w-[11rem] md:max-w-none">
           {total > 0 ? (

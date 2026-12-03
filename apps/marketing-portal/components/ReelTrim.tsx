@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import Wait from './Wait';
 import type { Asset } from '../lib/api';
 import { MAX_REEL_MS, MIN_REEL_MS, centeredCrop, videoProblems } from '../lib/reels';
 
@@ -54,7 +55,8 @@ export default function ReelTrim({ asset, onResult }: { asset: Asset; onResult: 
 
   const sliderCls = 'h-11 w-full';
   return (
-    <section aria-label="Trim the video" className="grid gap-3 md:grid-cols-[minmax(0,18rem)_1fr]">
+    <section aria-label="Trim the video" className="grid gap-3 md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
+      {asset.view_url && durationMs == null && !loadError && <div className="md:col-span-2"><Wait active message="Loading the video" usually="This takes a few seconds." scroll={false} /></div>}
       <div className="relative mx-auto aspect-[9/16] w-full max-w-72 overflow-hidden rounded-lg bg-black">
         {asset.view_url ? (
           <video

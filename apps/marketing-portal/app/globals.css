@@ -9,6 +9,11 @@
   color-scheme: light dark;
 }
 
+/* Keep room for the scrollbar so the page does not change width when it appears or goes. */
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   background: #ffffff;
   color: #171717;

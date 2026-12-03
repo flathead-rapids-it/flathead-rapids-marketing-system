@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useApi } from './Shell';
-import { Alert, msg, primary, secondary } from './ui';
+import Wait from './Wait';
+import { msg, primary, secondary } from './ui';
 import type { ReelRenderSummary } from '../lib/api';
 import { FILTERS, badgesFor, reelMusic, reelTitle, reelsRedirect, visibleReels, type LibraryFilter } from '../lib/reel-library';
 import { reelLength } from '../lib/reels';
@@ -39,6 +40,8 @@ export default function ReelLibrary() {
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [tries, setTries] = useState(0);
+  const [moreError, setMoreError] = useState<string | null>(null);
 
   useEffect(() => {
     const to = reelsRedirect(window.location.search);
@@ -51,6 +54,7 @@ export default function ReelLibrary() {
   useEffect(() => {
     if (moving) return;
     let live = true;
+    setError(null);
     api
       .reelRenders(PAGE)
       .then((r) => {
@@ -62,27 +66,28 @@ export default function ReelLibrary() {
     return () => {
       live = false;
     };
-  }, [api, moving]);
+  }, [api, moving, tries]);
 
   async function more() {
     setLoadingMore(true);
+    setMoreError(null);
     try {
       const r = await api.reelRenders(PAGE, cursor);
       setRows((cur) => [...(cur ?? []), ...r.data]);
       setCursor(r.next_cursor ?? null);
     } catch (e) {
-      setError(msg(e, 'Could not load more Reels.'));
+      setMoreError(msg(e, 'Could not load more Reels.'));
     } finally {
       setLoadingMore(false);
     }
   }
 
-  if (moving) return <p className="p-4" aria-live="polite">Opening…</p>;
+  if (moving) return <main className="mx-auto w-full max-w-5xl p-4"><Wait active message="Opening" /></main>;
   const shown = visibleReels(rows ?? [], filter);
   const noPostData = !!rows?.length && rows.every((r) => !r.posts);
 
   return (
-    <main className="mx-auto grid max-w-5xl gap-4 p-4">
+    <main className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 content-start gap-4 p-4">
       <header className="flex items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">Reels</h1>
         <Link href="/reels/new/" className={`${primary} grid place-items-center`}>+ New Reel</Link>
@@ -94,9 +99,9 @@ export default function ReelLibrary() {
           </button>
         ))}
       </div>
-      {error && <Alert>{error}</Alert>}
+      {error && !rows && <Wait active={false} message="" error={error} onRetry={() => setTries((n) => n + 1)} />}
       {noPostData && <p className="text-sm text-neutral-600 dark:text-neutral-400">Posted badges are not available yet, so every Reel shows as Not posted. Open a Reel to see its Post log.</p>}
-      {!rows && !error && <p aria-live="polite">Loading…</p>}
+      {!rows && !error && <Wait active message="Loading your Reels" usually="This takes a few seconds." scroll={false} />}
       {rows && shown.length === 0 && <p className="text-neutral-600 dark:text-neutral-400">{rows.length === 0 ? 'No Reels yet. Make the first one.' : 'No Reels match this filter.'}</p>}
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {shown.map((r) => {
@@ -124,7 +129,8 @@ export default function ReelLibrary() {
           );
         })}
       </ul>
-      {cursor && <button type="button" className={`${secondary} justify-self-start`} disabled={loadingMore} onClick={() => void more()}>{loadingMore ? 'Loading…' : 'Show older Reels'}</button>}
+      <Wait active={loadingMore} message="Loading older Reels" error={moreError} onRetry={() => void more()} />
+      {cursor && !loadingMore && <button type="button" className={`${secondary} justify-self-start`} onClick={() => void more()}>Show older Reels</button>}
     </main>
   );
 }

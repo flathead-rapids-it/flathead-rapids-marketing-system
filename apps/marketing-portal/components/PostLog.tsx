@@ -1,3 +1,4 @@
+import Wait from './Wait';
 import type { ReelUsage } from '../lib/api';
 import { CHANNEL_NAME, POST_STATUS_TEXT, postTone, type Tone } from '../lib/reel-library';
 
@@ -10,13 +11,13 @@ const TONE: Record<Tone, string> = {
 const MARK: Record<Tone, string> = { good: '●', grey: '◐', bad: '✕', wait: '…' };
 
 /** Every post made from this Reel, newest first. A dry run is grey and says so: it is a rehearsal, never a real post. */
-export default function PostLog({ usage, state }: { usage: ReelUsage | null; state: 'loading' | 'ready' | 'unavailable' | 'error' }) {
+export default function PostLog({ usage, state, onRetry }: { usage: ReelUsage | null; state: 'loading' | 'ready' | 'unavailable' | 'error'; onRetry?: () => void }) {
   return (
     <section aria-label="Post log" className="grid gap-2">
       <h2 className="text-base font-semibold">Post log</h2>
-      {state === 'loading' && <p aria-live="polite" className="text-sm">Loading…</p>}
+      <Wait active={state === 'loading'} message="Loading the Post log" scroll={false} />
       {state === 'unavailable' && <p className="text-sm text-neutral-600 dark:text-neutral-400">The Post log is not available yet. Check Posts to see what was sent.</p>}
-      {state === 'error' && <p role="alert" className="text-sm text-red-700 dark:text-red-300">Could not load the Post log.</p>}
+      {state === 'error' && <Wait active={false} message="" error="Could not load the Post log." onRetry={onRetry} scroll={false} />}
       {state === 'ready' && usage && usage.posts.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">Not posted yet.</p>}
       {state === 'ready' && usage && usage.posts.length > 0 && (
         <div className="overflow-x-auto">
