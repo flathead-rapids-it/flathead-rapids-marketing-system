@@ -1,0 +1,130 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { useApi } from './Shell';
+import { Alert, msg, primary, secondary } from './ui';
+import type { ReelRenderSummary } from '../lib/api';
+import { FILTERS, badgesFor, reelMusic, reelTitle, reelsRedirect, visibleReels, type LibraryFilter } from '../lib/reel-library';
+import { reelLength } from '../lib/reels';
+
+const PAGE = 20;
+const chip = 'rounded-full border px-2 py-0.5 text-xs';
+
+/** Posted badges of one card: green per channel, grey for dry runs, red for a failed or unknown post. Nothing before Studio sends post data. */
+export function PostedBadges({ r }: { r: ReelRenderSummary }) {
+  const b = badgesFor(r);
+  if (!b.known) return null;
+  const none = b.published.length === 0 && !b.dryRun && !b.problem;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {b.published.map((c) => (
+        <span key={c} className={`${chip} border-green-700 text-green-800 dark:border-green-400 dark:text-green-300`}>● {c === 'instagram' ? 'Instagram' : 'Facebook'}</span>
+      ))}
+      {b.dryRun && <span className={`${chip} border-neutral-400 text-neutral-600 dark:text-neutral-400`}>◐ Dry run</span>}
+      {b.problem && <span className={`${chip} border-red-700 text-red-800 dark:border-red-400 dark:text-red-300`}>! Post problem</span>}
+      {none && <span className={`${chip} border-neutral-300 text-neutral-600 dark:border-neutral-700 dark:text-neutral-400`}>○ Not posted</span>}
+    </span>
+  );
+}
+
+/** /reels/: every Reel made, newest first, as a grid. Old addresses (?render=, ?photo=, ?video=) are sent on to their new page. */
+export default function ReelLibrary() {
+  const api = useApi();
+  const router = useRouter();
+  const [rows, setRows] = useState<ReelRenderSummary[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [filter, setFilter] = useState<LibraryFilter>('all');
+  const [error, setError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moving, setMoving] = useState(false);
+
+  useEffect(() => {
+    const to = reelsRedirect(window.location.search);
+    if (to) {
+      setMoving(true);
+      router.replace(to);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    if (moving) return;
+    let live = true;
+    api
+      .reelRenders(PAGE)
+      .then((r) => {
+        if (!live) return;
+        setRows(r.data);
+        setCursor(r.next_cursor ?? null);
+      })
+      .catch((e) => live && setError(msg(e, 'Could not load the Reels.')));
+    return () => {
+      live = false;
+    };
+  }, [api, moving]);
+
+  async function more() {
+    setLoadingMore(true);
+    try {
+      const r = await api.reelRenders(PAGE, cursor);
+      setRows((cur) => [...(cur ?? []), ...r.data]);
+      setCursor(r.next_cursor ?? null);
+    } catch (e) {
+      setError(msg(e, 'Could not load more Reels.'));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  if (moving) return <p className="p-4" aria-live="polite">Opening…</p>;
+  const shown = visibleReels(rows ?? [], filter);
+  const noPostData = !!rows?.length && rows.every((r) => !r.posts);
+
+  return (
+    <main className="mx-auto grid max-w-5xl gap-4 p-4">
+      <header className="flex items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold">Reels</h1>
+        <Link href="/reels/new/" className={`${primary} grid place-items-center`}>+ New Reel</Link>
+      </header>
+      <div role="tablist" aria-label="Filter Reels" className="flex flex-wrap gap-2">
+        {FILTERS.map((f) => (
+          <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} onClick={() => setFilter(f.id)} className={`${secondary} px-3 text-sm ${filter === f.id ? 'border-neutral-900 dark:border-neutral-100' : ''}`}>
+            {f.label}
+          </button>
+        ))}
+      </div>
+      {error && <Alert>{error}</Alert>}
+      {noPostData && <p className="text-sm text-neutral-600 dark:text-neutral-400">Posted badges are not available yet, so every Reel shows as Not posted. Open a Reel to see its Post log.</p>}
+      {!rows && !error && <p aria-live="polite">Loading…</p>}
+      {rows && shown.length === 0 && <p className="text-neutral-600 dark:text-neutral-400">{rows.length === 0 ? 'No Reels yet. Make the first one.' : 'No Reels match this filter.'}</p>}
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {shown.map((r) => {
+          const music = reelMusic(r);
+          return (
+            <li key={r.id}>
+              <Link href={`/reels/view/?id=${encodeURIComponent(r.id)}`} className="grid gap-1 rounded-lg border border-neutral-200 p-2 text-sm hover:border-neutral-500 dark:border-neutral-800">
+                <span className="relative block aspect-[9/16] overflow-hidden rounded bg-neutral-200 dark:bg-neutral-800">
+                  {r.poster_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={r.poster_url} alt="" className="size-full object-cover" loading="lazy" />
+                  ) : (
+                    <span aria-hidden className="grid size-full place-items-center text-2xl">{r.kind === 'video' ? '▶' : '▤'}</span>
+                  )}
+                  {r.duration_ms ? <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 text-xs text-white">{reelLength(r.duration_ms)}</span> : null}
+                  {r.status !== 'complete' && (
+                    <span className={`absolute left-1 top-1 rounded px-1 text-xs text-white ${r.status === 'failed' ? 'bg-red-700' : 'bg-neutral-700'}`}>{r.status === 'failed' ? 'Failed to render' : 'Making…'}</span>
+                  )}
+                </span>
+                <span className="truncate font-medium">{reelTitle(r)}</span>
+                <span className="truncate text-xs text-neutral-600 dark:text-neutral-400">{music ? `♪ ${music}` : r.audio_id ? '♪ Music' : new Date(r.created_at).toLocaleDateString()}</span>
+                <PostedBadges r={r} />
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      {cursor && <button type="button" className={`${secondary} justify-self-start`} disabled={loadingMore} onClick={() => void more()}>{loadingMore ? 'Loading…' : 'Show older Reels'}</button>}
+    </main>
+  );
+}
