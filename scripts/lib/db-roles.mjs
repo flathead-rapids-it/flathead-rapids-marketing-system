@@ -28,9 +28,9 @@ export const SERVICE_GRANTS = {
   catalog: { tables: { media_assets: RW, usage_records: RW, events: RW, campaigns: ['SELECT'], campaign_assets: ['SELECT'], asset_variants: ['SELECT'], asset_thumbs: ['SELECT'], asset_playback: ['SELECT'] }, eventLambda: true },
   // Studio owns asset_thumbs (library grid thumbnails); catalog only reads it to sign thumb_url.
   // Studio reads media_assets (read-only) to find the original and check it is approved.
-  // Studio reads campaigns and campaign_reels only to refuse deleting a Reel that a campaign uses.
+  // Studio reads campaigns and campaign_reels to refuse deleting a Reel that a campaign uses, and published_posts (SELECT only) for a Reel's post summary and usage.
   // Studio also owns asset_playback (video playback copies). Its separate playback Lambda signs in as frys_studio too.
-  studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, asset_playback: RWD, reel_renders: RWD, media_assets: ['SELECT'], campaigns: ['SELECT'], campaign_reels: ['SELECT'] }, extraRoles: ['playback-lambda', 'reel-render-lambda'] },
+  studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, asset_playback: RWD, reel_renders: RWD, media_assets: ['SELECT'], campaigns: ['SELECT'], campaign_reels: ['SELECT'], published_posts: ['SELECT'] }, extraRoles: ['playback-lambda', 'reel-render-lambda'] },
   planner: { tables: { campaigns: RWD, campaign_assets: RWD, campaign_approvals: ['SELECT', 'INSERT'], campaign_schedules: RW, campaign_events: ['SELECT', 'INSERT'], campaign_reels: RWD } },
   // The Publisher also owns reel_jobs and audio_beat_grids (migrations 003 and 004). Its Reel poller Lambda signs in as frys_publisher.
   publisher: { tables: { published_posts: RW, publish_attempts: RW, reel_jobs: RW, audio_beat_grids: RW, audio_offset_calibrations: RW }, extraRoles: ['reel-poller-lambda'] },

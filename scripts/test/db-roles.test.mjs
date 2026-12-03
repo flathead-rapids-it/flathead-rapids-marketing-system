@@ -37,7 +37,7 @@ test('nobody may change or delete the consent audit log', () => {
 
 test('only the publisher role may read the history; studio cannot write media_assets', () => {
   assert.ok(sqls().includes('GRANT SELECT ON media_assets TO frys_studio'));
-  assert.ok(sqls().every((s) => !/published_posts|publish_attempts/.test(s) || s.endsWith('TO frys_publisher')));
+  assert.ok(sqls().every((s) => !/published_posts|publish_attempts/.test(s) || s.endsWith('TO frys_publisher') || s === 'GRANT SELECT ON published_posts TO frys_studio'));
   // Catalog may only read campaigns, to refuse deleting a photo a live campaign uses.
   assert.ok(sqls().every((s) => !/campaigns|campaign_assets|campaign_approvals|campaign_schedules|campaign_events/.test(s) || s.endsWith('TO frys_planner') || (s.startsWith('GRANT SELECT ON') && (s.endsWith('TO frys_catalog') || s.endsWith('TO frys_studio')))));
   assert.ok(sqls().includes('GRANT SELECT ON campaigns TO frys_catalog'));
@@ -88,4 +88,6 @@ test('studio owns reel_renders and no other role touches it', () => {
 test('studio may only read campaigns and campaign_reels (to refuse deleting a Reel in use)', () => {
   assert.ok(sqls().includes('GRANT SELECT ON campaign_reels TO frys_studio'));
   assert.ok(sqls().includes('GRANT SELECT ON campaigns TO frys_studio'));
+  // published_posts: read-only, for the Reel post summary and usage.
+  assert.ok(sqls().includes('GRANT SELECT ON published_posts TO frys_studio'));
 });

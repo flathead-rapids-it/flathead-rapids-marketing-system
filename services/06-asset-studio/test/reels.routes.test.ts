@@ -15,6 +15,8 @@ const ID = '11111111-2222-4333-8444-555555555555';
 const ID2 = '22222222-3333-4444-8555-666666666666';
 const ASSET = '3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
 const V1 = '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e61';
+const NO_LIB = { title: null, audio_id: null, audio_title: null, audio_artist: null, photo_count: null, archived_at: null };
+const NO_POSTS = { published: { facebook: 0, instagram: 0 }, dry_run: 0, failed: 0, unknown: 0, last_posted_at: null };
 const MGR = { 'x-test-roles': 'marketing_manager' };
 
 let asset: any;
@@ -30,6 +32,12 @@ let users: any[];
 let s3Calls: string[];
 let s3Fail: string | null;
 let order: string[];
+let sumRows: any[];
+let sumCalls: any[];
+let usageCampaigns: any[];
+let usagePosts: any[];
+let patched: any[];
+let patchRow: any;
 
 const app = () => {
   const a = express();
@@ -56,9 +64,13 @@ const app = () => {
         query: async (sql: string, params: any[] = []) => {
           if (sql.startsWith('INSERT INTO reel_renders')) {
             inserts.push(params);
-            return { rows: [{ id: ID, kind: params[0], spec: JSON.parse(params[1]), status: 'pending', created_by: params[2], storage_key: null, size_bytes: null }] };
+            return { rows: [{ id: ID, kind: params[0], spec: JSON.parse(params[1]), status: 'pending', created_by: params[2], storage_key: null, size_bytes: null, title: params[3], audio_id: params[4], audio_title: params[5], audio_artist: params[6], photo_count: params[7] }] };
           }
           if (sql.startsWith('DELETE FROM reel_renders')) return void order.push('db:delete') ?? { rows: [] };
+          if (sql.includes('JOIN published_posts')) return void sumCalls.push({ sql, params }) ?? { rows: sumRows };
+          if (sql.includes('c.created_at')) return { rows: usageCampaigns };
+          if (sql.includes('FROM published_posts')) return { rows: usagePosts };
+          if (sql.startsWith('UPDATE reel_renders') && sql.includes('RETURNING')) return void patched.push({ sql, params }) ?? { rows: patchRow ? [patchRow] : [] };
           if (sql.includes('FROM campaign_reels')) return { rows: users };
           if (sql.includes('cursor_ts')) return void (listArgs = { sql, params }) ?? { rows: listRows ?? (reel ? [reel] : []) };
           if (sql.startsWith('UPDATE reel_renders')) return void updates.push(params) ?? { rows: [] };
@@ -82,6 +94,7 @@ beforeEach(() => {
   variant = { asset_id: ASSET, preset: 'story', status: 'complete' };
   reel = { id: ID, kind: 'video', spec: {}, status: 'complete', storage_key: `reels/${ID}.mp4`, poster_key: `reels/${ID}.jpg`, width: 1080, height: 1920, duration_ms: 10000, size_bytes: '5000000' };
   listRows = null; listArgs = null; users = []; s3Calls = []; s3Fail = null; order = [];
+  sumRows = []; sumCalls = []; usageCampaigns = []; usagePosts = []; patched = []; patchRow = { ...reel };
   inserts = []; updates = []; published = []; publishFails = false;
 });
 
@@ -181,8 +194,8 @@ describe('GET /reels', () => {
     const res = await request(app()).get('/reels?limit=500').set(MGR);
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual([
-      { id: ID, kind: 'slideshow', status: 'failed', error: 'x', created_by: 'u1', created_at: 'T', duration_ms: null, poster_url: null },
-      { id: ID2, kind: 'video', status: 'complete', error: null, created_by: 'u1', created_at: 'T', duration_ms: 9000, poster_url: 'https://signed/reels/b.jpg?s=3600' },
+      { id: ID, kind: 'slideshow', status: 'failed', error: 'x', created_by: 'u1', created_at: 'T', duration_ms: null, poster_url: null, ...NO_LIB, posts: NO_POSTS },
+      { id: ID2, kind: 'video', status: 'complete', error: null, created_by: 'u1', created_at: 'T', duration_ms: 9000, poster_url: 'https://signed/reels/b.jpg?s=3600', ...NO_LIB, posts: NO_POSTS },
     ]);
     expect(res.body.next_cursor).toBeNull();
     expect(listArgs!.params).toEqual([51]);
@@ -242,5 +255,104 @@ describe('DELETE /reels/:id', () => {
     expect(order).not.toContain('db:delete');
     s3Fail = null;
     expect((await request(app()).delete(`/reels/${ID}`).set(MGR)).status).toBe(204);
+  });
+});
+
+describe('POST /reels meta', () => {
+  const meta = { title: '  Summer rapids ', audio: { id: 'a1', title: 'Song', artist: 'Band' } };
+  it('copies title, music and the photo count into the row', async () => {
+    const res = await request(app()).post('/reels').set(MGR).send({ ...showBody, meta });
+    expect(res.status).toBe(202);
+    expect(inserts[0].slice(3)).toEqual(['Summer rapids', 'a1', 'Song', 'Band', 3]);
+    expect(res.body.data).toMatchObject({ title: 'Summer rapids', audio_id: 'a1', photo_count: 3 });
+  });
+  it('stays null without meta, and a video has no photo count', async () => {
+    await request(app()).post('/reels').set(MGR).send(videoBody);
+    expect(inserts[0].slice(3)).toEqual([null, null, null, null, null]);
+  });
+  it('400 for a meta of the wrong type or size', async () => {
+    for (const bad of ['x', [], { title: 5 }, { title: 'a'.repeat(121) }, { audio: 'x' }, { audio: { title: 'no id' } }, { audio: { id: 'a'.repeat(65) } }, { audio: { id: 'a', artist: 'b'.repeat(201) } }]) {
+      const res = await request(app()).post('/reels').set(MGR).send({ ...videoBody, meta: bad });
+      expect(res.status).toBe(400);
+    }
+    expect(inserts).toEqual([]);
+  });
+});
+
+describe('GET /reels posts summary', () => {
+  it('asks once for the whole page and folds the groups per Reel', async () => {
+    listRows = [
+      { id: ID, kind: 'video', status: 'complete', created_at: 'T', title: 'A', audio_title: 'S', photo_count: 4, poster_key: null },
+      { id: ID2, kind: 'video', status: 'complete', created_at: 'T', poster_key: null },
+    ];
+    sumRows = [
+      { render_id: ID, channel: 'facebook', status: 'published', n: '2', last_at: '2026-12-01T10:00:00Z' },
+      { render_id: ID, channel: 'instagram', status: 'published', n: '1', last_at: '2026-12-03T10:00:00Z' },
+      { render_id: ID, channel: 'instagram', status: 'dry_run', n: '3', last_at: null },
+      { render_id: ID, channel: 'facebook', status: 'failed', n: '1', last_at: null },
+      { render_id: ID, channel: 'facebook', status: 'unknown', n: '1', last_at: null },
+      { render_id: ID, channel: 'facebook', status: 'deleted', n: '9', last_at: '2027-01-01T00:00:00Z' },
+    ];
+    const res = await request(app()).get('/reels').set(MGR);
+    expect(sumCalls).toHaveLength(1);
+    expect(sumCalls[0].params).toEqual([ID, ID2]);
+    expect(res.body.data[0]).toMatchObject({ title: 'A', audio_title: 'S', photo_count: 4 });
+    expect(res.body.data[0].posts).toEqual({ published: { facebook: 2, instagram: 1 }, dry_run: 3, failed: 1, unknown: 1, last_posted_at: '2026-12-03T10:00:00Z' });
+    expect(res.body.data[1].posts).toEqual(NO_POSTS);
+  });
+  it('asks nothing when the page is empty', async () => {
+    listRows = [];
+    await request(app()).get('/reels').set(MGR);
+    expect(sumCalls).toEqual([]);
+  });
+});
+
+describe('GET /reels/:id/usage', () => {
+  it('needs the role; 404 for a bad or unknown id', async () => {
+    expect((await request(app()).get(`/reels/${ID}/usage`)).status).toBe(403);
+    expect((await request(app()).get('/reels/nope/usage').set(MGR)).status).toBe(404);
+    reel = null;
+    expect((await request(app()).get(`/reels/${ID}/usage`).set(MGR)).status).toBe(404);
+  });
+  it('returns campaigns and posts, without storage keys or variant ids', async () => {
+    usageCampaigns = [{ id: ID2, name: 'Summer', status: 'approved', created_at: 'T' }];
+    usagePosts = [{ id: 'p1', campaign_id: ID2, channel: 'instagram', status: 'published', permalink: 'https://ig/p', caption: 'Hi', published_at: 'P', created_at: 'T', asset_variant_ids: ['x'], storage_key: 'k' }];
+    const res = await request(app()).get(`/reels/${ID}/usage`).set(MGR);
+    expect(res.status).toBe(200);
+    expect(res.body.data.campaigns).toEqual([{ id: ID2, name: 'Summer', status: 'approved', created_at: 'T' }]);
+    expect(res.body.data.posts).toEqual([{ id: 'p1', campaign_id: ID2, channel: 'instagram', status: 'published', channel_post_id: null, permalink: 'https://ig/p', error: null, caption: 'Hi', published_at: 'P', created_at: 'T' }]);
+  });
+  it('empty lists when no campaign uses it', async () => {
+    const res = await request(app()).get(`/reels/${ID}/usage`).set(MGR);
+    expect(res.body.data).toEqual({ campaigns: [], posts: [] });
+  });
+});
+
+describe('PATCH /reels/:id', () => {
+  it('needs the marketing role', async () => {
+    expect((await request(app()).patch(`/reels/${ID}`).send({ title: 'x' })).status).toBe(403);
+  });
+  it('renames, trimmed; null or blank clears the title', async () => {
+    const res = await request(app()).patch(`/reels/${ID}`).set(MGR).send({ title: ' New ' });
+    expect(res.status).toBe(200);
+    expect(patched[0].params).toEqual([ID, 'New']);
+    expect(patched[0].sql).not.toContain('archived_at');
+    await request(app()).patch(`/reels/${ID}`).set(MGR).send({ title: '  ' });
+    expect(patched[1].params).toEqual([ID, null]);
+  });
+  it('hides and shows again', async () => {
+    await request(app()).patch(`/reels/${ID}`).set(MGR).send({ archived: true });
+    expect(patched[0].sql).toContain('archived_at = COALESCE(archived_at, NOW())');
+    await request(app()).patch(`/reels/${ID}`).set(MGR).send({ archived: false });
+    expect(patched[1].sql).toContain('archived_at = NULL');
+  });
+  it('400 for nothing to change or a wrong type, 404 for a bad or unknown id', async () => {
+    for (const body of [{}, { title: 5 }, { title: 'a'.repeat(121) }, { archived: 'yes' }, []]) {
+      expect((await request(app()).patch(`/reels/${ID}`).set(MGR).send(body)).status).toBe(400);
+    }
+    expect(patched).toEqual([]);
+    expect((await request(app()).patch('/reels/nope').set(MGR).send({ title: 'x' })).status).toBe(404);
+    patchRow = null;
+    expect((await request(app()).patch(`/reels/${ID}`).set(MGR).send({ title: 'x' })).status).toBe(404);
   });
 });
