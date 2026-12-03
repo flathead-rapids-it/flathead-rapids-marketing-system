@@ -428,6 +428,12 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     createReel: (body: ReelCreate) => call<{ data: ReelRender }>('POST', '/studio/v1/reels', body),
     reel: (id: string) => call<{ data: ReelRender }>('GET', `/studio/v1/reels/${encodeURIComponent(id)}`),
     reelViewUrl: (id: string) => call<ReelViewUrl>('GET', `/studio/v1/reels/${encodeURIComponent(id)}/view-url`),
+    /** The one-file preview with music. 404 NO_PREVIEW until it exists. Never the file that is posted. */
+    reelPreviewUrl: (id: string) => call<{ url: string; expires_in: number }>('GET', `/studio/v1/reels/${encodeURIComponent(id)}/preview-url`),
+    /** Asks Studio to (re)build the preview with music. 202; 422 when the track has no stored copy. */
+    makeReelPreview: (id: string) => call<unknown>('POST', `/studio/v1/reels/${encodeURIComponent(id)}/preview`),
+    /** Stores our own copy of the track preview (reused when it is already there). */
+    copyAudio: (id: string) => call<{ status: 'stored' }>('POST', `/publisher/v1/audio/${encodeURIComponent(id)}/copy`),
 
     // Channel Publisher
     posts: (query = '') => call<Page<PublishedPost>>('GET', `/publisher/v1/posts${query ? `?${query}` : ''}`),

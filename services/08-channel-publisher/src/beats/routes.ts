@@ -5,7 +5,7 @@ import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { GraphError, type Graph } from '../graph.js';
 import { log, scrub } from '../redact.js';
-import type { AnalyzerInvoker } from '../aws.js';
+import type { AnalyzerInvoker, TrackStore } from '../aws.js';
 import type { Queryable } from '../store.js';
 import * as beats from './store.js';
 
@@ -13,11 +13,15 @@ export interface AudioDeps {
   db: Queryable;
   graph: () => Graph | null;
   analyzer?: AnalyzerInvoker;
+  tracks?: TrackStore;
+  fetch?: typeof fetch;
   team: express.RequestHandler;
   adminOnly: express.RequestHandler;
 }
 
 const AUDIO_ID = /^[0-9]{1,32}$/;
+/** A preview is about 1 MB (full track, HE-AAC 48 kb/s). 25 MB is a generous ceiling. */
+const MAX_TRACK_BYTES = 25_000_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ah = (fn: (req: any, res: any) => Promise<unknown>): express.RequestHandler => (req, res, next) => { fn(req, res).catch(next); };
 const bad = (res: express.Response, message: string) => res.status(400).json({ code: 'BAD_REQUEST', message });
@@ -135,6 +139,30 @@ export function createAudioRouter(d: AudioDeps): express.Router {
       return res.status(502).json({ code: 'ANALYZER_ERROR', message: 'The beat analyzer could not be started' });
     }
     res.status(202).json({ status: 'pending', job_id: jobId });
+  }));
+
+  // Keep our own copy of the track preview (for the single-file Reel preview). Reuses a stored copy. The link comes from Meta, never the client.
+  r.post('/audio/:audio_id/copy', d.team, ah(async (req, res) => {
+    const audioId = req.params.audio_id;
+    if (!AUDIO_ID.test(audioId)) return res.status(404).json({ code: 'NOT_FOUND', message: 'Track not found' });
+    if (!d.tracks || !d.fetch) return res.status(503).json({ code: 'NOT_CONFIGURED', message: 'Track copies are not configured' });
+    if (await d.tracks.has(audioId)) return res.json({ status: 'stored', reused: true });
+    const g = d.graph();
+    if (!g) return res.status(503).json({ code: 'NOT_CONFIGURED', message: 'Meta is not configured' });
+    try {
+      const track = await g.audioMeta(audioId);
+      if (!track.preview_url) return res.status(502).json({ code: 'META_ERROR', message: 'Meta gave no preview file for this track' });
+      const got = await d.fetch(track.preview_url);
+      if (!got.ok) return res.status(502).json({ code: 'META_ERROR', message: `Meta preview download answered ${got.status}` });
+      const body = Buffer.from(await got.arrayBuffer());
+      if (body.length === 0 || body.length > MAX_TRACK_BYTES) return res.status(502).json({ code: 'META_ERROR', message: 'The preview file has an unexpected size' });
+      await d.tracks.put(audioId, body, got.headers.get('content-type') ?? 'application/octet-stream');
+      res.json({ status: 'stored', reused: false, bytes: body.length });
+    } catch (err) {
+      if (err instanceof GraphError) return metaError(res, err);
+      log('track copy failed', { audio_id: audioId, error: scrub(err instanceof Error ? err.message : 'unknown') });
+      res.status(502).json({ code: 'COPY_FAILED', message: 'The track could not be copied' });
+    }
   }));
 
   r.get('/audio/:audio_id/beats', d.team, ah(async (req, res) => {

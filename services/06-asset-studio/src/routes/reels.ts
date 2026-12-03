@@ -1,11 +1,12 @@
 import { Router } from 'express';
-import { DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { HeadObjectCommand } from '@aws-sdk/client-s3';
 import type { S3Client } from '@aws-sdk/client-s3';
 import type { Request, Response } from 'express';
 import { requireAuth } from '@frys/auth-middleware';
 import { MAX_SOURCE_BYTES } from '../reel-args.js';
 import { checkAnyReelRequest } from '../reel-beat-request.js';
-import { reelKey, reelPosterKey } from '../reel-render.js';
+import { deleteReelFiles } from '../reel-render.js';
+import { audioCopyKey, isMissing, reelPreviewKey } from '../reel-preview.js';
 import type { Deps } from './variants.js';
 
 /** Seconds a reel link works. Meta fetches the file and processes it for minutes, so this is longer than a photo link. */
@@ -20,7 +21,7 @@ export const STUCK_MS = 20 * 60_000;
 export type ReelsDeps = Pick<Deps, 'db' | 'bucket' | 'sign' | 'auth'> & {
   s3: Pick<S3Client, 'send'>;
   /** Asks the render Lambda to start (EventBridge 'studio.reel.requested'). */
-  publish: (renderId: string) => Promise<void>;
+  publish: (renderId: string, opts?: { preview?: boolean }) => Promise<void>;
 };
 
 const bad = (res: Response, status: number, code: string, message: string) => res.status(status).json({ code, message });
@@ -251,7 +252,7 @@ export function createReelsRouter(d: ReelsDeps): Router {
   router.delete('/reels/:id', team, wrap(async (req, res) => {
     const id = req.params.id;
     if (!UUID.test(id)) return bad(res, 404, 'NOT_FOUND', 'Reel not found');
-    const { rows } = await d.db.query('SELECT id, status, updated_at FROM reel_renders WHERE id = $1', [id]);
+    const { rows } = await d.db.query('SELECT id, status, updated_at, audio_id FROM reel_renders WHERE id = $1', [id]);
     const r = rows[0];
     if (!r) return bad(res, 404, 'NOT_FOUND', 'Reel not found');
     if ((r.status === 'pending' || r.status === 'processing') && Date.now() - new Date(r.updated_at).getTime() < STUCK_MS) {
@@ -265,14 +266,52 @@ export function createReelsRouter(d: ReelsDeps): Router {
       return bad(res, 409, 'REEL_IN_USE', `Cannot delete: this Reel is in a campaign (${used.map((u: any) => `${u.name}: ${u.status}`).join(', ')}). Delete or change that campaign first.`);
     }
     try {
-      await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: reelKey(id) }));
-      await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: reelPosterKey(id) }));
+      await deleteReelFiles(d, id, r.audio_id ?? null);
     } catch (err) {
       console.error('studio reel: file delete failed, row kept', { id, err: String(err) });
       return bad(res, 502, 'DELETE_FAILED', 'Could not delete the Reel files. Nothing was removed from the list. Try again.');
     }
     await d.db.query('DELETE FROM reel_renders WHERE id = $1', [id]);
     res.status(204).send();
+  }));
+
+  const exists = async (key: string) => {
+    try {
+      await d.s3.send(new HeadObjectCommand({ Bucket: d.bucket, Key: key }));
+      return true;
+    } catch (err) {
+      if (isMissing(err)) return false; // shortcut: without s3:ListBucket a missing key reads as 403, so 403 means "not there" here
+      throw err;
+    }
+  };
+
+  // POST /reels/:id/preview: (re)build the single-file preview with music from our stored copy of the track. Answers 202; poll preview-url.
+  router.post('/reels/:id/preview', team, wrap(async (req, res) => {
+    const id = req.params.id;
+    if (!UUID.test(id)) return bad(res, 404, 'NOT_FOUND', 'Reel not found');
+    const { rows } = await d.db.query('SELECT status, audio_id FROM reel_renders WHERE id = $1', [id]);
+    const r = rows[0];
+    if (!r) return bad(res, 404, 'NOT_FOUND', 'Reel not found');
+    if (r.status !== 'complete') return bad(res, 409, 'NOT_COMPLETE', 'Reel is not complete');
+    if (!r.audio_id) return bad(res, 422, 'NO_TRACK', 'This Reel has no music track');
+    if (!(await exists(audioCopyKey(r.audio_id)))) return bad(res, 422, 'NO_TRACK_COPY', 'The track copy is not stored yet');
+    try {
+      await d.publish(id, { preview: true });
+    } catch (err) {
+      console.error('studio reel: could not start preview', { id, err: String(err) });
+      return bad(res, 502, 'START_FAILED', 'Could not start the preview, try again');
+    }
+    res.status(202).json({ data: { id, status: 'pending' } });
+  }));
+
+  // GET /reels/:id/preview-url: a one-hour link to the preview with music, or 404 NO_PREVIEW when there is none (yet).
+  router.get('/reels/:id/preview-url', team, wrap(async (req, res) => {
+    const id = req.params.id;
+    if (!UUID.test(id)) return bad(res, 404, 'NOT_FOUND', 'Reel not found');
+    const { rows } = await d.db.query('SELECT status FROM reel_renders WHERE id = $1', [id]);
+    if (!rows[0]) return bad(res, 404, 'NOT_FOUND', 'Reel not found');
+    if (rows[0].status !== 'complete' || !(await exists(reelPreviewKey(id)))) return bad(res, 404, 'NO_PREVIEW', 'No preview with music yet');
+    res.json({ url: await d.sign(d.bucket, reelPreviewKey(id), REEL_LINK_SECONDS), expires_in: REEL_LINK_SECONDS, mime_type: 'video/mp4' });
   }));
 
   // GET /reels/:id

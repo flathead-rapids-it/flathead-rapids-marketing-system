@@ -412,6 +412,57 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /reels/{id}/preview-url:
+    get:
+      tags: [reels]
+      summary: Get a time-limited URL for the Reel preview with music
+      description: One MP4 with the Reel video and the stored track (sound from 0:00, cut to the Reel length, short fade out). A separate file; the Reel file that is posted has no sound and is not changed.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReelId'
+      responses:
+        '200':
+          description: Preview URL
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, expires_in, mime_type]
+                properties:
+                  url:
+                    type: string
+                    format: uri
+                  expires_in:
+                    type: integer
+                  mime_type:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /reels/{id}/preview:
+    post:
+      tags: [reels]
+      summary: Build the preview with music for a finished Reel
+      description: Starts a preview-only render from the stored track copy. Answers 202; poll preview-url. 422 when the Reel has no track or the copy is not stored.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReelId'
+      responses:
+        '202':
+          description: Started
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The Reel is not complete
+        '422':
+          description: No track, or no stored copy of it
+
   /reels/{id}/view-url:
     get:
       tags: [reels]

@@ -22,6 +22,9 @@ const MGR = { 'x-test-roles': 'marketing_manager' };
 let asset: any;
 let variant: any;
 let reel: any;
+let present: Set<string>;
+let otherUses: boolean;
+let publishOpts: any[];
 let inserts: any[];
 let updates: any[];
 let published: string[];
@@ -51,14 +54,16 @@ const app = () => {
           order.push(`s3:${key}`);
           s3Calls.push(key);
           if (s3Fail && key.endsWith(s3Fail)) throw new Error('s3 down');
+          if (cmd.constructor.name === 'HeadObjectCommand' && !present.has(key)) throw Object.assign(new Error('nf'), { name: 'NotFound', $metadata: { httpStatusCode: 403 } });
           return {};
         },
       } as any,
       auth: { tenantId: 't', clientId: 'c' },
       sign: async (_b, key, secs) => `https://signed/${key}?s=${secs}`,
-      publish: async (id) => {
+      publish: async (id, opts) => {
         if (publishFails) throw new Error('bus down');
         published.push(id);
+        publishOpts.push(opts);
       },
       db: {
         query: async (sql: string, params: any[] = []) => {
@@ -66,6 +71,7 @@ const app = () => {
             inserts.push(params);
             return { rows: [{ id: ID, kind: params[0], spec: JSON.parse(params[1]), status: 'pending', created_by: params[2], storage_key: null, size_bytes: null, title: params[3], audio_id: params[4], audio_title: params[5], audio_artist: params[6], photo_count: params[7] }] };
           }
+          if (sql.includes('audio_id = $1 AND id <>')) return { rows: otherUses ? [{}] : [] };
           if (sql.startsWith('DELETE FROM reel_renders')) return void order.push('db:delete') ?? { rows: [] };
           if (sql.includes('JOIN published_posts')) return void sumCalls.push({ sql, params }) ?? { rows: sumRows };
           if (sql.includes('c.created_at')) return { rows: usageCampaigns };
@@ -93,6 +99,7 @@ beforeEach(() => {
   asset = { media_type: 'video', size_bytes: '1000' };
   variant = { asset_id: ASSET, preset: 'story', status: 'complete' };
   reel = { id: ID, kind: 'video', spec: {}, status: 'complete', storage_key: `reels/${ID}.mp4`, poster_key: `reels/${ID}.jpg`, width: 1080, height: 1920, duration_ms: 10000, size_bytes: '5000000' };
+  present = new Set(); otherUses = false; publishOpts = [];
   listRows = null; listArgs = null; users = []; s3Calls = []; s3Fail = null; order = [];
   sumRows = []; sumCalls = []; usageCampaigns = []; usagePosts = []; patched = []; patchRow = { ...reel };
   inserts = []; updates = []; published = []; publishFails = false;
@@ -219,10 +226,10 @@ describe('DELETE /reels/:id', () => {
   it('needs the marketing role', async () => {
     expect((await request(app()).delete(`/reels/${ID}`)).status).toBe(403);
   });
-  it('removes the video, the poster, then the row', async () => {
+  it('removes the video, the poster, the preview, then the row', async () => {
     const res = await request(app()).delete(`/reels/${ID}`).set(MGR);
     expect(res.status).toBe(204);
-    expect(order).toEqual([`s3:reels/${ID}.mp4`, `s3:reels/${ID}.jpg`, 'db:delete']);
+    expect(order).toEqual([`s3:reels/${ID}.mp4`, `s3:reels/${ID}.jpg`, `s3:reels/${ID}-preview.mp4`, 'db:delete']);
   });
   it('404 for a bad or unknown id, and nothing is touched', async () => {
     expect((await request(app()).delete('/reels/nope').set(MGR)).status).toBe(404);
@@ -354,5 +361,36 @@ describe('PATCH /reels/:id', () => {
     expect((await request(app()).patch('/reels/nope').set(MGR).send({ title: 'x' })).status).toBe(404);
     patchRow = null;
     expect((await request(app()).patch(`/reels/${ID}`).set(MGR).send({ title: 'x' })).status).toBe(404);
+  });
+});
+
+describe('preview with music', () => {
+  const TRACK = `audio/555`;
+  it('delete removes the track copy with the last Reel that uses it, and keeps it while another Reel does', async () => {
+    reel = { ...reel, audio_id: '555' };
+    expect((await request(app()).delete(`/reels/${ID}`).set(MGR)).status).toBe(204);
+    expect(order).toEqual([`s3:reels/${ID}.mp4`, `s3:reels/${ID}.jpg`, `s3:reels/${ID}-preview.mp4`, `s3:${TRACK}`, 'db:delete']);
+    order = []; otherUses = true;
+    expect((await request(app()).delete(`/reels/${ID}`).set(MGR)).status).toBe(204);
+    expect(order).not.toContain(`s3:${TRACK}`);
+  });
+  it('preview-url: 404 until the preview file exists, then a one-hour link', async () => {
+    let r = await request(app()).get(`/reels/${ID}/preview-url`).set(MGR);
+    expect([r.status, r.body.code]).toEqual([404, 'NO_PREVIEW']);
+    present.add(`reels/${ID}-preview.mp4`);
+    r = await request(app()).get(`/reels/${ID}/preview-url`).set(MGR);
+    expect(r.status).toBe(200);
+    expect(r.body.url).toBe(`https://signed/reels/${ID}-preview.mp4?s=3600`);
+    expect((await request(app()).get(`/reels/${ID}/preview-url`)).status).toBe(403);
+  });
+  it('POST preview needs a track and a stored copy, then asks for a preview-only render', async () => {
+    expect((await request(app()).post(`/reels/${ID}/preview`).set(MGR)).body.code).toBe('NO_TRACK');
+    reel = { ...reel, audio_id: '555' };
+    expect((await request(app()).post(`/reels/${ID}/preview`).set(MGR)).body.code).toBe('NO_TRACK_COPY');
+    present.add(TRACK);
+    const r = await request(app()).post(`/reels/${ID}/preview`).set(MGR);
+    expect(r.status).toBe(202);
+    expect(published).toEqual([ID]);
+    expect(publishOpts).toEqual([{ preview: true }]);
   });
 });

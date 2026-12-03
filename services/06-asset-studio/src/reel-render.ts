@@ -5,14 +5,17 @@ import { mkdtemp, open, rm, stat, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import { validateRect } from './crop.js';
 import { loadSource, renderVariant } from './render.js';
 import { posterArgs, runFfmpeg, type Ffmpeg } from './playback.js';
 import { checkBeatOutput, checkOutput, FPS, HEIGHT, WIDTH, MAX_SOURCE_BYTES, parseMediaInfo, slideshowArgs, slideshowTimeline, videoArgs, type SlideshowSpec, type VideoSpec } from './reel-args.js';
 import { rampVideoArgs, videoFromPlan } from './reel-ramp.js';
 import { beatSlideshowArgs, slideshowFromPlan } from './reel-timeline.js';
+import { audioCopyKey, makePreview, reelPreviewKey } from './reel-preview.js';
 import type { Deps } from './routes/variants.js';
+
+export { audioCopyKey, reelPreviewKey };
 
 export const reelKey = (id: string) => `reels/${id}.mp4`;
 export const reelPosterKey = (id: string) => `reels/${id}.jpg`;
@@ -170,6 +173,12 @@ export async function renderReel(d: ReelDeps, id: string): Promise<'complete' | 
       `UPDATE reel_renders SET status = 'complete', storage_key = $2, poster_key = $3, width = $4, height = $5, duration_ms = $6, size_bytes = $7, error = NULL, updated_at = NOW() WHERE id = $1`,
       [id, reelKey(id), hasPoster ? reelPosterKey(id) : null, info.width, info.height, info.durationMs, size]
     );
+    // The preview with music is extra: it must never lose or fail a finished Reel.
+    try {
+      await makePreview({ ...d, ffmpeg: ff }, row.audio_id ?? null, out, dir, id, { durationMs: expectedMs, offsetMs: row.spec?.beat?.plan?.audio?.offset_ms ?? 0 });
+    } catch (err) {
+      console.error('reel preview failed', { id, err: String(err) });
+    }
     return 'complete';
   } catch (err) {
     const permanent = err instanceof PermanentError;
@@ -185,15 +194,36 @@ export async function renderReel(d: ReelDeps, id: string): Promise<'complete' | 
 
 export interface ReelEvent {
   'detail-type'?: string;
-  detail?: { render_id?: string };
+  detail?: { render_id?: string; preview?: boolean };
+}
+
+/**
+ * Makes only the preview with music for a finished Reel (a Reel made before its track was stored, or a rebuild).
+ * The final file is read, never written. Returns 'no_audio' when there is no track copy to use.
+ */
+export async function renderPreview(d: ReelDeps, id: string): Promise<'made' | 'no_audio' | 'skipped'> {
+  if (!UUID.test(id)) return 'skipped';
+  const { rows } = await d.db.query('SELECT * FROM reel_renders WHERE id = $1', [id]);
+  const row = rows[0];
+  if (!row || row.status !== 'complete' || !row.audio_id || !row.storage_key) return 'skipped';
+  const dir = await mkdtemp(join(tmpdir(), 'reel-prev-'));
+  try {
+    const video = join(dir, 'final.mp4');
+    await download(d, row.storage_key, video);
+    const ff = d.ffmpeg ?? runFfmpeg;
+    return await makePreview({ ...d, ffmpeg: ff }, row.audio_id, video, dir, id, { durationMs: row.duration_ms, offsetMs: row.spec?.beat?.plan?.audio?.offset_ms ?? 0 });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 /** EventBridge entry for 'studio.reel.requested'. */
-export async function handleReelRequested(d: ReelDeps, event: ReelEvent): Promise<'complete' | 'skipped' | 'failed'> {
+export async function handleReelRequested(d: ReelDeps, event: ReelEvent): Promise<'complete' | 'skipped' | 'failed' | 'made' | 'no_audio'> {
   if (event['detail-type'] !== 'studio.reel.requested' || !event.detail?.render_id) {
     console.error('reel render: unexpected event', { type: event['detail-type'] });
     return 'skipped';
   }
+  if (event.detail.preview) return renderPreview(d, event.detail.render_id);
   return renderReel(d, event.detail.render_id);
 }
 
@@ -201,21 +231,31 @@ export async function handleReelRequested(d: ReelDeps, event: ReelEvent): Promis
  * Delete forever: remove every reel made from the purged asset (a video, or a photo through its post images), files and rows.
  * Safe to repeat. `ids` are the asset id and its variant ids (UUIDs, checked here). A throw means "retry".
  */
-export async function purgeReelsFor(d: Pick<ReelDeps, 'db' | 's3' | 'bucket'>, ids: string[]): Promise<number> {
+export async function purgeReelsFor(d: Pick<ReelDeps, 'db' | 'bucket'> & { s3: Pick<S3Client, 'send'> }, ids: string[]): Promise<number> {
   let n = 0;
   const seen = new Set<string>();
   for (const id of ids.filter((x) => UUID.test(x))) {
     // spec is JSON text; the ids are UUIDs, so the match cannot hit anything else.
-    const { rows } = await d.db.query('SELECT id FROM reel_renders WHERE spec::text LIKE $1', [`%${id}%`]);
+    const { rows } = await d.db.query('SELECT id, audio_id FROM reel_renders WHERE spec::text LIKE $1', [`%${id}%`]);
     for (const r of rows) {
       if (seen.has(r.id)) continue;
       seen.add(r.id);
       // Files first, row after: if a delete fails the row still says what is left, and a retry finishes it.
-      await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: reelKey(r.id) }));
-      await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: reelPosterKey(r.id) }));
+      await deleteReelFiles(d, r.id, r.audio_id ?? null);
       await d.db.query('DELETE FROM reel_renders WHERE id = $1', [r.id]);
       n++;
     }
   }
   return n;
+}
+
+/**
+ * Deletes a Reel's files: video, poster, preview, and its track copy when no other Reel uses that track.
+ * Call before deleting the row (the row's own audio_id is then still there, so it is excluded by id). A throw means "retry".
+ */
+export async function deleteReelFiles(d: Pick<ReelDeps, 'db' | 'bucket'> & { s3: Pick<S3Client, 'send'> }, id: string, audioId: string | null): Promise<void> {
+  for (const Key of [reelKey(id), reelPosterKey(id), reelPreviewKey(id)]) await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key }));
+  if (!audioId) return;
+  const { rows } = await d.db.query('SELECT 1 FROM reel_renders WHERE audio_id = $1 AND id <> $2 LIMIT 1', [audioId, id]);
+  if (!rows.length) await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: audioCopyKey(audioId) }));
 }

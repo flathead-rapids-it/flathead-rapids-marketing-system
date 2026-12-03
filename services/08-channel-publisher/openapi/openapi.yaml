@@ -416,6 +416,30 @@ paths:
         '503':
           description: Meta is not configured
 
+  /audio/{audio_id}/copy:
+    post:
+      tags: [audio]
+      summary: Keep our own copy of a track preview (idempotent)
+      description: |
+        The caller sends only the audio_id. The preview link comes from Meta inside this service; the file is stored in the
+        private library bucket under audio/{audio_id} and is only ever reached through signed links. A stored copy is reused
+        (no Meta call). Asset Studio deletes it with the last Reel that uses the track.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AudioId'
+      responses:
+        '200':
+          description: Stored (reused true when it was already there)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Not a valid track id
+        '502':
+          description: Meta refused or gave no usable file
+        '503':
+          description: Meta or the track store is not configured
+
   /audio/{audio_id}/analyze:
     post:
       tags: [audio]

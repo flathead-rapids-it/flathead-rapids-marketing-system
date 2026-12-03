@@ -37,10 +37,10 @@ app.use(
     bucket,
     sign,
     auth,
-    publish: async (renderId) => {
+    publish: async (renderId, opts) => {
       const out = await events.send(
         new PutEventsCommand({
-          Entries: [{ Source: 'frys.asset-studio', DetailType: 'studio.reel.requested', Detail: JSON.stringify({ render_id: renderId }), EventBusName: process.env.AWS_EVENTBRIDGE_BUS }],
+          Entries: [{ Source: 'frys.asset-studio', DetailType: 'studio.reel.requested', Detail: JSON.stringify({ render_id: renderId, ...(opts?.preview ? { preview: true } : {}) }), EventBusName: process.env.AWS_EVENTBRIDGE_BUS }],
         })
       );
       // PutEvents answers 200 even when an entry is refused.
