@@ -1,6 +1,6 @@
 // Reel builder rules as plain data: lengths, limits, the render request, the plan request. No React.
 
-import type { AudioTrack, BeatGridData, BeatsAnswer, ReelPlan, ReelRender, ReelSpec } from './api';
+import type { AudioTrack, BeatGridData, BeatsAnswer, ReelCreate, ReelPlan, ReelRender, ReelSpec } from './api';
 import { clipTimes, type BeatClip, type Snap } from './beat-grid';
 
 // Limits of the render API (services/06-asset-studio openapi, ReelRequest).
@@ -62,10 +62,56 @@ export function beatClipsToPhotoMs(clips: BeatClip[], beatsMs: number[], offsetM
   return t.map((x, i) => x.endMs - x.startMs + (i < t.length - 1 ? fadeMs : 0));
 }
 
-export type Photo = { assetId: string; variantId: string; name: string; thumbUrl: string | null };
+export type Crop = { x: number; y: number; w: number; h: number };
+/** `originalUrl` is the full photo (for the crop and the stage); `storyCrop` is the Story variant's crop in its pixels. */
+export type Photo = { assetId: string; variantId: string; name: string; thumbUrl: string | null; originalUrl?: string | null; storyCrop?: Crop | null };
 
-export function slideshowSpec(photos: Photo[], photoMs: number[], motion: Motion, fadeMs: number): ReelSpec {
-  return { kind: 'slideshow', spec: { photos: photos.map((p, i) => ({ variant_id: p.variantId, ms: Math.round(photoMs[i]) })), motion, fade_ms: fadeMs } };
+/** Custom crops to send: only photos in the Reel, and only those that differ from the Story crop. Empty means send none. */
+export function cropsToSend(photos: Pick<Photo, 'variantId' | 'storyCrop'>[], crops: Record<string, Crop>): Record<string, Crop> {
+  const out: Record<string, Crop> = {};
+  for (const p of photos) {
+    const c = crops[p.variantId];
+    const s = p.storyCrop;
+    if (c && !(s && c.x === s.x && c.y === s.y && c.w === s.w && c.h === s.h)) out[p.variantId] = { x: Math.round(c.x), y: Math.round(c.y), w: Math.round(c.w), h: Math.round(c.h) };
+  }
+  return out;
+}
+
+export function slideshowSpec(photos: Photo[], photoMs: number[], motion: Motion, fadeMs: number, crops: Record<string, Crop> = {}): ReelSpec {
+  const send = cropsToSend(photos, crops);
+  return { kind: 'slideshow', spec: { photos: photos.map((p, i) => ({ variant_id: p.variantId, ms: Math.round(photoMs[i]) })), motion, fade_ms: fadeMs, ...(Object.keys(send).length ? { crops: send } : {}) } };
+}
+
+/** The library fields of a new Reel: a title, and the song when there is one. Empty title is left out. */
+export function reelMeta(title: string, track: Pick<AudioTrack, 'audio_id' | 'title' | 'artist'> | null): NonNullable<ReelCreate['meta']> {
+  const t = title.trim().slice(0, 80);
+  return { ...(t ? { title: t } : {}), ...(track ? { audio: { id: track.audio_id, title: track.title, artist: track.artist } } : {}) };
+}
+
+/**
+ * A reel-plan/1 for the preview when there is no beat plan (plain seconds per photo). Cuts sit where the render puts them:
+ * each photo starts one fade after the one before ends. shortcut: no pulses and the first fade is not centred exactly as in the file; fine for a preview, the final file is the truth.
+ */
+export function fixedPlan(photos: Pick<Photo, 'variantId'>[], photoMs: number[], fadeMs: number, motion: Motion) {
+  const fps = 30;
+  const f = Math.round((fadeMs * fps) / 1000);
+  let at = 0;
+  const starts = photoMs.map((ms) => {
+    const s = at;
+    at += Math.round((ms * fps) / 1000) - f;
+    return s;
+  });
+  const total = Math.max(1, at + f);
+  const m = motion === 'zoom_in' ? { type: 'zoom_in' as const, from: 1, to: 1.08, anchor: { x: 0.5, y: 0.5 } } : motion === 'zoom_out' ? { type: 'zoom_in' as const, from: 1.08, to: 1, anchor: { x: 0.5, y: 0.5 } } : motion === 'pan' ? { type: 'pan' as const, scale: 1.08, from: { x: 0.4, y: 0.5 }, to: { x: 0.6, y: 0.5 } } : { type: 'still' as const };
+  return {
+    schema: 'reel-plan/1' as const, engine_version: '1.0.0', plan_id: 'preview', kind: 'slideshow' as const, fps, total_ms: Math.round((total * 1000) / fps), total_frames: total,
+    audio: { audio_id: null, offset_ms: 0 },
+    clips: photos.map((p, i) => ({
+      index: i, photo_id: p.variantId, start_frame: starts[i], end_frame: i + 1 < starts.length ? starts[i + 1] : total, start_ms: 0, end_ms: 0, start_beat_idx: 0, length_beats: 0, on_downbeat: false,
+      transition_in: i > 0 && f > 0 ? { type: 'fade' as const, ms: fadeMs } : { type: 'cut' as const, ms: 0 }, motion: m, reasons: [],
+    })),
+    speed_ramps: [], hits: [], source: null, stats: { cuts: 0, cuts_on_downbeat: 0, max_cut_to_beat_ms: 0, min_hold_ms: 0, max_hold_ms: 0 }, warnings: [], errors: [],
+  };
 }
 
 // ---- video ----

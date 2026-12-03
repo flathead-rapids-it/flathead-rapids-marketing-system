@@ -301,7 +301,7 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
               const p = photos[c.photoId];
               return (
                 <div key={`${c.photoId}-${i}`} className="absolute top-0 h-full overflow-hidden rounded border border-neutral-500 bg-neutral-100 dark:bg-neutral-900" style={{ left: x(tt.startMs), width: Math.max(2, x(tt.endMs) - x(tt.startMs)) }}>
-                  {p?.thumbUrl && <img src={p.thumbUrl} alt="" draggable={false} className="size-full object-cover opacity-70" />}
+                  {p?.thumbUrl && <img src={p.thumbUrl} alt="" draggable={false} className="size-full object-cover" />}
                   <span className="absolute bottom-0 left-0 max-w-full truncate bg-white/85 px-1 text-[11px] leading-tight dark:bg-black/70">
                     {i + 1}. {c.lenBeats} {c.lenBeats === 1 ? 'beat' : 'beats'}, {((tt.endMs - tt.startMs) / 1000).toFixed(1)} s
                   </span>

@@ -11,6 +11,7 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@frys/reel-plan": "*",
     "@frys/web-auth": "*",
     "next": "^16.4.6",
     "react": "^19.3.1",

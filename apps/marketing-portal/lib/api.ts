@@ -271,7 +271,7 @@ export type BeatsAnswer = BeatGridData | { status: 'pending'; job_id?: string | 
 
 export type ReelSpec =
   | { kind: 'video'; spec: { asset_id: string; start_ms: number; end_ms: number; crop: { x: number; y: number; w: number; h: number } } }
-  | { kind: 'slideshow'; spec: { photos: { variant_id: string; ms: number }[]; motion: 'still' | 'zoom_in' | 'zoom_out' | 'pan'; fade_ms: number } };
+  | { kind: 'slideshow'; spec: { photos: { variant_id: string; ms: number }[]; motion: 'still' | 'zoom_in' | 'zoom_out' | 'pan'; fade_ms: number; crops?: Record<string, { x: number; y: number; w: number; h: number }> } };
 
 export type ReelViewUrl = { url: string; poster_url?: string | null; expires_in: number; duration_ms?: number };
 
@@ -301,7 +301,7 @@ export type BeatBody = { request: object; plan: object };
 export type ReelCreate = (ReelSpec | { kind: 'slideshow'; beat: BeatBody } | { kind: 'video'; spec: { asset_id: string; crop: { x: number; y: number; w: number; h: number } }; beat: BeatBody }) & {
   /** Studio PR 1: a title and the music, for the library. */
   meta?: { title?: string | null; audio?: { id: string; title?: string | null; artist?: string | null } | null };
-  /** Studio PR 2: a crop per photo, keyed by photo variant id. Not sent until PR 5. */
+  /** Studio PR 2: a crop per photo, keyed by photo variant id. For a beat plan it goes here; for a plain spec it goes in `spec.crops`. */
   crops?: Record<string, { x: number; y: number; w: number; h: number }>;
 };
 
@@ -357,7 +357,7 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
       call<{ data: Variant[] }>('POST', `/studio/v1/assets/${encodeURIComponent(assetId)}/variants/auto${reset ? `?reset=${encodeURIComponent(reset)}` : ''}`),
     variants: (assetId: string) => call<{ data: Variant[] }>('GET', `/studio/v1/assets/${encodeURIComponent(assetId)}/variants`),
     cropVariant: (id: string, crop: CropInput) => call<Variant>('PATCH', `/studio/v1/variants/${encodeURIComponent(id)}`, crop),
-    variantViewUrl: (id: string) => call<{ url: string; expires_in: number }>('GET', `/studio/v1/variants/${encodeURIComponent(id)}/view-url`),
+    variantViewUrl: (id: string) => call<{ url: string; expires_in: number; storage_key?: string }>('GET', `/studio/v1/variants/${encodeURIComponent(id)}/view-url`),
 
     // Campaign Planner
     campaigns: (query = '') => call<Page<Campaign>>('GET', `/campaigns/v1/campaigns${query ? `?${query}` : ''}`),

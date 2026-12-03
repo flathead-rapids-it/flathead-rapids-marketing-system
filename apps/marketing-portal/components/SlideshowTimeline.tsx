@@ -4,18 +4,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApi } from './Shell';
 import BeatTimeline from './beat/BeatTimeline';
-import Transport from './beat/Transport';
+import ReelPreviewPane from './ReelPreviewPane';
 import { beatSlideshowProblems, slideshowBeatBody } from '../lib/beat-plan';
 import { ApiError, type BeatBody, type BeatGridData } from '../lib/api';
 import {
   SNAP_LABEL, barBeat, clampCustom, clipTimes, commit, cutOnDrop, dropTimes, lengthToReachDrop, reorderPhotos, redo, setLength, snapBeats, startHistory, totalMs, undo, type BeatClip, type SnapUnit,
 } from '../lib/beat-grid';
 import {
-  DEFAULT_PHOTO_MS, MAX_PHOTO_MS, MIN_PHOTO_MS, MOTION_LABEL, STYLE_LABEL, beatClipsToPhotoMs, defaultFadeMs, evenClips, medianBeatMs, planRequest, planToClips, slideshowProblems,
-  slideshowTotalMs, totalOutOfRange, type Motion, type Photo, type Style,
+  DEFAULT_PHOTO_MS, MAX_PHOTO_MS, MIN_PHOTO_MS, MOTION_LABEL, STYLE_LABEL, beatClipsToPhotoMs, cropsToSend, defaultFadeMs, evenClips, fixedPlan, medianBeatMs, planRequest, planToClips, slideshowProblems,
+  slideshowTotalMs, totalOutOfRange, type Crop, type Motion, type Photo, type Style,
 } from '../lib/reels';
 
-export type SlideshowResult = { photos: Photo[]; photoMs: number[]; fadeMs: number; motion: Motion; problems: string[]; totalMs: number; beat: BeatBody | null };
+export type SlideshowResult = { photos: Photo[]; photoMs: number[]; fadeMs: number; motion: Motion; problems: string[]; totalMs: number; beat: BeatBody | null; crops: Record<string, Crop> };
+
+/** Where to start from when a finished Reel is re-opened (see lib/reel-reopen.ts). */
+export type SlideshowInitial = { clips: BeatClip[] | null; photoMs: number[] | null; motion: Motion; fadeMs: number; crops: Record<string, Crop> };
 
 const btn = 'min-h-11 min-w-11 rounded-lg border border-neutral-300 px-3 font-medium disabled:opacity-40 dark:border-neutral-700';
 
@@ -23,7 +26,7 @@ const btn = 'min-h-11 min-w-11 rounded-lg border border-neutral-300 px-3 font-me
  * Step 3 for photos. With a beat grid: the beat timeline (snap, Auto-fit, List view, undo).
  * Without a track: a list with seconds per photo. Reports the order and times upward.
  */
-export default function SlideshowTimeline({ photos, grid, offsetMs, trackId, onResult }: { photos: Photo[]; grid: BeatGridData | null; offsetMs: number; trackId: string | null; onResult: (r: SlideshowResult) => void }) {
+export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, volume, initial, onResult }: { photos: Photo[]; grid: BeatGridData | null; offsetMs: number; /** Preview link of the song, or null. */ songUrl: string | null; /** 0 to 1. */ volume: number; initial?: SlideshowInitial | null; onResult: (r: SlideshowResult) => void }) {
   const api = useApi();
   const byId = useMemo(() => Object.fromEntries(photos.map((p) => [p.variantId, p])), [photos]);
   const ids = useMemo(() => photos.map((p) => p.variantId), [photos]);
@@ -31,8 +34,8 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, trackId, onR
   const [snapUnit, setSnapUnit] = useState<SnapUnit>('2');
   const [custom, setCustom] = useState(3);
   const [ripple, setRipple] = useState(false);
-  const [fadeMs, setFadeMs] = useState(() => defaultFadeMs(medianBeatMs(grid?.beats_ms ?? [])));
-  const [motion, setMotion] = useState<Motion>('zoom_in');
+  const [fadeMs, setFadeMs] = useState(() => initial?.fadeMs ?? defaultFadeMs(medianBeatMs(grid?.beats_ms ?? [])));
+  const [motion, setMotion] = useState<Motion>(initial?.motion ?? 'zoom_in');
   const [style, setStyle] = useState<Style>('calm');
   const [target, setTarget] = useState('');
   const [fitOpen, setFitOpen] = useState(false);
@@ -41,12 +44,14 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, trackId, onR
   const [planNotes, setPlanNotes] = useState<string[]>([]);
   const [message, setMessage] = useState('');
   const [announce, setAnnounce] = useState('');
-  const [fixed, setFixed] = useState<{ id: string; ms: number }[]>(() => ids.map((id) => ({ id, ms: DEFAULT_PHOTO_MS })));
-  const [hist, setHist] = useState(() => startHistory<BeatClip[]>(grid ? initialClips(ids, grid) : []));
+  const [fixed, setFixed] = useState<{ id: string; ms: number }[]>(() => ids.map((id, i) => ({ id, ms: initial?.photoMs?.[i] ?? DEFAULT_PHOTO_MS })));
+  const [crops, setCrops] = useState<Record<string, Crop>>(() => initial?.crops ?? {});
+  const [hist, setHist] = useState(() => startHistory<BeatClip[]>(grid ? (initial?.clips && initial.clips.every((c) => ids.includes(c.photoId)) ? initial.clips : initialClips(ids, grid)) : []));
   const clips = hist.present;
   const snap = { unit: snapUnit, custom };
   const [head, setHead] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const setCrop = (id: string, c: Crop | null) => setCrops((m) => { const { [id]: _drop, ...rest } = m; void _drop; return c ? { ...rest, [id]: c } : rest; });
 
   const beats = grid?.beats_ms ?? [];
 
@@ -54,11 +59,15 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, trackId, onR
   const result = useMemo<SlideshowResult>(() => {
     if (grid) {
       const photoMs = beatClipsToPhotoMs(clips, beats, offsetMs, fadeMs);
-      return { photos: clips.map((c) => byId[c.photoId]).filter(Boolean), photoMs, fadeMs, motion, problems: beatSlideshowProblems(clips.length, totalMs(clips, beats, offsetMs)), totalMs: totalMs(clips, beats, offsetMs), beat: slideshowBeatBody(grid, clips, style, { unit: snapUnit, custom }, offsetMs, fadeMs, motion) };
+      return { photos: clips.map((c) => byId[c.photoId]).filter(Boolean), photoMs, fadeMs, motion, problems: beatSlideshowProblems(clips.length, totalMs(clips, beats, offsetMs)), totalMs: totalMs(clips, beats, offsetMs), beat: slideshowBeatBody(grid, clips, style, { unit: snapUnit, custom }, offsetMs, fadeMs, motion), crops: cropsToSend(clips.map((c) => byId[c.photoId]).filter(Boolean), crops) };
     }
     const photoMs = fixed.map((f) => f.ms);
-    return { photos: fixed.map((f) => byId[f.id]).filter(Boolean), photoMs, fadeMs, motion, problems: slideshowProblems(photoMs, fadeMs), totalMs: slideshowTotalMs(photoMs, fadeMs), beat: null };
-  }, [grid, clips, beats, offsetMs, fadeMs, motion, fixed, byId, style, snapUnit, custom]);
+    return { photos: fixed.map((f) => byId[f.id]).filter(Boolean), photoMs, fadeMs, motion, problems: slideshowProblems(photoMs, fadeMs), totalMs: slideshowTotalMs(photoMs, fadeMs), beat: null, crops: cropsToSend(fixed.map((f) => byId[f.id]).filter(Boolean), crops) };
+  }, [grid, clips, beats, offsetMs, fadeMs, motion, fixed, byId, style, snapUnit, custom, crops]);
+
+  // What the preview draws: the beat plan, or a plain plan from seconds per photo.
+  const previewPlan = useMemo(() => result.beat?.plan ?? (result.photos.length ? fixedPlan(result.photos, result.photoMs, fadeMs, motion) : null), [result, fadeMs, motion]);
+  const startsMs = useMemo(() => (grid ? clipTimes(clips, beats, offsetMs).map((t) => t.startMs) : (previewPlan as ReturnType<typeof fixedPlan> | null)?.clips.map((c) => Math.round((c.start_frame * 1000) / 30)) ?? []), [grid, clips, beats, offsetMs, previewPlan]);
   useEffect(() => onResult(result), [result, onResult]);
 
   const edit = (next: BeatClip[], text: string) => {
@@ -127,6 +136,19 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, trackId, onR
   const total = result.totalMs;
   return (
     <div className="grid gap-3" onKeyDown={onKeys}>
+      <ReelPreviewPane
+        photos={result.photos}
+        startsMs={startsMs}
+        plan={previewPlan}
+        beatMs={medianBeatMs(beats)}
+        crops={crops}
+        onCrop={setCrop}
+        audioUrl={songUrl}
+        songOffsetMs={offsetMs}
+        volume={volume}
+        onHead={setHead}
+        onPlaying={setPlaying}
+      />
       <div className="flex flex-wrap items-center gap-2">
         {grid && (
           <div role="tablist" aria-label="Edit as" className="flex gap-1">
@@ -215,7 +237,6 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, trackId, onR
               <input type="checkbox" checked={ripple} onChange={(e) => setRipple(e.target.checked)} className="size-5" /> Ripple (move later cuts too)
             </label>
           </div>
-          <Transport trackId={trackId} beatsMs={beats} offsetMs={offsetMs} totalMs={result.totalMs} downbeats={grid.downbeats} head={head} onHead={setHead} onPlaying={setPlaying} />
           <BeatTimeline playheadMs={head} playing={playing} grid={grid} offsetMs={offsetMs} clips={clips} photos={Object.fromEntries(photos.map((p) => [p.variantId, { name: p.name, thumbUrl: p.thumbUrl }]))} ghost={ghost} windowMs={result.totalMs} snap={snap} ripple={ripple} onChange={edit} onBlocked={setMessage} />
           <p className="text-xs text-neutral-600 dark:text-neutral-400">Drag a cut, or focus it and use the arrow keys (Shift = one bar, Home and End = the limits). Stars mark good places to cut. Pinch zoom is not built yet: use the zoom buttons or Whole song. The box shows the part of the song the Reel uses. Instagram starts the track at 0:00 (not yet checked) and cannot start it later, so the Reel always uses the start of the song.</p>
         </>

@@ -1,0 +1,75 @@
+// Re-open a finished Reel's plan in the maker (/reels/new/?from=<render id>). Pure: reads the saved spec, no network.
+import type { ReelRender } from './api';
+import type { BeatClip } from './beat-grid';
+import type { Crop, Motion } from './reels';
+
+export type Reopen = {
+  /** Photo variant ids in play order. */
+  variantIds: string[];
+  crops: Record<string, Crop>;
+  audioId: string | null;
+  /** Beat plan: the cuts as editable clips. Null for a plain (seconds per photo) Reel. */
+  clips: BeatClip[] | null;
+  /** Plain Reel: ms per photo. */
+  photoMs: number[] | null;
+  motion: Motion;
+  fadeMs: number;
+};
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const isCrop = (c: unknown): c is Crop => isObj(c) && ['x', 'y', 'w', 'h'].every((k) => typeof c[k] === 'number');
+
+function motionOf(m: unknown): Motion {
+  if (!isObj(m)) return 'zoom_in';
+  if (m.type === 'pan') return 'pan';
+  if (m.type === 'zoom_in') return typeof m.from === 'number' && typeof m.to === 'number' && m.from > m.to ? 'zoom_out' : 'zoom_in';
+  return 'still';
+}
+
+/** Null when the Reel is not a photo slideshow or its plan cannot be read. `variantId` of a crop must be one of the photos. */
+export function parseReopen(r: Pick<ReelRender, 'kind' | 'spec'>): Reopen | null {
+  if (r.kind !== 'slideshow' || !isObj(r.spec)) return null;
+  const spec = r.spec;
+  const rawCrops: Record<string, unknown> = isObj(spec.crops) ? spec.crops : {};
+  const pickCrops = (ids: string[]) => Object.fromEntries(Object.entries(rawCrops).filter(([k, c]) => ids.includes(k) && isCrop(c)).map(([k, c]) => [k, c as Crop]));
+
+  const beat = isObj(spec.beat) ? spec.beat : null;
+  const plan = beat && isObj(beat.plan) ? beat.plan : null;
+  if (plan && Array.isArray(plan.clips)) {
+    const cl = plan.clips.filter(isObj);
+    const ids = cl.map((c) => c.photo_id).filter((x): x is string => typeof x === 'string');
+    if (!ids.length || ids.length !== cl.length) return null;
+    const clips: BeatClip[] = cl.map((c) => ({ photoId: c.photo_id as string, startBeat: Number(c.start_beat_idx), lenBeats: Number(c.length_beats) }));
+    if (clips.some((c) => !Number.isFinite(c.startBeat) || !Number.isFinite(c.lenBeats) || c.lenBeats < 1)) return null;
+    const audio = isObj(plan.audio) ? plan.audio : null;
+    const second = cl[1] && isObj(cl[1].transition_in) ? cl[1].transition_in : null;
+    return {
+      variantIds: ids,
+      crops: pickCrops(ids),
+      audioId: audio && typeof audio.audio_id === 'string' ? audio.audio_id : null,
+      clips,
+      photoMs: null,
+      motion: motionOf(cl[0].motion),
+      fadeMs: second && second.type === 'fade' && typeof second.ms === 'number' ? Math.round(second.ms) : 0,
+    };
+  }
+  const photos = Array.isArray(spec.photos) ? spec.photos.filter(isObj) : [];
+  const ids = photos.map((p) => p.variant_id).filter((x): x is string => typeof x === 'string');
+  if (!ids.length || ids.length !== photos.length) return null;
+  const motion = spec.motion === 'still' || spec.motion === 'zoom_out' || spec.motion === 'pan' ? spec.motion : 'zoom_in';
+  return {
+    variantIds: ids,
+    crops: pickCrops(ids),
+    audioId: null,
+    clips: null,
+    photoMs: photos.map((p) => Number(p.ms)),
+    motion,
+    fadeMs: typeof spec.fade_ms === 'number' ? spec.fade_ms : 0,
+  };
+}
+
+/** Asset id from a variant's storage key `variants/<asset id>/<preset>.jpg`, or null. */
+export function assetIdFromKey(key: string | undefined | null): string | null {
+  const m = /^variants\/([0-9a-f-]{36})\/[a-z_]+\.jpg$/.exec(key ?? '');
+  return m ? m[1] : null;
+}
