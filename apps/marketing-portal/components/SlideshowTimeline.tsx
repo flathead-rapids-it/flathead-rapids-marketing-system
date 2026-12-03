@@ -11,7 +11,7 @@ import {
   SNAP_LABEL, barBeat, clampCustom, clipTimes, commit, cutOnDrop, dropTimes, lengthToReachDrop, reorderPhotos, redo, setLength, snapBeats, startHistory, totalMs, undo, type BeatClip, type SnapUnit,
 } from '../lib/beat-grid';
 import {
-  DEFAULT_FADE_MS, DEFAULT_PHOTO_MS, MAX_PHOTO_MS, MIN_PHOTO_MS, MOTION_LABEL, STYLE_LABEL, beatClipsToPhotoMs, evenClips, planRequest, planToClips, slideshowProblems,
+  DEFAULT_PHOTO_MS, MAX_PHOTO_MS, MIN_PHOTO_MS, MOTION_LABEL, STYLE_LABEL, beatClipsToPhotoMs, defaultFadeMs, evenClips, medianBeatMs, planRequest, planToClips, slideshowProblems,
   slideshowTotalMs, totalOutOfRange, type Motion, type Photo, type Style,
 } from '../lib/reels';
 
@@ -31,7 +31,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, trackId, onR
   const [snapUnit, setSnapUnit] = useState<SnapUnit>('2');
   const [custom, setCustom] = useState(3);
   const [ripple, setRipple] = useState(false);
-  const [fadeMs, setFadeMs] = useState(DEFAULT_FADE_MS);
+  const [fadeMs, setFadeMs] = useState(() => defaultFadeMs(medianBeatMs(grid?.beats_ms ?? [])));
   const [motion, setMotion] = useState<Motion>('zoom_in');
   const [style, setStyle] = useState<Style>('calm');
   const [target, setTarget] = useState('');
@@ -259,7 +259,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, trackId, onR
         </label>
         <label className="grid gap-1">
           Fade (ms)
-          <input type="number" min={0} max={1000} step={100} value={fadeMs} onChange={(e) => setFadeMs(Math.min(1000, Math.max(0, Math.round(Number(e.target.value) || 0))))} className="min-h-11 w-24 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
+          <input type="number" min={0} max={1000} step={10} value={fadeMs} onChange={(e) => setFadeMs(Math.min(1000, Math.max(0, Math.round(Number(e.target.value) || 0))))} className="min-h-11 w-24 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
         </label>
       </div>
 

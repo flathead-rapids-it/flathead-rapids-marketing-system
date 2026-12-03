@@ -9,13 +9,14 @@ import ReelMediaPicker from './ReelMediaPicker';
 import ReelRecent, { CopyButton } from './ReelRecent';
 import ReelTrim, { type TrimResult } from './ReelTrim';
 import VideoBeatPlan from './beat/VideoBeatPlan';
+import { DriftBadge } from './beat/Transport';
 import SlideshowTimeline, { type SlideshowResult } from './SlideshowTimeline';
 import { ApiError, type Asset, type AudioTrack, type BeatBody, type BeatGridData, type ReelCreate, type ReelRender, type ReelViewUrl } from '../lib/api';
 import { gridSummary } from '../lib/beat-grid';
 import { planMessages } from '../lib/beat-plan';
 import { gridUrl } from '../lib/library';
 import {
-  BEATS_POLL_MS, MIN_PHOTOS, RENDER_GIVE_UP_MS, RENDER_POLL_MS, beatsStep, clampVolume, copyErrorText, needsResync, audioTimeFor, renderDone, renderText, shortId, slideshowSpec, trackLabel, videoSpec,
+  BEATS_POLL_MS, MIN_PHOTOS, RENDER_GIVE_UP_MS, RENDER_POLL_MS, beatsStep, clampVolume, copyErrorText, audioTimeFor, driftMs, resyncTarget, renderDone, renderText, shortId, slideshowSpec, trackLabel, videoSpec,
   type Photo,
 } from '../lib/reels';
 
@@ -374,6 +375,9 @@ function ReelPlayer({ view, track, offsetMs, musicVol, id }: { view: ReelViewUrl
   const [src, setSrc] = useState<string | null>(null);
   const [audioFailed, setAudioFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [drift, setDrift] = useState<number | null>(null);
+  // Where the song starts for Reel time 0. Preview only: it starts at the checked Instagram offset and changes nothing in the render.
+  const [songMs, setSongMs] = useState(offsetMs);
 
   // The preview link lasts about 1.5 days, so ask for a fresh one when the player opens.
   useEffect(() => {
@@ -389,6 +393,53 @@ function ReelPlayer({ view, track, offsetMs, musicVol, id }: { view: ReelViewUrl
     if (audio.current) audio.current.volume = musicVol / 100;
   }, [musicVol, src]);
 
+  // One clock: the video. The song follows it. It is moved only past 120 ms, never while seeking, and not twice within 500 ms.
+  const lastSeek = useRef(0);
+  const raf = useRef(0);
+  const shown = useRef(0);
+  const follow = useCallback(() => {
+    const v = video.current;
+    const a = audio.current;
+    if (v && a && src && !v.paused && !a.paused) {
+      const t = performance.now();
+      const to = resyncTarget({ audioSec: a.currentTime, videoSec: v.currentTime, offsetMs: songMs, busy: a.seeking || a.readyState < 2, lastSeekAt: lastSeek.current, now: t });
+      if (to != null) {
+        lastSeek.current = t;
+        a.currentTime = to;
+      }
+      if (t - shown.current > 250) {
+        shown.current = t;
+        setDrift(driftMs(a.currentTime, v.currentTime, songMs));
+      }
+    }
+    raf.current = requestAnimationFrame(follow);
+  }, [src, songMs]);
+
+  useEffect(() => {
+    if (!playing) return;
+    raf.current = requestAnimationFrame(follow);
+    return () => cancelAnimationFrame(raf.current);
+  }, [playing, follow]);
+
+  /** Start both from `fromSec` of the Reel. The song starts first; the picture starts when the song is running. */
+  async function startAt(fromSec: number) {
+    const v = video.current;
+    const a = audio.current;
+    if (!v) return;
+    v.currentTime = fromSec;
+    try {
+      if (a && src) {
+        a.currentTime = audioTimeFor(fromSec, songMs);
+        lastSeek.current = performance.now();
+        await a.play();
+      }
+      await v.play();
+    } catch {
+      setAudioFailed(true);
+      void v.play().catch(() => undefined);
+    }
+  }
+
   async function toggle() {
     const v = video.current;
     const a = audio.current;
@@ -396,14 +447,20 @@ function ReelPlayer({ view, track, offsetMs, musicVol, id }: { view: ReelViewUrl
     if (playing) {
       v.pause();
       a?.pause();
+      setDrift(null);
       return;
     }
-    if (a && src) a.currentTime = audioTimeFor(v.currentTime, offsetMs);
-    try {
-      await Promise.all([v.play(), a && src ? a.play() : Promise.resolve()]);
-    } catch {
-      setAudioFailed(true);
-      void v.play().catch(() => undefined);
+    await startAt(v.ended ? 0 : v.currentTime);
+  }
+
+  function changeSongStart(sec: number) {
+    const ms = Math.max(0, Math.round(sec * 1000));
+    setSongMs(ms);
+    const a = audio.current;
+    const v = video.current;
+    if (a && v && src) {
+      lastSeek.current = performance.now();
+      a.currentTime = audioTimeFor(v.currentTime, ms);
     }
   }
 
@@ -416,21 +473,24 @@ function ReelPlayer({ view, track, offsetMs, musicVol, id }: { view: ReelViewUrl
           poster={view.poster_url ?? undefined}
           muted
           playsInline
-          loop
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
-          onTimeUpdate={(e) => {
-            const a = audio.current;
-            if (a && src && !a.paused && needsResync(a.currentTime, e.currentTarget.currentTime, offsetMs)) a.currentTime = audioTimeFor(e.currentTarget.currentTime, offsetMs);
-          }}
+          onEnded={() => void startAt(0)}
           className="size-full object-cover"
         />
       </div>
-      {src && <audio ref={audio} src={src} preload="auto" loop onError={() => setAudioFailed(true)} />}
+      {src && <audio ref={audio} src={src} preload="auto" onError={() => setAudioFailed(true)} />}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => void toggle()} className="min-h-11 rounded-lg bg-brand px-5 font-semibold text-white">{playing ? 'Pause' : 'Play with music'}</button>
-        <span className="text-xs text-neutral-600 dark:text-neutral-400">Approximate. Instagram cannot preview attached music.</span>
+        {drift != null && <DriftBadge ms={drift} />}
+        {src && (
+          <label className="flex items-center gap-2 text-sm">
+            Song starts at (s)
+            <input type="number" min={0} step={0.05} value={songMs / 1000} onChange={(e) => changeSongStart(Number(e.target.value) || 0)} className="min-h-11 w-24 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
+          </label>
+        )}
       </div>
+      <p className="text-xs text-neutral-600 dark:text-neutral-400">The file has no sound. The song plays beside it, from the Meta preview. Instagram may start the song somewhere else. Change "Song starts at" to hear other starts.</p>
       {track && audioFailed && <p role="status" className="text-sm text-amber-900 dark:text-amber-100">The song preview would not play, so you only see the video.</p>}
       <p className="text-xs text-neutral-600 dark:text-neutral-400">Reel file ID: <code>{id}</code>. Adding it to a campaign comes with the campaign Reel screens.</p>
     </div>

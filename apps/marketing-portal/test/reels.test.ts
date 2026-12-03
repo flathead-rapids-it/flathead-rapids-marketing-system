@@ -120,7 +120,8 @@ describe('audio sync', () => {
     expect(audioTimeFor(2, 300)).toBeCloseTo(2.3);
     expect(audioTimeFor(0, -500)).toBe(0);
     expect(needsResync(2.3, 2, 300)).toBe(false);
-    expect(needsResync(2.35, 2, 300)).toBe(true);
+    expect(needsResync(2.35, 2, 300)).toBe(false);
+    expect(needsResync(2.43, 2, 300)).toBe(true);
   });
 });
 

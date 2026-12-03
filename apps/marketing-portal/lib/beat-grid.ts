@@ -10,7 +10,47 @@ export type Grid = Pick<BeatGridData, 'beats_ms' | 'strength' | 'downbeats' | 's
 export const msToPx = (ms: number, pxPerSec: number) => (ms / 1000) * pxPerSec;
 export const pxToMs = (px: number, pxPerSec: number) => Math.round((px / pxPerSec) * 1000);
 export const MIN_ZOOM = 20;
-export const MAX_ZOOM = 400;
+/** 3000 px per second shows one frame (33 ms) as 100 px. */
+export const MAX_ZOOM = 3000;
+export const FRAME_MS = 1000 / 30;
+
+/** Zoom to `next` px/s keeping the time under viewport x `anchorX` where it was. Returns the clamped zoom and the new scrollLeft. */
+export function zoomAround(pxPerSec: number, next: number, scrollLeft: number, anchorX: number): { pxPerSec: number; scrollLeft: number } {
+  const z = clampZoom(next);
+  const sec = (scrollLeft + anchorX) / pxPerSec;
+  return { pxPerSec: z, scrollLeft: Math.max(0, sec * z - anchorX) };
+}
+
+/** Slider position 0..100 and zoom px/s, on a log scale so each step feels equal. */
+export const zoomToSlider = (z: number) => (Math.log(clampZoom(z) / MIN_ZOOM) / Math.log(MAX_ZOOM / MIN_ZOOM)) * 100;
+export const sliderToZoom = (v: number) => clampZoom(MIN_ZOOM * Math.pow(MAX_ZOOM / MIN_ZOOM, Math.min(100, Math.max(0, v)) / 100));
+
+/** Distance between two touches, to the zoom factor of a pinch. */
+export const pinchFactor = (startDist: number, dist: number) => (startDist > 0 && dist > 0 ? dist / startDist : 1);
+
+const TICK_STEPS_MS = [FRAME_MS, 100, 200, 500, 1000, 2000, 5000, 10_000, 30_000, 60_000];
+/** The smallest tick step (ms) that leaves at least `minPx` between labels. Goes down to one frame. */
+export function tickStepMs(pxPerSec: number, minPx = 64): number {
+  return TICK_STEPS_MS.find((s) => (s / 1000) * pxPerSec >= minPx) ?? 60_000;
+}
+
+/** Tick times (Reel ms) in [fromMs, toMs]. Capped, so a bad range cannot make thousands of nodes. */
+export function ticksIn(fromMs: number, toMs: number, stepMs: number, cap = 400): number[] {
+  const out: number[] = [];
+  for (let k = Math.max(0, Math.ceil(fromMs / stepMs)); k * stepMs <= toMs && out.length < cap; k++) out.push(k * stepMs);
+  return out;
+}
+
+/** Label for a tick: m:ss for whole seconds, then tenths, then hundredths of a second. */
+export function tickLabel(ms: number, stepMs: number): string {
+  if (stepMs >= 1000) return `${Math.floor(ms / 60_000)}:${String(Math.round((ms % 60_000) / 1000)).padStart(2, '0')}`;
+  return `${(ms / 1000).toFixed(stepMs >= 100 ? 1 : 2)}s`;
+}
+
+/** The beat a pointer is over while dragging a cut: x relative to the lane, pick among `allowed` within the cut's range. */
+export function dragBeat(xInLane: number, pxPerSec: number, offsetMs: number, beatsMs: number[], allowed: number[], range: [number, number]): number | null {
+  return nearestCut(pxToMs(xInLane, pxPerSec) + offsetMs, beatsMs, allowed.filter((b) => b >= range[0] && b <= range[1]));
+}
 export const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number.isFinite(z) ? z : 80));
 
 /** Pixels per second that fit `spanMs` into `widthPx` (clamped to the zoom range). Used by "Whole song". */

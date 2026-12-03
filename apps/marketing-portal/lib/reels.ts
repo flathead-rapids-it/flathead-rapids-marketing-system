@@ -174,8 +174,39 @@ export const renderDone = (r: Pick<ReelRender, 'status'>) => r.status === 'compl
 /** Where the music should be when the video is at `videoSec`. Offset is how far into the preview file Reel time 0 sits. */
 export const audioTimeFor = (videoSec: number, offsetMs: number) => Math.max(0, videoSec + offsetMs / 1000);
 
-/** True when the audio has drifted far enough from the video to be moved (more than 40 ms). */
-export const needsResync = (audioSec: number, videoSec: number, offsetMs: number) => Math.abs(audioSec - audioTimeFor(videoSec, offsetMs)) > 0.04;
+/** The song may be this far from the video before it is moved (seconds). Smaller moves are not audible, and each move is a seek. */
+export const RESYNC_LIMIT_SEC = 0.12;
+/** After a move the song is left alone for this long (ms), so a slow seek is not answered by another seek. */
+export const RESYNC_COOLDOWN_MS = 500;
+
+/** True when the audio has drifted more than 120 ms from the video. */
+export const needsResync = (audioSec: number, videoSec: number, offsetMs: number) => Math.abs(audioSec - audioTimeFor(videoSec, offsetMs)) > RESYNC_LIMIT_SEC;
+
+/** How far the song is ahead (+) or behind (-) the video, in whole ms. */
+export const driftMs = (audioSec: number, videoSec: number, offsetMs: number) => Math.round((audioSec - audioTimeFor(videoSec, offsetMs)) * 1000);
+
+/** Within 40 ms nobody hears it; up to 120 ms the player leaves it alone; past that it moves the song. */
+export const driftLevel = (ms: number): 'good' | 'ok' | 'off' => (Math.abs(ms) <= 40 ? 'good' : Math.abs(ms) <= RESYNC_LIMIT_SEC * 1000 ? 'ok' : 'off');
+export const driftText = (ms: number) => `${ms > 0 ? '+' : ''}${ms} ms`;
+
+/**
+ * Where to move the song to, or null to leave it. Never while it is seeking or has no data yet,
+ * never within the cool-down after the last move, and only past the drift limit.
+ */
+export function resyncTarget(s: { audioSec: number; videoSec: number; offsetMs: number; busy: boolean; lastSeekAt: number; now: number }): number | null {
+  if (s.busy || s.now - s.lastSeekAt < RESYNC_COOLDOWN_MS) return null;
+  return needsResync(s.audioSec, s.videoSec, s.offsetMs) ? audioTimeFor(s.videoSec, s.offsetMs) : null;
+}
+
+/** Fade between photos: 500 ms, but never more than half a beat (the plan engine's own rule). Without a beat length, 500. */
+export const defaultFadeMs = (beatMs: number | null | undefined) => (beatMs && beatMs > 0 ? Math.round(Math.min(DEFAULT_FADE_MS, beatMs * 0.5)) : DEFAULT_FADE_MS);
+
+/** Median gap between beats in ms, or null with fewer than 2 beats. */
+export function medianBeatMs(beatsMs: number[]): number | null {
+  if (beatsMs.length < 2) return null;
+  const gaps = beatsMs.slice(1).map((b, i) => b - beatsMs[i]).sort((x, y) => x - y);
+  return gaps[Math.floor(gaps.length / 2)];
+}
 
 /** The music-search error in plain words. */
 export function audioErrorText(status: number | undefined, fallback: string): string {
