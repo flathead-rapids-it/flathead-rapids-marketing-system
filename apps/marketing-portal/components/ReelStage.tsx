@@ -11,6 +11,8 @@ export interface ReelStageHandle {
   /** Move to a Reel position. While playing, the song source is stopped and restarted there (the song is never re-seeked in place). */
   seek(ms: number): void;
   getMs(): number;
+  /** Draw the frame at the current position again (a video finished a seek). */
+  redraw(): void;
 }
 
 export interface ReelStageProps {
@@ -31,6 +33,8 @@ export interface ReelStageProps {
   outside?: DrawOptions['outside'];
   /** Canvas width in px; the height follows (9:16). 540 holds 30 fps on most phones (unverified). */
   width?: number;
+  /** Called with each frame just before it is drawn (a video preview moves its <video> here). */
+  beforeDraw?: (frame: Frame, playing: boolean) => void;
   onTime?: (ms: number) => void;
   onPlayingChange?: (playing: boolean) => void;
   /** Which clock is in use, once known: 'buffer' (best), 'element' (the song could not be decoded) or 'silent'. */
@@ -43,7 +47,7 @@ export interface ReelStageProps {
  * A 9:16 canvas that draws `frameAt` every animation frame, driven by the audio clock. Prop-driven: the parent owns the plan, the photos and the transport buttons.
  * Tapping the stage toggles play, which is also the user gesture the browser needs for audio.
  */
-export default function ReelStage({ frameAt, totalFrames, fps = FPS, photos, audioUrl, songOffsetMs = 0, volume = 1, safeArea, outside, width = 540, onTime, onPlayingChange, onClockKind, ref, className }: ReelStageProps) {
+export default function ReelStage({ frameAt, totalFrames, fps = FPS, photos, audioUrl, songOffsetMs = 0, volume = 1, safeArea, outside, width = 540, beforeDraw, onTime, onPlayingChange, onClockKind, ref, className }: ReelStageProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const height = Math.round((width * 16) / 9);
   const clock = useRef<PreviewClock>(silentClock());
@@ -51,8 +55,8 @@ export default function ReelStage({ frameAt, totalFrames, fps = FPS, photos, aud
   const [song, setSong] = useState<{ url: string; buffer: AudioBuffer | null; failed: boolean } | null>(null);
   const [playing, setPlayingState] = useState(false);
   const pos = useRef(0);
-  const live = useRef({ frameAt, totalFrames, photos, safeArea, outside, onTime, onPlayingChange, fps });
-  live.current = { frameAt, totalFrames, photos, safeArea, outside, onTime, onPlayingChange, fps };
+  const live = useRef({ frameAt, totalFrames, photos, safeArea, outside, beforeDraw, onTime, onPlayingChange, fps });
+  live.current = { frameAt, totalFrames, photos, safeArea, outside, beforeDraw, onTime, onPlayingChange, fps };
   const playingRef = useRef(false);
   const totalMs = totalMsOf(totalFrames, fps);
 
@@ -61,7 +65,9 @@ export default function ReelStage({ frameAt, totalFrames, fps = FPS, photos, aud
     if (!c) return;
     const L = live.current;
     const n = frameForMs(ms, L.totalFrames, L.fps);
-    drawFrame(c, L.frameAt(n), L.photos, width, height, { safeArea: L.safeArea, outside: L.outside });
+    const frame = L.frameAt(n);
+    L.beforeDraw?.(frame, playingRef.current);
+    drawFrame(c, frame, L.photos, width, height, { safeArea: L.safeArea, outside: L.outside });
   }, [width, height]);
 
   const setPlaying = useCallback((p: boolean) => {
@@ -151,7 +157,7 @@ export default function ReelStage({ frameAt, totalFrames, fps = FPS, photos, aud
     live.current.onTime?.(t);
   }, [totalMs, draw]);
 
-  useImperativeHandle(ref, () => ({ play, pause, seek, getMs: () => (playingRef.current ? clock.current.now() : pos.current) }), [play, pause, seek]);
+  useImperativeHandle(ref, () => ({ play, pause, seek, getMs: () => (playingRef.current ? clock.current.now() : pos.current), redraw: () => { if (!playingRef.current) draw(pos.current); } }), [play, pause, seek, draw]);
   useEffect(() => () => { ctxRef.current?.close().catch(() => undefined); ctxRef.current = null; }, []);
 
   return (

@@ -1,6 +1,6 @@
 // Reel builder rules as plain data: lengths, limits, the render request, the plan request. No React.
 
-import type { AudioTrack, BeatGridData, BeatsAnswer, ReelCreate, ReelPlan, ReelRender, ReelSpec } from './api';
+import type { AudioTrack, BeatBody, BeatGridData, BeatsAnswer, ReelCreate, ReelPlan, ReelRender, ReelSpec } from './api';
 import { clipTimes, type BeatClip, type Snap } from './beat-grid';
 
 // Limits of the render API (services/06-asset-studio openapi, ReelRequest).
@@ -145,6 +145,11 @@ export function videoProblems(startMs: number, endMs: number, durationMs: number
 
 export function videoSpec(assetId: string, startMs: number, endMs: number, crop: { x: number; y: number; w: number; h: number }): ReelSpec {
   return { kind: 'video', spec: { asset_id: assetId, start_ms: Math.round(startMs), end_ms: Math.round(endMs), crop } };
+}
+
+/** The body of POST /reels for a video: with a speed plan the plan carries the start, the length and the speed changes; without one, the plain trim. */
+export function videoReelBody(assetId: string, crop: { x: number; y: number; w: number; h: number }, trim: { startMs: number; endMs: number }, beat: BeatBody | null) {
+  return beat ? { kind: 'video' as const, spec: { asset_id: assetId, crop }, beat } : videoSpec(assetId, trim.startMs, trim.endMs, crop);
 }
 
 // ---- beat plan ----

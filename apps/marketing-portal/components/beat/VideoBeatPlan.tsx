@@ -1,13 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import Wait from '../Wait';
 import { useApi } from '../Shell';
 import BeatTimeline from './BeatTimeline';
-import Transport from './Transport';
+import ReelVideoStage from '../ReelVideoStage';
 import { ApiError, type BeatBody, type BeatGridData, type FullPlan } from '../../lib/api';
 import { laneRamps, planMessages, sourceText, videoPlanRequest } from '../../lib/beat-plan';
-import { STYLE_LABEL, type Style } from '../../lib/reels';
+import { STYLE_LABEL, medianBeatMs, type Style } from '../../lib/reels';
+import type { CropBox } from '../../lib/preview/video';
 
 const btn = 'min-h-11 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700';
 const noop = () => undefined;
@@ -17,12 +18,12 @@ const noop = () => undefined;
  * The speed lane and the playhead show the result. Reports `{request, plan}` upward, or null for the plain trim.
  * shortcut: the video's frame rate is assumed to be 30 (the browser cannot read it); upgrade when the Library stores it.
  */
-export default function VideoBeatPlan({ grid, offsetMs, trackId, durationMs, onPlan }: { grid: BeatGridData; offsetMs: number; trackId: string | null; durationMs: number | null; onPlan: (b: BeatBody | null) => void }) {
+export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPlan, videoUrl, crop, songUrl, volume }: { grid: BeatGridData; offsetMs: number; durationMs: number | null; /** The video file, its 9:16 box in source pixels, and the song (preview link) with its volume 0 to 1, for the preview. */ videoUrl: string | null; crop: CropBox | null; songUrl: string | null; volume: number; /** The plan kept by the page, so it survives leaving this step and coming back. */ value: BeatBody | null; onPlan: (b: BeatBody | null) => void }) {
   const api = useApi();
   const [style, setStyle] = useState<Style>('calm');
   const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
-  const [plan, setPlan] = useState<FullPlan | null>(null);
+  const plan = (value?.plan as FullPlan | undefined) ?? null;
   const [message, setMessage] = useState('');
   const [head, setHead] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -32,13 +33,11 @@ export default function VideoBeatPlan({ grid, offsetMs, trackId, durationMs, onP
     if (!durationMs) return setMessage('The video is still loading.');
     setBusy(true);
     setMessage('');
-    setPlan(null);
     onPlan(null);
     try {
       const secs = Number(target);
       const request = videoPlanRequest(grid, durationMs, style, { unit: 'bar', custom: 4 }, offsetMs, secs >= 3 ? Math.round(secs * 1000) : undefined);
       const p = await api.planReel(request);
-      setPlan(p);
       setHead(0);
       if (p.errors.length) setMessage(p.errors[0].message);
       else onPlan({ request, plan: p });
@@ -48,9 +47,6 @@ export default function VideoBeatPlan({ grid, offsetMs, trackId, durationMs, onP
       setBusy(false);
     }
   }
-
-  // The plain trim is used again when the song changes.
-  useEffect(() => () => onPlan(null), [onPlan]);
 
   const usable = !!plan && !plan.errors.length;
   const notes = plan ? planMessages({ errors: [], warnings: plan.warnings }) : [];
@@ -70,7 +66,7 @@ export default function VideoBeatPlan({ grid, offsetMs, trackId, durationMs, onP
           <input inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value.replace(/[^\d]/g, '').slice(0, 2))} className="min-h-11 w-24 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
         </label>
         <button type="button" disabled={busy || !durationMs} onClick={() => void suggest()} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-50">{busy ? 'Working…' : plan ? 'Suggest again' : 'Suggest speed changes'}</button>
-        {plan && <button type="button" onClick={() => { setPlan(null); setMessage(''); onPlan(null); }} className={btn}>Use my plain trim</button>}
+        {plan && <button type="button" onClick={() => { setMessage(''); onPlan(null); }} className={btn}>Use my plain trim</button>}
       </div>
       <Wait active={busy} message="Working out the speed changes" usually="About 5 s." />
       {message && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{message}</p>}
@@ -80,7 +76,7 @@ export default function VideoBeatPlan({ grid, offsetMs, trackId, durationMs, onP
             {(plan.total_ms / 1000).toFixed(1)} s with {plan.speed_ramps.length} speed {plan.speed_ramps.length === 1 ? 'change' : 'changes'}. {sourceText(plan)}
           </p>
           {notes.length > 0 && <ul className="list-disc pl-5 text-sm text-amber-900 dark:text-amber-100">{notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
-          <Transport trackId={trackId} beatsMs={grid.beats_ms} offsetMs={offsetMs} totalMs={plan.total_ms} downbeats={grid.downbeats} head={head} onHead={setHead} onPlaying={setPlayingCb} />
+          {videoUrl && crop && <ReelVideoStage videoUrl={videoUrl} crop={crop} plan={plan} beatMs={medianBeatMs(grid.beats_ms)} audioUrl={songUrl} songOffsetMs={offsetMs} volume={volume} onHead={setHead} onPlaying={setPlayingCb} />}
           <BeatTimeline grid={grid} offsetMs={offsetMs} clips={[]} photos={{}} snap={{ unit: 'bar', custom: 4 }} ripple={false} onChange={noop} onBlocked={noop} playheadMs={head} playing={playing} ramps={laneRamps(plan)} />
         </>
       )}

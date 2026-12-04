@@ -46,8 +46,8 @@ describe('frameAt golden: hard cuts', () => {
     expect(frameAt(p, -5)).toEqual(frameAt(p, 0));
     expect(frameAt(p, 99999)).toEqual(frameAt(p, p.total_frames - 1));
   });
-  it('refuses a video plan', () => {
-    expect(() => frameAt({ ...golden('video-calm') }, 0)).toThrow();
+  it('refuses a video plan without a source', () => {
+    expect(() => frameAt({ ...golden('video-calm'), source: null }, 0)).toThrow();
   });
 });
 
@@ -83,5 +83,40 @@ describe('flash', () => {
     expect(f92.flash).toBeGreaterThan(0.2);
     for (let n = 0; n < p.total_frames; n++) expect(frameAt(p, n).flash).toBeLessThanOrEqual(0.25 + 1e-9);
     expect(frameAt(p, 91).flash).toBe(0);
+  });
+});
+
+describe('frameAt for a video plan: speed ramps', () => {
+  const p = golden('video-hype');
+  const src = (n: number) => frameAt(p, n).source_ms as number;
+
+  it('runs at 1x before the first ramp: source time follows the frame', () => {
+    expect(src(0)).toBeCloseTo(p.source!.src_start_ms, 3);
+    expect(src(5) - src(0)).toBeCloseTo((5 * 1000) / 30, 1);
+    expect(frameAt(p, 3).speed).toBe(1);
+  });
+
+  it('moves slower than 1x in a slow ramp and faster in a speed-up ramp', () => {
+    const slow = p.speed_ramps.find((r) => r.speed_from === 0.5 && r.speed_to === 0.5)!;
+    const mid = Math.floor((slow.start_frame + slow.end_frame) / 2);
+    expect(frameAt(p, mid).speed).toBeCloseTo(0.5, 5);
+    expect(src(mid + 1) - src(mid)).toBeCloseTo(1000 / 30 / 2, 1);
+    const up = p.speed_ramps.find((r) => r.speed_to > r.speed_from && r.speed_to >= 2)!;
+    expect(frameAt(p, up.end_frame - 2).speed).toBeGreaterThan(1.5);
+  });
+
+  it('ends on the source time the plan says it uses, never going backwards', () => {
+    let last = -1;
+    for (let n = 0; n < p.total_frames; n++) {
+      const t = src(n);
+      expect(t).toBeGreaterThanOrEqual(last);
+      last = t;
+    }
+    expect(src(p.total_frames - 1)).toBeLessThanOrEqual(p.source!.src_start_ms + p.source!.source_used_ms + 1000 / 30);
+  });
+
+  it('without ramps the source time is the frame time', () => {
+    const flat: Plan = { ...p, speed_ramps: [], hits: [] };
+    expect(frameAt(flat, 90).source_ms).toBeCloseTo(p.source!.src_start_ms + 3000, 3);
   });
 });

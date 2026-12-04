@@ -4,6 +4,11 @@
 // Design: .review/reels-ux-redesign.md section D2.
 import { PULSE_ZOOM, MAX_FLASH } from './styles.js';
 import type { Motion, Plan } from './types.js';
+import { buildSteps, videoTimeAt, type Step } from './video-steps.js';
+
+/** photo_id of the one layer of a video plan: the source video. */
+export const VIDEO_LAYER = 'video';
+const stepCache = new WeakMap<Plan, { beatMs: number; steps: Step[] }>();
 
 /** Same numbers as MAX_HITS_PER_CLIP and FLASH_TAU_FRAMES in the Studio render (reel-hits.ts). */
 const MAX_HITS_PER_CLIP = 3;
@@ -23,8 +28,12 @@ export interface PreviewLayer {
 }
 
 export interface PreviewFrame {
-  /** One layer, or two during a fade (outgoing first). */
+  /** One layer, or two during a fade (outgoing first). A video plan has one layer with photo_id VIDEO_LAYER. */
   layers: PreviewLayer[];
+  /** Video plans: the time in the source video file to show, in ms, with the speed ramps applied. */
+  source_ms?: number;
+  /** Video plans: playback speed at this frame (1 outside a ramp). */
+  speed?: number;
   /** Brightness added, 0 to 0.25 for one flash. */
   flash: number;
 }
@@ -32,6 +41,8 @@ export interface PreviewFrame {
 export interface PreviewOptions {
   /** Frames in one beat: sets the pulse decay. Studio passes round(beat_ms * 30 / 1000). */
   beatFrames?: number;
+  /** Length of one beat in ms. Video plans: sets the size of the constant-speed steps of a ramp (the render uses min(100, beat/8) ms). Default 500. */
+  beatMs?: number;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
@@ -119,6 +130,7 @@ function layerOf(plan: Plan, tl: Timed[], i: number, n: number, tau: number): { 
  * Known differences from the file: ffmpeg zoompan rounds the window to whole pixels, and resamples with Lanczos.
  */
 export function frameAt(plan: Plan, n: number, opts: PreviewOptions = {}): PreviewFrame {
+  if (plan.kind === 'video') return videoFrameAt(plan, n, opts);
   if (plan.kind !== 'slideshow' || plan.clips.length === 0) throw new Error('frameAt needs a slideshow plan with clips');
   const tl = timeline(plan);
   const f = clamp(Math.round(n), 0, Math.max(0, plan.total_frames - 1));
@@ -132,4 +144,25 @@ export function frameAt(plan: Plan, n: number, opts: PreviewOptions = {}): Previ
   const out = layerOf(plan, tl, i - 1, f, tau);
   // Both streams get their own flash before the mix, so the output flash is the mix of the two.
   return { layers: [{ ...out.layer, alpha: 1 }, { ...inc.layer, alpha: p }], flash: out.flash * (1 - p) + inc.flash * p };
+}
+
+/**
+ * The picture of a video plan at output frame `n`: which source time to show (speed ramps applied, like the render's setpts)
+ * and the zoom of the zoom-pulse hits, centred. The crop is not in the plan: the caller places the layer on its crop box.
+ * Flash hits are not drawn: the render does not apply them to video.
+ */
+function videoFrameAt(plan: Plan, n: number, opts: PreviewOptions): PreviewFrame {
+  if (!plan.source || plan.total_frames < 1) throw new Error('frameAt needs a video plan with a source');
+  const beatMs = opts.beatMs ?? 500;
+  let c = stepCache.get(plan);
+  if (!c || c.beatMs !== beatMs) {
+    c = { beatMs, steps: buildSteps(plan.speed_ramps, plan.total_frames, beatMs) };
+    stepCache.set(plan, c);
+  }
+  const f = clamp(Math.round(n), 0, plan.total_frames - 1);
+  const t = videoTimeAt(plan, c.steps, f);
+  const tau = pulseTau(opts.beatFrames ?? DEFAULT_BEAT_FRAMES);
+  const z = 1 + pulseAt(plan.hits, f, tau);
+  const o = (1 - 1 / z) / 2;
+  return { layers: [{ photo_id: VIDEO_LAYER, zoom: z, originX: o, originY: o, alpha: 1 }], flash: 0, source_ms: t.sourceMs, speed: t.speed };
 }
