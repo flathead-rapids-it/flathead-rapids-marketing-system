@@ -1,0 +1,18 @@
+[
+  { "object_type": "*", "native_name": "post_media_view", "valid_from": "2026-01-01", "canonical": "views", "quality": "close", "caveat": "Plays or displays, repeats counted (probe 2026-12-04: Facebook photo post 653)." },
+  { "object_type": "*", "native_name": "post_total_media_view_unique", "valid_from": "2026-01-01", "canonical": "reach", "quality": "close", "caveat": "Unique viewers; Meta's replacement for the removed post_impressions_unique." },
+  { "object_type": "*", "native_name": "post_reactions_total", "valid_from": "2026-01-01", "canonical": "likes", "quality": "exact", "caveat": "Added by the adapter: the sum of post_reactions_by_type_total." },
+  { "object_type": "*", "native_name": "post_reactions_by_type_total", "valid_from": "2026-01-01", "canonical": null, "caveat": "Kept natively: Facebook's names (sorry, anger) do not match the reaction_type values (sad, angry) yet." },
+  { "object_type": "*", "native_name": "post_clicks_total", "valid_from": "2026-01-01", "canonical": "clicks", "quality": "exact", "caveat": "Added by the adapter: the sum of post_clicks_by_type." },
+  { "object_type": "*", "native_name": "post_clicks_by_type", "valid_from": "2026-01-01", "canonical": null, "caveat": "Kept natively: click types (photo view, other) differ from click_type values." },
+
+  { "object_type": "*", "native_name": "post_video_avg_time_watched", "valid_from": "2026-01-01", "canonical": "avg_watch_time_s", "scale": 0.001, "quality": "close", "status": "probe", "caveat": "Unit (milliseconds) not verified. Empty on photo posts. Turn on after the first live Reel check." },
+  { "object_type": "short_video", "native_name": "post_video_view_time", "valid_from": "2026-01-01", "canonical": "watch_time_s", "scale": 0.001, "quality": "close", "status": "probe", "caveat": "Unit (milliseconds) not verified." },
+  { "object_type": "short_video", "native_name": "fb_reels_total_plays", "valid_from": "2026-01-01", "canonical": "views", "quality": "close", "status": "probe", "caveat": "Definition not verified against post_media_view for Reels." },
+  { "object_type": "short_video", "native_name": "blue_reels_play_count", "valid_from": "2026-01-01", "canonical": null, "status": "probe" },
+  { "object_type": "short_video", "native_name": "fb_reels_replay_count", "valid_from": "2026-01-01", "canonical": null, "status": "probe" },
+  { "object_type": "short_video", "native_name": "post_video_followers", "valid_from": "2026-01-01", "canonical": "follows", "quality": "close", "status": "probe", "caveat": "Not verified." },
+  { "object_type": "short_video", "native_name": "post_video_social_actions", "valid_from": "2026-01-01", "canonical": null, "status": "probe" },
+  { "object_type": "short_video", "native_name": "post_video_likes_by_reaction_type", "valid_from": "2026-01-01", "canonical": null, "status": "probe" },
+  { "object_type": "short_video", "native_name": "post_video_retention_graph", "valid_from": "2026-01-01", "canonical": null, "caveat": "Stored as a curve (meas_curve), not as numbers." }
+]

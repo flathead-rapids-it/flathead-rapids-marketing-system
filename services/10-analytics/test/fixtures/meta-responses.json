@@ -1,0 +1,57 @@
+{
+  "_note": "Responses as the read-only probe of 2026-12-04 saw them (design 2.1, Graph v23.0), rebuilt from the recorded names, values and error texts. Shapes follow the Graph insights format. The Reel video_insights values are placeholders: no Reel existed yet, so they are NOT a capture.",
+  "pageToken": { "access_token": "PAGE_TOKEN_FIXTURE", "id": "1000" },
+  "igFeedInsights": {
+    "data": [
+      { "name": "views", "period": "lifetime", "values": [{ "value": 559 }], "id": "1/insights/views/lifetime" },
+      { "name": "reach", "period": "lifetime", "values": [{ "value": 230 }] },
+      { "name": "likes", "period": "lifetime", "values": [{ "value": 27 }] },
+      { "name": "comments", "period": "lifetime", "values": [{ "value": 2 }] },
+      { "name": "shares", "period": "lifetime", "values": [{ "value": 0 }] },
+      { "name": "saved", "period": "lifetime", "values": [{ "value": 3 }] },
+      { "name": "total_interactions", "period": "lifetime", "values": [{ "value": 32 }] },
+      { "name": "follows", "period": "lifetime", "values": [{ "value": 1 }] },
+      { "name": "profile_visits", "period": "lifetime", "values": [{ "value": 9 }] }
+    ]
+  },
+  "igProfileActivity": {
+    "data": [
+      {
+        "name": "profile_activity",
+        "period": "lifetime",
+        "total_value": {
+          "value": 4,
+          "breakdowns": [{ "dimension_keys": ["action_type"], "results": [{ "dimension_values": ["bio_link_clicked"], "value": 3 }, { "dimension_values": ["email"], "value": 1 }] }]
+        }
+      }
+    ]
+  },
+  "igEmpty": { "data": [] },
+  "igImpressionsError100": {
+    "error": { "message": "(#100) Starting from version v22.0 and above, the impressions metric is no longer supported for media created after July 2, 2024.", "type": "OAuthException", "code": 100, "fbtrace_id": "TRACE" }
+  },
+  "fbInvalidMetricError100": {
+    "error": { "message": "(#100) The value must be a valid insights metric", "type": "OAuthException", "code": 100, "fbtrace_id": "TRACE" }
+  },
+  "fbPostInsights": {
+    "data": [
+      { "name": "post_media_view", "period": "lifetime", "values": [{ "value": 653 }] },
+      { "name": "post_total_media_view_unique", "period": "lifetime", "values": [{ "value": 378 }] },
+      { "name": "post_reactions_by_type_total", "period": "lifetime", "values": [{ "value": { "like": 5, "love": 7 } }] },
+      { "name": "post_clicks_by_type", "period": "lifetime", "values": [{ "value": { "other": 5, "photo view": 44 } }] }
+    ]
+  },
+  "fbPhotoAvgTimeEmpty": { "data": [{ "name": "post_video_avg_time_watched", "period": "lifetime", "values": [] }] },
+  "fbReelVideoInsights": {
+    "data": [
+      { "name": "post_video_avg_time_watched", "period": "lifetime", "values": [{ "value": 4200 }] },
+      { "name": "post_video_view_time", "period": "lifetime", "values": [{ "value": 84000 }] },
+      { "name": "fb_reels_total_plays", "period": "lifetime", "values": [{ "value": 20 }] },
+      { "name": "blue_reels_play_count", "period": "lifetime", "values": [{ "value": 18 }] },
+      { "name": "post_video_retention_graph", "period": "lifetime", "values": [{ "value": { "0": 1, "1": 0.8, "2": 0.5 } }] }
+    ]
+  },
+  "gone": { "error": { "message": "Unsupported get request. Object with ID '1' does not exist, cannot be loaded due to missing permissions, or does not support this operation.", "type": "GraphMethodException", "code": 100, "error_subcode": 33 } },
+  "tokenExpired": { "error": { "message": "Error validating access token: Session has expired", "type": "OAuthException", "code": 190 } },
+  "rateLimited": { "error": { "message": "(#4) Application request limit reached", "type": "OAuthException", "code": 4 } }
+}

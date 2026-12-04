@@ -22,6 +22,7 @@ test('reel Lambdas sign in as their service role; the analyzer has its own narro
   const p = 'arn:aws:iam::123456789012:role/frys-staging-';
   assert.ok(iamRolesFor('studio', opts).includes(`${p}reel-render-lambda`));
   assert.ok(iamRolesFor('publisher', opts).includes(`${p}reel-poller-lambda`));
+  assert.ok(iamRolesFor('analytics', opts).includes(`${p}analytics-collector-lambda`));
   assert.deepEqual(iamRolesFor('beat', opts), [`${p}beat-analyze-lambda`]);
   assert.deepEqual(sqls().filter((s) => s.endsWith('TO frys_beat')), ['GRANT SELECT, UPDATE ON audio_beat_grids TO frys_beat']);
 });
