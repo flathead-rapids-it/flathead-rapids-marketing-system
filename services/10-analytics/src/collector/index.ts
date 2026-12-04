@@ -1,24 +1,37 @@
 // What EventBridge Scheduler sends the collector: { "action": "tick" | "account_daily" | "discover" | "remap", "platform"?: "facebook" }.
 import type { Db } from './db.js';
+import { buildDaily, REREAD_DAYS } from './daily.js';
 import { discoverPlatforms, discoverPublished } from './discover.js';
 import { remapPlatform } from './observations.js';
 import { syncRegistry } from './sync.js';
 import { runTick, type TickDeps } from './tick.js';
 
-export type CollectorEvent = { action?: 'tick' | 'account_daily' | 'discover' | 'remap'; platform?: string; scope?: 'all' | 'stories' | 'posts' };
+export type CollectorEvent = { action?: 'tick' | 'account_daily' | 'discover' | 'remap' | 'daily'; days?: number; platform?: string; scope?: 'all' | 'stories' | 'posts' };
+
+/** The daily step never fails a tick or the daily run: its error is returned and the next run rebuilds the same rows. */
+async function dailySafe(db: Db, now: Date) {
+  try { return await buildDaily(db, now); } catch (err) { return { error: String((err as Error)?.message ?? err).slice(0, 200) }; }
+}
 
 export async function handleCollector(ev: CollectorEvent, d: TickDeps & { db: Db }): Promise<unknown> {
   const now = (d.now ?? (() => new Date()))();
   switch (ev.action ?? 'tick') {
-    case 'tick':
-      return runTick(d);
+    case 'tick': {
+      const tick = await runTick(d);
+      return { ...tick, daily: await dailySafe(d.db, now) };
+    }
+    case 'daily': {
+      const days = ev.days ?? REREAD_DAYS;
+      if (!Number.isInteger(days) || days < 1 || days > 400) throw new Error('daily needs days between 1 and 400');
+      return buildDaily(d.db, now, days);
+    }
     case 'account_daily': {
       // Registry cache, our own published posts (no Meta call), then every post on each ENABLED platform account (Meta GETs).
       const synced = await syncRegistry(d.db);
       const discovered = await discoverPublished(d.db, now);
       const platforms = await discoverPlatforms({ db: d.db, fetch: d.fetch, token: d.token, version: d.version }, now);
       await d.db.query(`INSERT INTO meas_run (kind, started_at, finished_at, objects, note) VALUES ('account_daily', $1, $1, $2, $3)`, [now, discovered, `registry ${synced.metrics} metrics, ${synced.maps} map rules`]);
-      return { synced, discovered, platforms };
+      return { synced, discovered, platforms, daily: await dailySafe(d.db, now) };
     }
     case 'discover': {
       // Platform discovery alone (no registry sync). scope 'stories' (hourly) reads only the Instagram Stories edge, which
