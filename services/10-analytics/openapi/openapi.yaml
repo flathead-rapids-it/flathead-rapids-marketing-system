@@ -4,9 +4,14 @@ info:
   version: 2.0.0
   description: |
     Platform-neutral measurement of our organic posts, Reels and (later) paid media. Replaces the
-    earlier ad-platform reporting draft. M1 implements /health and /registry. The other routes are the
-    contract for M3 (read API) and M4 (portal); until M3 ships they answer 404.
-    A metric a platform does not offer is returned with availability other than "ok" and a null value, never 0.
+    earlier ad-platform reporting draft. /health and /registry (M1) and the read routes and two manager
+    actions below (M3) are live. Every route except /health needs a signed-in marketing_manager or admin.
+    A number is a Scope: value is set only when availability is "ok". A metric a platform does not offer,
+    or that is still settling, has a null value and a reason, never 0. With no data yet every route answers
+    200 with empty true (lists empty, values null, reason no_data).
+    Unique metrics (reach) are not added across objects: reach comes from the account object, and is null
+    with reason not_additive when more than one account would have to be added. Ratios are sum over sum.
+    There is no postlog route: the portal reads the Publisher's post log itself.
 
 servers:
   - url: https://api.flatheadrapids.com/analytics/v1
@@ -72,7 +77,9 @@ paths:
         - $ref: '#/components/parameters/Side'
       responses:
         '200': { $ref: '#/components/responses/Report' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /trend:
     get:
@@ -90,7 +97,9 @@ paths:
         - { name: split, in: query, schema: { type: string, enum: [platform, object_type] } }
       responses:
         '200': { $ref: '#/components/responses/Report' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /breakdown:
     get:
@@ -105,7 +114,9 @@ paths:
         - $ref: '#/components/parameters/To'
       responses:
         '200': { $ref: '#/components/responses/Report' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /top:
     get:
@@ -122,7 +133,9 @@ paths:
         - $ref: '#/components/parameters/Platform'
       responses:
         '200': { $ref: '#/components/responses/Report' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /campaigns/{id}:
     get:
@@ -134,7 +147,9 @@ paths:
         - $ref: '#/components/parameters/Id'
       responses:
         '200': { $ref: '#/components/responses/Report' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /objects/{id}:
@@ -147,7 +162,9 @@ paths:
         - $ref: '#/components/parameters/Id'
       responses:
         '200': { $ref: '#/components/responses/Report' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /objects/{id}/series:
@@ -162,7 +179,9 @@ paths:
         - { name: dim_key, in: query, schema: { type: string, maxLength: 200 } }
       responses:
         '200': { $ref: '#/components/responses/Report' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /objects/{id}/curves:
@@ -175,7 +194,9 @@ paths:
         - $ref: '#/components/parameters/Id'
       responses:
         '200': { $ref: '#/components/responses/Report' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /best-times:
@@ -189,7 +210,9 @@ paths:
         - { name: object_type, in: query, schema: { type: string } }
       responses:
         '200': { $ref: '#/components/responses/Report' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /freshness:
     get:
@@ -200,6 +223,7 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Report' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /objects/{id}/refresh:
     post:
@@ -212,7 +236,9 @@ paths:
         - $ref: '#/components/parameters/Id'
       responses:
         '202': { description: Queued }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { description: Refreshed less than 10 minutes ago }
 
@@ -235,8 +261,10 @@ paths:
                 campaign_id: { type: string, format: uuid }
       responses:
         '201': { description: Linked }
-        '400': { description: Bad request }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
 components:
   securitySchemes:
@@ -279,15 +307,48 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    BadRequest:
+      description: A parameter is missing or not valid
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Signed in without the marketing_manager or admin role
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
     Report:
       description: |
-        Report body. Every value carries availability (ok, na, pending, restricted, error), n_ok and n_na.
-        The exact shape is fixed by M3; M4 builds against fixtures of it.
+        Report body, Cache-Control private, max-age=60. Every number is a Scope. Top-level fields by route:
+        /overview: range, previous, filters, empty, objects{total,settling}, unlinked_objects, cards[] (metric, label,
+        unit, direction, current, previous, delta, sparkline[{day,value}], by_platform).
+        /trend: metric, grain, range, empty, series[{key, points[{period, ...Scope}]}].
+        /breakdown: by, range, metrics, empty, rows[{key, label, n_objects, metrics{name: Scope}}].
+        /top: metric, range, empty, unavailable, items[{object_id, title, platform, object_type, permalink, published_at, age_s, thumbnail, value, availability}].
+        /campaigns/{id}: campaign, range, previous, empty, objects_summary, cards, platforms[], objects[].
+        /objects/{id}: object, empty, metrics[{metric, value, availability, reason, quality, fetched_at}], derived, links[].
+        /objects/{id}/series: snapshots[], daily[], breakdown[{dim_key, value, availability}].
+        /objects/{id}/curves: curves[{curve, slot, fetched_at, points}].
+        /best-times: timezone, posts, min_posts, enough, cells[{dow (0 Monday), hour, n_posts, median}].
+        /freshness: last_tick_at, stale (no good tick for 26 hours), accounts[].
       content:
         application/json:
           schema: { type: object, additionalProperties: true }
 
   schemas:
+    Scope:
+      type: object
+      description: One number with the facts behind it.
+      properties:
+        value: { type: [number, 'null'], description: Set only when availability is ok }
+        availability: { type: string, enum: [ok, pending, na] }
+        n_ok: { type: integer }
+        n_na: { type: integer, description: 'Objects with na, restricted or error: counted, never added' }
+        n_pending: { type: integer }
+        reason: { type: string, description: 'no_data, settling, not_available, partial, not_additive, mixed_currency, not_rollable or a derive reason' }
+        as_of: { type: string, format: date }
+        currency: { type: [string, 'null'] }
+        basis: { type: string, description: 'Denominator used for a rate: reach, impressions or views' }
     Error:
       type: object
       properties:
