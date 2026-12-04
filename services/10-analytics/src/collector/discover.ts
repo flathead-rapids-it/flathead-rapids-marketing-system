@@ -1,6 +1,7 @@
 // Finds posts we published and makes them measurable objects. Reads published_posts (SELECT only); no Publisher event
 // (plan review finding 2). No Meta call: this runs even while a platform is disabled.
 import { ADAPTERS } from '../adapters/index.js';
+import type { DiscoverScope } from '../adapters/types.js';
 import { createGraph, type FetchFn } from '../adapters/graph.js';
 import type { Db } from './db.js';
 import { insertMany } from './db.js';
@@ -48,7 +49,8 @@ const DAY = 86_400_000;
 const INCREMENTAL_DAYS = 7;
 
 export interface PlatformDiscoverDeps { db: Db; fetch: FetchFn; token: string | undefined; version: string; env?: NodeJS.ProcessEnv }
-export interface PlatformDiscoverResult { found: number; created: number; linked: number; error?: string }
+export interface PlatformDiscoverResult { found: number; created: number; linked: number; error?: string; calls?: number; usage?: { app_call_pct: number; buc_call_pct: number; stop_pct: number } }
+const STORY_DAYS = 2; // a Story lives 24 hours
 
 /** Backfill window in days: MEASURE_BACKFILL_DAYS, default 90, between 1 and 365. */
 export function backfillDays(env: NodeJS.ProcessEnv = process.env): number {
@@ -64,7 +66,7 @@ export function backfillDays(env: NodeJS.ProcessEnv = process.env): number {
  * every other post stays without a campaign link and shows as "not made in this system" (attrs.source = 'platform').
  * Makes Meta calls, so it does nothing for a platform that is disabled.
  */
-export async function discoverPlatforms(d: PlatformDiscoverDeps, now: Date): Promise<Record<string, PlatformDiscoverResult>> {
+export async function discoverPlatforms(d: PlatformDiscoverDeps, now: Date, scope: DiscoverScope = 'all'): Promise<Record<string, PlatformDiscoverResult>> {
   const result: Record<string, PlatformDiscoverResult> = {};
   const accounts = await d.db.query(
     `SELECT a.id, a.platform, a.platform_account_id, s.blocked_until
@@ -77,8 +79,10 @@ export async function discoverPlatforms(d: PlatformDiscoverDeps, now: Date): Pro
     const adapter = ADAPTERS[acc.platform];
     if (!adapter?.discover || !d.token) continue;
     if (acc.blocked_until && new Date(acc.blocked_until) > now) continue;
-    const first = !(await d.db.query(`SELECT 1 FROM meas_run WHERE kind = 'discover' AND errors = 0 AND note LIKE $1 LIMIT 1`, [`${acc.platform}:%`])).rows.length;
-    const days = first ? backfillDays(d.env) : INCREMENTAL_DAYS;
+    if (scope === 'stories' && acc.platform !== 'instagram') continue; // only Instagram has Stories
+    const stories = scope === 'stories';
+    const first = !stories && !(await d.db.query(`SELECT 1 FROM meas_run WHERE kind = 'discover' AND errors = 0 AND note LIKE $1 LIMIT 1`, [`${acc.platform}:%`])).rows.length;
+    const days = stories ? STORY_DAYS : first ? backfillDays(d.env) : INCREMENTAL_DAYS;
     const g = createGraph({ fetch: d.fetch, systemToken: d.token, version: d.version });
     const res: PlatformDiscoverResult = { found: 0, created: 0, linked: 0 };
     result[acc.platform] = res;
@@ -86,7 +90,8 @@ export async function discoverPlatforms(d: PlatformDiscoverDeps, now: Date): Pro
       const found = await adapter.discover(
         { platformAccountId: acc.platform_account_id },
         new Date(now.getTime() - days * DAY),
-        g
+        g,
+        scope
       );
       res.found = found.length;
       for (const o of found) {
@@ -124,9 +129,12 @@ export async function discoverPlatforms(d: PlatformDiscoverDeps, now: Date): Pro
         );
       }
     }
+    // Real usage from Meta's headers, logged so the limits can be tuned (the 60 percent stop is unchanged).
+    res.calls = g.calls;
+    res.usage = { app_call_pct: g.appCallPct, buc_call_pct: g.bucCallPct, stop_pct: g.usagePct };
     await d.db.query(
       `INSERT INTO meas_run (kind, started_at, finished_at, calls, objects, errors, note) VALUES ('discover', $1, $1, $2, $3, $4, $5)`,
-      [now, g.calls, res.created, res.error ? 1 : 0, `${acc.platform}: found ${res.found}, new ${res.created}, linked ${res.linked}, window ${days} d${res.error ? `, error: ${res.error}` : ''}`.slice(0, 500)]
+      [now, g.calls, res.created, res.error ? 1 : 0, `${acc.platform}${stories ? ' stories' : ''}: found ${res.found}, new ${res.created}, linked ${res.linked}, window ${days} d, usage app ${g.appCallPct}% buc ${g.bucCallPct}%${res.error ? `, error: ${res.error}` : ''}`.slice(0, 500)]
     );
   }
   return result;

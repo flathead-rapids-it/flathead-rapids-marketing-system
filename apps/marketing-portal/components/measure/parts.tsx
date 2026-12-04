@@ -143,7 +143,7 @@ export function Sparkline({ values, w = 120, h = 32 }: { values: (number | null)
 
 const CHIP_TONE = { good: 'text-green-800 dark:text-green-300', bad: 'text-red-800 dark:text-red-300', grey: 'text-neutral-500' } as const;
 
-export function KpiCard({ card, basis }: { card: Card; basis?: string }) {
+export function KpiCard({ card, basis, settling = false }: { card: Card; basis?: string; settling?: boolean }) {
   const v = shownScope(card.current, card.unit);
   const chip = deltaChip(card.delta);
   const q = card.current.basis ?? basis;
@@ -153,7 +153,11 @@ export function KpiCard({ card, basis }: { card: Card; basis?: string }) {
         <p className="text-sm text-neutral-600 dark:text-neutral-400">{card.label}</p>
         <Value s={v} className="text-2xl font-semibold" />
         {v.na && v.note && <p className="text-xs text-neutral-600 dark:text-neutral-400">{v.note}</p>}
-        {!v.na && q && <p className="text-xs text-neutral-500">{q === 'reach' ? 'by reach' : q === 'views' ? 'by views' : q}</p>}
+        {/* one reserved line, so "settling" appearing does not move anything */}
+        <p className="min-h-4 text-xs text-neutral-500">
+          {!v.na && q ? (q === 'reach' ? 'by reach' : q === 'views' ? 'by views' : q) : ''}
+          {!v.na && settling && <span className="text-amber-800 dark:text-amber-300">{q ? ' · ' : ''}settling</span>}
+        </p>
       </div>
       <div>
         <p className={`text-xs font-medium ${CHIP_TONE[chip.tone]}`}>{chip.arrow} {chip.text}</p>

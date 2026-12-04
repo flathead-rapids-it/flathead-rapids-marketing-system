@@ -61,6 +61,8 @@ export async function runTick(d: TickDeps): Promise<TickSummary> {
     sum.errors += r.errors;
     sum.calls += g.calls;
     if (r.stop) sum.note += `${acc.platform} stopped: ${r.stop}; `;
+    // Real usage from Meta's headers, so the limits can be tuned (the stop rule is unchanged).
+    if (g.calls) sum.note += `${acc.platform} ${g.calls} calls, usage app ${g.appCallPct}% buc ${g.bucCallPct}%; `;
   }
 
   await d.db.query('UPDATE meas_run SET finished_at=$2, calls=$3, objects=$4, errors=$5, note=$6 WHERE id=$1', [runId, now(), sum.calls, sum.objects, sum.errors, sum.note.slice(0, 500) || null]);
@@ -139,7 +141,7 @@ async function tickAccount(d: TickDeps, adapter: PlatformAdapter, accountId: str
        window_start = CASE WHEN meas_adapter_state.window_start IS NULL OR meas_adapter_state.window_start < $2 - INTERVAL '24 hours' THEN $2 ELSE meas_adapter_state.window_start END,
        calls_in_window = CASE WHEN meas_adapter_state.window_start IS NULL OR meas_adapter_state.window_start < $2 - INTERVAL '24 hours' THEN $3 ELSE meas_adapter_state.calls_in_window + $3 END,
        usage_json = $4, blocked_until = $5, last_ok_at = COALESCE($6, meas_adapter_state.last_ok_at), last_error = $7, updated_at = $2`,
-    [accountId, t, g.calls, JSON.stringify({ usage_pct: g.usagePct }), blockedUntil, okAny ? t : null, lastError]
+    [accountId, t, g.calls, JSON.stringify({ usage_pct: g.usagePct, app_call_pct: g.appCallPct, buc_call_pct: g.bucCallPct }), blockedUntil, okAny ? t : null, lastError]
   );
   return out;
 }
