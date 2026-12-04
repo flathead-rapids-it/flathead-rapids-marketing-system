@@ -29,6 +29,7 @@ paths:
     get:
       tags: [system]
       summary: Liveness. No sign-in.
+      security: []
       responses:
         '200':
           description: Service is up
