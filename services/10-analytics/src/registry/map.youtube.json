@@ -1,0 +1,18 @@
+[
+  { "object_type": "video", "native_name": "views", "valid_from": "2026-01-01", "canonical": "views", "quality": "close" },
+  { "object_type": "short_video", "native_name": "views", "valid_from": "2026-01-01", "canonical": "views", "quality": "close" },
+  { "object_type": "*", "native_name": "engagedViews", "valid_from": "2026-01-01", "canonical": "video_views", "dim_map": { "view_threshold_s": "0" }, "quality": "close" },
+  { "object_type": "*", "native_name": "estimatedMinutesWatched", "valid_from": "2026-01-01", "canonical": "watch_time_s", "scale": 60 },
+  { "object_type": "*", "native_name": "averageViewDuration", "valid_from": "2026-01-01", "canonical": "avg_watch_time_s" },
+  { "object_type": "*", "native_name": "averageViewPercentage", "valid_from": "2026-01-01", "canonical": "avg_watch_pct", "scale": 0.01 },
+  { "object_type": "*", "native_name": "likes", "valid_from": "2026-01-01", "canonical": "likes" },
+  { "object_type": "*", "native_name": "dislikes", "valid_from": "2026-01-01", "canonical": "dislikes" },
+  { "object_type": "*", "native_name": "comments", "valid_from": "2026-01-01", "canonical": "comments" },
+  { "object_type": "*", "native_name": "shares", "valid_from": "2026-01-01", "canonical": "shares" },
+  { "object_type": "*", "native_name": "subscribersGained", "valid_from": "2026-01-01", "canonical": "follows", "quality": "close" },
+  { "object_type": "*", "native_name": "subscribersLost", "valid_from": "2026-01-01", "canonical": "unfollows", "quality": "close" },
+  { "object_type": "video", "native_name": "videosAddedToPlaylists", "valid_from": "2026-01-01", "canonical": "saves", "quality": "close" },
+  { "object_type": "video", "native_name": "cardClicks", "valid_from": "2026-01-01", "canonical": "clicks", "dim_map": { "click_type": "other" }, "quality": "close" },
+  { "object_type": "video", "native_name": "audienceWatchRatio", "valid_from": "2026-01-01", "canonical": null },
+  { "object_type": "video", "native_name": "views_by_traffic", "valid_from": "2026-01-01", "canonical": "views", "dim_map": { "traffic_source": "$key" } }
+]
