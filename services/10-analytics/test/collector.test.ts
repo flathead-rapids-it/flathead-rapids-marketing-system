@@ -47,7 +47,7 @@ describe('account_daily', () => {
   it('seeds platforms OFF, accounts and registry, and finds only real published posts', async () => {
     const r: any = await handleCollector({ action: 'account_daily' }, deps());
     expect(r.discovered).toBe(1);
-    expect((await db.query('SELECT platform, enabled FROM meas_platform ORDER BY platform')).rows).toEqual([{ platform: 'facebook', enabled: false }, { platform: 'instagram', enabled: false }]);
+    expect((await db.query('SELECT platform, enabled FROM meas_platform ORDER BY platform')).rows).toEqual([{ platform: 'facebook', enabled: false }, { platform: 'instagram', enabled: false }, { platform: 'youtube', enabled: false }]);
     expect(await count('meas_metric_def')).toBe(38);
     expect(await count('meas_account')).toBe(2);
     const o = (await db.query<any>('SELECT object_type, next_fetch_at FROM meas_object')).rows[0];

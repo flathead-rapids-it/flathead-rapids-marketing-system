@@ -4,7 +4,7 @@ import { ADAPTERS, MAPS } from '../adapters/index.js';
 import { DIMS, METRICS } from '../core/registry.js';
 import type { Db } from './db.js';
 
-const DISPLAY: Record<string, string> = { facebook: 'Facebook', instagram: 'Instagram' };
+const DISPLAY: Record<string, string> = { facebook: 'Facebook', instagram: 'Instagram', youtube: 'YouTube' };
 
 export async function syncRegistry(db: Db, env: NodeJS.ProcessEnv = process.env): Promise<{ metrics: number; dims: number; maps: number }> {
   for (const m of METRICS) {
