@@ -50,7 +50,7 @@ jobs:
       - name: Choose functions
         id: pick
         run: |
-          ALL="guard catalog playback reel-render reel-poller identity-api ingest-api guard-api consent-api catalog-api studio-api planner-api publisher-api"
+          ALL="guard catalog playback reel-render reel-poller identity-api ingest-api guard-api consent-api catalog-api studio-api planner-api publisher-api analytics-api"
           if [ "${{ github.event_name }}" != "push" ]; then echo "fns=$ALL" >> "$GITHUB_OUTPUT"; exit 0; fi
           FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }})
           if echo "$FILES" | grep -qv '^services/'; then echo "fns=$ALL" >> "$GITHUB_OUTPUT"; exit 0; fi
@@ -65,6 +65,7 @@ jobs:
               06-asset-studio) FNS="$FNS studio-api playback reel-render" ;;
               07-campaign-planner) FNS="$FNS planner-api" ;;
               08-channel-publisher) FNS="$FNS publisher-api reel-poller" ;;
+              10-analytics) FNS="$FNS analytics-api" ;;
               *) echo "No Lambda for $d" ;;
             esac
           done
@@ -107,7 +108,7 @@ jobs:
           node scripts/package-lambda.mjs 04-consent-rights build/consent-api.zip api
           node scripts/package-lambda.mjs 05-media-catalog build/catalog-api.zip api
           # Phase 2 APIs: bundled once their src/api.ts exists; until then the placeholder stays.
-          for s in studio:06-asset-studio planner:07-campaign-planner publisher:08-channel-publisher; do
+          for s in studio:06-asset-studio planner:07-campaign-planner publisher:08-channel-publisher analytics:10-analytics; do
             if [ -f services/${s#*:}/src/api.ts ]; then node scripts/package-lambda.mjs ${s#*:} build/${s%%:*}-api.zip api; fi
           done
 

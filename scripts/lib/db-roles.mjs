@@ -8,6 +8,12 @@
 const RW = ['SELECT', 'INSERT', 'UPDATE'];
 const RWD = [...RW, 'DELETE'];
 
+/** Tables of the analytics service (services/10-analytics migration 001). A test keeps this list equal to the SQL. */
+export const MEAS_TABLES = [
+  'meas_platform', 'meas_account', 'meas_object', 'meas_link', 'meas_metric_def', 'meas_dim_def', 'meas_metric_map',
+  'meas_native_obs', 'meas_obs', 'meas_curve', 'meas_obs_daily', 'meas_rollup_daily', 'meas_adapter_state', 'meas_run',
+];
+
 /** What each service may do. Anything not listed is refused by the database. */
 export const SERVICE_GRANTS = {
   identity: { tables: { users: RW } },
@@ -34,6 +40,13 @@ export const SERVICE_GRANTS = {
   planner: { tables: { campaigns: RWD, campaign_assets: RWD, campaign_approvals: ['SELECT', 'INSERT'], campaign_schedules: RW, campaign_events: ['SELECT', 'INSERT'], campaign_reels: RWD } },
   // The Publisher also owns reel_jobs and audio_beat_grids (migrations 003 and 004). Its Reel poller Lambda signs in as frys_publisher.
   publisher: { tables: { published_posts: RW, publish_attempts: RW, reel_jobs: RW, audio_beat_grids: RW, audio_offset_calibrations: RW }, extraRoles: ['reel-poller-lambda'] },
+  // Analytics owns the meas_* tables (migration 001) and only reads what it measures: our campaigns, Reels and posts.
+  analytics: {
+    tables: {
+      ...Object.fromEntries(MEAS_TABLES.map((t) => [t, RWD])),
+      campaigns: ['SELECT'], campaign_reels: ['SELECT'], campaign_assets: ['SELECT'], published_posts: ['SELECT'], reel_renders: ['SELECT'],
+    },
+  },
   // The beat analyzer Lambda (no web API) may only read and update its result rows. It never inserts: the Publisher creates the pending row.
   beat: { tables: { audio_beat_grids: ['SELECT', 'UPDATE'] }, noApiRole: true, extraRoles: ['beat-analyze-lambda'] },
 };

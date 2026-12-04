@@ -37,6 +37,7 @@ locals {
       STUDIO_API_URL    = "${aws_apigatewayv2_api.main.api_endpoint}/studio/v1"
       PUBLISHER_API_URL = "${aws_apigatewayv2_api.main.api_endpoint}/publisher/v1"
     }
+    analytics = {} # M1 needs nothing. The collector (M2) adds its own settings.
     publisher = {
       # Plain settings, not secrets. The token is in service_secrets below.
       PLANNER_API_URL      = "${aws_apigatewayv2_api.main.api_endpoint}/campaigns/v1"
@@ -59,8 +60,9 @@ locals {
     catalog = {
       AWS_CLOUDFRONT_PRIVATE_KEY = aws_secretsmanager_secret.cloudfront_private_key.arn
     }
-    studio  = {}
-    planner = {}
+    studio    = {}
+    planner   = {}
+    analytics = {}
     # Only the publisher may read the Meta token.
     publisher = {
       META_SYSTEM_USER_TOKEN = aws_secretsmanager_secret.meta_token.arn

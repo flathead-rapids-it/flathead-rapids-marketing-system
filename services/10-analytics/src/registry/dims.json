@@ -1,0 +1,139 @@
+[
+  {
+    "dim": "reaction_type",
+    "label": "Reaction type",
+    "domain": "closed",
+    "values_json": [
+      "like",
+      "love",
+      "care",
+      "haha",
+      "wow",
+      "sad",
+      "angry"
+    ]
+  },
+  {
+    "dim": "click_type",
+    "label": "Click type",
+    "domain": "closed",
+    "values_json": [
+      "link",
+      "profile",
+      "media",
+      "other"
+    ]
+  },
+  {
+    "dim": "quartile",
+    "label": "Quartile",
+    "domain": "closed",
+    "values_json": [
+      "25",
+      "50",
+      "75",
+      "95",
+      "100"
+    ]
+  },
+  {
+    "dim": "view_threshold_s",
+    "label": "View threshold (seconds)",
+    "domain": "open",
+    "values_json": []
+  },
+  {
+    "dim": "attr_window",
+    "label": "Attribution window",
+    "domain": "closed",
+    "values_json": [
+      "1d_click",
+      "7d_click",
+      "1d_view",
+      "14d",
+      "30d",
+      "platform_default"
+    ]
+  },
+  {
+    "dim": "conversion_type",
+    "label": "Conversion type",
+    "domain": "open",
+    "values_json": []
+  },
+  {
+    "dim": "budget_type",
+    "label": "Budget type",
+    "domain": "closed",
+    "values_json": [
+      "daily",
+      "lifetime"
+    ]
+  },
+  {
+    "dim": "age",
+    "label": "Age band",
+    "domain": "open",
+    "values_json": []
+  },
+  {
+    "dim": "gender",
+    "label": "Gender",
+    "domain": "open",
+    "values_json": []
+  },
+  {
+    "dim": "country",
+    "label": "Country",
+    "domain": "open",
+    "values_json": []
+  },
+  {
+    "dim": "city",
+    "label": "City",
+    "domain": "open",
+    "values_json": []
+  },
+  {
+    "dim": "traffic_source",
+    "label": "Traffic source",
+    "domain": "open",
+    "values_json": []
+  },
+  {
+    "dim": "placement",
+    "label": "Placement",
+    "domain": "open",
+    "values_json": []
+  },
+  {
+    "dim": "device",
+    "label": "Device",
+    "domain": "open",
+    "values_json": []
+  },
+  {
+    "dim": "follow_type",
+    "label": "Follow type",
+    "domain": "open",
+    "values_json": []
+  },
+  {
+    "dim": "media_product_type",
+    "label": "Media product type",
+    "domain": "open",
+    "values_json": []
+  },
+  {
+    "dim": "story_nav",
+    "label": "Story navigation",
+    "domain": "open",
+    "values_json": []
+  },
+  {
+    "dim": "reason",
+    "label": "Reason",
+    "domain": "open",
+    "values_json": []
+  }
+]

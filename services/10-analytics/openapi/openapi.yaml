@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
-  title: Analytics & Reporting Service
-  version: 1.0.0
-  description: Closed-loop performance measurement. Ingests data from ad platforms and conversion sources; exposes campaign goal tracking and asset performance.
+  title: Analytics Service (measurement)
+  version: 2.0.0
+  description: |
+    Platform-neutral measurement of our organic posts, Reels and (later) paid media. Replaces the
+    earlier ad-platform reporting draft. M1 implements /health and /registry. The other routes are the
+    contract for M3 (read API) and M4 (portal); until M3 ships they answer 404.
+    A metric a platform does not offer is returned with availability other than "ok" and a null value, never 0.
 
 servers:
   - url: https://api.flatheadrapids.com/analytics/v1
@@ -11,178 +15,228 @@ servers:
     description: Staging
 
 tags:
-  - name: campaigns
-    description: Campaign-level performance
-  - name: assets
-    description: Asset performance
-  - name: dashboard
-    description: Summary dashboard
-  - name: ingest
-    description: Webhook endpoints for inbound platform data
+  - name: system
+    description: Health and registry
+  - name: reports
+    description: Dashboard reads (M3)
+  - name: objects
+    description: One post, Reel or ad (M3)
+  - name: actions
+    description: Manager actions (M3)
 
 paths:
-  /campaigns/{id}/performance:
+  /health:
     get:
-      tags: [campaigns]
-      summary: Get campaign performance metrics
-      security:
-        - BearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/CampaignId'
-        - name: from
-          in: query
-          schema:
-            type: string
-            format: date
-        - name: to
-          in: query
-          schema:
-            type: string
-            format: date
-        - name: channel
-          in: query
-          schema:
-            type: string
-            enum: [meta, google, youtube, tiktok, amazon, email, sms]
+      tags: [system]
+      summary: Liveness. No sign-in.
+      security: []
       responses:
         '200':
-          description: Campaign performance metrics
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CampaignPerformance'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-
-  /campaigns/{id}/goal-progress:
-    get:
-      tags: [campaigns]
-      summary: Get goal progress with pace projection
-      security:
-        - BearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/CampaignId'
-      responses:
-        '200':
-          description: Goal vs actual with pacing
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GoalProgress'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-
-  /campaigns/{id}/assets:
-    get:
-      tags: [assets]
-      summary: Asset performance within a campaign
-      security:
-        - BearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/CampaignId'
-      responses:
-        '200':
-          description: Per-asset performance within the campaign
+          description: Service is up
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  data:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/AssetPerformance'
+                  status: { type: string, example: ok }
+                  service: { type: string, example: analytics }
+
+  /registry:
+    get:
+      tags: [system]
+      summary: Metric definitions, dimensions, and platforms with their accounts
+      description: marketing_manager or admin. Cache-Control private, max-age=60. Never returns credential references.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: The registry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Registry'
         '401':
           $ref: '#/components/responses/Unauthorized'
 
-  /assets/{id}/performance:
+  /overview:
     get:
-      tags: [assets]
-      summary: Asset performance across all campaigns
+      tags: [reports]
+      summary: KPI cards with previous-period values and sparklines
       security:
         - BearerAuth: []
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - { name: compare, in: query, schema: { type: string, enum: [prev, none], default: prev } }
+        - $ref: '#/components/parameters/Platform'
+        - $ref: '#/components/parameters/Side'
       responses:
-        '200':
-          description: Asset performance summary
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssetPerformance'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
+        '200': { $ref: '#/components/responses/Report' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
-  /dashboard:
+  /trend:
     get:
-      tags: [dashboard]
-      summary: Summary across all active campaigns
+      tags: [reports]
+      summary: Time series for one metric
+      security:
+        - BearerAuth: []
+      parameters:
+        - { name: metric, in: query, required: true, schema: { type: string } }
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - { name: grain, in: query, schema: { type: string, enum: [day, week], default: day } }
+        - $ref: '#/components/parameters/Platform'
+        - { name: campaign_id, in: query, schema: { type: string, format: uuid } }
+        - { name: split, in: query, schema: { type: string, enum: [platform, object_type] } }
+      responses:
+        '200': { $ref: '#/components/responses/Report' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /breakdown:
+    get:
+      tags: [reports]
+      summary: Table rows by platform, campaign, object type or side
+      security:
+        - BearerAuth: []
+      parameters:
+        - { name: by, in: query, required: true, schema: { type: string, enum: [platform, campaign, object_type, side] } }
+        - { name: metrics, in: query, schema: { type: string, description: Comma separated metric names } }
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200': { $ref: '#/components/responses/Report' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /top:
+    get:
+      tags: [reports]
+      summary: Top posts by a metric
+      security:
+        - BearerAuth: []
+      parameters:
+        - { name: metric, in: query, required: true, schema: { type: string } }
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 5 } }
+        - { name: object_type, in: query, schema: { type: string } }
+        - $ref: '#/components/parameters/Platform'
+      responses:
+        '200': { $ref: '#/components/responses/Report' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /campaigns/{id}:
+    get:
+      tags: [reports]
+      summary: Campaign summary with its organic and paid objects
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/Report' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /objects/{id}:
+    get:
+      tags: [objects]
+      summary: Header, latest value of every canonical metric with availability and quality, and links
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/Report' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /objects/{id}/series:
+    get:
+      tags: [objects]
+      summary: Timeline of one metric, by age or by day
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - { name: metric, in: query, required: true, schema: { type: string } }
+        - { name: dim_key, in: query, schema: { type: string, maxLength: 200 } }
+      responses:
+        '200': { $ref: '#/components/responses/Report' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /objects/{id}/curves:
+    get:
+      tags: [objects]
+      summary: Retention or audience watch ratio curves
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/Report' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /best-times:
+    get:
+      tags: [reports]
+      summary: Hour-of-week table with sample size
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Platform'
+        - { name: object_type, in: query, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/Report' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /freshness:
+    get:
+      tags: [reports]
+      summary: Per account, last success, blocked until, stalled and settling counts
       security:
         - BearerAuth: []
       responses:
-        '200':
-          description: Dashboard summary
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DashboardSummary'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
+        '200': { $ref: '#/components/responses/Report' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
-  /ingest/webhook/{channel}:
+  /objects/{id}/refresh:
     post:
-      tags: [ingest]
-      summary: Receive performance webhook from ad platform
-      description: Internal endpoint. Each platform calls this with performance updates.
+      tags: [actions]
+      summary: Fetch this object again now. Once per 10 minutes per object.
+      description: marketing_manager or admin.
       security:
-        - WebhookSecret: []
+        - BearerAuth: []
       parameters:
-        - name: channel
-          in: path
-          required: true
-          schema:
-            type: string
-            enum: [meta, google, youtube, tiktok, amazon, email, sms]
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '202': { description: Queued }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { description: Refreshed less than 10 minutes ago }
+
+  /link:
+    post:
+      tags: [actions]
+      summary: Link an unlinked object to a campaign by hand
+      description: marketing_manager or admin. Writes a meas_link row with source "manual".
+      security:
+        - BearerAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              description: Platform-specific payload; normalized internally
+              required: [object_id, campaign_id]
+              properties:
+                object_id: { type: string, format: uuid }
+                campaign_id: { type: string, format: uuid }
       responses:
-        '200':
-          description: Webhook received
-        '400':
-          $ref: '#/components/responses/BadRequest'
-
-  /ingest/conversion:
-    post:
-      tags: [ingest]
-      summary: Receive a conversion event
-      description: Called by registration system or donation platform when a conversion occurs.
-      security:
-        - WebhookSecret: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ConversionEvent'
-      responses:
-        '200':
-          description: Conversion recorded
+        '201': { description: Linked }
+        '400': { description: Bad request }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
 components:
   securitySchemes:
@@ -190,186 +244,99 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-    WebhookSecret:
-      type: apiKey
-      in: header
-      name: X-Webhook-Secret
 
   parameters:
-    CampaignId:
+    Id:
       name: id
       in: path
       required: true
-      schema:
-        type: string
-        format: uuid
-
-  schemas:
-    CampaignPerformance:
-      type: object
-      properties:
-        campaign_id:
-          type: string
-          format: uuid
-        period_from:
-          type: string
-          format: date
-        period_to:
-          type: string
-          format: date
-        impressions:
-          type: integer
-        reach:
-          type: integer
-        clicks:
-          type: integer
-        ctr:
-          type: number
-          description: Click-through rate (clicks / impressions)
-        spend_usd:
-          type: number
-        cpc_usd:
-          type: number
-          description: Cost per click
-        cpm_usd:
-          type: number
-          description: Cost per thousand impressions
-        conversions:
-          type: integer
-        conversion_type:
-          type: string
-        cost_per_conversion_usd:
-          type: [number, 'null']
-        by_channel:
-          type: array
-          items:
-            type: object
-            properties:
-              channel:
-                type: string
-              impressions:
-                type: integer
-              clicks:
-                type: integer
-              spend_usd:
-                type: number
-              conversions:
-                type: integer
-
-    GoalProgress:
-      type: object
-      properties:
-        campaign_id:
-          type: string
-          format: uuid
-        goal_metric:
-          type: string
-        goal_value:
-          type: number
-        actual_value:
-          type: number
-        pct_complete:
-          type: number
-        days_remaining:
-          type: integer
-        pace_to_goal:
-          type: number
-          description: Projected final value at current rate
-        on_track:
-          type: boolean
-
-    AssetPerformance:
-      type: object
-      properties:
-        asset_id:
-          type: string
-          format: uuid
-        variant_id:
-          type: [string, 'null']
-          format: uuid
-        total_impressions:
-          type: integer
-        avg_ctr:
-          type: number
-        best_platform:
-          type: string
-        performance_score:
-          type: integer
-          minimum: 0
-          maximum: 100
-
-    DashboardSummary:
-      type: object
-      properties:
-        active_campaigns:
-          type: integer
-        total_spend_usd:
-          type: number
-        total_conversions:
-          type: integer
-        campaigns:
-          type: array
-          items:
-            type: object
-            properties:
-              campaign_id:
-                type: string
-                format: uuid
-              name:
-                type: string
-              status:
-                type: string
-              pct_goal_complete:
-                type: number
-              spend_usd:
-                type: number
-              pacing_status:
-                type: string
-                enum: [on_track, ahead, behind, overspent]
-
-    ConversionEvent:
-      type: object
-      required: [conversion_type, source_channel]
-      properties:
-        conversion_type:
-          type: string
-          enum: [registration, donation, click]
-        source_channel:
-          type: string
-        campaign_id:
-          type: [string, 'null']
-          format: uuid
-        value_usd:
-          type: [number, 'null']
-        occurred_at:
-          type: string
-          format: date-time
-
-    Error:
-      type: object
-      required: [code, message]
-      properties:
-        code:
-          type: string
-        message:
-          type: string
+      schema: { type: string, format: uuid }
+    From:
+      name: from
+      in: query
+      schema: { type: string, format: date }
+    To:
+      name: to
+      in: query
+      schema: { type: string, format: date }
+    Platform:
+      name: platform
+      in: query
+      schema: { type: string }
+    Side:
+      name: side
+      in: query
+      schema: { type: string, enum: [organic, paid, messaging] }
 
   responses:
-    BadRequest:
-      description: Invalid request
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
     Unauthorized:
       description: Missing or invalid token
       content:
         application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
+          schema: { $ref: '#/components/schemas/Error' }
     NotFound:
-      description: Resource not found
+      description: Not found
       content:
         application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
+          schema: { $ref: '#/components/schemas/Error' }
+    Report:
+      description: |
+        Report body. Every value carries availability (ok, na, pending, restricted, error), n_ok and n_na.
+        The exact shape is fixed by M3; M4 builds against fixtures of it.
+      content:
+        application/json:
+          schema: { type: object, additionalProperties: true }
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        code: { type: string }
+        message: { type: string }
+    MetricDef:
+      type: object
+      properties:
+        metric: { type: string }
+        label: { type: string }
+        family: { type: string, enum: [exposure, engagement, growth, video, delivery, cost, conversion] }
+        unit: { type: string, enum: [count, seconds, ratio, currency, curve] }
+        dedup: { type: string, enum: [total, unique, derived] }
+        additive: { type: boolean }
+        agg_time: { type: string, enum: [sum, last, avg_w, derived] }
+        agg_weight: { type: [string, 'null'] }
+        value_kind: { type: string, enum: [counter, gauge, rate, curve] }
+        direction: { type: string, enum: [up, down, neutral] }
+        definition: { type: string }
+        status: { type: string }
+    DimDef:
+      type: object
+      properties:
+        dim: { type: string }
+        label: { type: string }
+        domain: { type: string, enum: [open, closed] }
+        values_json: { type: array, items: { type: string } }
+    Registry:
+      type: object
+      properties:
+        hash: { type: string }
+        metrics: { type: array, items: { $ref: '#/components/schemas/MetricDef' } }
+        dimensions: { type: array, items: { $ref: '#/components/schemas/DimDef' } }
+        platforms:
+          type: array
+          items:
+            type: object
+            properties:
+              platform: { type: string }
+              side: { type: string, enum: [organic, paid, messaging] }
+              display_name: { type: string }
+              enabled: { type: boolean }
+              accounts:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string, format: uuid }
+                    platform_account_id: { type: string }
+                    display_name: { type: [string, 'null'] }
+                    currency: { type: [string, 'null'] }
+                    status: { type: string }
