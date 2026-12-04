@@ -71,7 +71,7 @@ export default function Overview() {
             <div className="grid grid-cols-2 gap-3">
               {o.cards.map((c) => <KpiCard key={c.metric} card={c} />)}
             </div>
-            {o.unlinked_objects > 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">{o.unlinked_objects} {o.unlinked_objects === 1 ? 'post is' : 'posts are'} not linked to a campaign yet.</p>}
+            {o.unlinked_objects > 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">{o.unlinked_objects} other {o.unlinked_objects === 1 ? 'post was' : 'posts were'} not made in this system. They are listed under Other posts.</p>}
           </div>
         )}
       </Load>

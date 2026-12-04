@@ -151,7 +151,7 @@ export function reportRoutes(deps: AppDeps): express.Router {
       const objs: ObjScope[] = buildObjects(rs);
       return {
         key,
-        label: by === 'campaign' ? (key === 'unlinked' ? 'Not linked to a campaign' : names.get(key) ?? key) : key,
+        label: by === 'campaign' ? (key === 'unlinked' ? 'Other posts' : names.get(key) ?? key) : key,
         n_objects: objs.filter((o) => o.objectType !== 'account').length,
         metrics: Object.fromEntries(metrics.map((m) => [m, scopeFor(m, objs)])),
       };

@@ -58,6 +58,7 @@ function Body({ o, keep }: { o: ObjectView; keep: Record<string, string | null> 
         </p>
         <p className="flex flex-wrap items-center gap-2 text-sm">
           <span className={`rounded px-2 py-0.5 text-xs font-medium ${ob.settled ? 'bg-green-100 text-green-900 dark:bg-green-900 dark:text-green-100' : 'bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100'}`}>{ob.settled ? 'Settled' : 'Settling'}</span>
+          {!campaign && <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100">Not made in this system</span>}
           {ob.permalink && /^https:\/\//.test(ob.permalink) && <a href={ob.permalink} target="_blank" rel="noreferrer" className="flex min-h-11 items-center underline">Open on {platformName(ob.platform)}</a>}
           {reelId && <Link href={`/reels/view/?id=${encodeURIComponent(reelId)}`} className="flex min-h-11 items-center underline">Open the Reel</Link>}
         </p>

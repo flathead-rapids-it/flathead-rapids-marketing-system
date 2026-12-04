@@ -1,5 +1,7 @@
 // Finds posts we published and makes them measurable objects. Reads published_posts (SELECT only); no Publisher event
 // (plan review finding 2). No Meta call: this runs even while a platform is disabled.
+import { ADAPTERS } from '../adapters/index.js';
+import { createGraph, type FetchFn } from '../adapters/graph.js';
 import type { Db } from './db.js';
 import { insertMany } from './db.js';
 
@@ -39,4 +41,93 @@ export async function discoverPublished(db: Db, now: Date): Promise<number> {
     made++;
   }
   return made;
+}
+
+// ---- every post on the account, whoever made it (M6) ------------------------------------------------------------
+const DAY = 86_400_000;
+const INCREMENTAL_DAYS = 7;
+
+export interface PlatformDiscoverDeps { db: Db; fetch: FetchFn; token: string | undefined; version: string; env?: NodeJS.ProcessEnv }
+export interface PlatformDiscoverResult { found: number; created: number; linked: number; error?: string }
+
+/** Backfill window in days: MEASURE_BACKFILL_DAYS, default 90, between 1 and 365. */
+export function backfillDays(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.MEASURE_BACKFILL_DAYS);
+  return Number.isInteger(n) && n >= 1 && n <= 365 ? n : 90;
+}
+
+/**
+ * For each enabled platform account, lists the posts on the platform and makes a measurable object for each one we
+ * do not have. First successful run per platform reads the backfill window; later runs read the last 7 days (late
+ * edits and missed days). Idempotent: the (platform, object id) key and the link key ignore repeats.
+ * A post whose id matches published_posts.channel_post_id is linked (organic_of) to its campaign and post;
+ * every other post stays without a campaign link and shows as "not made in this system" (attrs.source = 'platform').
+ * Makes Meta calls, so it does nothing for a platform that is disabled.
+ */
+export async function discoverPlatforms(d: PlatformDiscoverDeps, now: Date): Promise<Record<string, PlatformDiscoverResult>> {
+  const result: Record<string, PlatformDiscoverResult> = {};
+  const accounts = await d.db.query(
+    `SELECT a.id, a.platform, a.platform_account_id, s.blocked_until
+     FROM meas_account a
+     JOIN meas_platform p ON p.platform = a.platform
+     LEFT JOIN meas_adapter_state s ON s.account_id = a.id
+     WHERE p.enabled = TRUE AND a.status = 'active'`
+  );
+  for (const acc of accounts.rows) {
+    const adapter = ADAPTERS[acc.platform];
+    if (!adapter?.discover || !d.token) continue;
+    if (acc.blocked_until && new Date(acc.blocked_until) > now) continue;
+    const first = !(await d.db.query(`SELECT 1 FROM meas_run WHERE kind = 'discover' AND errors = 0 AND note LIKE $1 LIMIT 1`, [`${acc.platform}:%`])).rows.length;
+    const days = first ? backfillDays(d.env) : INCREMENTAL_DAYS;
+    const g = createGraph({ fetch: d.fetch, systemToken: d.token, version: d.version });
+    const res: PlatformDiscoverResult = { found: 0, created: 0, linked: 0 };
+    result[acc.platform] = res;
+    try {
+      const found = await adapter.discover(
+        { platformAccountId: acc.platform_account_id },
+        new Date(now.getTime() - days * DAY),
+        g
+      );
+      res.found = found.length;
+      for (const o of found) {
+        const published = o.publishedAt ?? now;
+        const first1 = new Date(Math.max(published.getTime() + 3_600_000, now.getTime()));
+        const ins = await d.db.query(
+          `INSERT INTO meas_object (account_id, platform, platform_object_id, object_type, title, permalink, duration_s, published_at, attrs, next_fetch_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (platform, platform_object_id) DO NOTHING RETURNING id`,
+          [acc.id, acc.platform, o.platformObjectId, o.objectType, o.title ?? null, o.permalink ?? null, o.durationS ?? null, o.publishedAt, JSON.stringify(o.attrs ?? { source: 'platform' }), first1]
+        );
+        if (ins.rows[0]) res.created++;
+        const mine = await d.db.query(
+          `SELECT id, campaign_id FROM published_posts WHERE channel = $1 AND channel_post_id = $2 AND status = 'published' LIMIT 1`,
+          [acc.platform, o.platformObjectId]
+        );
+        const post = mine.rows[0];
+        if (!post) continue;
+        const objectId = ins.rows[0]?.id ?? (await d.db.query('SELECT id FROM meas_object WHERE platform = $1 AND platform_object_id = $2', [acc.platform, o.platformObjectId])).rows[0]?.id;
+        if (!objectId) continue;
+        await insertMany(d.db, 'meas_link', ['object_id', 'link_type', 'target_kind', 'target_id', 'source'], [
+          [objectId, 'organic_of', 'campaign', String(post.campaign_id), 'adapter'],
+          [objectId, 'organic_of', 'published_post', String(post.id), 'adapter'],
+        ]);
+        res.linked++;
+      }
+    } catch (err) {
+      const c = adapter.classify(err);
+      res.error = String((err as Error)?.message ?? err).slice(0, 300);
+      if (c.kind === 'auth') await d.db.query(`UPDATE meas_account SET status = 'needs_auth', updated_at = $2 WHERE id = $1`, [acc.id, now]);
+      if (c.kind === 'rate') {
+        await d.db.query(
+          `INSERT INTO meas_adapter_state (account_id, blocked_until, updated_at) VALUES ($1,$2,$3)
+           ON CONFLICT (account_id) DO UPDATE SET blocked_until = $2, updated_at = $3`,
+          [acc.id, new Date(now.getTime() + (c.retryAfterS ?? 3600) * 1000), now]
+        );
+      }
+    }
+    await d.db.query(
+      `INSERT INTO meas_run (kind, started_at, finished_at, calls, objects, errors, note) VALUES ('discover', $1, $1, $2, $3, $4, $5)`,
+      [now, g.calls, res.created, res.error ? 1 : 0, `${acc.platform}: found ${res.found}, new ${res.created}, linked ${res.linked}, window ${days} d${res.error ? `, error: ${res.error}` : ''}`.slice(0, 500)]
+    );
+  }
+  return result;
 }
