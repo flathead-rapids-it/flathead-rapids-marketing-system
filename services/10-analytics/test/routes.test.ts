@@ -177,7 +177,7 @@ describe('read API: with data', () => {
       'FROM meas_obs_daily': [daily({ value: '10' }), daily({ value: '40', object_id: B })],
     };
     const res = await request(app).get(`/breakdown?by=campaign&${RANGE}&metrics=views`);
-    expect(res.body.rows.map((r: any) => [r.label, r.metrics.views.value])).toEqual([['Not linked to a campaign', 40], ['Spring', 10]]);
+    expect(res.body.rows.map((r: any) => [r.label, r.metrics.views.value])).toEqual([['Other posts', 40], ['Spring', 10]]);
   });
 
   it('object page: latest value per metric, lifetime before day, na with its reason', async () => {

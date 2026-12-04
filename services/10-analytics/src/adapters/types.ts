@@ -10,6 +10,22 @@ export interface MeasObject {
   fetchStage: number;
 }
 
+/** A post found on the platform account, whoever made it. */
+export interface DiscoveredObject {
+  platformObjectId: string;
+  objectType: string;
+  publishedAt: Date | null;
+  title?: string;
+  permalink?: string;
+  durationS?: number;
+  attrs?: Record<string, unknown>;
+}
+
+export interface DiscoverAccount {
+  /** Page id (Facebook) or Instagram user id. */
+  platformAccountId: string;
+}
+
 export interface FetchResult {
   obs: NativeObs[];
   curves?: { curve: string; points: [number, number][] }[];
@@ -33,6 +49,8 @@ export interface PlatformAdapter {
   readonly settlingHours: number;
   /** Next fetch for an object of this age. null = stop (the object has ended). */
   schedule(obj: { objectType: string; ageHours: number; stage: number }): { delayHours: number; nextStage: number } | null;
+  /** Posts on the account made since this date, including ones made outside this system. GET only, paged. */
+  discover?(account: DiscoverAccount, since: Date, g: Graph): Promise<DiscoveredObject[]>;
   /** Every metric asked for is classified, even when the answer is empty. */
   fetchObject(obj: MeasObject, g: Graph): Promise<FetchResult>;
   classify(err: unknown): { kind: ErrorKind; retryAfterS?: number };

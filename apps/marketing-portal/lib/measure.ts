@@ -89,7 +89,7 @@ export type Curves = { object_id: string; curves: { curve: string; slot: string;
 const PLATFORM: Record<string, string> = { facebook: 'Facebook', instagram: 'Instagram', youtube: 'YouTube', tiktok: 'TikTok', x: 'X', linkedin: 'LinkedIn', pinterest: 'Pinterest', threads: 'Threads' };
 export const platformName = (p: string) => PLATFORM[p] ?? (p ? p[0].toUpperCase() + p.slice(1) : p);
 
-const OBJECT_TYPE: Record<string, string> = { post: 'Post', photo: 'Photo', reel: 'Reel', video: 'Video', story: 'Story', carousel: 'Carousel', ad: 'Ad', account: 'Account', unlinked: 'Not linked' };
+const OBJECT_TYPE: Record<string, string> = { post: 'Post', photo: 'Photo', image: 'Photo', short_video: 'Reel', reel: 'Reel', video: 'Video', story: 'Story', carousel: 'Carousel', ad: 'Ad', account: 'Account', unlinked: 'Not linked' };
 export const objectTypeName = (t: string) => OBJECT_TYPE[t] ?? (t ? t[0].toUpperCase() + t.slice(1) : t);
 
 const REASON: Record<string, string> = {

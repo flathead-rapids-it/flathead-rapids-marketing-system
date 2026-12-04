@@ -34,7 +34,7 @@ Computed at read time in `src/core/derive.ts` from rollup sums. A result is `na`
 | `src/core/` | Types, availability rules, mapping engine, derive, registry loader. Pure. |
 | `src/routes/` | Read routes. M1 mounts an empty router; M3 fills it. |
 | `src/adapters/` | Facebook and Instagram adapters, the read-only Graph client, shared schedule and error sorting. |
-| `src/collector/` | `tick` (fetch what is due), `account_daily` (registry sync, discover posts), `remap`. Entry: `src/collector-lambda.ts`. |
+| `src/collector/` | `tick` (fetch what is due), `account_daily` (registry sync, discover posts), `discover` (every 6 h, finds every post on each enabled Facebook Page and Instagram account, ours or not, and links only ids found in `published_posts`; window `MEASURE_BACKFILL_DAYS`, default 90, then 7 days), `remap`. Entry: `src/collector-lambda.ts`. |
 | `src/registry/map.*.json` | Native name to canonical metric, per platform. `status: probe` rules are stored natively, never shown, until their unit is verified. |
 | `src/app.ts`, `api.ts`, `main-app.ts` | Express app and Lambda entry. |
 

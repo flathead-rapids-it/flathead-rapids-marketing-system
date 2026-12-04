@@ -120,6 +120,16 @@ variable "meta_ig_user_id" {
   default     = "17841400763565739"
 }
 
+variable "measure_backfill_days" {
+  description = "How many days back the collector's first post discovery reads on each platform (1 to 365). Later daily runs read the last 7 days."
+  type        = number
+  default     = 90
+  validation {
+    condition     = var.measure_backfill_days >= 1 && var.measure_backfill_days <= 365 && floor(var.measure_backfill_days) == var.measure_backfill_days
+    error_message = "measure_backfill_days must be a whole number from 1 to 365."
+  }
+}
+
 variable "meta_graph_version" {
   description = "Graph API version the publisher calls. Pinned so Meta changes cannot surprise us."
   type        = string

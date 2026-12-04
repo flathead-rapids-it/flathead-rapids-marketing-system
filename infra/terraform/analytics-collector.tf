@@ -147,6 +147,7 @@ resource "aws_lambda_function" "analytics_collector" {
         META_PAGE_ID              = var.meta_page_id
         META_IG_USER_ID           = var.meta_ig_user_id
         META_GRAPH_VERSION        = var.meta_graph_version
+        MEASURE_BACKFILL_DAYS     = tostring(var.measure_backfill_days)
         META_TOKEN_SECRET_NAME    = aws_secretsmanager_secret.meta_token.name # a name only; stored as credential_ref
         AWS_S3_MEASURE_RAW_BUCKET = aws_s3_bucket.measure_raw.bucket
       }
@@ -212,6 +213,25 @@ resource "aws_scheduler_schedule" "analytics_daily" {
     arn      = aws_lambda_function.analytics_collector.arn
     role_arn = aws_iam_role.analytics_scheduler.arn
     input    = jsonencode({ action = "account_daily" })
+    retry_policy {
+      maximum_retry_attempts = 1
+    }
+  }
+}
+
+# Instagram Stories live 24 hours and the daily run sees only those still up at 10:00 UTC. A discovery pass every 6 hours
+# (about 8 Graph reads) catches the rest. No Meta call while a platform is disabled.
+resource "aws_scheduler_schedule" "analytics_discover" {
+  name                = "${local.analytics_collector_name}-discover"
+  group_name          = aws_scheduler_schedule_group.analytics.name
+  schedule_expression = "rate(6 hours)"
+  flexible_time_window {
+    mode = "OFF"
+  }
+  target {
+    arn      = aws_lambda_function.analytics_collector.arn
+    role_arn = aws_iam_role.analytics_scheduler.arn
+    input    = jsonencode({ action = "discover" })
     retry_policy {
       maximum_retry_attempts = 1
     }

@@ -44,6 +44,62 @@ export function isMissing(err: unknown): boolean {
   return err instanceof GraphError && (err.code === 803 || err.subcode === 33 || /does not exist|Unsupported get request/i.test(err.message));
 }
 
+// ---- listing (discovery) ----------------------------------------------------------------------------------------
+export interface ListCall {
+  path: string;
+  token: string;
+  fields: string;
+  /** Used when Meta answers error 100 for `fields` (a field this version or account type does not offer). */
+  minimalFields: string;
+  /** Unix seconds. Sent as `since` when the edge supports it (the rest filter by `dateOf`). */
+  since?: number;
+  limit: number;
+  /** Time of a row, to stop paging once a whole page is older than the window. Newest first is assumed, not trusted. */
+  dateOf?: (row: any) => Date | null;
+  sinceDate: Date;
+}
+
+/**
+ * All rows of one list edge inside the window, following paging cursors. Stops at `maxPages`, when a page is empty,
+ * when the edge has no next page, or when every row of a page is older than the window.
+ * Error 100 on the rich field list is asked again with the minimal fields; an empty list is [], not an error.
+ * shortcut: rows are not sorted by us; an edge that is not newest-first and has no `since` may stop early. Meta lists newest first.
+ */
+export async function listPaged(g: Graph, c: ListCall, maxPages = 25, stopAtUsagePct = 60, maxCalls = 60): Promise<any[]> {
+  const out: any[] = [];
+  let fields = c.fields;
+  let after: string | undefined;
+  for (let page = 0; page < maxPages; page++) {
+    // Our own ceilings, like the tick's: stop and let the caller treat it as a rate block (1 h) rather than push Meta to its limit.
+    if (page > 0 && (g.usagePct >= stopAtUsagePct || g.calls >= maxCalls)) throw new GraphError('Discovery stopped at our own call or usage limit', 'api', 429, 4, undefined, 3600);
+    const query: Record<string, string> = { fields, limit: String(c.limit), ...(c.since ? { since: String(c.since) } : {}), ...(after ? { after } : {}) };
+    let j: any;
+    try {
+      j = await g.get(c.path, query, c.token);
+    } catch (err) {
+      if (err instanceof GraphError && err.code === 100 && fields !== c.minimalFields && !isMissing(err)) { fields = c.minimalFields; page--; continue; }
+      throw err;
+    }
+    // A row without an id cannot become an object: ignore it.
+    const rows: any[] = Array.isArray(j?.data) ? j.data.filter((r: any) => r && (typeof r.id === 'string' || typeof r.id === 'number')) : [];
+    if (!rows.length) break;
+    const dates = c.dateOf ? rows.map(c.dateOf) : [];
+    for (let i = 0; i < rows.length; i++) {
+      const d = c.dateOf ? dates[i] : null;
+      if (!d || d >= c.sinceDate) out.push(rows[i]);
+    }
+    after = j?.paging?.cursors?.after;
+    const allOld = c.dateOf && dates.every((d) => d && d < c.sinceDate);
+    if (!j?.paging?.next || !after || allOld) break;
+  }
+  return out;
+}
+
+export const parseDate = (v: unknown): Date | null => {
+  const d = typeof v === 'string' ? new Date(v.replace(/([+-]\d\d)(\d\d)$/, '$1:$2')) : null;
+  return d && !Number.isNaN(d.getTime()) ? d : null;
+};
+
 // ---- metric calls ---------------------------------------------------------------------------------------------
 export interface MetricCall {
   path: string;

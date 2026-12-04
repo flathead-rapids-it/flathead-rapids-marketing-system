@@ -59,7 +59,8 @@ describe('account_daily', () => {
 
   it('a second run finds nothing new and does not turn a platform on', async () => {
     await db.query(`UPDATE meas_platform SET enabled = TRUE WHERE platform = 'facebook'`);
-    const r: any = await handleCollector({ action: 'account_daily' }, deps());
+    const empty = (async (url: string) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => (new URL(url).pathname.endsWith('/1000') ? fx.pageToken : { data: [] }) })) as unknown as typeof fetch;
+    const r: any = await handleCollector({ action: 'account_daily' }, deps({ fetch: empty }));
     expect(r.discovered).toBe(0);
     expect((await db.query<any>(`SELECT enabled FROM meas_platform WHERE platform = 'facebook'`)).rows[0].enabled).toBe(true);
     await db.query(`UPDATE meas_platform SET enabled = FALSE WHERE platform = 'facebook'`);

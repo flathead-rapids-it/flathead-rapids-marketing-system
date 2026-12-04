@@ -1,11 +1,11 @@
-// What EventBridge Scheduler sends the collector: { "action": "tick" | "account_daily" | "remap", "platform"?: "facebook" }.
+// What EventBridge Scheduler sends the collector: { "action": "tick" | "account_daily" | "discover" | "remap", "platform"?: "facebook" }.
 import type { Db } from './db.js';
-import { discoverPublished } from './discover.js';
+import { discoverPlatforms, discoverPublished } from './discover.js';
 import { remapPlatform } from './observations.js';
 import { syncRegistry } from './sync.js';
 import { runTick, type TickDeps } from './tick.js';
 
-export type CollectorEvent = { action?: 'tick' | 'account_daily' | 'remap'; platform?: string };
+export type CollectorEvent = { action?: 'tick' | 'account_daily' | 'discover' | 'remap'; platform?: string };
 
 export async function handleCollector(ev: CollectorEvent, d: TickDeps & { db: Db }): Promise<unknown> {
   const now = (d.now ?? (() => new Date()))();
@@ -13,12 +13,16 @@ export async function handleCollector(ev: CollectorEvent, d: TickDeps & { db: Db
     case 'tick':
       return runTick(d);
     case 'account_daily': {
-      // No Meta call: sync the registry cache and make new posts measurable. Rollups arrive with M3.
+      // Registry cache, our own published posts (no Meta call), then every post on each ENABLED platform account (Meta GETs).
       const synced = await syncRegistry(d.db);
       const discovered = await discoverPublished(d.db, now);
+      const platforms = await discoverPlatforms({ db: d.db, fetch: d.fetch, token: d.token, version: d.version }, now);
       await d.db.query(`INSERT INTO meas_run (kind, started_at, finished_at, objects, note) VALUES ('account_daily', $1, $1, $2, $3)`, [now, discovered, `registry ${synced.metrics} metrics, ${synced.maps} map rules`]);
-      return { synced, discovered };
+      return { synced, discovered, platforms };
     }
+    case 'discover':
+      // Platform discovery alone (no registry sync). Catches Instagram Stories, which live 24 hours.
+      return { platforms: await discoverPlatforms({ db: d.db, fetch: d.fetch, token: d.token, version: d.version }, now) };
     case 'remap': {
       const platform = ev.platform;
       if (!platform || !/^[a-z_]+$/.test(platform)) throw new Error('remap needs a platform');
