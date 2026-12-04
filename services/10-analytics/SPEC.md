@@ -1,104 +1,50 @@
-# Service: Analytics & Reporting
+# Service: Analytics (measurement)
+
+This replaces the earlier ad-platform reporting draft (Meta Ads webhook, last-click attribution, goal pace). Those ideas return in Phase 3 (paid media) as adapters on the model below. Full design and research: `.review/measurement-design.md`.
 
 ## Purpose
 
-Pull performance data from every channel, combine it with campaign goals, and present a closed-loop view: did the campaign achieve what it set out to do?
+Show, for each post, Reel and (later) ad, how it performed, on one platform-neutral model, and say plainly when a platform does not report a number.
 
-## Data sources
+## Model (migration 001)
 
-| Source | Method | Frequency |
-|--------|--------|-----------|
-| Meta Ads | Webhook + Insights API | Real-time + hourly pull |
-| Google Ads | Google Ads API reporting | Hourly pull |
-| YouTube | YouTube Analytics API | Daily pull |
-| TikTok | TikTok Marketing API | Hourly pull |
-| Amazon Ads | Amazon Ads API reporting | Daily pull |
-| Email (SendGrid) | SendGrid Event Webhook | Real-time |
-| SMS (Twilio) | Twilio webhook (delivery + clicks) | Real-time |
-| Registrations | Webhook from registration system | Real-time |
-| Donations | Webhook from donation platform | Real-time |
+| Layer | Table | Notes |
+| --- | --- | --- |
+| Native | `meas_native_obs` | What the API returned. Append-only. Key includes the schedule `slot`, so a rerun cannot double count. |
+| Mapping | `meas_metric_map` | Native name to canonical name: scale, dimensions, quality. Cache of `src/registry/map.<platform>.json`. |
+| Canonical | `meas_obs`, `meas_obs_daily`, `meas_curve` | Dashboards read only these and the rollups. |
+| Rollups | `meas_rollup_daily` | Sums only `ok` rows. Unique metrics are never added across objects. |
+| Things measured | `meas_platform`, `meas_account`, `meas_object`, `meas_link` | One object table for organic and paid. `meas_link` ties an object to our campaign. |
+| State | `meas_adapter_state`, `meas_run` | Rate-limit memory and run log. |
 
-## Metrics tracked
+Registry: `src/registry/metrics.json` (38 canonical metrics) and `dims.json` (18 dimensions) are the reviewed source. The tables are a cache.
 
-### Delivery metrics (per post / ad)
-- Impressions
-- Reach
-- Clicks
-- Click-through rate (CTR)
-- Video views / completion rate
-- Spend (USD)
-- Cost per click (CPC)
-- Cost per thousand impressions (CPM)
+## Availability
 
-### Conversion metrics (per campaign)
-- Registrations attributed
-- Donations attributed (count + USD)
-- Cost per registration
-- Cost per dollar donated (efficiency ratio)
+A value exists only when availability is `ok`. Otherwise it is NULL with a reason: `na` (not offered, empty response), `pending` (settling), `restricted` (platform threshold), `error` (call failed). Never stored as 0. A real zero is `ok`.
 
-### Asset metrics (per asset variant)
-- Impressions across all uses
-- Average CTR
-- Best-performing platform
-- Performance score (0–100, computed)
+## Derived metrics
 
-## Attribution model
+Computed at read time in `src/core/derive.ts` from rollup sums. A result is `na` when any needed input is missing, pending, or `na` for an included object. Rates are never averaged.
 
-Default: **last-click attribution** with a 7-day window. A registration or donation is attributed to the most recent ad click before conversion. Configurable to first-click or linear for specific campaigns.
+## Code layout
 
-## Goal tracking
+| Path | Job |
+| --- | --- |
+| `src/core/` | Types, availability rules, mapping engine, derive, registry loader. Pure. |
+| `src/routes/` | Read routes. M1 mounts an empty router; M3 fills it. |
+| `src/app.ts`, `api.ts`, `main-app.ts` | Express app and Lambda entry. |
 
-Each campaign has a `goal_metric` and `goal_value`. Analytics computes:
-- `actual_value`: current measured value
-- `pct_complete`: actual / goal × 100
-- `days_remaining`: flight_end - today
-- `pace_to_goal`: projected final value at current rate
+## API
 
-## API Endpoints
+See `openapi/openapi.yaml`. M1 serves `GET /health` (no sign-in) and `GET /registry` (marketing_manager or admin). All other routes are the contract for M3.
 
-```
-GET  /campaigns/:id/performance      → campaign-level metrics
-  query: ?from=&to=&channel=
+## Security
 
-GET  /campaigns/:id/goal-progress    → goal vs. actual with pace projection
+- Every route except `/health` needs the shared `requireAuth` with `marketing_manager` (admin passes).
+- Database role `frys_analytics` owns the `meas_*` tables and may only SELECT `campaigns`, `campaign_reels`, `campaign_assets`, `published_posts`, `reel_renders` (scripts/lib/db-roles.mjs).
+- Credentials are never stored in tables: `meas_account.credential_ref` holds a Secrets Manager name. M1 has no secrets and makes no calls to Meta or any platform.
 
-GET  /campaigns/:id/assets           → asset performance within a campaign
+## Limits (Aurora DSQL)
 
-GET  /assets/:id/performance         → asset performance across all campaigns
-
-GET  /dashboard                      → summary across all active campaigns
-  Returns: active campaigns, total spend, total conversions, pacing status
-
-POST /ingest/webhook/:channel        → receive performance webhook (internal)
-POST /ingest/conversion              → receive conversion event (registration/donation)
-```
-
-## Reporting views
-
-| View | Audience | Content |
-|------|----------|---------|
-| Campaign dashboard | Marketing manager | All active campaigns, goal progress, spend |
-| Campaign detail | Marketing manager | Per-channel breakdown, asset performance, conversions |
-| Asset library report | Marketing manager | Which assets are performing best |
-| Budget report | Admin / board | Spend by campaign, channel, month |
-| Fundraising report | Board | Donation campaigns: reach, donors, total raised |
-
-## Data retention
-
-Raw performance snapshots: 2 years.
-Aggregated summaries: indefinite.
-
-## Dependencies
-
-- Campaign Planner (goal definitions)
-- Channel Publisher (post IDs for webhook matching)
-- Media Catalog (asset metadata for asset-level reporting)
-- Meta, Google, YouTube, TikTok, Amazon APIs (pull)
-- SendGrid webhook, Twilio webhook (push)
-- Registration system webhook (external integration)
-- Donation platform webhook (external integration, e.g. Great Fish Challenge)
-- Event bus
-
-## Phase
-
-Phase 3 (paid channels + goal tracking), Phase 4 (all channels)
+3,000 rows changed per transaction, 5 minutes per transaction, primary key of 1 KiB. Writers batch at 500 rows or fewer, never hold a transaction open across an HTTP call, and cap `dim_key` at about 200 characters.

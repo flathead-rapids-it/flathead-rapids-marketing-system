@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planRoles, applyRoles, iamRolesFor, SERVICE_GRANTS } from '../lib/db-roles.mjs';
+import { readFileSync } from 'node:fs';
+import { planRoles, applyRoles, iamRolesFor, SERVICE_GRANTS, MEAS_TABLES } from '../lib/db-roles.mjs';
 
 const opts = { accountId: '123456789012', prefix: 'frys-staging' };
 const sqls = () => planRoles(opts).map((s) => s.sql);
@@ -37,9 +38,9 @@ test('nobody may change or delete the consent audit log', () => {
 
 test('only the publisher role may read the history; studio cannot write media_assets', () => {
   assert.ok(sqls().includes('GRANT SELECT ON media_assets TO frys_studio'));
-  assert.ok(sqls().every((s) => !/published_posts|publish_attempts/.test(s) || s.endsWith('TO frys_publisher') || s === 'GRANT SELECT ON published_posts TO frys_studio'));
+  assert.ok(sqls().every((s) => !/published_posts|publish_attempts/.test(s) || s.endsWith('TO frys_publisher') || s === 'GRANT SELECT ON published_posts TO frys_studio' || s === 'GRANT SELECT ON published_posts TO frys_analytics'));
   // Catalog may only read campaigns, to refuse deleting a photo a live campaign uses.
-  assert.ok(sqls().every((s) => !/campaigns|campaign_assets|campaign_approvals|campaign_schedules|campaign_events/.test(s) || s.endsWith('TO frys_planner') || (s.startsWith('GRANT SELECT ON') && (s.endsWith('TO frys_catalog') || s.endsWith('TO frys_studio')))));
+  assert.ok(sqls().every((s) => !/campaigns|campaign_assets|campaign_approvals|campaign_schedules|campaign_events/.test(s) || s.endsWith('TO frys_planner') || (s.startsWith('GRANT SELECT ON') && (s.endsWith('TO frys_catalog') || s.endsWith('TO frys_studio') || s.endsWith('TO frys_analytics')))));
   assert.ok(sqls().includes('GRANT SELECT ON campaigns TO frys_catalog'));
 });
 
@@ -82,7 +83,8 @@ test('studio owns asset_playback, its playback Lambda signs in as studio, catalo
 
 test('studio owns reel_renders and no other role touches it', () => {
   assert.ok(sqls().includes('GRANT SELECT, INSERT, UPDATE, DELETE ON reel_renders TO frys_studio'));
-  assert.ok(sqls().filter((s) => s.includes(' ON reel_renders ')).length === 1);
+  // Analytics may only read it.
+  assert.deepEqual(sqls().filter((s) => s.includes(' ON reel_renders ') && !s.endsWith('TO frys_studio')), ['GRANT SELECT ON reel_renders TO frys_analytics']);
 });
 
 test('studio may only read campaigns and campaign_reels (to refuse deleting a Reel in use)', () => {
@@ -90,4 +92,16 @@ test('studio may only read campaigns and campaign_reels (to refuse deleting a Re
   assert.ok(sqls().includes('GRANT SELECT ON campaigns TO frys_studio'));
   // published_posts: read-only, for the Reel post summary and usage.
   assert.ok(sqls().includes('GRANT SELECT ON published_posts TO frys_studio'));
+});
+
+test('analytics owns the meas_* tables in migration 001 and only reads the tables it measures', () => {
+  const sql = readFileSync(new URL('../../services/10-analytics/src/db/migrations/001_create_measurement_tables.sql', import.meta.url), 'utf8');
+  const created = [...sql.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]).sort();
+  assert.deepEqual([...MEAS_TABLES].sort(), created);
+  const grants = SERVICE_GRANTS.analytics.tables;
+  for (const t of created) assert.ok(grants[t], `no grant for ${t}`);
+  for (const [t, p] of Object.entries(grants)) if (!t.startsWith('meas_')) assert.deepEqual(p, ['SELECT'], t);
+  assert.ok(sqls().some((s) => s.startsWith('AWS IAM GRANT frys_analytics TO') && s.endsWith('-analytics-api\'')));
+  // No other service touches meas_ tables.
+  assert.ok(sqls().every((s) => !/ ON meas_/.test(s) || s.endsWith('TO frys_analytics')));
 });

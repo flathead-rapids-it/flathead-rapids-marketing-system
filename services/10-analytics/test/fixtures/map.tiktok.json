@@ -1,0 +1,7 @@
+[
+  { "object_type": "short_video", "native_name": "view_count", "valid_from": "2026-01-01", "canonical": "views", "quality": "close" },
+  { "object_type": "short_video", "native_name": "like_count", "valid_from": "2026-01-01", "canonical": "likes" },
+  { "object_type": "short_video", "native_name": "comment_count", "valid_from": "2026-01-01", "canonical": "comments" },
+  { "object_type": "short_video", "native_name": "share_count", "valid_from": "2026-01-01", "canonical": "shares" },
+  { "object_type": "short_video", "native_name": "duration", "valid_from": "2026-01-01", "canonical": null }
+]
