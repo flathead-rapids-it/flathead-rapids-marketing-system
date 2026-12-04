@@ -1,6 +1,7 @@
 // Talks to the API. Every call needs a signed-in team member's token.
 
 import type { ScheduleRow } from './schedule';
+import type { BestTimes, Breakdown, CampaignView, Curves, Freshness, ObjectView, Overview, Series, Top, Trend } from './measure';
 
 export class ApiError extends Error {
   constructor(
@@ -440,6 +441,19 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     post: (id: string) => call<PublishedPost>('GET', `/publisher/v1/posts/${encodeURIComponent(id)}`),
     /** Admin only. Removes the post on Facebook or Instagram. Never retried. */
     deletePost: (id: string) => call<PublishedPost>('DELETE', `/publisher/v1/posts/${encodeURIComponent(id)}`),
+
+    // Analytics (Measure pages). q is a query string without the "?".
+    measureOverview: (q: string) => call<Overview>('GET', `/analytics/v1/overview?${q}`),
+    measureTrend: (q: string) => call<Trend>('GET', `/analytics/v1/trend?${q}`),
+    measureBreakdown: (q: string) => call<Breakdown>('GET', `/analytics/v1/breakdown?${q}`),
+    measureTop: (q: string) => call<Top>('GET', `/analytics/v1/top?${q}`),
+    measureBestTimes: (q: string) => call<BestTimes>('GET', `/analytics/v1/best-times${q ? `?${q}` : ''}`),
+    measureFreshness: () => call<Freshness>('GET', '/analytics/v1/freshness'),
+    measureCampaign: (id: string, q: string) => call<CampaignView>('GET', `/analytics/v1/campaigns/${encodeURIComponent(id)}${q ? `?${q}` : ''}`),
+    measureObject: (id: string) => call<ObjectView>('GET', `/analytics/v1/objects/${encodeURIComponent(id)}`),
+    measureSeries: (id: string, q: string) => call<Series>('GET', `/analytics/v1/objects/${encodeURIComponent(id)}/series?${q}`),
+    measureCurves: (id: string) => call<Curves>('GET', `/analytics/v1/objects/${encodeURIComponent(id)}/curves`),
+    measureRefresh: (id: string) => call<{ status: 'queued' }>('POST', `/analytics/v1/objects/${encodeURIComponent(id)}/refresh`),
   };
 }
 

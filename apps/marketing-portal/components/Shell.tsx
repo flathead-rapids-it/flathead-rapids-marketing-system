@@ -14,6 +14,7 @@ const NAV = [
   { href: '/reels/', label: 'Reels', icon: '▶' },
   { href: '/campaigns/', label: 'Campaigns', icon: '✉' },
   { href: '/posts/', label: 'Posts', icon: '☰' },
+  { href: '/measure/', label: 'Measure', icon: '◔' },
 ];
 
 const ApiContext = createContext<Api | null>(null);
