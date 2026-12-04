@@ -6,4 +6,4 @@ export { validate } from './validate.js';
 export { PlanInputError } from './timeline.js';
 export { STYLES } from './styles.js';
 export * from './types.js';
-export { frameAt, motionAt, pulseTau, type PreviewFrame, type PreviewLayer, type PreviewOptions } from './preview.js';
+export { frameAt, motionAt, pulseTau, VIDEO_LAYER, type PreviewFrame, type PreviewLayer, type PreviewOptions } from './preview.js';

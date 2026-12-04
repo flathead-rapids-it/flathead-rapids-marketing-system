@@ -6,7 +6,7 @@ import { aspectOf, clampRect, moveRect, type Rect } from '../crop';
 export const STORY_AR = aspectOf(1080, 1920);
 
 export interface FrameLayer { photo_id: string; zoom: number; originX: number; originY: number; alpha: number }
-export interface Frame { layers: FrameLayer[]; flash: number }
+export interface Frame { layers: FrameLayer[]; flash: number; /** Video plans: time in the source file, ms. */ source_ms?: number; /** Video plans: playback speed here. */ speed?: number }
 /** A decoded photo with its crop already applied (an ImageBitmap or a canvas). */
 export type Source = CanvasImageSource & { width: number; height: number };
 export type Box = { sx: number; sy: number; sw: number; sh: number };

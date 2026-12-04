@@ -15,7 +15,7 @@ import { gridSummary } from '../lib/beat-grid';
 import { planMessages } from '../lib/beat-plan';
 import { assetIdFromKey, parseReopen } from '../lib/reel-reopen';
 import { gridUrl } from '../lib/library';
-import { BEATS_POLL_MS, MIN_PHOTOS, beatsStep, clampVolume, reelMeta, slideshowSpec, trackLabel, videoSpec, type Photo } from '../lib/reels';
+import { BEATS_POLL_MS, MIN_PHOTOS, beatsStep, clampVolume, reelMeta, slideshowSpec, trackLabel, videoReelBody, type Photo } from '../lib/reels';
 
 type Step = 'music' | 'media' | 'timing' | 'render';
 const STEPS: { id: Step; label: string }[] = [
@@ -128,6 +128,11 @@ export default function ReelBuilder() {
 
   const grid = beats.state === 'ready' ? beats.grid : null;
 
+  // A speed plan belongs to one song, one start offset and one video. The page keeps it while the person moves between steps
+  // (it used to be dropped when the Timing step closed, so the Reel was made with the plain trim and no speed changes).
+  const videoId = pickedVideo[0]?.id ?? null;
+  useEffect(() => setVideoBeat(null), [trackId, videoId, offsetMs, grid]);
+
   const onSlide = useCallback((r: SlideshowResult) => setSlide(r), []);
   const onTrim = useCallback((r: TrimResult) => setTrim(r), []);
 
@@ -232,7 +237,7 @@ export default function ReelBuilder() {
       const meta = reelMeta(title, track);
       let body: ReelCreate | null = null;
       if (kind === 'video' && trim?.crop && pickedVideo[0]) {
-        body = videoBeat ? { kind: 'video', spec: { asset_id: pickedVideo[0].id, crop: trim.crop }, beat: videoBeat } : videoSpec(pickedVideo[0].id, trim.startMs, trim.endMs, trim.crop);
+        body = videoReelBody(pickedVideo[0].id, trim.crop, trim, videoBeat);
       } else if (kind === 'slideshow' && slide?.beat) {
         // The plan is re-checked here so a problem shows in plain words before anything is rendered. The server checks it again.
         const checked = await api.checkPlan(slide.beat);
@@ -325,14 +330,14 @@ export default function ReelBuilder() {
       {step === 'timing' && kind === 'video' && pickedVideo[0] && (
         <>
           <ReelTrim asset={pickedVideo[0]} onResult={onTrim} />
-          {grid && trim?.durationMs ? <VideoBeatPlan grid={grid} offsetMs={offsetMs} trackId={trackId} durationMs={trim.durationMs} onPlan={setVideoBeat} /> : null}
+          {grid && trim?.durationMs ? <VideoBeatPlan grid={grid} offsetMs={offsetMs} durationMs={trim.durationMs} value={videoBeat} onPlan={setVideoBeat} videoUrl={pickedVideo[0].view_url ?? null} crop={trim.crop} songUrl={songUrl} volume={musicVol / 100} /> : null}
         </>
       )}
 
       {step === 'render' && (
         <section aria-label="Make the Reel" className="grid gap-3">
           <p className="text-sm">
-            {kind === 'video' ? 'One video' : `${slide?.photos.length ?? 0} photos`}, {(((kind === 'video' ? (trim ? trim.endMs - trim.startMs : 0) : slide?.totalMs) ?? 0) / 1000).toFixed(1)} s{track ? `, music: ${trackLabel(track)}` : ', no music'}.
+            {kind === 'video' ? 'One video' : `${slide?.photos.length ?? 0} photos`}, {(((kind === 'video' ? (videoBeat ? (videoBeat.plan as { total_ms: number }).total_ms : trim ? trim.endMs - trim.startMs : 0) : slide?.totalMs) ?? 0) / 1000).toFixed(1)} s{track ? `, music: ${trackLabel(track)}` : ', no music'}.
             {kind === 'slideshow' && slide && Object.keys(slide.crops).length > 0 ? ` ${Object.keys(slide.crops).length} custom crop${Object.keys(slide.crops).length === 1 ? '' : 's'}.` : ''}
           </p>
           {beatMode && <p className="text-sm">{kind === 'video' ? 'Speed changes follow the beat.' : 'Cuts land on the beat.'}</p>}
