@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  addDays, ageText, barPct, breadcrumb, deltaChip, freshnessView, groupReadings, linePath, loadPhase, measureHref, qs,
+  addDays, ageText, isSettling, rangeSettling, barPct, breadcrumb, deltaChip, freshnessView, groupReadings, linePath, loadPhase, measureHref, qs,
   rangeFor, reasonText, shown, shownScope, type Card, type Freshness, type Reading, type Scope,
 } from '../lib/measure';
 import { BarRows, Empty, KpiCard, Sparkline, TrendChart, Value } from '../components/measure/parts';
@@ -165,5 +165,35 @@ describe('what the person sees', () => {
   it('charts render with no data at a fixed height', () => {
     expect(renderToStaticMarkup(createElement(TrendChart, { series: [], unit: 'count' }))).toContain('No numbers in these days');
     expect(renderToStaticMarkup(createElement(Sparkline, { values: [] }))).toContain('No trend yet');
+  });
+});
+
+describe('settling: any number under 72 hours old', () => {
+  const now = Date.parse('2026-12-04T12:00:00Z');
+  it('a post is settling for 72 hours, then settled', () => {
+    expect(isSettling('2026-12-04T10:00:00Z', now)).toBe(true);
+    expect(isSettling('2026-12-01T12:01:00Z', now)).toBe(true);
+    expect(isSettling('2026-12-01T12:00:00Z', now)).toBe(false);
+    expect(isSettling('2026-11-01T00:00:00Z', now)).toBe(false);
+  });
+  it('a missing or bad date is not called settling', () => {
+    expect(isSettling(null, now)).toBe(false);
+    expect(isSettling('nope', now)).toBe(false);
+  });
+  it('a total up to a recent day is settling, up to an old day is not', () => {
+    expect(rangeSettling('2026-12-04', now)).toBe(true);
+    expect(rangeSettling('2026-12-02', now)).toBe(true);
+    expect(rangeSettling('2026-11-30', now)).toBe(false);
+    expect(rangeSettling(undefined, now)).toBe(false);
+  });
+  it('the card keeps one reserved line, with or without the word', () => {
+    const c = card({ current: scope({ value: 5, availability: 'ok', n_ok: 1, n_na: 0 }) });
+    const on = renderToStaticMarkup(createElement(KpiCard, { card: c, settling: true }));
+    const off = renderToStaticMarkup(createElement(KpiCard, { card: c, settling: false }));
+    expect(on).toContain('settling');
+    expect(off).not.toContain('settling');
+    expect(off).toContain('min-h-4');
+    const missing = renderToStaticMarkup(createElement(KpiCard, { card: card(), settling: true }));
+    expect(missing).not.toContain('settling');
   });
 });

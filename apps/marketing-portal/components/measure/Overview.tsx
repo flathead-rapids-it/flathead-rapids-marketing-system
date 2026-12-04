@@ -6,7 +6,7 @@ import {
   BarRows, Banners, Chips, Crumbs, CARD, Empty, H2, KpiCard, Load, PAGE, TrendChart, useParams, Value,
 } from './parts';
 import {
-  ageText, breadcrumb, freshnessView, measureHref, objectTypeName, platformName, qs, rangeFor, shown, shownScope,
+  ageText, breadcrumb, rangeSettling, freshnessView, measureHref, objectTypeName, platformName, qs, rangeFor, shown, shownScope,
   type Freshness, type Overview as OverviewData,
 } from '../../lib/measure';
 
@@ -69,7 +69,7 @@ export default function Overview() {
             )}
             {o.objects.settling > 0 && <Banners items={[{ tone: 'info', text: `Numbers still settling for ${o.objects.settling} ${o.objects.settling === 1 ? 'post' : 'posts'}. Meta can take up to 48 hours to finish counting.` }]} />}
             <div className="grid grid-cols-2 gap-3">
-              {o.cards.map((c) => <KpiCard key={c.metric} card={c} />)}
+              {o.cards.map((c) => <KpiCard key={c.metric} card={c} settling={rangeSettling(o.range.to)} />)}
             </div>
             {o.unlinked_objects > 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">{o.unlinked_objects} other {o.unlinked_objects === 1 ? 'post was' : 'posts were'} not made in this system. They are listed under Other posts.</p>}
           </div>

@@ -219,8 +219,8 @@ resource "aws_scheduler_schedule" "analytics_daily" {
   }
 }
 
-# Instagram Stories live 24 hours and the daily run sees only those still up at 10:00 UTC. A discovery pass every 6 hours
-# (about 8 Graph reads) catches the rest. No Meta call while a platform is disabled.
+# Feed, Reels and Page posts are listed every 6 hours (scope "posts"). Instagram Stories live 24 hours, so their edge has its
+# own hourly rule below. No Meta call while a platform is disabled.
 resource "aws_scheduler_schedule" "analytics_discover" {
   name                = "${local.analytics_collector_name}-discover"
   group_name          = aws_scheduler_schedule_group.analytics.name
@@ -231,7 +231,24 @@ resource "aws_scheduler_schedule" "analytics_discover" {
   target {
     arn      = aws_lambda_function.analytics_collector.arn
     role_arn = aws_iam_role.analytics_scheduler.arn
-    input    = jsonencode({ action = "discover" })
+    input    = jsonencode({ action = "discover", scope = "posts" })
+    retry_policy {
+      maximum_retry_attempts = 1
+    }
+  }
+}
+
+resource "aws_scheduler_schedule" "analytics_discover_stories" {
+  name                = "${local.analytics_collector_name}-discover-stories"
+  group_name          = aws_scheduler_schedule_group.analytics.name
+  schedule_expression = "rate(1 hour)"
+  flexible_time_window {
+    mode = "OFF"
+  }
+  target {
+    arn      = aws_lambda_function.analytics_collector.arn
+    role_arn = aws_iam_role.analytics_scheduler.arn
+    input    = jsonencode({ action = "discover", scope = "stories" })
     retry_policy {
       maximum_retry_attempts = 1
     }

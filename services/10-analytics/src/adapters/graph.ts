@@ -23,6 +23,9 @@ export interface Graph {
   calls: number;
   /** Highest usage percent seen in the rate-limit headers this run. */
   usagePct: number;
+  /** Highest call_count percent in X-App-Usage / X-Business-Use-Case-Usage this run (logged to tune limits; not a stop rule). */
+  appCallPct: number;
+  bucCallPct: number;
   /** Largest "regain access" wait Meta reported, in seconds. */
   regainAfterS: number;
   get(path: string, query?: Record<string, string>, token?: string): Promise<any>;
@@ -63,6 +66,28 @@ export function parseUsage(headers: { get(name: string): string | null } | undef
   return { pct, regainS };
 }
 
+/** The call_count percent alone, from each header. Logged so the limits can be tuned from real numbers. */
+export function parseCallCounts(headers: { get(name: string): string | null } | undefined): { app: number; buc: number } {
+  const out = { app: 0, buc: 0 };
+  const read = (name: string, key: 'app' | 'buc') => {
+    const raw = headers?.get(name);
+    if (!raw) return;
+    try {
+      const walk = (o: any) => {
+        if (!o || typeof o !== 'object') return;
+        if (typeof o.call_count === 'number' && Number.isFinite(o.call_count)) out[key] = Math.max(out[key], o.call_count);
+        else for (const v of Object.values(o)) walk(v);
+      };
+      walk(JSON.parse(raw));
+    } catch {
+      /* unreadable header: no signal */
+    }
+  };
+  read('x-app-usage', 'app');
+  read('x-business-use-case-usage', 'buc');
+  return out;
+}
+
 export function createGraph(cfg: GraphConfig): Graph {
   const timeoutMs = cfg.timeoutMs ?? 10_000;
   const scrub = (s: string) => s.split(cfg.systemToken).join('[token]');
@@ -72,6 +97,8 @@ export function createGraph(cfg: GraphConfig): Graph {
     version: cfg.version,
     calls: 0,
     usagePct: 0,
+    appCallPct: 0,
+    bucCallPct: 0,
     regainAfterS: 0,
 
     async get(path, query = {}, token = cfg.systemToken) {
@@ -89,6 +116,9 @@ export function createGraph(cfg: GraphConfig): Graph {
       }
       const u = parseUsage(res.headers);
       g.usagePct = Math.max(g.usagePct, u.pct);
+      const cc = parseCallCounts(res.headers);
+      g.appCallPct = Math.max(g.appCallPct, cc.app);
+      g.bucCallPct = Math.max(g.bucCallPct, cc.buc);
       g.regainAfterS = Math.max(g.regainAfterS, u.regainS);
       let json: any;
       try {

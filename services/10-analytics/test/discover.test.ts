@@ -3,6 +3,7 @@ import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { handleCollector } from '../src/collector/index.js';
 import { backfillDays } from '../src/collector/discover.js';
+import { parseCallCounts } from '../src/adapters/graph.js';
 
 // Answers shaped like the read-only calls of 2026-12-04 (Graph v23.0): ids and text are made up, the field layout is the real one.
 const NOW = new Date('2026-12-04T12:00:00Z');
@@ -129,7 +130,8 @@ describe('discovery of every post on the account', () => {
   it('an empty answer is an empty set, not an error, and the run is recorded', async () => {
     script = (p) => (p === '/1000' ? undefined : { status: 200, body: { data: [] } });
     const r: any = await handleCollector({ action: 'account_daily' }, deps());
-    expect(r.platforms.facebook).toEqual({ found: 0, created: 0, linked: 0 });
+    expect(r.platforms.facebook).toMatchObject({ found: 0, created: 0, linked: 0 });
+    expect(r.platforms.facebook.error).toBeUndefined();
     expect((await db.query<any>(`SELECT errors FROM meas_run WHERE kind = 'discover' ORDER BY started_at DESC, id LIMIT 1`)).rows[0].errors).toBe(0);
   });
 
@@ -177,6 +179,35 @@ describe('discovery of every post on the account', () => {
     expect(r2.platforms.facebook.error).toContain('own call or usage limit');
     expect(new Date((await db.query<any>(`SELECT blocked_until FROM meas_adapter_state s JOIN meas_account a ON a.id = s.account_id WHERE a.platform = 'facebook'`)).rows[0].blocked_until).getTime()).toBeGreaterThan(NOW.getTime());
     await setEnabled(false);
+  });
+
+  it('scope stories reads only the Instagram Stories edge; scope posts leaves Stories out; usage is logged', async () => {
+    await setEnabled(true);
+    await db.query('UPDATE meas_adapter_state SET blocked_until = NULL');
+    const withUsage = (async (url: string) => {
+      const res: any = await (fakeFetch as any)(url);
+      return { ...res, headers: { get: (n: string) => (n === 'x-app-usage' ? JSON.stringify({ call_count: 7, total_time: 3 }) : n === 'x-business-use-case-usage' ? JSON.stringify({ '2000': [{ call_count: 12, total_time: 1, type: 'instagram' }] }) : null) } };
+    }) as unknown as typeof fetch;
+    const r: any = await handleCollector({ action: 'discover', scope: 'stories' }, deps({ fetch: withUsage }));
+    expect(Object.keys(r.platforms)).toEqual(['instagram']);
+    expect(calls.map((c) => c.path).filter((p) => p !== '/1000')).toEqual(['/2000/stories']);
+    expect(r.platforms.instagram.usage).toEqual({ app_call_pct: 7, buc_call_pct: 12, stop_pct: 12 });
+    const note = (await db.query<any>(`SELECT note FROM meas_run WHERE kind = 'discover' AND note LIKE 'instagram stories:%'`)).rows[0].note;
+    expect(note).toContain('usage app 7% buc 12%');
+    calls = [];
+    await handleCollector({ action: 'discover', scope: 'posts' }, deps());
+    expect(calls.some((c) => c.path === '/2000/stories')).toBe(false);
+    expect(calls.some((c) => c.path === '/2000/media')).toBe(true);
+    await expect(handleCollector({ action: 'discover', scope: 'x' as any }, deps())).rejects.toThrow('scope');
+    await setEnabled(false);
+  });
+
+  it('parseCallCounts reads call_count from both headers and ignores the rest', () => {
+    const h = (m: Record<string, string>) => ({ get: (n: string) => m[n] ?? null });
+    expect(parseCallCounts(h({ 'x-app-usage': '{"call_count":5,"total_cputime":90}' }))).toEqual({ app: 5, buc: 0 });
+    expect(parseCallCounts(h({ 'x-business-use-case-usage': '{"1":[{"call_count":9,"type":"pages"}]}' }))).toEqual({ app: 0, buc: 9 });
+    expect(parseCallCounts(h({ 'x-app-usage': 'not json' }))).toEqual({ app: 0, buc: 0 });
+    expect(parseCallCounts(undefined)).toEqual({ app: 0, buc: 0 });
   });
 
   it('the backfill window is a setting: default 90, whole days 1 to 365', () => {

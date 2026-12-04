@@ -9,7 +9,7 @@ import { Banners, CARD, Chips, Crumbs, Empty, H2, Load, PAGE, QualityChip, usePa
 import { MetricTimeline } from './MetricPage';
 import { ApiError, type ReelUsage } from '../../lib/api';
 import {
-  agoText, breadcrumb, groupReadings, measureHref, objectTypeName, platformName, shown, type ObjectView,
+  agoText, breadcrumb, groupReadings, isSettling, measureHref, objectTypeName, platformName, shown, type ObjectView,
 } from '../../lib/measure';
 
 /** /measure/object/?id=: one post, Reel or ad. Every number shows a value or "—" with the reason. */
@@ -36,6 +36,7 @@ function Body({ o, keep }: { o: ObjectView; keep: Record<string, string | null> 
   const [refreshing, setRefreshing] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const settling = !ob.settled || isSettling(ob.published_at);
   const campaign = o.links.find((l) => l.target_kind === 'campaign');
   const reelId = o.links.find((l) => l.target_kind === 'reel_render')?.target_id ?? null;
   const title = ob.title || `${objectTypeName(ob.object_type)} on ${platformName(ob.platform)}`;
@@ -57,13 +58,13 @@ function Body({ o, keep }: { o: ObjectView; keep: Record<string, string | null> 
           {platformName(ob.platform)} · {objectTypeName(ob.object_type)}{ob.published_at ? ` · posted ${agoText(ob.published_at)}` : ''}
         </p>
         <p className="flex flex-wrap items-center gap-2 text-sm">
-          <span className={`rounded px-2 py-0.5 text-xs font-medium ${ob.settled ? 'bg-green-100 text-green-900 dark:bg-green-900 dark:text-green-100' : 'bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100'}`}>{ob.settled ? 'Settled' : 'Settling'}</span>
+          <span className={`rounded px-2 py-0.5 text-xs font-medium ${!settling ? 'bg-green-100 text-green-900 dark:bg-green-900 dark:text-green-100' : 'bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100'}`}>{settling ? 'Settling' : 'Settled'}</span>
           {!campaign && <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100">Not made in this system</span>}
           {ob.permalink && /^https:\/\//.test(ob.permalink) && <a href={ob.permalink} target="_blank" rel="noreferrer" className="flex min-h-11 items-center underline">Open on {platformName(ob.platform)}</a>}
           {reelId && <Link href={`/reels/view/?id=${encodeURIComponent(reelId)}`} className="flex min-h-11 items-center underline">Open the Reel</Link>}
         </p>
       </div>
-      {!ob.settled && <Banners items={[{ tone: 'info', text: 'Meta can take up to 48 hours to finish counting.' }]} />}
+      {settling && <Banners items={[{ tone: 'info', text: 'Numbers under 3 days old can still change. Meta can take up to 48 hours to finish counting.' }]} />}
       {(ob.status === 'stalled' || ob.last_error) && <Banners items={[{ tone: 'warn', text: `${platformName(ob.platform)} numbers for this post are not updating. Press Refresh.` }]} />}
       <div className="grid gap-2">
         <button type="button" disabled={refreshing} onClick={refresh} className="min-h-11 w-full rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-50 sm:w-48 dark:border-neutral-700">Refresh numbers</button>
@@ -86,6 +87,7 @@ function Body({ o, keep }: { o: ObjectView; keep: Record<string, string | null> 
                     <Link key={m.metric} href={measureHref('metric', { id: ob.id, metric: m.metric, ...keep })} className={`${CARD} grid min-h-24 content-start gap-1`}>
                       <span className="flex items-center justify-between gap-1 text-sm text-neutral-600 dark:text-neutral-400"><span>{m.label}</span><QualityChip q={m.quality} /></span>
                       <Value s={shown(m.value, m.metric === 'frequency' ? 'times' : m.unit, m.availability, m.reason, m.currency)} className="text-xl font-semibold" showNote />
+                      <span className="block min-h-4 text-xs text-amber-800 dark:text-amber-300">{settling && m.availability === 'ok' ? 'settling' : ''}</span>
                     </Link>
                   ))}
                 </div>

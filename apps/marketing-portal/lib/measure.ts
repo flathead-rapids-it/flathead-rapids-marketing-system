@@ -194,6 +194,29 @@ export function agoText(iso: string | null | undefined, now = Date.now()): strin
   return `${ageText(Math.max(0, (now - Date.parse(iso)) / 1000))} ago`;
 }
 
+// ---------- settling ----------
+
+/** Meta can revise numbers for days (Instagram up to 48 h, Facebook up to 4 days by vendor reports): under 72 h old = "settling". */
+export const SETTLING_HOURS = 72;
+const HOUR = 3_600_000;
+
+/** A post (or any number) published less than 72 h ago. An unknown or bad date is not called settling. */
+export function isSettling(publishedAt: string | null | undefined, now = Date.now()): boolean {
+  if (!publishedAt) return false;
+  const t = Date.parse(publishedAt);
+  return Number.isFinite(t) && now - t < SETTLING_HOURS * HOUR;
+}
+
+/**
+ * A total over days up to `to` (YYYY-MM-DD) includes numbers under 72 h old when that day ended less than 72 h ago.
+ * shortcut: the day is read as UTC while the pages use Denver days, so the label can end up to 7 h early. Fine for a 72 h rule.
+ */
+export function rangeSettling(to: string | null | undefined, now = Date.now()): boolean {
+  if (!to) return false;
+  const t = Date.parse(`${to}T00:00:00Z`);
+  return Number.isFinite(t) && now - (t + 24 * HOUR) < SETTLING_HOURS * HOUR;
+}
+
 // ---------- notices ----------
 
 export type Banner = { tone: 'warn' | 'info'; text: string };

@@ -30,7 +30,8 @@ export const facebook: PlatformAdapter = {
    *  - videos: every Page video, Reels included. A video that is also a Reel is listed once, as a Reel.
    * Unverified: how a video post made in the Facebook app shows in published_posts (none existed in the window).
    */
-  async discover(account, since, g) {
+  async discover(account, since, g, scope = 'all') {
+    if (scope === 'stories') return []; // the Page has no Stories edge
     const token = await g.pageToken(account.platformAccountId);
     const page = `/${account.platformAccountId}`;
     const created = (r: any) => parseDate(r?.created_time);
