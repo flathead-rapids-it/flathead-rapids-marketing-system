@@ -50,7 +50,7 @@ jobs:
       - name: Choose functions
         id: pick
         run: |
-          ALL="guard catalog playback reel-render reel-poller identity-api ingest-api guard-api consent-api catalog-api studio-api planner-api publisher-api analytics-api"
+          ALL="guard catalog playback reel-render reel-poller identity-api ingest-api guard-api consent-api catalog-api studio-api planner-api publisher-api analytics-api analytics-collector"
           if [ "${{ github.event_name }}" != "push" ]; then echo "fns=$ALL" >> "$GITHUB_OUTPUT"; exit 0; fi
           FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }})
           if echo "$FILES" | grep -qv '^services/'; then echo "fns=$ALL" >> "$GITHUB_OUTPUT"; exit 0; fi
@@ -65,7 +65,7 @@ jobs:
               06-asset-studio) FNS="$FNS studio-api playback reel-render" ;;
               07-campaign-planner) FNS="$FNS planner-api" ;;
               08-channel-publisher) FNS="$FNS publisher-api reel-poller" ;;
-              10-analytics) FNS="$FNS analytics-api" ;;
+              10-analytics) FNS="$FNS analytics-api analytics-collector" ;;
               *) echo "No Lambda for $d" ;;
             esac
           done
@@ -101,6 +101,7 @@ jobs:
           # Reels (infra/terraform/reels.tf): the render and the poller, bundled once their entry files exist.
           if [ -f services/06-asset-studio/src/reel-lambda.ts ]; then node scripts/package-lambda.mjs 06-asset-studio build/reel-render.zip reel-lambda; fi
           if [ -f services/08-channel-publisher/src/reel-poller-lambda.ts ]; then node scripts/package-lambda.mjs 08-channel-publisher build/reel-poller.zip reel-poller-lambda; fi
+          if [ -f services/10-analytics/src/collector-lambda.ts ]; then node scripts/package-lambda.mjs 10-analytics build/analytics-collector.zip collector-lambda; fi
           # The five web APIs (src/api.ts)
           node scripts/package-lambda.mjs 01-identity build/identity-api.zip api
           node scripts/package-lambda.mjs 02-media-ingest build/ingest-api.zip api

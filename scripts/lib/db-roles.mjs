@@ -41,7 +41,9 @@ export const SERVICE_GRANTS = {
   // The Publisher also owns reel_jobs and audio_beat_grids (migrations 003 and 004). Its Reel poller Lambda signs in as frys_publisher.
   publisher: { tables: { published_posts: RW, publish_attempts: RW, reel_jobs: RW, audio_beat_grids: RW, audio_offset_calibrations: RW }, extraRoles: ['reel-poller-lambda'] },
   // Analytics owns the meas_* tables (migration 001) and only reads what it measures: our campaigns, Reels and posts.
+  // Its collector Lambda (infra/terraform/analytics-collector.tf) signs in as frys_analytics too.
   analytics: {
+    extraRoles: ['analytics-collector-lambda'],
     tables: {
       ...Object.fromEntries(MEAS_TABLES.map((t) => [t, RWD])),
       campaigns: ['SELECT'], campaign_reels: ['SELECT'], campaign_assets: ['SELECT'], published_posts: ['SELECT'], reel_renders: ['SELECT'],

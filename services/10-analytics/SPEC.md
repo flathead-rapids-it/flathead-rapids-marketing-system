@@ -33,6 +33,9 @@ Computed at read time in `src/core/derive.ts` from rollup sums. A result is `na`
 | --- | --- |
 | `src/core/` | Types, availability rules, mapping engine, derive, registry loader. Pure. |
 | `src/routes/` | Read routes. M1 mounts an empty router; M3 fills it. |
+| `src/adapters/` | Facebook and Instagram adapters, the read-only Graph client, shared schedule and error sorting. |
+| `src/collector/` | `tick` (fetch what is due), `account_daily` (registry sync, discover posts), `remap`. Entry: `src/collector-lambda.ts`. |
+| `src/registry/map.*.json` | Native name to canonical metric, per platform. `status: probe` rules are stored natively, never shown, until their unit is verified. |
 | `src/app.ts`, `api.ts`, `main-app.ts` | Express app and Lambda entry. |
 
 ## API
@@ -43,7 +46,9 @@ See `openapi/openapi.yaml`. M1 serves `GET /health` (no sign-in) and `GET /regis
 
 - Every route except `/health` needs the shared `requireAuth` with `marketing_manager` (admin passes).
 - Database role `frys_analytics` owns the `meas_*` tables and may only SELECT `campaigns`, `campaign_reels`, `campaign_assets`, `published_posts`, `reel_renders` (scripts/lib/db-roles.mjs).
-- Credentials are never stored in tables: `meas_account.credential_ref` holds a Secrets Manager name. M1 has no secrets and makes no calls to Meta or any platform.
+- Credentials are never stored in tables: `meas_account.credential_ref` holds a Secrets Manager name.
+- The web API has no secrets and makes no platform calls. The collector Lambda reads the existing Meta token secret and sends GET requests only. It makes no call while `meas_platform.enabled` is false, which is the default for both platforms (the owner turns a platform on after the first live Reel check).
+- New posts are found by reading `published_posts` (no Publisher event). Raw answers go to the private measure-raw bucket (400-day expiry).
 
 ## Limits (Aurora DSQL)
 

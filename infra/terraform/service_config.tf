@@ -37,7 +37,7 @@ locals {
       STUDIO_API_URL    = "${aws_apigatewayv2_api.main.api_endpoint}/studio/v1"
       PUBLISHER_API_URL = "${aws_apigatewayv2_api.main.api_endpoint}/publisher/v1"
     }
-    analytics = {} # M1 needs nothing. The collector (M2) adds its own settings.
+    analytics = {} # The web API needs nothing. The collector Lambda has its own settings (analytics-collector.tf).
     publisher = {
       # Plain settings, not secrets. The token is in service_secrets below.
       PLANNER_API_URL      = "${aws_apigatewayv2_api.main.api_endpoint}/campaigns/v1"
@@ -63,7 +63,8 @@ locals {
     studio    = {}
     planner   = {}
     analytics = {}
-    # Only the publisher may read the Meta token.
+    # Only the publisher web API may read the Meta token. The reel poller and the analytics collector Lambda read it too:
+    # their roles are in reels.tf and analytics-collector.tf.
     publisher = {
       META_SYSTEM_USER_TOKEN = aws_secretsmanager_secret.meta_token.arn
     }
