@@ -22,6 +22,9 @@ export function createApp(deps: AppDeps) {
   const authConfig = { tenantId: process.env.ENTRA_TENANT_ID!, clientId: process.env.ENTRA_CLIENT_ID! };
   const team = requireAuth(authConfig, 'marketing_manager'); // admin passes too
 
+  // A browser preflight carries no sign-in. API Gateway adds the CORS headers; this only has to answer 2xx.
+  app.use((req, res, next) => (req.method === 'OPTIONS' ? res.sendStatus(204) : next()));
+
   app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'analytics' }));
 
   // Metric definitions, dimensions, and the platforms that have an account. Never returns credential_ref.

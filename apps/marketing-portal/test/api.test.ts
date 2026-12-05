@@ -108,6 +108,11 @@ describe('createApi', () => {
     await expect(createApi('https://a', async () => 't', f).deleteAsset('a1')).rejects.toMatchObject({ status: 409, message: 'in a campaign' });
   });
 
+  it('shows the status for a 500 so it is not mistaken for a lost connection', async () => {
+    const f = jest.fn().mockResolvedValue(fail(500, {}));
+    await expect(createApi('https://a', async () => 't', f).measureFreshness()).rejects.toMatchObject({ status: 500, message: 'Something went wrong. Try again. (500)' });
+  });
+
   it('updates, deletes and removes an image on a draft', async () => {
     const f = jest.fn().mockResolvedValue(ok({}));
     const api = createApi('https://a', async () => 't', f);

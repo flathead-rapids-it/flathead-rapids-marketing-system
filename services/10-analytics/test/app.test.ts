@@ -34,6 +34,13 @@ describe('analytics API skeleton', () => {
     expect(res.body).toEqual({ status: 'ok', service: 'analytics' });
   });
 
+  it('a preflight OPTIONS answers 2xx with no sign-in', async () => {
+    roles = [];
+    expect((await request(app).options('/overview')).status).toBe(204);
+    expect((await request(app).options('/objects/x/series')).status).toBe(204);
+    expect((await request(app).get('/overview')).status).toBe(401);
+  });
+
   it('GET /registry returns 38 metrics, dimensions and platforms with accounts', async () => {
     const res = await request(app).get('/registry');
     expect(res.status).toBe(200);
