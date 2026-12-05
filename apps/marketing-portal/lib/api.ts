@@ -330,8 +330,10 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const message =
+      const base =
         res.status === 403 ? 'Your account does not have access to this.' : data.message ?? 'Something went wrong. Try again.';
+      // Show the status when the API gave no reason of its own, or when it is a server or routing fault.
+      const message = data.message === undefined || res.status === 401 || res.status === 404 || res.status >= 500 ? `${base} (${res.status})` : base;
       throw new ApiError(message, res.status, data.code);
     }
     return data as T;
