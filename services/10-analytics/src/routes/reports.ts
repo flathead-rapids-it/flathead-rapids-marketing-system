@@ -141,7 +141,7 @@ export function reportRoutes(deps: AppDeps): express.Router {
     if (!metrics.length || metrics.length > 10) throw bad('metrics must list 1 to 10 names');
     for (const m of metrics) if (!/^[a-z0-9_]+$/.test(m) || (!DEFS.has(m) && !DERIVED_LABEL[m])) throw bad(`Unknown metric: ${m}`);
     const range = qrange(req);
-    const all = await loadDaily(db, { ...range, metrics: inputsFor(metrics) });
+    const all = await loadDaily(db, { ...range, platform: platformOf(req), side: sideOf(req), metrics: inputsFor(metrics) });
     const links = by === 'campaign' ? await loadCampaignLinks(db) : new Map<string, string>();
     // Account objects carry account-wide numbers (reach, followers). They belong to a platform, not to a campaign or a post type.
     const rows = by === 'platform' || by === 'side' ? all : all.filter((x) => x.objectType !== 'account');
@@ -166,10 +166,11 @@ export function reportRoutes(deps: AppDeps): express.Router {
     if (!DEFS.has(metric)) throw bad('top ranks a registry metric');
     const range = qrange(req);
     const limit = qlimit(req, 5, 50);
-    const rows = await loadDaily(db, { ...range, platform: platformOf(req), objectType: qname(req, 'object_type'), metrics: inputsFor([metric]) });
+    const rows = await loadDaily(db, { ...range, platform: platformOf(req), side: sideOf(req), objectType: qname(req, 'object_type'), metrics: inputsFor([metric]) });
     const info = new Map(rows.map((x) => [x.objectId, x]));
     const objs = buildObjects(rows).filter((o) => o.objectType !== 'account');
-    const ranked = objs.filter((o) => o.readings[metric]?.availability === 'ok').sort((a, b) => (b.readings[metric].value as number) - (a.readings[metric].value as number) || (a.id < b.id ? -1 : 1));
+    const dir = qenum(req, 'order', ['desc', 'asc'] as const, 'desc') === 'asc' ? -1 : 1; // asc = lowest first (bottom posts)
+    const ranked = objs.filter((o) => o.readings[metric]?.availability === 'ok').sort((a, b) => dir * ((b.readings[metric].value as number) - (a.readings[metric].value as number)) || (a.id < b.id ? -1 : 1));
     const now = Date.now();
     cacheable(res);
     res.json({

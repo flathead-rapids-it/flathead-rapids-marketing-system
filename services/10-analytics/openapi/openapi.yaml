@@ -112,6 +112,8 @@ paths:
         - { name: metrics, in: query, schema: { type: string, description: Comma separated metric names } }
         - $ref: '#/components/parameters/From'
         - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Platform'
+        - { name: side, in: query, schema: { type: string, enum: [organic, paid, messaging] } }
       responses:
         '200': { $ref: '#/components/responses/Report' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -130,6 +132,8 @@ paths:
         - $ref: '#/components/parameters/To'
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 5 } }
         - { name: object_type, in: query, schema: { type: string } }
+        - { name: order, in: query, schema: { type: string, enum: [desc, asc], default: desc }, description: 'asc lists the lowest first (bottom posts)' }
+        - { name: side, in: query, schema: { type: string, enum: [organic, paid, messaging] } }
         - $ref: '#/components/parameters/Platform'
       responses:
         '200': { $ref: '#/components/responses/Report' }

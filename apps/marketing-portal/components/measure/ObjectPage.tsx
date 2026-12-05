@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApi } from '../Shell';
 import PostLog from '../PostLog';
 import Wait from '../Wait';
-import { Banners, CARD, Chips, Crumbs, Empty, H2, Load, PAGE, QualityChip, useParams, Value } from './parts';
+import { Banners, CARD, Chips, Crumbs, Empty, H2, InfoButton, Load, PAGE, QualityChip, useParams, Value } from './parts';
 import { MetricTimeline } from './MetricPage';
 import { ApiError, type ReelUsage } from '../../lib/api';
 import {
@@ -19,7 +19,7 @@ export default function ObjectPage() {
   if (!params) return <main className={PAGE} />;
   const id = params.get('id');
   if (!id) return <main className={PAGE}><Empty title="No post chosen">Pick one from the Measure page.</Empty><Link href="/measure/" className="min-h-11 underline">Back to Measure</Link></main>;
-  const keep = { days: params.get('days'), platform: params.get('platform'), side: params.get('side') };
+  const keep = { days: params.get('days'), from: params.get('from'), to: params.get('to'), platform: params.get('platform'), side: params.get('side') };
   return (
     <main className={PAGE}>
       <Load label="Loading the post" deps={id} minH="min-h-[34rem]" fn={() => api.measureObject(id)}>
@@ -75,7 +75,7 @@ function Body({ o, keep }: { o: ObjectView; keep: Record<string, string | null> 
         <>
           <section aria-label="Numbers" className="grid gap-4">
             <div className={`${CARD} grid gap-1`}>
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">Engagement rate</p>
+              <p className="flex items-center gap-1 text-sm text-neutral-600 dark:text-neutral-400">Engagement rate <InfoButton metric="engagement_rate" label="Engagement rate" /></p>
               <Value s={shown(o.derived.engagement_rate.value === null ? null : o.derived.engagement_rate.value, 'percent', o.derived.engagement_rate.availability === 'ok' ? 'ok' : 'na', o.derived.engagement_rate.reason)} className="text-2xl font-semibold" showNote />
               {o.derived.engagement_rate.basis && <p className="text-xs text-neutral-500">by {o.derived.engagement_rate.basis}</p>}
             </div>
@@ -84,11 +84,15 @@ function Body({ o, keep }: { o: ObjectView; keep: Record<string, string | null> 
                 <H2>{g.label}</H2>
                 <div className="grid grid-cols-2 gap-3">
                   {g.items.map((m) => (
-                    <Link key={m.metric} href={measureHref('metric', { id: ob.id, metric: m.metric, ...keep })} className={`${CARD} grid min-h-24 content-start gap-1`}>
-                      <span className="flex items-center justify-between gap-1 text-sm text-neutral-600 dark:text-neutral-400"><span>{m.label}</span><QualityChip q={m.quality} /></span>
-                      <Value s={shown(m.value, m.metric === 'frequency' ? 'times' : m.unit, m.availability, m.reason, m.currency)} className="text-xl font-semibold" showNote />
-                      <span className="block min-h-4 text-xs text-amber-800 dark:text-amber-300">{settling && m.availability === 'ok' ? 'settling' : ''}</span>
-                    </Link>
+                    <div key={m.metric} className="relative min-w-0">
+                      {/* the info button is a sibling of the link: a button inside a link is not valid and not reachable by keyboard */}
+                      <Link href={measureHref('metric', { id: ob.id, metric: m.metric, ...keep })} className={`${CARD} grid h-full min-h-24 content-start gap-1`}>
+                        <span className="flex items-center gap-1 pr-6 text-sm text-neutral-600 dark:text-neutral-400"><span>{m.label}</span><QualityChip q={m.quality} /></span>
+                        <Value s={shown(m.value, m.metric === 'frequency' ? 'times' : m.unit, m.availability, m.reason, m.currency)} className="text-xl font-semibold" showNote />
+                        <span className="block min-h-4 text-xs text-amber-800 dark:text-amber-300">{settling && m.availability === 'ok' ? 'settling' : ''}</span>
+                      </Link>
+                      <span className="absolute right-3 top-3"><InfoButton metric={m.metric} label={m.label} /></span>
+                    </div>
                   ))}
                 </div>
               </div>
