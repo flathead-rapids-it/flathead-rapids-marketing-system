@@ -13,7 +13,7 @@ export default function CampaignPage() {
   if (!params) return <main className={PAGE} />;
   const id = params.get('id');
   if (!id) return <main className={PAGE}><Empty title="No campaign chosen">Pick one from the Measure page.</Empty><Link href="/measure/" className="min-h-11 underline">Back to Measure</Link></main>;
-  const keep = { days: params.get('days'), platform: params.get('platform'), side: params.get('side') };
+  const keep = { days: params.get('days'), from: params.get('from'), to: params.get('to'), platform: params.get('platform'), side: params.get('side') };
   return (
     <main className={PAGE}>
       <Load label="Loading the campaign" deps={id} minH="min-h-[30rem]" fn={() => api.measureCampaign(id, qs({ compare: 'prev' }))}>
@@ -40,7 +40,7 @@ function Body({ c, keep }: { c: CampaignView; keep: Record<string, string | null
         <h2 className="text-base font-semibold">Posts and Reels</h2>
         {objects.length === 0 ? <Empty title="No posts with numbers yet" /> : objects.map((o) => (
           <Link key={o.object_id} href={measureHref('object', { id: o.object_id, ...keep, campaign: c.campaign.id })} className={`${CARD} grid min-h-16 gap-1`}>
-            <span className="flex justify-between gap-2"><span className="truncate font-medium">{o.title || `${objectTypeName(o.object_type)} on ${platformName(o.platform)}`}</span><Value s={shownScope(o.metrics.views, 'count')} className="font-semibold" /></span>
+            <span className="flex justify-between gap-2"><span className="line-clamp-2 min-w-0 break-words font-medium" title={o.title ?? undefined}>{o.title || `${objectTypeName(o.object_type)} on ${platformName(o.platform)}`}</span><Value s={shownScope(o.metrics.views, 'count')} className="shrink-0 font-semibold" /></span>
             <span className="text-xs text-neutral-600 dark:text-neutral-400">{platformName(o.platform)} · {objectTypeName(o.object_type)}{o.settled && !isSettling(o.published_at) ? '' : ' · settling'}</span>
           </Link>
         ))}

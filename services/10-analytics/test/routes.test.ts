@@ -167,6 +167,9 @@ describe('read API: with data', () => {
     expect(res.body.items).toHaveLength(1);
     expect(res.body.items[0]).toMatchObject({ object_id: B, title: 'Big', value: 90 });
     expect(res.body.unavailable).toBe(1);
+    const low = await request(app).get(`/top?metric=views&${RANGE}&limit=1&order=asc`);
+    expect(low.body.items[0]).toMatchObject({ value: 10 });
+    expect((await request(app).get(`/top?metric=views&${RANGE}&order=sideways`)).status).toBe(400);
   });
 
   it('breakdown by campaign names campaigns and groups the rest as not linked', async () => {

@@ -166,6 +166,21 @@ export function rangeFor(days: number, today = denverToday()): Range {
   return { from: addDays(today, -(days - 1)), to: today };
 }
 
+const isDay = (s: string | null | undefined): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && day(new Date(`${s}T00:00:00Z`)) === s;
+export const MAX_CUSTOM_DAYS = 366;
+/**
+ * The range a page shows. A custom range (from and to in the URL) wins when both are real days, from <= to, to is not in the future
+ * and it spans at most a year. Anything else falls back to the preset (7, 28 or 90 days; 28 when unknown).
+ */
+export function resolveRange(p: { days?: string | null; from?: string | null; to?: string | null }, today = denverToday()): { range: Range; days: number; custom: boolean } {
+  if (isDay(p.from) && isDay(p.to) && p.from <= p.to && p.to <= today && p.from >= addDays(p.to, -(MAX_CUSTOM_DAYS - 1))) {
+    return { range: { from: p.from, to: p.to }, days: Math.round((Date.parse(p.to) - Date.parse(p.from)) / 86_400_000) + 1, custom: true };
+  }
+  const n = Number(p.days);
+  const days = [7, 28, 90].includes(n) ? n : 28;
+  return { range: rangeFor(days, today), days, custom: false };
+}
+
 /** A query string with empty values left out. Values are encoded. */
 export function qs(params: Record<string, string | number | null | undefined>): string {
   return Object.entries(params)

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useApi } from '../Shell';
-import { Crumbs, Empty, Load, PAGE, TrendChart, useParams, Value } from './parts';
+import { Crumbs, Empty, InfoButton, Load, PAGE, TrendChart, useParams, Value } from './parts';
 import { ageText, breadcrumb, measureHref, shown, type Series } from '../../lib/measure';
 
 /** Points for the timeline: the daily rows when there are any, else the snapshots by age. */
@@ -25,7 +25,7 @@ export function MetricTimeline({ id, metric }: { id: string; metric: string }) {
               <tbody>
                 {s.breakdown.map((b) => (
                   <tr key={b.dim_key} className="border-b border-neutral-100 dark:border-neutral-900">
-                    <td className="py-1 pr-3">{b.dim_key.replace(/[_;=]/g, ' ')}</td>
+                    <td className="py-1 pr-3 break-words">{b.dim_key.replace(/[_;=]/g, ' ')}</td>
                     <td className="py-1 text-right"><Value s={shown(b.value, s.unit, b.availability, b.reason)} /></td>
                   </tr>
                 ))}
@@ -45,11 +45,11 @@ export default function MetricPage() {
   const id = params.get('id');
   const metric = params.get('metric');
   if (!id || !metric || !/^[a-z0-9_]+$/.test(metric)) return <main className={PAGE}><Empty title="No number chosen">Open a post from Measure, then tap a number.</Empty><Link href="/measure/" className="min-h-11 underline">Back to Measure</Link></main>;
-  const keep = { days: params.get('days'), platform: params.get('platform'), side: params.get('side') };
+  const keep = { days: params.get('days'), from: params.get('from'), to: params.get('to'), platform: params.get('platform'), side: params.get('side') };
   return (
     <main className={PAGE}>
       <Crumbs items={[...breadcrumb({}, keep), { label: 'Post', href: measureHref('object', { id, ...keep }) }, { label: metric.replace(/_/g, ' ') }]} />
-      <h1 className="text-xl font-semibold">{metric.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())}</h1>
+      <h1 className="flex items-center gap-2 break-words text-xl font-semibold">{metric.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())} <InfoButton metric={metric} label={metric.replace(/_/g, ' ')} /></h1>
       <MetricTimeline id={id} metric={metric} />
     </main>
   );

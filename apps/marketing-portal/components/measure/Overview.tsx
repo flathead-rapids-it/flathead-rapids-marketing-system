@@ -3,10 +3,10 @@
 import Link from 'next/link';
 import { useApi } from '../Shell';
 import {
-  BarRows, Banners, Chips, Crumbs, CARD, Empty, H2, KpiCard, Load, PAGE, TrendChart, useParams, Value,
+  BarRows, Banners, Chips, Crumbs, CARD, Empty, H2, InfoButton, KpiCard, Load, MetricLabel, PAGE, TrendChart, useParams, Value,
 } from './parts';
 import {
-  ageText, breadcrumb, rangeSettling, freshnessView, measureHref, objectTypeName, platformName, qs, rangeFor, shown, shownScope,
+  ageText, breadcrumb, rangeSettling, freshnessView, isSettling, measureHref, objectTypeName, platformName, qs, resolveRange, shown, shownScope,
   type Freshness, type Overview as OverviewData,
 } from '../../lib/measure';
 
@@ -21,7 +21,8 @@ const TOP_METRICS = [
   { value: 'interactions_std', label: 'Interactions' },
   { value: 'link_clicks', label: 'Link clicks' },
 ];
-const DAYS = [{ value: 7, label: '7 days' }, { value: 28, label: '28 days' }, { value: 90, label: '90 days' }];
+const DAYS = [{ value: '7', label: '7 days' }, { value: '28', label: '28 days' }, { value: '90', label: '90 days' }, { value: 'custom', label: 'Custom' }];
+const DATE_INPUT = 'min-h-11 min-w-0 rounded-lg border border-neutral-300 px-2 text-sm dark:border-neutral-700 dark:bg-neutral-900';
 
 /** /measure/: all platforms at the top, then a platform filter that follows you down the pages. */
 export default function Overview() {
@@ -29,15 +30,17 @@ export default function Overview() {
   const { params, set } = useParams();
   if (!params) return <main className={PAGE}><h1 className="text-xl font-semibold">Measure</h1></main>;
 
-  const days = [7, 28, 90].includes(Number(params.get('days'))) ? Number(params.get('days')) : 28;
+  const { range, days, custom } = resolveRange({ days: params.get('days'), from: params.get('from'), to: params.get('to') });
+  const enterCustom = () => { set('from', range.from); set('to', range.to); set('days', null); };
   const compare = params.get('compare') === 'none' ? 'none' : 'prev';
   const platform = params.get('platform') || '';
   const side = params.get('side') || '';
   const trend = params.get('trend') || 'views';
   const top = params.get('top') || 'views';
-  const range = rangeFor(days);
+  const worst = params.get('order') === 'worst';
+  const today = resolveRange({}).range.to;
   const base = { from: range.from, to: range.to, platform, side };
-  const keep = { days, platform, side };
+  const keep = { days: custom ? null : days, from: custom ? range.from : null, to: custom ? range.to : null, platform, side };
   const key = JSON.stringify(base);
 
   return (
@@ -45,7 +48,17 @@ export default function Overview() {
       <div className="grid gap-3">
         <Crumbs items={breadcrumb({ platform: platform || null }, {})} />
         <h1 className="text-xl font-semibold">Measure</h1>
-        <Chips label="Days" value={days} options={DAYS} onPick={(v) => set('days', v === 28 ? null : String(v))} />
+        <Chips label="Days" value={custom ? 'custom' : String(days)} options={DAYS} onPick={(v) => {
+          if (v === 'custom') return enterCustom();
+          set('from', null); set('to', null); set('days', v === '28' ? null : v);
+        }} />
+        {custom && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <label className="flex min-w-0 items-center gap-1">From <input type="date" value={range.from} max={range.to} onChange={(e) => e.target.value && set('from', e.target.value)} className={DATE_INPUT} /></label>
+            <label className="flex min-w-0 items-center gap-1">To <input type="date" value={range.to} min={range.from} max={today} onChange={(e) => e.target.value && set('to', e.target.value)} className={DATE_INPUT} /></label>
+          </div>
+        )}
+        {params.has('from') && !custom && <p role="status" className="text-sm text-amber-800 dark:text-amber-300">That date range is not valid (it must end today or earlier and cover at most a year), so the last {days} days are shown.</p>}
         <label className="flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" checked={compare === 'prev'} onChange={(e) => set('compare', e.target.checked ? null : 'none')} className="size-5" />
           Compare with the days before
@@ -77,11 +90,11 @@ export default function Overview() {
       </Load>
 
       <section aria-label="Trend">
-        <H2>Trend</H2>
+        <H2>Trend <InfoButton metric={trend} label={TREND_METRICS.find((m) => m.value === trend)?.label ?? trend} /></H2>
         <Chips label="Metric" value={trend} options={TREND_METRICS} onPick={(v) => set('trend', v === 'views' ? null : v)} />
         <div className="mt-3">
           <Load label="Loading the trend" deps={key + trend} minH="min-h-60" fn={() => api.measureTrend(qs({ metric: trend, from: range.from, to: range.to, platform, grain: days > 28 ? 'week' : 'day', split: platform ? '' : 'platform' }))}>
-            {(t) => (t.empty ? <Empty title="No numbers yet" /> : <TrendChart series={t.series} unit={t.unit} />)}
+            {(t) => (t.empty ? <Empty title="No numbers yet" /> : <TrendChart series={t.series} unit={t.unit} settle={rangeSettling(range.to) ? (t.grain === 'day' ? 3 : 1) : 0} />)}
           </Load>
         </div>
       </section>
@@ -89,7 +102,7 @@ export default function Overview() {
       {!platform && (
         <section aria-label="By channel">
           <H2>By channel</H2>
-          <Load label="Loading channels" deps={key + 'plat'} minH="min-h-28" fn={() => api.measureBreakdown(qs({ by: 'platform', metrics: 'views', from: range.from, to: range.to }))}>
+          <Load label="Loading channels" deps={key + 'plat'} minH="min-h-28" fn={() => api.measureBreakdown(qs({ by: 'platform', metrics: 'views', from: range.from, to: range.to, side }))}>
             {(b) => (b.empty ? <Empty title="No channels with numbers yet" /> : (
               <BarRows unit="count" onPick={(k) => set('platform', k)} rows={b.rows.map((r) => ({ key: r.key, label: platformName(r.key), scope: r.metrics.views ?? null }))} />
             ))}
@@ -99,17 +112,17 @@ export default function Overview() {
 
       <section aria-label="By campaign">
         <H2>By campaign</H2>
-        <Load label="Loading campaigns" deps={key + 'camp'} minH="min-h-28" fn={() => api.measureBreakdown(qs({ by: 'campaign', metrics: 'views,interactions_std,link_clicks', from: range.from, to: range.to }))}>
+        <Load label="Loading campaigns" deps={key + 'camp'} minH="min-h-28" fn={() => api.measureBreakdown(qs({ by: 'campaign', metrics: 'views,interactions_std,link_clicks', from: range.from, to: range.to, platform, side }))}>
           {(b) => (b.empty ? <Empty title="No campaign numbers yet" /> : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead><tr className="border-b border-neutral-200 dark:border-neutral-800"><th className="py-1 pr-3 font-medium">Campaign</th><th className="py-1 pr-3 text-right font-medium">Views</th><th className="py-1 pr-3 text-right font-medium">Interactions</th><th className="py-1 text-right font-medium">Clicks</th></tr></thead>
+            <div>
+              <table className="w-full table-fixed text-left text-sm">
+                <thead><tr className="border-b border-neutral-200 align-top dark:border-neutral-800"><th className="w-2/5 py-1 pr-2 font-medium">Campaign</th><th className="py-1 pr-2 text-right font-medium"><MetricLabel metric="views" label="Views" /></th><th className="py-1 pr-2 text-right font-medium"><MetricLabel metric="interactions_std" label="Actions" /></th><th className="py-1 text-right font-medium"><MetricLabel metric="link_clicks" label="Clicks" /></th></tr></thead>
                 <tbody>
                   {b.rows.map((r) => (
                     <tr key={r.key} className="border-b border-neutral-100 dark:border-neutral-900">
-                      <td className="py-1 pr-3">{r.key === 'unlinked' ? r.label : <Link href={measureHref('campaign', { ...keep, id: r.key })} className="flex min-h-11 items-center underline">{r.label}</Link>}</td>
-                      <td className="py-1 pr-3 text-right"><Value s={shownScope(r.metrics.views, 'count')} /></td>
-                      <td className="py-1 pr-3 text-right"><Value s={shownScope(r.metrics.interactions_std, 'count')} /></td>
+                      <td className="py-1 pr-2" title={r.label}>{r.key === 'unlinked' ? r.label : <Link href={measureHref('campaign', { ...keep, id: r.key })} className="flex min-h-11 items-center underline">{r.label}</Link>}</td>
+                      <td className="py-1 pr-2 text-right"><Value s={shownScope(r.metrics.views, 'count')} /></td>
+                      <td className="py-1 pr-2 text-right"><Value s={shownScope(r.metrics.interactions_std, 'count')} /></td>
                       <td className="py-1 text-right"><Value s={shownScope(r.metrics.link_clicks, 'count')} /></td>
                     </tr>
                   ))}
@@ -122,17 +135,17 @@ export default function Overview() {
 
       <section aria-label="Reels, photos and video">
         <H2>Reels, photos and video</H2>
-        <Load label="Loading the comparison" deps={key + 'type'} minH="min-h-28" fn={() => api.measureBreakdown(qs({ by: 'object_type', metrics: 'views,interactions_std', from: range.from, to: range.to }))}>
+        <Load label="Loading the comparison" deps={key + 'type'} minH="min-h-28" fn={() => api.measureBreakdown(qs({ by: 'object_type', metrics: 'views,interactions_std', from: range.from, to: range.to, platform, side }))}>
           {(b) => (b.empty ? <Empty title="No numbers yet" /> : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead><tr className="border-b border-neutral-200 dark:border-neutral-800"><th className="py-1 pr-3 font-medium">Type</th><th className="py-1 pr-3 text-right font-medium">Posts</th><th className="py-1 pr-3 text-right font-medium">Views</th><th className="py-1 text-right font-medium">Interactions</th></tr></thead>
+            <div>
+              <table className="w-full table-fixed text-left text-sm">
+                <thead><tr className="border-b border-neutral-200 align-top dark:border-neutral-800"><th className="w-2/5 py-1 pr-2 font-medium">Type</th><th className="py-1 pr-2 text-right font-medium">Posts</th><th className="py-1 pr-2 text-right font-medium"><MetricLabel metric="views" label="Views" /></th><th className="py-1 text-right font-medium"><MetricLabel metric="interactions_std" label="Actions" /></th></tr></thead>
                 <tbody>
                   {b.rows.map((r) => (
                     <tr key={r.key} className="border-b border-neutral-100 dark:border-neutral-900">
-                      <td className="py-2 pr-3">{objectTypeName(r.key)}</td>
-                      <td className="py-2 pr-3 text-right">{r.n_objects}</td>
-                      <td className="py-2 pr-3 text-right"><Value s={shownScope(r.metrics.views, 'count')} /></td>
+                      <td className="py-2 pr-2">{objectTypeName(r.key)}</td>
+                      <td className="py-2 pr-2 text-right">{r.n_objects}</td>
+                      <td className="py-2 pr-2 text-right"><Value s={shownScope(r.metrics.views, 'count')} /></td>
                       <td className="py-2 text-right"><Value s={shownScope(r.metrics.interactions_std, 'count')} /></td>
                     </tr>
                   ))}
@@ -145,21 +158,24 @@ export default function Overview() {
       </section>
 
       <section aria-label="Top posts">
-        <H2>Top posts</H2>
-        <Chips label="Rank by" value={top} options={TOP_METRICS} onPick={(v) => set('top', v === 'views' ? null : v)} />
+        <H2>{worst ? 'Bottom posts' : 'Top posts'} <InfoButton metric={top} label={TOP_METRICS.find((m) => m.value === top)?.label ?? top} /></H2>
+        <div className="grid gap-2">
+          <Chips label="Show" value={worst ? 'worst' : 'best'} options={[{ value: 'best', label: 'Top' }, { value: 'worst', label: 'Bottom' }]} onPick={(v) => set('order', v === 'worst' ? 'worst' : null)} />
+          <Chips label="Rank by" value={top} options={TOP_METRICS} onPick={(v) => set('top', v === 'views' ? null : v)} />
+        </div>
         <div className="mt-3">
-          <Load label="Loading top posts" deps={key + top} minH="min-h-40" fn={() => api.measureTop(qs({ metric: top, from: range.from, to: range.to, platform, limit: 5 }))}>
-            {(t) => (t.items.length === 0 ? <Empty title="No posts with this number yet" /> : (
-              <ol className="grid gap-2">
+          <Load label="Loading top posts" deps={key + top + worst} minH="min-h-40" fn={() => api.measureTop(qs({ metric: top, from: range.from, to: range.to, platform, side, limit: 5, order: worst ? 'asc' : null }))}>
+            {(t) => (t.items.length === 0 ? <Empty title="No posts with this number yet">{t.unavailable > 0 ? `${t.unavailable} ${t.unavailable === 1 ? 'post does' : 'posts do'} not report it.` : undefined}</Empty> : (
+              <ol className="grid grid-cols-[minmax(0,1fr)] gap-2">
                 {t.items.map((i) => (
-                  <li key={i.object_id}>
+                  <li key={i.object_id} className="min-w-0">
                     <Link href={measureHref('object', { id: i.object_id, ...keep })} className={`${CARD} flex min-h-16 items-center gap-3`}>
                       {i.thumbnail && /^https:\/\//.test(i.thumbnail) ? <img src={i.thumbnail} alt="" className="size-12 shrink-0 rounded object-cover" /> : <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded bg-neutral-100 dark:bg-neutral-900">{objectTypeName(i.object_type)[0]}</span>}
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">{i.title || `${objectTypeName(i.object_type)} on ${platformName(i.platform)}`}</span>
-                        <span className="block text-xs text-neutral-600 dark:text-neutral-400">{platformName(i.platform)} · {objectTypeName(i.object_type)}{i.age_s !== null ? ` · ${ageText(i.age_s)} ago` : ''}</span>
+                        <span className="line-clamp-2 break-words font-medium" title={i.title ?? undefined}>{i.title || `${objectTypeName(i.object_type)} on ${platformName(i.platform)}`}</span>
+                        <span className="block text-xs text-neutral-600 dark:text-neutral-400">{platformName(i.platform)} · {objectTypeName(i.object_type)}{i.age_s !== null ? ` · ${ageText(i.age_s)} ago` : ''}{isSettling(i.published_at) && <span className="text-amber-800 dark:text-amber-300"> · settling</span>}</span>
                       </span>
-                      <Value s={shown(i.value, t.unit, i.availability)} className="font-semibold" />
+                      <Value s={shown(i.value, t.unit, i.availability)} className="shrink-0 font-semibold" />
                     </Link>
                   </li>
                 ))}

@@ -1,16 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Wait from '../Wait';
 import { ApiError } from '../../lib/api';
+import { helpFor } from '../../lib/metricHelp';
 import {
   barPct, deltaChip, linePath, loadPhase, platformName, shownScope, SLOW_MS, QUALITY,
   type Banner, type Card, type Crumb, type Scope, type Shown, type Unit,
 } from '../../lib/measure';
 
 // Same box in every state: one centered column, so the page does not jump when data arrives.
-export const PAGE = 'mx-auto grid w-full max-w-3xl content-start gap-6 p-4';
+// minmax(0,1fr) lets the column shrink below its content, and overflow-wrap:anywhere lets a long title, id or URL break: no sideways scroll at 320 px.
+export const PAGE = 'mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] content-start gap-6 p-4 [overflow-wrap:anywhere]';
 export const CARD = 'rounded-lg border border-neutral-200 p-3 dark:border-neutral-800';
 const LINE_COLORS = ['#2563eb', '#db2777', '#16a34a', '#d97706', '#7c3aed', '#0891b2'];
 
@@ -94,9 +97,9 @@ export function Crumbs({ items }: { items: Crumb[] }) {
   return (
     <nav aria-label="Where you are" className="flex min-h-6 flex-wrap items-center gap-1 text-sm text-neutral-600 dark:text-neutral-400">
       {items.map((c, i) => (
-        <span key={i} className="flex min-w-0 items-center gap-1">
+        <span key={i} className="flex min-w-0 max-w-full items-center gap-1">
           {i > 0 && <span aria-hidden>›</span>}
-          {c.href ? <Link href={c.href} className="min-h-6 underline">{c.label}</Link> : <span className="truncate font-medium text-neutral-900 dark:text-neutral-100">{c.label}</span>}
+          {c.href ? <Link href={c.href} title={c.label} className="min-h-6 max-w-[40vw] truncate underline sm:max-w-xs">{c.label}</Link> : <span title={c.label} className="truncate font-medium text-neutral-900 dark:text-neutral-100">{c.label}</span>}
         </span>
       ))}
     </nav>
@@ -150,7 +153,7 @@ export function KpiCard({ card, basis, settling = false }: { card: Card; basis?:
   return (
     <div className={`${CARD} grid min-h-40 content-between gap-1`}>
       <div>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">{card.label}</p>
+        <p className="flex items-start justify-between gap-1 text-sm text-neutral-600 dark:text-neutral-400"><span>{card.label}</span><InfoButton metric={card.metric} label={card.label} /></p>
         <Value s={v} className="text-2xl font-semibold" />
         {v.na && v.note && <p className="text-xs text-neutral-600 dark:text-neutral-400">{v.note}</p>}
         {/* one reserved line, so "settling" appearing does not move anything */}
@@ -160,7 +163,7 @@ export function KpiCard({ card, basis, settling = false }: { card: Card; basis?:
         </p>
       </div>
       <div>
-        <p className={`text-xs font-medium ${CHIP_TONE[chip.tone]}`}>{chip.arrow} {chip.text}</p>
+        <p title={card.delta ? 'Compared with the days just before' : undefined} className={`text-xs font-medium ${CHIP_TONE[chip.tone]}`}>{chip.arrow} {chip.text}{card.delta && chip.tone !== 'grey' ? ' vs before' : ''}</p>
         <Sparkline values={card.sparkline.map((p) => p.value)} />
       </div>
     </div>
@@ -169,14 +172,17 @@ export function KpiCard({ card, basis, settling = false }: { card: Card; basis?:
 
 /** Fixed-height line chart. A missing point breaks the line; it is never drawn as 0. */
 export type Line = { key: string; points: { period: string; value: number | null }[] };
-export function TrendChart({ series, unit, labels }: { series: Line[]; unit: Unit; labels?: Record<string, string> }) {
+/** `settle` = how many of the last points are under 72 h old; they are shaded and named in the caption. */
+export function TrendChart({ series, unit, labels, settle = 0 }: { series: Line[]; unit: Unit; labels?: Record<string, string>; settle?: number }) {
   const W = 320, H = 192;
   const all = series.flatMap((s) => s.points.map((p) => p.value)).filter((v): v is number => v !== null);
   const max = all.length ? Math.max(...all) : 0;
+  const npoints = Math.max(0, ...series.map((s) => s.points.length));
   const first = series[0]?.points[0]?.period, last = series[0]?.points.at(-1)?.period;
   return (
     <div>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" aria-label="Trend over the chosen days" preserveAspectRatio="none">
+        {settle > 0 && npoints > 1 && <rect data-settling x={W - Math.min(settle, npoints - 1) * ((W - 12) / (npoints - 1)) - 6} y="0" width={Math.min(settle, npoints - 1) * ((W - 12) / (npoints - 1)) + 6} height={H} fill="#d97706" fillOpacity="0.12" />}
         <line x1="0" x2={W} y1={H - 2} y2={H - 2} stroke="currentColor" strokeOpacity="0.2" />
         {series.map((s, i) => {
           const d = linePath(s.points.map((p) => p.value), W, H, 6, max);
@@ -188,6 +194,7 @@ export function TrendChart({ series, unit, labels }: { series: Line[]; unit: Uni
         <span>{all.length ? `Highest ${shownScope({ value: max, availability: 'ok', n_ok: 1, n_na: 0, n_pending: 0 }, unit).text}` : 'No numbers in these days'}</span>
         <span>{last ?? ''}</span>
       </div>
+      {settle > 0 && npoints > 1 && <p className="text-xs text-amber-800 dark:text-amber-300">Shaded days are still settling. Meta can take up to 48 hours to finish counting.</p>}
       {series.length > 1 && (
         <ul className="mt-1 flex flex-wrap gap-3 text-xs">
           {series.map((s, i) => <li key={s.key} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2 rounded-full" style={{ background: LINE_COLORS[i % LINE_COLORS.length] }} />{labels?.[s.key] ?? platformName(s.key)}</li>)}
@@ -209,7 +216,7 @@ export function BarRows({ rows, unit, onPick, hrefFor }: {
         const pct = barPct(r.scope?.value ?? null, max);
         const inner = (
           <>
-            <span className="flex justify-between gap-2 text-sm"><span className="truncate">{r.label}</span><Value s={s} className="font-medium" /></span>
+            <span className="flex justify-between gap-2 text-sm"><span className="min-w-0 break-words" title={r.label}>{r.label}</span><Value s={s} className="font-medium" /></span>
             <span aria-hidden className="mt-1 block h-2 rounded bg-neutral-100 dark:bg-neutral-900">{pct !== null && <span className="block h-2 rounded bg-brand" style={{ width: `${pct}%` }} />}</span>
             {r.note && <span className="block text-xs text-neutral-600 dark:text-neutral-400">{r.note}</span>}
           </>
@@ -233,3 +240,55 @@ export function QualityChip({ q }: { q: string | null | undefined }) {
 }
 
 export const H2 = ({ children }: { children: React.ReactNode }) => <h2 className="mb-2 text-base font-semibold">{children}</h2>;
+
+/** The "i" button for a metric: opens a sheet with what it means, why it matters and how to influence it. Nothing shows for an unknown metric. */
+export function InfoButton({ metric, label }: { metric: string; label: string }) {
+  const help = helpFor(metric);
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const btn = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => { setOpen(false); btn.current?.focus(); }, []);
+  if (!help) return null;
+  return (
+    <>
+      <button
+        ref={btn} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`About ${label}`} onClick={() => setOpen(true)}
+        className="relative inline-grid size-5 shrink-0 place-items-center rounded-full border border-neutral-400 text-xs font-semibold leading-none text-neutral-700 before:absolute before:-inset-3 before:content-[''] dark:border-neutral-500 dark:text-neutral-300"
+      >
+        <span aria-hidden>i</span>
+      </button>
+      {open && typeof document !== 'undefined' && createPortal(<InfoSheet id={id} label={label} help={help} onClose={close} />, document.body)}
+    </>
+  );
+}
+
+function InfoSheet({ id, label, help, onClose }: { id: string; label: string; help: NonNullable<ReturnType<typeof helpFor>>; onClose: () => void }) {
+  const closeBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    closeBtn.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const parts: [string, string][] = [['What it means', help.means], ['Why it matters', help.matters], ['How to influence it', help.influence]];
+  if (help.note) parts.push(['Differences between platforms', help.note]);
+  return (
+    <div className="fixed inset-0 z-50 grid items-end sm:place-items-center" role="presentation">
+      <button type="button" tabIndex={-1} aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/40" />
+      <div role="dialog" aria-modal="true" aria-labelledby={`${id}-t`} className="relative max-h-[85vh] w-full overflow-y-auto rounded-t-xl bg-white p-4 text-neutral-900 shadow-xl [overflow-wrap:anywhere] sm:max-w-md sm:rounded-xl dark:bg-neutral-900 dark:text-neutral-100">
+        <div className="mb-2 flex items-start justify-between gap-2">
+          <h2 id={`${id}-t`} className="text-base font-semibold">{label}</h2>
+          <button ref={closeBtn} type="button" onClick={onClose} className="min-h-11 shrink-0 rounded-lg border border-neutral-300 px-4 text-sm dark:border-neutral-700">Close</button>
+        </div>
+        <dl className="grid gap-3 text-sm">
+          {parts.map(([k, v]) => <div key={k}><dt className="font-medium">{k}</dt><dd className="text-neutral-700 dark:text-neutral-300">{v}</dd></div>)}
+        </dl>
+      </div>
+    </div>
+  );
+}
+
+/** A metric name with its info icon, for column headers and tile titles. */
+export function MetricLabel({ metric, label }: { metric: string; label: string }) {
+  return <span className="inline-flex items-center gap-1">{label}<InfoButton metric={metric} label={label} /></span>;
+}
