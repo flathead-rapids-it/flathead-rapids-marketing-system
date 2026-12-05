@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useApi } from '../Shell';
 import {
-  BarRows, Banners, Chips, Crumbs, CARD, Empty, H2, InfoButton, KpiCard, Load, MetricLabel, PAGE, TrendChart, useParams, Value,
+  BarRows, Banners, Chips, Crumbs, CARD, Empty, H2, InfoButton, KpiCard, Load, MetricLabel, PAGE, RangeControls, TrendSection, useParams, Value,
 } from './parts';
 import {
   ageText, breadcrumb, rangeSettling, freshnessView, isSettling, measureHref, objectTypeName, platformName, qs, resolveRange, shown, shownScope,
@@ -21,8 +21,6 @@ const TOP_METRICS = [
   { value: 'interactions_std', label: 'Interactions' },
   { value: 'link_clicks', label: 'Link clicks' },
 ];
-const DAYS = [{ value: '7', label: '7 days' }, { value: '28', label: '28 days' }, { value: '90', label: '90 days' }, { value: 'custom', label: 'Custom' }];
-const DATE_INPUT = 'min-h-11 min-w-0 rounded-lg border border-neutral-300 px-2 text-sm dark:border-neutral-700 dark:bg-neutral-900';
 
 /** /measure/: all platforms at the top, then a platform filter that follows you down the pages. */
 export default function Overview() {
@@ -31,7 +29,7 @@ export default function Overview() {
   if (!params) return <main className={PAGE}><h1 className="text-xl font-semibold">Measure</h1></main>;
 
   const { range, days, custom } = resolveRange({ days: params.get('days'), from: params.get('from'), to: params.get('to') });
-  const enterCustom = () => { set('from', range.from); set('to', range.to); set('days', null); };
+  const trendPrev = params.get('trendprev') !== 'off';
   const compare = params.get('compare') === 'none' ? 'none' : 'prev';
   const platform = params.get('platform') || '';
   const side = params.get('side') || '';
@@ -48,17 +46,7 @@ export default function Overview() {
       <div className="grid gap-3">
         <Crumbs items={breadcrumb({ platform: platform || null }, {})} />
         <h1 className="text-xl font-semibold">Measure</h1>
-        <Chips label="Days" value={custom ? 'custom' : String(days)} options={DAYS} onPick={(v) => {
-          if (v === 'custom') return enterCustom();
-          set('from', null); set('to', null); set('days', v === '28' ? null : v);
-        }} />
-        {custom && (
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <label className="flex min-w-0 items-center gap-1">From <input type="date" value={range.from} max={range.to} onChange={(e) => e.target.value && set('from', e.target.value)} className={DATE_INPUT} /></label>
-            <label className="flex min-w-0 items-center gap-1">To <input type="date" value={range.to} min={range.from} max={today} onChange={(e) => e.target.value && set('to', e.target.value)} className={DATE_INPUT} /></label>
-          </div>
-        )}
-        {params.has('from') && !custom && <p role="status" className="text-sm text-amber-800 dark:text-amber-300">That date range is not valid (it must end today or earlier and cover at most a year), so the last {days} days are shown.</p>}
+        <RangeControls params={params} set={set} range={range} days={days} custom={custom} today={today} />
         <label className="flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" checked={compare === 'prev'} onChange={(e) => set('compare', e.target.checked ? null : 'none')} className="size-5" />
           Compare with the days before
@@ -89,15 +77,10 @@ export default function Overview() {
         )}
       </Load>
 
-      <section aria-label="Trend">
-        <H2>Trend <InfoButton metric={trend} label={TREND_METRICS.find((m) => m.value === trend)?.label ?? trend} /></H2>
-        <Chips label="Metric" value={trend} options={TREND_METRICS} onPick={(v) => set('trend', v === 'views' ? null : v)} />
-        <div className="mt-3">
-          <Load label="Loading the trend" deps={key + trend} minH="min-h-60" fn={() => api.measureTrend(qs({ metric: trend, from: range.from, to: range.to, platform, grain: days > 28 ? 'week' : 'day', split: platform ? '' : 'platform' }))}>
-            {(t) => (t.empty ? <Empty title="No numbers yet" /> : <TrendChart series={t.series} unit={t.unit} settle={rangeSettling(range.to) ? (t.grain === 'day' ? 3 : 1) : 0} />)}
-          </Load>
-        </div>
-      </section>
+      <TrendSection
+        metrics={TREND_METRICS} metric={trend} onMetric={(v) => set('trend', v === 'views' ? null : v)} range={range} platform={platform}
+        compare={trendPrev} onCompare={(on) => set('trendprev', on ? null : 'off')} settle={rangeSettling(range.to)}
+      />
 
       {!platform && (
         <section aria-label="By channel">

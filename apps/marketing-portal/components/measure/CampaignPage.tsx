@@ -3,27 +3,38 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useApi } from '../Shell';
-import { Banners, CARD, Chips, Crumbs, Empty, KpiCard, Load, PAGE, useParams, Value } from './parts';
-import { breadcrumb, isSettling, measureHref, objectTypeName, platformName, qs, rangeSettling, shownScope, type CampaignView } from '../../lib/measure';
+import { Banners, CARD, Chips, Crumbs, Empty, KpiCard, Load, PAGE, RangeControls, TrendSection, useParams, Value } from './parts';
+import { breadcrumb, isSettling, measureHref, objectTypeName, platformName, qs, rangeSettling, resolveRange, shownScope, type CampaignView } from '../../lib/measure';
+
+const TREND_METRICS = [
+  { value: 'views', label: 'Views' },
+  { value: 'interactions_std', label: 'Interactions' },
+  { value: 'link_clicks', label: 'Link clicks' },
+];
 
 /** /measure/campaign/?id=: one campaign's numbers, its platforms as tabs, and its posts and Reels. */
 export default function CampaignPage() {
   const api = useApi();
-  const { params } = useParams();
+  const { params, set } = useParams();
   if (!params) return <main className={PAGE} />;
   const id = params.get('id');
   if (!id) return <main className={PAGE}><Empty title="No campaign chosen">Pick one from the Measure page.</Empty><Link href="/measure/" className="min-h-11 underline">Back to Measure</Link></main>;
-  const keep = { days: params.get('days'), from: params.get('from'), to: params.get('to'), platform: params.get('platform'), side: params.get('side') };
+  // No days, from or to in the URL: the campaign's own flight dates. Otherwise the same choices as the overview.
+  const chosen = params.has('days') || params.has('from') || params.has('to');
+  const { range, days, custom } = resolveRange({ days: params.get('days'), from: params.get('from'), to: params.get('to') });
+  const keep = { days: chosen && !custom ? String(days) : null, from: custom ? range.from : null, to: custom ? range.to : null, platform: params.get('platform'), side: params.get('side') };
+  const today = resolveRange({}).range.to;
   return (
     <main className={PAGE}>
-      <Load label="Loading the campaign" deps={id} minH="min-h-[30rem]" fn={() => api.measureCampaign(id, qs({ compare: 'prev' }))}>
-        {(c) => <Body c={c} keep={keep} />}
+      <RangeControls params={params} set={set} range={range} days={days} custom={custom} today={today} flight />
+      <Load label="Loading the campaign" deps={id + (chosen ? `${range.from}|${range.to}` : 'flight')} minH="min-h-[30rem]" fn={() => api.measureCampaign(id, qs({ compare: 'prev', from: chosen ? range.from : null, to: chosen ? range.to : null }))}>
+        {(c) => <Body c={c} keep={keep} params={params} set={set} />}
       </Load>
     </main>
   );
 }
 
-function Body({ c, keep }: { c: CampaignView; keep: Record<string, string | null> }) {
+function Body({ c, keep, params, set }: { c: CampaignView; keep: Record<string, string | null>; params: URLSearchParams; set: (k: string, v: string | null) => void }) {
   const [tab, setTab] = useState(keep.platform ?? '');
   const platforms = c.platforms.map((p) => p.platform);
   const objects = c.objects.filter((o) => !tab || o.platform === tab);
@@ -36,6 +47,10 @@ function Body({ c, keep }: { c: CampaignView; keep: Record<string, string | null
       {c.empty && <Empty title="No numbers yet">The first ones appear about an hour after a post goes live.</Empty>}
       <div className="grid grid-cols-2 gap-3">{c.cards.map((k) => <KpiCard key={k.metric} card={k} settling={rangeSettling(c.range.to)} />)}</div>
       {platforms.length > 0 && <Chips label="Platform" value={tab} options={[{ value: '', label: 'All' }, ...platforms.map((p) => ({ value: p, label: platformName(p) }))]} onPick={setTab} />}
+      <TrendSection
+        metrics={TREND_METRICS} metric={params.get('trend') || 'views'} onMetric={(v) => set('trend', v === 'views' ? null : v)} range={c.range} platform={tab} campaignId={c.campaign.id}
+        compare={params.get('trendprev') !== 'off'} onCompare={(on) => set('trendprev', on ? null : 'off')} settle={rangeSettling(c.range.to)}
+      />
       <section aria-label="Posts and Reels" className="grid gap-2">
         <h2 className="text-base font-semibold">Posts and Reels</h2>
         {objects.length === 0 ? <Empty title="No posts with numbers yet" /> : objects.map((o) => (

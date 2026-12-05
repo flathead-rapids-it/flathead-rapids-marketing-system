@@ -181,6 +181,19 @@ export function resolveRange(p: { days?: string | null; from?: string | null; to
   return { range: rangeFor(days, today), days, custom: false };
 }
 
+/** The period of equal length that ends the day before `r.from` (same rule as the API). */
+export function previousRange(r: Range): Range {
+  const n = Math.round((Date.parse(r.to) - Date.parse(r.from)) / 86_400_000) + 1;
+  return { from: addDays(r.from, -n), to: addDays(r.from, -1) };
+}
+
+/** Where Tab or Shift+Tab lands inside a dialog with `count` focusable items: it wraps instead of leaving. `current` is -1 when focus is outside. */
+export function trapFocusIndex(count: number, current: number, shift: boolean): number {
+  if (count <= 0) return -1;
+  if (current < 0 || current >= count) return shift ? count - 1 : 0;
+  return shift ? (current - 1 + count) % count : (current + 1) % count;
+}
+
 /** A query string with empty values left out. Values are encoded. */
 export function qs(params: Record<string, string | number | null | undefined>): string {
   return Object.entries(params)
@@ -255,10 +268,10 @@ export function freshnessView(f: Freshness | null, settlingPosts = 0, now = Date
 // ---------- charts ----------
 
 /** SVG path for a sparkline. A null breaks the line: a missing day is a gap, not a drop to 0. */
-export function linePath(values: (number | null)[], w: number, h: number, pad = 2, max?: number): string {
+export function linePath(values: (number | null)[], w: number, h: number, pad = 2, max?: number, min?: number): string {
   const nums = values.filter((v): v is number => v !== null);
   if (!nums.length) return '';
-  const lo = Math.min(0, ...nums);
+  const lo = min ?? Math.min(0, ...nums);
   const hi = max ?? Math.max(...nums);
   const span = hi - lo || 1;
   const step = values.length > 1 ? (w - pad * 2) / (values.length - 1) : 0;
