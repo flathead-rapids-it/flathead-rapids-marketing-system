@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  addDays, ageText, isSettling, rangeSettling, barPct, breadcrumb, deltaChip, freshnessView, groupReadings, linePath, loadPhase, measureHref, qs,
+  addDays, ageText, isSettling, rangeSettling, barPct, breadcrumb, deltaChip, freshnessView, groupReadings, linePath, loadPhase, measureHref, previousRange, qs, trapFocusIndex,
   rangeFor, reasonText, shown, shownScope, type Card, type Freshness, type Reading, type Scope,
 } from '../lib/measure';
 import { BarRows, Empty, KpiCard, Sparkline, TrendChart, Value } from '../components/measure/parts';
@@ -195,5 +195,38 @@ describe('settling: any number under 72 hours old', () => {
     expect(off).toContain('min-h-4');
     const missing = renderToStaticMarkup(createElement(KpiCard, { card: card(), settling: true }));
     expect(missing).not.toContain('settling');
+  });
+});
+
+describe('M11: focus trap, previous period, compare line', () => {
+  it('Tab and Shift+Tab wrap inside the sheet', () => {
+    expect(trapFocusIndex(3, 2, false)).toBe(0);
+    expect(trapFocusIndex(3, 0, true)).toBe(2);
+    expect(trapFocusIndex(3, 1, false)).toBe(2);
+    expect(trapFocusIndex(3, -1, false)).toBe(0);
+    expect(trapFocusIndex(3, -1, true)).toBe(2);
+    expect(trapFocusIndex(1, 0, false)).toBe(0);
+    expect(trapFocusIndex(0, -1, false)).toBe(-1);
+  });
+  it('previous range has the same length and ends the day before', () => {
+    expect(previousRange({ from: '2026-12-02', to: '2026-12-04' })).toEqual({ from: '2026-11-29', to: '2026-12-01' });
+    expect(previousRange({ from: '2026-12-04', to: '2026-12-04' })).toEqual({ from: '2026-12-03', to: '2026-12-03' });
+  });
+  it('a shared minimum keeps two lines on one scale', () => {
+    expect(linePath([-5, 5], 100, 50, 0, 5, -5)).toBe(linePath([-5, 5], 100, 50, 0, 5));
+    expect(linePath([5, 5], 100, 50, 0, 10, -10)).not.toBe(linePath([5, 5], 100, 50, 0, 10));
+  });
+  it('draws the previous period dashed, with gaps for missing numbers, and none when absent', () => {
+    const pt = (period: string, value: number | null) => ({ period, value });
+    const cur = [{ key: 'all', points: [pt('a', 1), pt('b', 2), pt('c', 3)] }];
+    const prev = [{ key: 'all', points: [pt('x', 4), pt('y', null), pt('z', 2)] }];
+    const html = renderToStaticMarkup(createElement(TrendChart, { series: cur, previous: prev, unit: 'count' }));
+    expect(html).toContain('stroke-dasharray="6 4"');
+    expect(html).toContain('data-previous');
+    const d = /data-previous="[^"]*" d="([^"]+)"/.exec(html)![1];
+    expect((d.match(/M/g) ?? []).length).toBe(2); // the null is a break, not a point at 0
+    expect(renderToStaticMarkup(createElement(TrendChart, { series: cur, unit: 'count' }))).not.toContain('data-previous');
+    const allNull = [{ key: 'all', points: [pt('x', null), pt('y', null)] }];
+    expect(renderToStaticMarkup(createElement(TrendChart, { series: cur, previous: allNull, unit: 'count' }))).not.toContain('data-previous');
   });
 });
