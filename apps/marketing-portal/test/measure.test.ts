@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  addDays, ageText, isSettling, rangeSettling, barPct, breadcrumb, deltaChip, freshnessView, groupReadings, linePath, loadPhase, measureHref, previousRange, qs, trapFocusIndex,
+  addDays, ageText, isSettling, rangeSettling, barPct, breadcrumb, deltaChip, freshnessView, groupReadings, isolatedDots, linePath, loadPhase, trendBuildNote, measureHref, previousRange, qs, trapFocusIndex,
   rangeFor, reasonText, shown, shownScope, type Card, type Freshness, type Reading, type Scope,
 } from '../lib/measure';
 import { BarRows, Empty, KpiCard, Sparkline, TrendChart, Value } from '../components/measure/parts';
@@ -126,6 +126,20 @@ describe('chart helpers', () => {
   it('a null breaks the line instead of dropping to 0', () => {
     expect((linePath([1, null, 3], 100, 50).match(/M/g) ?? []).length).toBe(2);
     expect(linePath([null, null], 100, 50)).toBe('');
+  });
+  it('a single point or a point between gaps gets a dot; connected points do not', () => {
+    expect(isolatedDots([null, 5, null], 100, 50)).toHaveLength(1);
+    expect(isolatedDots([5], 100, 50)).toEqual([{ x: 50, y: 2 }]);
+    expect(isolatedDots([1, 2, null, 3], 100, 50)).toHaveLength(1);
+    expect(isolatedDots([1, 2, 3], 100, 50)).toEqual([]);
+    expect(isolatedDots([null, null], 100, 50)).toEqual([]);
+  });
+  it('says the trend is still building when under 7 days have numbers', () => {
+    const pts = (v: (number | null)[]) => [{ points: v.map((value) => ({ value })) }];
+    expect(trendBuildNote(pts([null, 3, null]))).toBe('Trend builds as days pass: 1 day with numbers so far.');
+    expect(trendBuildNote(pts([1, 2, 3]))).toBe('Trend builds as days pass: 3 days with numbers so far.');
+    expect(trendBuildNote(pts([null, null]))).toBeNull();
+    expect(trendBuildNote(pts([1, 2, 3, 4, 5, 6, 7]))).toBeNull();
   });
   it('bars: nothing for a missing value, at least 2 percent for a real one', () => {
     expect(barPct(null, 10)).toBeNull();

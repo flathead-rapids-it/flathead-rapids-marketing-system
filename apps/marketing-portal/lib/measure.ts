@@ -287,6 +287,32 @@ export function linePath(values: (number | null)[], w: number, h: number, pad = 
   return d;
 }
 
+/**
+ * Dots for points a line cannot show: a number with a gap (null) or an edge on both sides, so linePath draws nothing for it.
+ * Same scale and positions as linePath. Needed because Meta gives lifetime totals, so early history is sparse.
+ */
+export function isolatedDots(values: (number | null)[], w: number, h: number, pad = 2, max?: number, min?: number): { x: number; y: number }[] {
+  const nums = values.filter((v): v is number => v !== null);
+  if (!nums.length) return [];
+  const lo = min ?? Math.min(0, ...nums);
+  const hi = max ?? Math.max(...nums);
+  const span = hi - lo || 1;
+  const step = values.length > 1 ? (w - pad * 2) / (values.length - 1) : 0;
+  const out: { x: number; y: number }[] = [];
+  values.forEach((v, i) => {
+    if (v === null || values[i - 1] != null || values[i + 1] != null) return;
+    out.push({ x: values.length > 1 ? pad + i * step : w / 2, y: h - pad - ((v - lo) / span) * (h - pad * 2) });
+  });
+  return out;
+}
+
+/** One line under the chart when few days have a number. Null when the chart has enough to read. */
+export function trendBuildNote(series: { points: { value: number | null }[] }[]): string | null {
+  const days = Math.max(0, ...series.map((s) => s.points.filter((p) => p.value !== null).length));
+  if (days === 0 || days >= 7) return null;
+  return `Trend builds as days pass: ${days} ${days === 1 ? 'day' : 'days'} with numbers so far.`;
+}
+
 /** Width in percent of the largest value, for a bar. Nothing for a missing value. */
 export function barPct(value: number | null, max: number): number | null {
   if (value === null || max <= 0) return null;
