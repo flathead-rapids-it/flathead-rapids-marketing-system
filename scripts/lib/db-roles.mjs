@@ -17,7 +17,7 @@ export const MEAS_TABLES = [
 /** What each service may do. Anything not listed is refused by the database. */
 export const SERVICE_GRANTS = {
   identity: { tables: { users: RW } },
-  ingest: { tables: { upload_sessions: RW, uploaded_files: RW } },
+  ingest: { tables: { upload_sessions: RW, uploaded_files: RW, contact_verifications: RW } },
   guard: { tables: { moderation_results: RW }, eventLambda: true },
   consent: {
     tables: {
