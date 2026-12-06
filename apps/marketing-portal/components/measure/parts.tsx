@@ -8,7 +8,7 @@ import { useApi } from '../Shell';
 import { ApiError } from '../../lib/api';
 import { helpFor } from '../../lib/metricHelp';
 import {
-  barPct, deltaChip, linePath, loadPhase, platformName, previousRange, qs, shownScope, SLOW_MS, QUALITY, trapFocusIndex,
+  barPct, deltaChip, isolatedDots, linePath, loadPhase, trendBuildNote, platformName, previousRange, qs, shownScope, SLOW_MS, QUALITY, trapFocusIndex,
   type Banner, type Card, type Crumb, type Range, type Scope, type Shown, type Trend, type Unit,
 } from '../../lib/measure';
 
@@ -196,7 +196,12 @@ export function TrendChart({ series, previous, unit, labels, settle = 0 }: { ser
         })}
         {series.map((s, i) => {
           const d = linePath(s.points.map((p) => p.value), W, H, 6, max, min);
-          return d ? <path key={s.key} d={d} fill="none" stroke={LINE_COLORS[i % LINE_COLORS.length]} strokeWidth="2" vectorEffect="non-scaling-stroke" /> : null;
+          return (
+            <g key={s.key}>
+              {d && <path d={d} fill="none" stroke={LINE_COLORS[i % LINE_COLORS.length]} strokeWidth="2" vectorEffect="non-scaling-stroke" />}
+              {isolatedDots(s.points.map((p) => p.value), W, H, 6, max, min).map((c, j) => <circle key={j} data-dot cx={c.x} cy={c.y} r="4" fill={LINE_COLORS[i % LINE_COLORS.length]} />)}
+            </g>
+          );
         })}
       </svg>
       <div className="flex justify-between text-xs text-neutral-600 dark:text-neutral-400">
@@ -204,6 +209,7 @@ export function TrendChart({ series, previous, unit, labels, settle = 0 }: { ser
         <span>{all.length ? `Highest ${shownScope({ value: max, availability: 'ok', n_ok: 1, n_na: 0, n_pending: 0 }, unit).text}` : 'No numbers in these days'}</span>
         <span>{last ?? ''}</span>
       </div>
+      {trendBuildNote(series) && <p data-build-note className="text-xs text-neutral-600 dark:text-neutral-400">{trendBuildNote(series)}</p>}
       {settle > 0 && npoints > 1 && <p className="text-xs text-amber-800 dark:text-amber-300">Shaded days are still settling. Meta can take up to 48 hours to finish counting.</p>}
       {series.length > 1 && (
         <ul className="mt-1 flex flex-wrap gap-3 text-xs">
