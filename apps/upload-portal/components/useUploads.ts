@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { completeUpload, createSession, putToStorage, requestUpload } from '../lib/api';
+import { ApiError, completeUpload, createSession, putToStorage, requestUpload } from '../lib/api';
+import type { Identity } from '../lib/identity';
 import { createSentStore } from '../lib/dupes';
 import { UploadEngine, type Item } from '../lib/engine';
 import { RateTracker, formatSpeed, formatTimeLeft, secondsLeft } from '../lib/eta';
@@ -33,7 +34,7 @@ export type Stats = {
   speed: string;
 };
 
-export function useUploads(details: { event: string; note: string }) {
+export function useUploads(details: { event: string; note: string; identity: Identity | null; onRejected: () => void }) {
   const { getToken } = useAuth();
   const [items, setItems] = useState<Item[]>([]);
   const [wire, setWire] = useState(0);
@@ -59,11 +60,18 @@ export function useUploads(details: { event: string; note: string }) {
     engineRef.current = new UploadEngine({
       createSession: async () => {
         const metadata: Record<string, string> = {};
-        const { event, note } = detailsRef.current;
+        const { event, note, identity, onRejected } = detailsRef.current;
         if (event.trim()) metadata.event = event.trim();
         if (note.trim()) metadata.note = note.trim();
         const token = await auth();
-        const created = await createSession(metadata, token);
+        let created;
+        try {
+          created = await createSession(metadata, token, identity ? { name: identity.name, verified_token: identity.token } : undefined);
+        } catch (e) {
+          // The saved proof no longer works (expired, or the server key changed): ask again.
+          if (e instanceof ApiError && e.status === 401 && (e.code === 'VERIFY_REQUIRED' || e.code === 'NAME_REQUIRED')) onRejected();
+          throw e;
+        }
         setSessionMode(created.user_id ? 'team' : token ? 'screened' : null);
         return created.id;
       },

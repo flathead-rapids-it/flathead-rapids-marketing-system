@@ -118,6 +118,15 @@ data "aws_iam_policy_document" "service" {
     }
   }
 
+  # Upload identity: send the one-time code by email (SES) or text message (End User Messaging SMS).
+  dynamic "statement" {
+    for_each = each.key == "ingest" ? [1] : []
+    content {
+      actions   = ["ses:SendEmail", "sms-voice:SendTextMessage"]
+      resources = ["*"]
+    }
+  }
+
   dynamic "statement" {
     for_each = each.key == "guard" ? [1] : []
     content {
@@ -167,7 +176,7 @@ data "aws_iam_policy_document" "service" {
       actions = ["s3:PutObject", "s3:DeleteObject"]
       resources = [
         "${aws_s3_bucket.this["library"].arn}/variants/*",
-        "${aws_s3_bucket.this["library"].arn}/thumbs/*", # library grid thumbnails
+        "${aws_s3_bucket.this["library"].arn}/thumbs/*",   # library grid thumbnails
         "${aws_s3_bucket.this["library"].arn}/playback/*", # video playback copies: Delete forever removes them
         "${aws_s3_bucket.this["library"].arn}/posters/*",  # video poster frames
       ]

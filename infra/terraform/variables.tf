@@ -135,3 +135,28 @@ variable "meta_graph_version" {
   type        = string
   default     = "v23.0"
 }
+
+# Upload identity (docs/upload-identity.md). All off or empty until the owner has set up the senders.
+variable "require_verified_contact" {
+  description = "Refuse uploads that lack a verified email or phone. Turn on only after the page that asks for it is live and email sending works."
+  type        = bool
+  default     = false
+}
+
+variable "upload_sender_email" {
+  description = "Verified SES sender for upload codes, for example uploads@flatheadrapids.com. Empty means codes cannot be sent."
+  type        = string
+  default     = ""
+}
+
+variable "sms_enabled" {
+  description = "Offer text message codes. Needs a registered sender number first."
+  type        = bool
+  default     = false
+}
+
+variable "sms_origination_identity" {
+  description = "Phone number ID or ARN registered in AWS End User Messaging SMS. Empty uses the account default."
+  type        = string
+  default     = ""
+}

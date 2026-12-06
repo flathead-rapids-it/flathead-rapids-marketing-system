@@ -26,6 +26,23 @@ resource "aws_secretsmanager_secret_version" "ingest_webhook" {
   secret_string = random_password.ingest_webhook.result
 }
 
+# Signs the "verified contact" tokens and keys the code and address hashes (upload identity).
+# Generated here and injected into the ingest service. Changing it signs every uploader out.
+resource "random_password" "upload_identity" {
+  length  = 64
+  special = false
+}
+
+resource "aws_secretsmanager_secret" "upload_identity" {
+  name                    = "${local.name}/upload-identity-secret"
+  recovery_window_in_days = 7
+}
+
+resource "aws_secretsmanager_secret_version" "upload_identity" {
+  secret_id     = aws_secretsmanager_secret.upload_identity.id
+  secret_string = random_password.upload_identity.result
+}
+
 # The CloudFront private key is NOT managed here, so it never enters Terraform
 # state. Create the key pair locally, put the public half in
 # cloudfront_public_key_pem, then store the private half with:

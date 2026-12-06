@@ -332,3 +332,61 @@ describe('POST /uploads (create session)', () => {
     expect(mockPresign).not.toHaveBeenCalled();
   });
 });
+
+describe('POST /uploads with REQUIRE_VERIFIED_CONTACT', () => {
+  const SECRET = 'test-secret';
+  beforeEach(() => {
+    process.env.UPLOAD_IDENTITY_SECRET = SECRET;
+    mockQuery.mockImplementation(async (sql: string, params: unknown[]) => {
+      if (sql.includes('INSERT INTO upload_sessions')) return { rows: [{ id: SESSION_ID, user_id: params[0], source: params[1], metadata: JSON.parse(params[2] as string) }] };
+      throw new Error('unexpected SQL: ' + sql);
+    });
+  });
+  afterEach(() => {
+    delete process.env.REQUIRE_VERIFIED_CONTACT;
+  });
+  const { signToken } = require('../src/identity');
+  const good = () => signToken(SECRET, 'email', 'pat@example.com').token;
+
+  it('flag off: anonymous still works, and forged uploader fields are dropped', async () => {
+    const res = await request(app).post('/uploads').send({ metadata: { uploader_name: 'Evil', event: 'Game' } });
+    expect(res.status).toBe(201);
+    expect(res.body.metadata).toEqual({ event: 'Game' });
+  });
+
+  it('flag on: no token is refused and nothing is stored', async () => {
+    process.env.REQUIRE_VERIFIED_CONTACT = 'true';
+    const res = await request(app).post('/uploads').send({ name: 'Pat' });
+    expect(res.status).toBe(401);
+    expect(res.body.code).toBe('VERIFY_REQUIRED');
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('flag on: forged or expired token is refused', async () => {
+    process.env.REQUIRE_VERIFIED_CONTACT = 'true';
+    const expired = signToken(SECRET, 'email', 'a@b.co', Date.now() - 100 * 24 * 3600_000).token;
+    for (const t of ['abc.def', signToken('wrong-key', 'email', 'a@b.co').token, expired]) {
+      expect((await request(app).post('/uploads').send({ name: 'Pat', verified_token: t })).status).toBe(401);
+    }
+  });
+
+  it('flag on: valid token without a name is refused', async () => {
+    process.env.REQUIRE_VERIFIED_CONTACT = 'true';
+    const res = await request(app).post('/uploads').send({ verified_token: good() });
+    expect(res.body.code).toBe('NAME_REQUIRED');
+  });
+
+  it('flag on: valid token and name are stored with the session', async () => {
+    process.env.REQUIRE_VERIFIED_CONTACT = 'true';
+    const res = await request(app).post('/uploads').send({ name: '  Pat  Smith ', verified_token: good(), metadata: { uploader_contact: 'forged@x.co' } });
+    expect(res.status).toBe(201);
+    expect(res.body.metadata).toEqual({ uploader_name: 'Pat Smith', uploader_contact_kind: 'email', uploader_contact: 'pat@example.com' });
+  });
+
+  it('flag on: a team member needs no token', async () => {
+    process.env.REQUIRE_VERIFIED_CONTACT = 'true';
+    mockVerify.mockResolvedValue({ oid: OWNER_OID, roles: ['volunteer'] });
+    const res = await request(app).post('/uploads').set('Authorization', 'Bearer good').send({});
+    expect(res.status).toBe(201);
+  });
+});

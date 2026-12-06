@@ -1,7 +1,7 @@
 {
   "name": "@frys/media-ingest",
   "version": "1.0.0",
-  "description": "Media Ingest service \u2014 anonymous and authenticated file uploads via TUS",
+  "description": "Media Ingest service — anonymous and authenticated file uploads via TUS",
   "main": "dist/index.js",
   "scripts": {
     "dev": "ts-node-dev --respawn src/index.ts",
@@ -11,7 +11,9 @@
   },
   "dependencies": {
     "@aws-sdk/client-eventbridge": "^3.0.0",
+    "@aws-sdk/client-pinpoint-sms-voice-v2": "^3.1185.0",
     "@aws-sdk/client-s3": "^3.0.0",
+    "@aws-sdk/client-sesv2": "^3.1185.0",
     "@aws-sdk/lib-storage": "^3.0.0",
     "@aws-sdk/s3-request-presigner": "^3.600.0",
     "@frys/auth-middleware": "*",

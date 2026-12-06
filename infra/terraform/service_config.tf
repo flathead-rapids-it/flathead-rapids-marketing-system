@@ -16,6 +16,11 @@ locals {
     ingest = {
       AWS_S3_QUARANTINE_BUCKET = aws_s3_bucket.this["quarantine"].bucket
       AWS_S3_STAGING_BUCKET    = aws_s3_bucket.this["staging"].bucket
+      # Upload identity. Off until the email sender is verified (docs/upload-identity.md).
+      REQUIRE_VERIFIED_CONTACT = tostring(var.require_verified_contact)
+      UPLOAD_FROM_EMAIL        = var.upload_sender_email
+      SMS_ENABLED              = tostring(var.sms_enabled)
+      SMS_ORIGINATION_IDENTITY = var.sms_origination_identity
     }
     guard = {
       AWS_S3_QUARANTINE_BUCKET = aws_s3_bucket.this["quarantine"].bucket
@@ -53,7 +58,8 @@ locals {
   service_secrets = {
     identity = {}
     ingest = {
-      INGEST_WEBHOOK_SECRET = aws_secretsmanager_secret.ingest_webhook.arn
+      INGEST_WEBHOOK_SECRET  = aws_secretsmanager_secret.ingest_webhook.arn
+      UPLOAD_IDENTITY_SECRET = aws_secretsmanager_secret.upload_identity.arn
     }
     guard   = {}
     consent = {}

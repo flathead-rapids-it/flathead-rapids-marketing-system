@@ -73,3 +73,20 @@ describe('errors', () => {
     expect(err).toMatchObject({ status: 0, code: 'NETWORK', message: 'No connection. Check your signal and try again.' });
   });
 });
+
+describe('upload identity calls', () => {
+  it('createSession sends the name and verified proof in the body', async () => {
+    mockFetch.mockResolvedValue(ok({ id: 's1', user_id: null }));
+    await createSession({}, undefined, { name: 'Pat', verified_token: 'a.b' });
+    expect(JSON.parse(lastCall().init.body as string)).toMatchObject({ name: 'Pat', verified_token: 'a.b' });
+  });
+
+  it('getVerifyOptions is a GET with no body', async () => {
+    const { getVerifyOptions } = await import('../lib/api');
+    mockFetch.mockResolvedValue(ok({ required: true, email: true, phone: false }));
+    await getVerifyOptions();
+    expect(lastCall().init.method).toBe('GET');
+    expect(lastCall().init.body).toBeUndefined();
+    expect(lastCall().url).toMatch(/\/verify\/options$/);
+  });
+});
