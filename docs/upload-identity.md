@@ -32,3 +32,13 @@ US numbers must be registered. Nothing here is bought by the code.
 4. Set `sms_origination_identity` to the number ID and `sms_enabled = true`, then apply.
 
 Cost estimate: toll-free number about $2 per month, plus about $0.008 per US message and carrier fees. 500 codes per month is about $6 to $8 in total. A 10DLC brand and campaign adds one-time and monthly fees (about $15 to $50 to start). Check current prices on the AWS pricing page before buying.
+
+## Who sent each file (tracking)
+
+The uploader's name and verified contact travel with every new file: upload session metadata, the `media.uploaded.*` event, `moderation_results` (guard), the `media.guard.approved` event, then `media_assets` (catalog). Signed-in staff are recorded from their Microsoft name and email. Files that arrived before tracking, and files from inbound email or SMS, have no uploader and show "Unknown (before tracking)". Nothing is guessed or backfilled.
+
+Columns: `uploader_name`, `uploader_contact_kind`, `uploader_contact` on `moderation_results` and `media_assets` (migration `004` in `03-media-guard` and `05-media-catalog`). No new tables, so no new database logins are needed.
+
+The Library detail panel and the Moderation screen show "Uploaded by". The Library filter "Uploaded by" matches part of the name or email. Emails and numbers are never written to logs or to the `events` table.
+
+Order: run both `004` migrations first (`npm run db:migrate -- --dsql <endpoint>`), then deploy the Lambdas and the marketing portal. The new catalog code reads the new columns, so deploying it first would fail.

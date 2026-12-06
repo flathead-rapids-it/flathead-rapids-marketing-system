@@ -60,7 +60,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
   }
 
   const detail = event.detail as MediaUploadedAnonymousEvent['detail'];
-  const { file_id, storage_key, mime_type, size_bytes } = detail;
+  const { file_id, storage_key, mime_type, size_bytes, uploader_name, uploader_contact_kind, uploader_contact } = detail;
 
   // Files Rekognition cannot read go to a person. Throwing would only retry and end in the DLQ.
   const skipReason = cannotAutoScreen(mime_type, size_bytes);
@@ -94,11 +94,12 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
   // Write result to DB
   const { rows } = await db.query(
     `INSERT INTO moderation_results
-       (file_id, status, score_explicit, score_violence, score_hate, storage_key, mime_type, size_bytes, captured_at, review_note)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       (file_id, status, score_explicit, score_violence, score_hate, storage_key, mime_type, size_bytes, captured_at, review_note,
+        uploader_name, uploader_contact_kind, uploader_contact)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
      ON CONFLICT DO NOTHING
      RETURNING *`,
-    [file_id, status, ...stored, storage_key, mime_type, size_bytes, capturedAt, skipReason]
+    [file_id, status, ...stored, storage_key, mime_type, size_bytes, capturedAt, skipReason, uploader_name ?? null, uploader_contact_kind ?? null, uploader_contact ?? null]
   );
 
   if (!rows[0]) {
@@ -116,6 +117,9 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
       score_explicit: scores.explicit,
       score_violence: scores.violence,
       score_hate: scores.hate_symbols,
+      uploader_name,
+      uploader_contact_kind,
+      uploader_contact,
     });
   } else if (status === 'rejected') {
     const topLabel = labels.sort((a, b) => (b.Confidence ?? 0) - (a.Confidence ?? 0))[0];

@@ -28,6 +28,10 @@ export type ModerationItem = {
   preview_url: string | null;
   /** For an unscreened file, why the AI check was skipped. */
   review_note?: string | null;
+  /** Who sent it. Null for files from before tracking. */
+  uploader_name?: string | null;
+  uploader_contact_kind?: 'email' | 'phone' | null;
+  uploader_contact?: string | null;
 };
 
 export type Asset = {
@@ -40,6 +44,10 @@ export type Asset = {
   description: string | null;
   tags: string[];
   uploaded_by: string | null;
+  /** Who sent it. Null for files from before tracking. */
+  uploader_name?: string | null;
+  uploader_contact_kind?: 'email' | 'phone' | null;
+  uploader_contact?: string | null;
   created_at: string;
   /** When it was taken, from the file. Null when the file does not say. */
   captured_at: string | null;

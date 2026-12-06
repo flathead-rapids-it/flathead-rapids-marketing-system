@@ -8,7 +8,7 @@ import Media from './Media';
 import PostImages from './PostImages';
 import LibraryStatsBar from './LibraryStatsBar';
 import { ApiError, type Asset } from '../lib/api';
-import { NO_FILTERS, PURGE_WORD, appendUnique, canHidePhoto, canManageHidden, formatSize, gridUrl, hideConfirmText, purgeAllowed, formatWhen, senderLabel, toQuery, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
+import { NO_FILTERS, PURGE_WORD, appendUnique, canHidePhoto, canManageHidden, formatSize, gridUrl, hideConfirmText, purgeAllowed, formatWhen, uploaderLabel, toQuery, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
@@ -138,6 +138,10 @@ export default function Library() {
           Tags (any)
           <input value={draft.tags} onChange={(e) => setDraft({ ...draft, tags: e.target.value })} placeholder="soccer, goal" className={input} />
         </label>
+        <label className="grid gap-1 text-sm">
+          Uploaded by
+          <input value={draft.uploader} onChange={(e) => setDraft({ ...draft, uploader: e.target.value })} placeholder="Name or email" className={input} />
+        </label>
         <fieldset className="grid gap-1 text-sm">
           <legend className="mb-1">Dates are</legend>
           {(['taken', 'added'] as DateBy[]).map((v) => (
@@ -228,8 +232,8 @@ export default function Library() {
               <dd>{formatWhen(open.captured_at, 'Not in the file')}</dd>
               <dt className="text-neutral-500">Uploaded</dt>
               <dd>{formatWhen(open.created_at)}</dd>
-              <dt className="text-neutral-500">Sent by</dt>
-              <dd>{senderLabel(open.uploaded_by)}</dd>
+              <dt className="text-neutral-500">Uploaded by</dt>
+              <dd className="break-all">{uploaderLabel(open)}</dd>
               <dt className="text-neutral-500">Type</dt>
               <dd>{open.mime_type} · {formatSize(open.size_bytes)}</dd>
               <dt className="text-neutral-500">File name</dt>

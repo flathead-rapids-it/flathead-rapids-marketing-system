@@ -8,7 +8,7 @@ import { db } from '../db/client.js';
 import { randomUUID } from 'crypto';
 import { validateFile, safeFileName, isUuid, MAX_FILES_PER_SESSION } from '../validation.js';
 import { identityRequired } from './verify.js';
-import { normalizeName, verifyContactToken } from '../identity.js';
+import { normalizeEmail, normalizeName, verifyContactToken } from '../identity.js';
 import { requireWebhookSecret, validateInboundKey, type InboundChannel } from '../webhook.js';
 
 export const uploadsRouter = Router();
@@ -43,7 +43,8 @@ async function publishEvent(
 // Optional auth: a valid token with a team role links the session to the user and
 // skips moderation. Any other token, or none, makes an anonymous (moderated) session.
 uploadsRouter.post('/', async (req, res) => {
-  const userId = await optionalUserId(req);
+  const teamUser = await optionalUser(req);
+  const userId = teamUser?.oid;
 
   // Browser sessions only; email and SMS sessions are created by their webhooks.
   const source = 'web';
@@ -56,7 +57,16 @@ uploadsRouter.post('/', async (req, res) => {
   for (const [k, v] of Object.entries(clientMetadata && typeof clientMetadata === 'object' ? clientMetadata : {})) {
     if (!k.startsWith('uploader_')) metadata[k] = v; // callers cannot forge the uploader fields
   }
-  if (!userId) {
+  if (teamUser) {
+    // Signed-in staff are recorded the same way, from their Microsoft account.
+    const staffName = normalizeName(teamUser.name);
+    const staffEmail = normalizeEmail(teamUser.email);
+    if (staffName) metadata.uploader_name = staffName;
+    if (staffEmail) {
+      metadata.uploader_contact_kind = 'email';
+      metadata.uploader_contact = staffEmail;
+    }
+  } else {
     const claims = verifyContactToken(process.env.UPLOAD_IDENTITY_SECRET ?? '', verified_token);
     const who = normalizeName(name);
     if (claims && who) {
@@ -118,15 +128,26 @@ const TEAM_ROLES = ['admin', 'marketing_manager', 'volunteer'];
 
 // Returns the user's oid only for a valid token that carries a team role.
 // Anything else returns undefined, which means "treat as anonymous".
-async function optionalUserId(req: any): Promise<string | undefined> {
+async function optionalUser(req: any) {
   const header: string | undefined = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) return undefined;
   try {
     const user = await verifyToken(header.slice(7), authConfig);
-    return user.roles.some((r) => TEAM_ROLES.includes(r)) ? user.oid : undefined;
+    return user.roles.some((r) => TEAM_ROLES.includes(r)) ? user : undefined;
   } catch {
     return undefined;
   }
+}
+const optionalUserId = async (req: any) => (await optionalUser(req))?.oid;
+
+/** The uploader fields saved on the session, for the event. Nothing is invented when they are missing. */
+function uploaderOf(session: { metadata?: unknown }) {
+  const m = (typeof session.metadata === 'string' ? JSON.parse(session.metadata) : session.metadata ?? {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  if (typeof m.uploader_name === 'string') out.uploader_name = m.uploader_name;
+  if (m.uploader_contact_kind === 'email' || m.uploader_contact_kind === 'phone') out.uploader_contact_kind = m.uploader_contact_kind;
+  if (typeof m.uploader_contact === 'string') out.uploader_contact = m.uploader_contact;
+  return out;
 }
 
 // Sessions that belong to a signed-in user skip moderation, so only that user
@@ -248,6 +269,7 @@ uploadsRouter.post('/:id/files/:fileId/complete', async (req, res) => {
       storage_key: file.storage_key,
       mime_type: file.mime_type,
       size_bytes: Number(file.size_bytes),
+      ...uploaderOf(session),
     };
     if (session.user_id) {
       await publishEvent({ source: 'frys.ingest', 'detail-type': 'media.uploaded.authenticated', detail: { ...detail, user_id: session.user_id } });

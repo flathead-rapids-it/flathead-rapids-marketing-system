@@ -40,6 +40,12 @@ describe('buildApprovedEvent', () => {
     });
   });
 
+  it('adds the uploader only when the row has one', () => {
+    const who = { uploader_name: 'Pat', uploader_contact_kind: 'email', uploader_contact: 'pat@example.com' };
+    expect(buildApprovedEvent({ ...row, ...who })!.detail).toMatchObject(who);
+    expect(Object.keys(buildApprovedEvent({ ...row, uploader_name: null })!.detail).some((k) => k.startsWith('uploader_'))).toBe(false);
+  });
+
   it('returns null for an older row that has no file details', () => {
     expect(buildApprovedEvent({ ...row, storage_key: null })).toBeNull();
   });

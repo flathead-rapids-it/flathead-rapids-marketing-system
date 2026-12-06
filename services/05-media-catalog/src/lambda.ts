@@ -97,13 +97,15 @@ async function createAsset(params: {
   sizeBytes: number;
   tags: string[];
   capturedAt: Date | null;
+  uploader?: { name?: string; kind?: string; contact?: string };
 }): Promise<string> {
   const mediaType = mediaTypeFor(params.mimeType);
 
   const { rows } = await db.query(
     `INSERT INTO media_assets
-       (file_id, media_type, storage_key, original_name, mime_type, size_bytes, tags, uploaded_by, captured_at, sort_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($9::timestamptz, NOW()))
+       (file_id, media_type, storage_key, original_name, mime_type, size_bytes, tags, uploaded_by, captured_at, sort_at,
+        uploader_name, uploader_contact_kind, uploader_contact)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($9::timestamptz, NOW()), $10, $11, $12)
      ON CONFLICT (file_id) DO NOTHING
      RETURNING id`,
     [
@@ -116,6 +118,9 @@ async function createAsset(params: {
       JSON.stringify(params.tags),
       params.userId,
       params.capturedAt,
+      params.uploader?.name ?? null,
+      params.uploader?.kind ?? null,
+      params.uploader?.contact ?? null,
     ]
   );
 
@@ -128,6 +133,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
   if (detailType === 'media.guard.approved') {
     const detail = event.detail as MediaGuardApprovedEvent['detail'];
     const { file_id, storage_key, mime_type, size_bytes } = detail;
+    const uploader = { name: detail.uploader_name, kind: detail.uploader_contact_kind, contact: detail.uploader_contact };
 
     // Anonymous uploads wait in the quarantine bucket until Media Guard clears them.
     const destKey = await moveToAssets(QUARANTINE_BUCKET, storage_key);
@@ -142,6 +148,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
       sizeBytes: size_bytes,
       tags,
       capturedAt,
+      uploader,
     });
 
     if (assetId) {
@@ -173,6 +180,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
   if (detailType === 'media.uploaded.authenticated') {
     const detail = event.detail as MediaUploadedAuthenticatedEvent['detail'];
     const { file_id, storage_key, user_id, mime_type, size_bytes } = detail;
+    const uploader = { name: detail.uploader_name, kind: detail.uploader_contact_kind, contact: detail.uploader_contact };
 
     const destKey = await moveToAssets(STAGING_BUCKET, storage_key);
     const tags = await detectTags(ASSETS_BUCKET, destKey);
@@ -186,6 +194,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
       sizeBytes: size_bytes,
       tags,
       capturedAt,
+      uploader,
     });
 
     if (assetId) {
