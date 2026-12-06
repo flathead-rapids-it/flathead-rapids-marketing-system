@@ -127,6 +127,14 @@ describe('discovery of every post on the account', () => {
     expect(r.platforms.facebook.found).toBe(2);
   });
 
+  it('fills in a missing permalink on an existing object and never overwrites one', async () => {
+    await db.query(`UPDATE meas_object SET permalink = NULL WHERE platform_object_id = 'ig1'`);
+    await db.query(`UPDATE meas_object SET permalink = 'https://www.instagram.com/p/KEEP/' WHERE platform_object_id = 'ig2'`);
+    await handleCollector({ action: 'account_daily' }, deps());
+    const p = Object.fromEntries((await db.query<any>(`SELECT platform_object_id AS id, permalink AS l FROM meas_object WHERE platform_object_id IN ('ig1','ig2')`)).rows.map((x) => [x.id, x.l]));
+    expect(p).toEqual({ ig1: 'https://www.instagram.com/p/AAA/', ig2: 'https://www.instagram.com/p/KEEP/' });
+  });
+
   it('an empty answer is an empty set, not an error, and the run is recorded', async () => {
     script = (p) => (p === '/1000' ? undefined : { status: 200, body: { data: [] } });
     const r: any = await handleCollector({ action: 'account_daily' }, deps());

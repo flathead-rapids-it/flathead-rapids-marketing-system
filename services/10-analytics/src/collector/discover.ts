@@ -103,6 +103,10 @@ export async function discoverPlatforms(d: PlatformDiscoverDeps, now: Date, scop
           [acc.id, acc.platform, o.platformObjectId, o.objectType, o.title ?? null, o.permalink ?? null, o.durationS ?? null, o.publishedAt, JSON.stringify(o.attrs ?? { source: 'platform' }), first1]
         );
         if (ins.rows[0]) res.created++;
+        else if (o.permalink) {
+          // An object made earlier (for example by M2 from our own post) may have no link yet: fill it in, never overwrite one.
+          await d.db.query(`UPDATE meas_object SET permalink = $3, updated_at = $4 WHERE platform = $1 AND platform_object_id = $2 AND permalink IS NULL`, [acc.platform, o.platformObjectId, o.permalink, now]);
+        }
         const mine = await d.db.query(
           `SELECT id, campaign_id FROM published_posts WHERE channel = $1 AND channel_post_id = $2 AND status = 'published' LIMIT 1`,
           [acc.platform, o.platformObjectId]
