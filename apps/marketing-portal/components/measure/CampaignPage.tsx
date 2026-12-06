@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useApi } from '../Shell';
 import { Banners, CARD, Chips, Crumbs, Empty, KpiCard, Load, PAGE, RangeControls, TrendSection, useParams, Value } from './parts';
+import OpenOnPlatform from './OpenOnPlatform';
 import { breadcrumb, isSettling, measureHref, objectTypeName, platformName, qs, rangeSettling, resolveRange, shownScope, type CampaignView } from '../../lib/measure';
 
 const TREND_METRICS = [
@@ -54,10 +55,13 @@ function Body({ c, keep, params, set }: { c: CampaignView; keep: Record<string, 
       <section aria-label="Posts and Reels" className="grid gap-2">
         <h2 className="text-base font-semibold">Posts and Reels</h2>
         {objects.length === 0 ? <Empty title="No posts with numbers yet" /> : objects.map((o) => (
-          <Link key={o.object_id} href={measureHref('object', { id: o.object_id, ...keep, campaign: c.campaign.id })} className={`${CARD} grid min-h-16 gap-1`}>
+          <div key={o.object_id} className="min-w-0">
+          <Link href={measureHref('object', { id: o.object_id, ...keep, campaign: c.campaign.id })} className={`${CARD} grid min-h-16 gap-1`}>
             <span className="flex justify-between gap-2"><span className="line-clamp-2 min-w-0 break-words font-medium" title={o.title ?? undefined}>{o.title || `${objectTypeName(o.object_type)} on ${platformName(o.platform)}`}</span><Value s={shownScope(o.metrics.views, 'count')} className="shrink-0 font-semibold" /></span>
             <span className="text-xs text-neutral-600 dark:text-neutral-400">{platformName(o.platform)} · {objectTypeName(o.object_type)}{o.settled && !isSettling(o.published_at) ? '' : ' · settling'}</span>
           </Link>
+          <OpenOnPlatform platform={o.platform} permalink={o.permalink} className="ml-3" />
+          </div>
         ))}
       </section>
     </div>

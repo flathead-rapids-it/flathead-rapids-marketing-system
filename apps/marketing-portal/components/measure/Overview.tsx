@@ -5,6 +5,7 @@ import { useApi } from '../Shell';
 import {
   BarRows, Banners, Chips, Crumbs, CARD, Empty, H2, InfoButton, KpiCard, Load, MetricLabel, PAGE, RangeControls, TrendSection, useParams, Value,
 } from './parts';
+import OpenOnPlatform from './OpenOnPlatform';
 import {
   ageText, breadcrumb, rangeSettling, freshnessView, isSettling, measureHref, objectTypeName, platformName, qs, resolveRange, shown, shownScope,
   type Freshness, type Overview as OverviewData,
@@ -160,6 +161,7 @@ export default function Overview() {
                       </span>
                       <Value s={shown(i.value, t.unit, i.availability)} className="shrink-0 font-semibold" />
                     </Link>
+                    <OpenOnPlatform platform={i.platform} permalink={i.permalink} className="ml-3" />
                   </li>
                 ))}
               </ol>
