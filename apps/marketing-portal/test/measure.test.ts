@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  addDays, ageText, isSettling, rangeSettling, barPct, breadcrumb, deltaChip, freshnessView, groupReadings, isolatedDots, linePath, loadPhase, trendBuildNote, measureHref, previousRange, qs, trapFocusIndex,
+  addDays, ageText, isSettling, rangeSettling, barPct, breadcrumb, deltaChip, freshnessView, groupReadings, chartModel, periodLabel, pointState, loadPhase, trendBuildNote, measureHref, previousRange, qs, trapFocusIndex,
   rangeFor, reasonText, shown, shownScope, type Card, type Freshness, type Reading, type Scope,
 } from '../lib/measure';
 import { BarRows, Empty, KpiCard, Sparkline, TrendChart, Value } from '../components/measure/parts';
@@ -123,16 +123,44 @@ describe('loadPhase', () => {
 });
 
 describe('chart helpers', () => {
-  it('a null breaks the line instead of dropping to 0', () => {
-    expect((linePath([1, null, 3], 100, 50).match(/M/g) ?? []).length).toBe(2);
-    expect(linePath([null, null], 100, 50)).toBe('');
+  const P = (period: string, value: number | null, extra: Record<string, unknown> = {}) => ({ period, value, ...extra });
+  it('a day the platform could not give breaks the line; a day nobody read does not', () => {
+    expect(pointState(P('a', 5))).toBe('ok');
+    expect(pointState(P('a', null, { n_na: 1 }))).toBe('gap');
+    expect(pointState(P('a', null, { na: true }))).toBe('gap');
+    expect(pointState(P('a', null, { n_na: 0, n_ok: 0, n_pending: 0 }))).toBe('none');
+    expect(pointState(undefined)).toBe('none');
+    const m = chartModel([{ key: 'all', points: [P('1', 4), P('2', null), P('3', 6), P('4', null, { na: true }), P('5', 8)] }], undefined);
+    expect(m.runs).toHaveLength(2); // days 1+3 are joined across day 2; day 4 splits off day 5
+    expect(m.rows[0].run[m.runs[0].dataKey]).toBe(4);
+    expect(m.rows[2].run[m.runs[0].dataKey]).toBe(6);
+    expect(m.rows[3].info.all).toMatchObject({ value: null, state: 'gap' }); // never a 0
+    expect(Object.values(m.rows[3].run)).toEqual([]);
+    expect(m.rows[4].run[m.runs[1].dataKey]).toBe(8);
   });
-  it('a single point or a point between gaps gets a dot; connected points do not', () => {
-    expect(isolatedDots([null, 5, null], 100, 50)).toHaveLength(1);
-    expect(isolatedDots([5], 100, 50)).toEqual([{ x: 50, y: 2 }]);
-    expect(isolatedDots([1, 2, null, 3], 100, 50)).toHaveLength(1);
-    expect(isolatedDots([1, 2, 3], 100, 50)).toEqual([]);
-    expect(isolatedDots([null, null], 100, 50)).toEqual([]);
+  it('a lone number keeps its dot on a long chart; a dense line drops the dots', () => {
+    const lone = chartModel([{ key: 'a', points: Array.from({ length: 60 }, (_, i) => P(String(i), i % 2 ? i : null, { na: true })) }], undefined);
+    expect(lone.runs.every((r) => r.dots)).toBe(true);
+    const dense = chartModel([{ key: 'a', points: Array.from({ length: 60 }, (_, i) => P(String(i), i + 1)) }], undefined);
+    expect(dense.runs).toHaveLength(1);
+    expect(dense.runs[0].dots).toBe(false);
+    expect(chartModel([{ key: 'a', points: [P('1', 3)] }], undefined).runs[0].dots).toBe(true);
+  });
+  it('previous period gets its own runs; shading starts at the first settling period', () => {
+    const cur = [{ key: 'all', points: [P('2026-12-01', 1), P('2026-12-02', 2), P('2026-12-03', 3), P('2026-12-04', 4)] }];
+    const prev = [{ key: 'all', points: [P('2026-11-27', 4), P('2026-11-28', null, { na: true }), P('2026-11-29', 2), P('2026-11-30', 1)] }];
+    const m = chartModel(cur, prev, 3);
+    expect(m.runs.filter((r) => r.previous)).toHaveLength(2);
+    expect(m.runs.filter((r) => !r.previous)).toHaveLength(1);
+    expect(m.settleFrom).toBe('2026-12-02');
+    expect(m.shadeFrom).toBe('2026-12-01'); // the shade starts at the last settled point so it has width
+    expect(m.rows[1].info['prev:all'].period).toBe('2026-11-28');
+    expect(chartModel(cur, undefined, 0).settleFrom).toBeNull();
+    expect(chartModel([{ key: 'a', points: [P('x', 1)] }], undefined, 3).settleFrom).toBeNull();
+  });
+  it('labels a day as "Dec 5" and leaves other text alone', () => {
+    expect(periodLabel('2026-12-05')).toBe('Dec 5');
+    expect(periodLabel('3 h')).toBe('3 h');
   });
   it('says the trend is still building when under 7 days have numbers', () => {
     const pts = (v: (number | null)[]) => [{ points: v.map((value) => ({ value })) }];
@@ -225,22 +253,5 @@ describe('M11: focus trap, previous period, compare line', () => {
   it('previous range has the same length and ends the day before', () => {
     expect(previousRange({ from: '2026-12-02', to: '2026-12-04' })).toEqual({ from: '2026-11-29', to: '2026-12-01' });
     expect(previousRange({ from: '2026-12-04', to: '2026-12-04' })).toEqual({ from: '2026-12-03', to: '2026-12-03' });
-  });
-  it('a shared minimum keeps two lines on one scale', () => {
-    expect(linePath([-5, 5], 100, 50, 0, 5, -5)).toBe(linePath([-5, 5], 100, 50, 0, 5));
-    expect(linePath([5, 5], 100, 50, 0, 10, -10)).not.toBe(linePath([5, 5], 100, 50, 0, 10));
-  });
-  it('draws the previous period dashed, with gaps for missing numbers, and none when absent', () => {
-    const pt = (period: string, value: number | null) => ({ period, value });
-    const cur = [{ key: 'all', points: [pt('a', 1), pt('b', 2), pt('c', 3)] }];
-    const prev = [{ key: 'all', points: [pt('x', 4), pt('y', null), pt('z', 2)] }];
-    const html = renderToStaticMarkup(createElement(TrendChart, { series: cur, previous: prev, unit: 'count' }));
-    expect(html).toContain('stroke-dasharray="6 4"');
-    expect(html).toContain('data-previous');
-    const d = /data-previous="[^"]*" d="([^"]+)"/.exec(html)![1];
-    expect((d.match(/M/g) ?? []).length).toBe(2); // the null is a break, not a point at 0
-    expect(renderToStaticMarkup(createElement(TrendChart, { series: cur, unit: 'count' }))).not.toContain('data-previous');
-    const allNull = [{ key: 'all', points: [pt('x', null), pt('y', null)] }];
-    expect(renderToStaticMarkup(createElement(TrendChart, { series: cur, previous: allNull, unit: 'count' }))).not.toContain('data-previous');
   });
 });

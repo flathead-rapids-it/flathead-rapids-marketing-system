@@ -58,7 +58,7 @@ describe('resolveRange', () => {
 describe('trend chart settling shade', () => {
   const pts = Array.from({ length: 10 }, (_, i) => ({ period: `d${i}`, value: i }));
   it('shades only when asked', () => {
-    expect(renderToStaticMarkup(createElement(TrendChart, { series: [{ key: 'a', points: pts }], unit: 'count', settle: 3 }))).toContain('data-settling');
-    expect(renderToStaticMarkup(createElement(TrendChart, { series: [{ key: 'a', points: pts }], unit: 'count' }))).not.toContain('data-settling');
+    expect(renderToStaticMarkup(createElement(TrendChart, { series: [{ key: 'a', points: pts }], unit: 'count', settle: 3 }))).toContain('Shaded days are still settling');
+    expect(renderToStaticMarkup(createElement(TrendChart, { series: [{ key: 'a', points: pts }], unit: 'count' }))).not.toContain('Shaded days are still settling');
   });
 });

@@ -4,19 +4,21 @@ import Link from 'next/link';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Wait from '../Wait';
+import { Sparkline, TrendChart } from './TrendChart';
 import { useApi } from '../Shell';
 import { ApiError } from '../../lib/api';
 import { helpFor } from '../../lib/metricHelp';
 import {
-  barPct, deltaChip, isolatedDots, linePath, loadPhase, trendBuildNote, platformName, previousRange, qs, shownScope, SLOW_MS, QUALITY, trapFocusIndex,
+  barPct, deltaChip, loadPhase, previousRange, qs, shownScope, SLOW_MS, QUALITY, trapFocusIndex,
   type Banner, type Card, type Crumb, type Range, type Scope, type Shown, type Trend, type Unit,
 } from '../../lib/measure';
 
 // Same box in every state: one centered column, so the page does not jump when data arrives.
 // minmax(0,1fr) lets the column shrink below its content, and overflow-wrap:anywhere lets a long title, id or URL break: no sideways scroll at 320 px.
+export { Sparkline, TrendChart };
+export type { Line } from './TrendChart';
 export const PAGE = 'mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] content-start gap-6 p-4 [overflow-wrap:anywhere]';
 export const CARD = 'rounded-lg border border-neutral-200 p-3 dark:border-neutral-800';
-const LINE_COLORS = ['#2563eb', '#db2777', '#16a34a', '#d97706', '#7c3aed', '#0891b2'];
 
 /** Query-string values of the page, read after mount (the pages are static files). null until then. */
 export function useParams(): { params: URLSearchParams | null; set: (k: string, v: string | null) => void } {
@@ -136,15 +138,6 @@ export function Empty({ title, children }: { title: string; children?: React.Rea
   );
 }
 
-export function Sparkline({ values, w = 120, h = 32 }: { values: (number | null)[]; w?: number; h?: number }) {
-  const d = linePath(values, w, h);
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={h} role="img" aria-label={d ? 'Last days, trend line' : 'No trend yet'} preserveAspectRatio="none" className="text-brand">
-      {d ? <path d={d} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" /> : <line x1="0" x2={w} y1={h - 2} y2={h - 2} stroke="currentColor" strokeOpacity="0.2" strokeDasharray="3 3" />}
-    </svg>
-  );
-}
-
 const CHIP_TONE = { good: 'text-green-800 dark:text-green-300', bad: 'text-red-800 dark:text-red-300', grey: 'text-neutral-500' } as const;
 
 export function KpiCard({ card, basis, settling = false }: { card: Card; basis?: string; settling?: boolean }) {
@@ -167,55 +160,6 @@ export function KpiCard({ card, basis, settling = false }: { card: Card; basis?:
         <p title={card.delta ? 'Compared with the days just before' : undefined} className={`text-xs font-medium ${CHIP_TONE[chip.tone]}`}>{chip.arrow} {chip.text}{card.delta && chip.tone !== 'grey' ? ' vs before' : ''}</p>
         <Sparkline values={card.sparkline.map((p) => p.value)} />
       </div>
-    </div>
-  );
-}
-
-/** Fixed-height line chart. A missing point breaks the line; it is never drawn as 0. */
-export type Line = { key: string; points: { period: string; value: number | null }[] };
-/** `settle` = how many of the last points are under 72 h old; they are shaded and named in the caption. */
-export function TrendChart({ series, previous, unit, labels, settle = 0 }: { series: Line[]; previous?: Line[]; unit: Unit; labels?: Record<string, string>; settle?: number }) {
-  const W = 320, H = 192;
-  const vals = (l: Line[]) => l.flatMap((s) => s.points.map((p) => p.value)).filter((v): v is number => v !== null);
-  const all = vals(series);
-  // One scale for both periods, so the dashed line is comparable. A missing number (null) is a gap, never a 0.
-  const both = [...all, ...vals(previous ?? [])];
-  const max = both.length ? Math.max(...both) : 0;
-  const min = Math.min(0, ...both);
-  const npoints = Math.max(0, ...series.map((s) => s.points.length));
-  const first = series[0]?.points[0]?.period, last = series[0]?.points.at(-1)?.period;
-  return (
-    <div>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" aria-label={previous ? 'Trend over the chosen days, dashed line is the days before' : 'Trend over the chosen days'} preserveAspectRatio="none">
-        {settle > 0 && npoints > 1 && <rect data-settling x={W - Math.min(settle, npoints - 1) * ((W - 12) / (npoints - 1)) - 6} y="0" width={Math.min(settle, npoints - 1) * ((W - 12) / (npoints - 1)) + 6} height={H} fill="#d97706" fillOpacity="0.12" />}
-        <line x1="0" x2={W} y1={H - 2} y2={H - 2} stroke="currentColor" strokeOpacity="0.2" />
-        {(previous ?? []).map((s) => {
-          const d = linePath(s.points.map((p) => p.value), W, H, 6, max, min);
-          const at = Math.max(0, series.findIndex((c) => c.key === s.key));
-          return d ? <path key={`prev-${s.key}`} data-previous d={d} fill="none" stroke={LINE_COLORS[at % LINE_COLORS.length]} strokeOpacity="0.7" strokeWidth="2" strokeDasharray="6 4" vectorEffect="non-scaling-stroke" /> : null;
-        })}
-        {series.map((s, i) => {
-          const d = linePath(s.points.map((p) => p.value), W, H, 6, max, min);
-          return (
-            <g key={s.key}>
-              {d && <path d={d} fill="none" stroke={LINE_COLORS[i % LINE_COLORS.length]} strokeWidth="2" vectorEffect="non-scaling-stroke" />}
-              {isolatedDots(s.points.map((p) => p.value), W, H, 6, max, min).map((c, j) => <circle key={j} data-dot cx={c.x} cy={c.y} r="4" fill={LINE_COLORS[i % LINE_COLORS.length]} />)}
-            </g>
-          );
-        })}
-      </svg>
-      <div className="flex justify-between text-xs text-neutral-600 dark:text-neutral-400">
-        <span>{first ?? ''}</span>
-        <span>{all.length ? `Highest ${shownScope({ value: max, availability: 'ok', n_ok: 1, n_na: 0, n_pending: 0 }, unit).text}` : 'No numbers in these days'}</span>
-        <span>{last ?? ''}</span>
-      </div>
-      {trendBuildNote(series) && <p data-build-note className="text-xs text-neutral-600 dark:text-neutral-400">{trendBuildNote(series)}</p>}
-      {settle > 0 && npoints > 1 && <p className="text-xs text-amber-800 dark:text-amber-300">Shaded days are still settling. Meta can take up to 48 hours to finish counting.</p>}
-      {series.length > 1 && (
-        <ul className="mt-1 flex flex-wrap gap-3 text-xs">
-          {series.map((s, i) => <li key={s.key} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2 rounded-full" style={{ background: LINE_COLORS[i % LINE_COLORS.length] }} />{labels?.[s.key] ?? platformName(s.key)}</li>)}
-        </ul>
-      )}
     </div>
   );
 }
@@ -281,7 +225,7 @@ export function TrendSection({ metrics, metric, onMetric, range, platform, campa
         >
           {({ cur, prev: p, failed }) => (cur.empty ? <Empty title="No numbers yet" /> : (
             <>
-              <TrendChart series={cur.series} previous={p && !p.empty ? p.series : undefined} unit={cur.unit} settle={settle ? (cur.grain === 'day' ? 3 : 1) : 0} />
+              <TrendChart series={cur.series} previous={p && !p.empty ? p.series : undefined} unit={cur.unit} grain={cur.grain} settle={settle ? (cur.grain === 'day' ? 3 : 1) : 0} />
               {compare && failed && <p role="status" className="text-xs text-amber-800 dark:text-amber-300">The days before could not be loaded, so only these days are shown.</p>}
               {compare && !failed && p && p.empty && <p className="text-xs text-neutral-600 dark:text-neutral-400">No numbers for the days before ({prev.from} to {prev.to}).</p>}
               {compare && p && !p.empty && <p className="text-xs text-neutral-600 dark:text-neutral-400">Solid line: {range.from} to {range.to}. Dashed line: {prev.from} to {prev.to}. A gap means the number is not available, not 0.</p>}

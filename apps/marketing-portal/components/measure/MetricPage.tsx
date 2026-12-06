@@ -6,9 +6,9 @@ import { Crumbs, Empty, InfoButton, Load, PAGE, TrendChart, useParams, Value } f
 import { ageText, breadcrumb, measureHref, shown, type Series } from '../../lib/measure';
 
 /** Points for the timeline: the daily rows when there are any, else the snapshots by age. */
-export function seriesPoints(s: Series): { period: string; value: number | null }[] {
-  if (s.daily.length) return s.daily.map((d) => ({ period: d.day, value: d.availability === 'ok' ? d.value : null }));
-  return s.snapshots.map((x) => ({ period: x.age_s === null ? x.fetched_at.slice(0, 10) : ageText(x.age_s), value: x.availability === 'ok' ? x.value : null }));
+export function seriesPoints(s: Series): { period: string; value: number | null; na: boolean }[] {
+  if (s.daily.length) return s.daily.map((d) => ({ period: d.day, value: d.availability === 'ok' ? d.value : null, na: d.availability !== 'ok' || d.value === null }));
+  return s.snapshots.map((x) => ({ period: x.age_s === null ? x.fetched_at.slice(0, 10) : ageText(x.age_s), value: x.availability === 'ok' ? x.value : null, na: x.availability !== 'ok' || x.value === null }));
 }
 
 /** The chart, a table of values and the breakdowns of one metric on one object. */
