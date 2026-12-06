@@ -34,12 +34,20 @@ beforeEach(() => {
 it('saves the file details and announces an approval', async () => {
   rekSend.mockResolvedValue({ ModerationLabels: [] });
   await handler(event);
-  expect(mockQuery.mock.calls[0][1]).toEqual(['f1', 'approved', 0, 0, 0, 'uploads/s1/f1/a.jpg', 'image/jpeg', 999, new Date('2026-09-12T20:30:00Z'), null]);
+  expect(mockQuery.mock.calls[0][1]).toEqual(['f1', 'approved', 0, 0, 0, 'uploads/s1/f1/a.jpg', 'image/jpeg', 999, new Date('2026-09-12T20:30:00Z'), null, null, null, null]);
   expect(mockCapture).toHaveBeenCalledWith(expect.anything(), undefined, 'uploads/s1/f1/a.jpg', 'image/jpeg');
   expect(mockPublishApproved).toHaveBeenCalledWith(
     expect.objectContaining({ file_id: 'f1', storage_key: 'uploads/s1/f1/a.jpg', mime_type: 'image/jpeg', size_bytes: 999 })
   );
   expect(mockDiscard).not.toHaveBeenCalled();
+});
+
+it('keeps who sent the file and passes it on with the approval', async () => {
+  rekSend.mockResolvedValue({ ModerationLabels: [] });
+  const who = { uploader_name: 'Pat Smith', uploader_contact_kind: 'email', uploader_contact: 'pat@example.com' };
+  await handler({ ...event, detail: { ...event.detail, ...who } });
+  expect((mockQuery.mock.calls[0][1] as unknown[]).slice(-3)).toEqual(['Pat Smith', 'email', 'pat@example.com']);
+  expect(mockPublishApproved).toHaveBeenCalledWith(expect.objectContaining(who));
 });
 
 it('deletes the file when it is rejected', async () => {

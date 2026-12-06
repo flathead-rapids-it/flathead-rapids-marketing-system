@@ -6,7 +6,7 @@ import Media from './Media';
 import ScoreBars, { ScoreBadge } from './ScoreBars';
 import { ApiError, type ModerationItem } from '../lib/api';
 import { actionFor, afterRemoval, move } from '../lib/review';
-import { formatSize, formatWhen } from '../lib/library';
+import { formatSize, formatWhen, uploaderLabel } from '../lib/library';
 
 // Preview links work for 5 minutes. Refresh the queue before they run out.
 const REFRESH_MS = 4 * 60 * 1000;
@@ -185,6 +185,9 @@ export default function ModerationQueue() {
                 </span>
                 <span>
                   <strong className="font-medium text-neutral-900 dark:text-neutral-100">Uploaded:</strong> {when(current.created_at)}
+                </span>
+                <span>
+                  <strong className="font-medium text-neutral-900 dark:text-neutral-100">Uploaded by:</strong> <span className="break-all">{uploaderLabel(current)}</span>
                 </span>
                 <span>{current.mime_type ?? 'unknown type'}</span>
                 <span>{formatSize(current.size_bytes)}</span>

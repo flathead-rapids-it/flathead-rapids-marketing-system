@@ -6,6 +6,9 @@
 
 // ─── Media Ingest ────────────────────────────────────────────────────────────
 
+// Events below may carry uploader_name, uploader_contact_kind and uploader_contact: who sent the file.
+// They are absent for files that arrived before tracking, or by inbound email or SMS.
+
 export interface MediaUploadedAnonymousEvent {
   source: 'frys.ingest';
   'detail-type': 'media.uploaded.anonymous';
@@ -15,6 +18,10 @@ export interface MediaUploadedAnonymousEvent {
     storage_key: string;
     mime_type: string;
     size_bytes: number;
+
+    uploader_name?: string;
+    uploader_contact_kind?: 'email' | 'phone';
+    uploader_contact?: string;
   };
 }
 
@@ -28,6 +35,10 @@ export interface MediaUploadedAuthenticatedEvent {
     user_id: string;
     mime_type: string;
     size_bytes: number;
+
+    uploader_name?: string;
+    uploader_contact_kind?: 'email' | 'phone';
+    uploader_contact?: string;
   };
 }
 
@@ -43,6 +54,10 @@ export interface MediaGuardApprovedEvent {
     mime_type: string;
     size_bytes: number;
     scores: { explicit: number; violence: number; hate_symbols: number };
+
+    uploader_name?: string;
+    uploader_contact_kind?: 'email' | 'phone';
+    uploader_contact?: string;
   };
 }
 

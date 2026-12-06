@@ -1,4 +1,4 @@
-import { appendUnique, gridUrl, videoPreload, PURGE_WORD, canHidePhoto, canManageHidden, hideConfirmText, purgeAllowed, NO_FILTERS, PAGE_SIZE, formatSize, statsCells, formatWhen, parseTags, senderLabel, toQuery } from '../lib/library';
+import { appendUnique, gridUrl, videoPreload, PURGE_WORD, canHidePhoto, canManageHidden, hideConfirmText, purgeAllowed, NO_FILTERS, PAGE_SIZE, formatSize, statsCells, formatWhen, parseTags, uploaderLabel, toQuery } from '../lib/library';
 
 describe('toQuery', () => {
   const q = (f: Partial<typeof NO_FILTERS>, cursor?: string) => Object.fromEntries(new URLSearchParams(toQuery({ ...NO_FILTERS, ...f }, cursor)));
@@ -43,9 +43,16 @@ it.each([
   [50 * 1024 * 1024, '50 MB'],
 ])('size %p -> %s', (bytes, label) => expect(formatSize(bytes)).toBe(label));
 
-it('says who sent a file', () => {
-  expect(senderLabel('oid-1')).toBe('Team member (signed in)');
-  expect(senderLabel(null)).toBe('Anonymous (screened by AI)');
+it('says who sent a file, and never guesses for older files', () => {
+  expect(uploaderLabel({ uploader_name: 'Pat Smith', uploader_contact: 'pat@example.com' })).toBe('Pat Smith (pat@example.com)');
+  expect(uploaderLabel({ uploader_name: 'Pat Smith' })).toBe('Pat Smith');
+  expect(uploaderLabel({ uploader_name: null, uploader_contact: null })).toBe('Unknown (before tracking)');
+  expect(uploaderLabel({} as any)).toBe('Unknown (before tracking)');
+});
+
+it('sends the uploader filter only when it has text', () => {
+  expect(new URLSearchParams(toQuery({ ...NO_FILTERS, uploader: ' pat ' })).get('uploader')).toBe('pat');
+  expect(new URLSearchParams(toQuery(NO_FILTERS)).has('uploader')).toBe(false);
 });
 
 it('can filter by upload date instead', () => {

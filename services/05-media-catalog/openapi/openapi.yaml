@@ -50,6 +50,11 @@ paths:
           schema:
             type: string
             enum: [pending, cleared, blocked]
+        - name: uploader
+          in: query
+          schema:
+            type: string
+          description: Part of the uploader's name or email, any case.
         - name: date_by
           in: query
           schema:
@@ -375,6 +380,15 @@ components:
         uploaded_by:
           type: [string, 'null']
           format: uuid
+        uploader_name:
+          type: [string, 'null']
+          description: Who sent the file. Null for files from before tracking.
+        uploader_contact_kind:
+          type: [string, 'null']
+          enum: [email, phone, null]
+        uploader_contact:
+          type: [string, 'null']
+          description: Verified email or phone, or the staff member's Microsoft email.
         consent_status:
           type: string
           enum: [pending, cleared, blocked]

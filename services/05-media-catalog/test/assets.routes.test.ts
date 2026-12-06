@@ -70,6 +70,13 @@ describe('GET /assets: searching by tag (tags is JSONB)', () => {
     expect(params(0).slice(0, 3)).toEqual(['photo', ['goal'], '%cup%']);
   });
 
+  it('filters by uploader name or email, matching typed wildcards literally', async () => {
+    await request(app).get('/assets').query({ uploader: ' pat_%@x ' });
+    expect(sql(0)).toContain('uploader_name ILIKE $1 OR uploader_contact ILIKE $1');
+    expect(params(0)[0]).toBe('%pat\\_\\%@x%');
+    expect(sql(0)).toContain('uploader_contact_kind');
+  });
+
   it('adds no tag filter when none is asked for', async () => {
     await request(app).get('/assets');
     expect(sql(0)).not.toContain('?|');

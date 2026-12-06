@@ -19,9 +19,11 @@ export type LibraryFilters = {
   to: string;
   /** Admin only: show hidden (deleted) photos instead of the live ones. */
   hidden: boolean;
+  /** Part of the uploader's name or email. */
+  uploader: string;
 };
 
-export const NO_FILTERS: LibraryFilters = { mediaType: '', dateBy: 'taken', tags: '', from: '', to: '', hidden: false };
+export const NO_FILTERS: LibraryFilters = { mediaType: '', dateBy: 'taken', tags: '', from: '', to: '', hidden: false, uploader: '' };
 
 export const PAGE_SIZE = 48;
 
@@ -46,6 +48,7 @@ export function toQuery(f: LibraryFilters, cursor?: string | null): string {
   if (f.hidden) q.set('status', 'deleted');
   const tags = parseTags(f.tags);
   if (tags.length) q.set('tags', tags.join(','));
+  if (f.uploader.trim()) q.set('uploader', f.uploader.trim());
   if (isDay(f.from)) q.set('date_from', f.from);
   if (isDay(f.to)) q.set('date_to', nextDay(f.to));
   q.set('limit', String(PAGE_SIZE));
@@ -80,9 +83,14 @@ export function formatSize(bytes: string | number | null | undefined): string {
   return `${v < 10 && u > 0 ? v.toFixed(1) : Math.round(v)} ${units[u]}`;
 }
 
-/** Who sent a file, for people. */
-export function senderLabel(uploadedBy: string | null | undefined): string {
-  return uploadedBy ? 'Team member (signed in)' : 'Anonymous (screened by AI)';
+export const UNKNOWN_UPLOADER = 'Unknown (before tracking)';
+
+/** Who sent a file, for people: "Name (contact)". Files from before tracking have no uploader, and nothing is guessed. */
+export function uploaderLabel(u: { uploader_name?: string | null; uploader_contact?: string | null } | null | undefined): string {
+  const name = u?.uploader_name?.trim();
+  const contact = u?.uploader_contact?.trim();
+  if (name && contact) return `${name} (${contact})`;
+  return name || contact || UNKNOWN_UPLOADER;
 }
 
 type Account = Parameters<typeof hasAnyRole>[0];

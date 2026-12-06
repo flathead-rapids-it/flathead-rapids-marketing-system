@@ -74,6 +74,33 @@ describe('guard approval (anonymous upload)', () => {
   });
 });
 
+describe('uploader', () => {
+  const who = { uploader_name: 'Pat Smith', uploader_contact_kind: 'email', uploader_contact: 'pat@example.com' };
+  const sql = () => String(mockQuery.mock.calls[0][0]);
+
+  it('stores who sent a file that came through the guard', async () => {
+    await handler({ source: 'frys.guard', 'detail-type': 'media.guard.approved', detail: { file_id: 'f1', storage_key: KEY, mime_type: 'image/jpeg', size_bytes: 1, scores: {}, ...who } });
+    expect(insertParams().slice(-3)).toEqual(['Pat Smith', 'email', 'pat@example.com']);
+    expect(sql()).toContain('uploader_contact');
+  });
+
+  it('stores staff identity from a signed-in upload', async () => {
+    await handler({ source: 'frys.ingest', 'detail-type': 'media.uploaded.authenticated', detail: { file_id: 'f1', session_id: 's1', storage_key: KEY, user_id: 'u1', mime_type: 'image/jpeg', size_bytes: 1, ...who } });
+    expect(insertParams().slice(-3)).toEqual(['Pat Smith', 'email', 'pat@example.com']);
+  });
+
+  it('leaves it empty (not invented) when the event has none', async () => {
+    await handler({ source: 'frys.guard', 'detail-type': 'media.guard.approved', detail: { file_id: 'f1', storage_key: KEY, mime_type: 'image/jpeg', size_bytes: 1, scores: {} } });
+    expect(insertParams().slice(-3)).toEqual([null, null, null]);
+  });
+
+  it('keeps the identity out of the event log and the catalog event', async () => {
+    await handler({ source: 'frys.guard', 'detail-type': 'media.guard.approved', detail: { file_id: 'f1', storage_key: KEY, mime_type: 'image/jpeg', size_bytes: 1, scores: {}, ...who } });
+    expect(JSON.stringify(ebSend.mock.calls)).not.toContain('pat@example.com');
+    expect(JSON.stringify(mockQuery.mock.calls[1])).not.toContain('pat@example.com');
+  });
+});
+
 describe('capture time', () => {
   it('reads it from the library copy and stores it', async () => {
     await handler({

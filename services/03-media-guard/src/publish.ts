@@ -18,6 +18,9 @@ export interface ModerationFile {
   score_explicit?: number | string | null;
   score_violence?: number | string | null;
   score_hate?: number | string | null;
+  uploader_name?: string | null;
+  uploader_contact_kind?: string | null;
+  uploader_contact?: string | null;
 }
 
 /** Builds the approved event. Returns null when the row has no file details (older rows). */
@@ -36,6 +39,10 @@ export function buildApprovedEvent(row: ModerationFile): MediaGuardApprovedEvent
         violence: Number(row.score_violence ?? 0),
         hate_symbols: Number(row.score_hate ?? 0),
       },
+      // Only what is known: nothing is invented for older rows.
+      ...(row.uploader_name ? { uploader_name: row.uploader_name } : {}),
+      ...(row.uploader_contact_kind === 'email' || row.uploader_contact_kind === 'phone' ? { uploader_contact_kind: row.uploader_contact_kind } : {}),
+      ...(row.uploader_contact ? { uploader_contact: row.uploader_contact } : {}),
     },
   };
 }

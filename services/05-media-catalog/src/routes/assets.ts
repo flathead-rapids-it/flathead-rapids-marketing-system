@@ -91,14 +91,14 @@ async function publishEvent(
 
 // GET /assets — search / list assets
 // Query params: media_type, tags (comma-separated), q (title/description search),
-// date_from / date_to (ISO dates), date_by (added = upload time, the default; taken = from the file),
+// uploader (part of the uploader's name or email), date_from / date_to (ISO dates), date_by (added = upload time, the default; taken = from the file),
 // limit (max 100), cursor (from the last page's next_cursor).
 // Paging is by cursor: ORDER BY sort_at DESC, id DESC (taken) or created_at DESC, id DESC (added).
 // No total is counted; GET /assets/stats has the totals.
 // shortcut: `offset` still works (old portal during a deploy). It keeps the old query and the total.
 // Remove the offset branch once no old portal is cached.
 assetsRouter.get('/', requireAuth(authConfig, TEAM), async (req: any, res) => {
-  const { media_type, tags, q, date_from: from, date_to: to, date_by = 'added', limit = '50', offset, cursor } = req.query as Record<string, string>;
+  const { media_type, tags, q, date_from: from, date_to: to, date_by = 'added', limit = '50', offset, cursor, uploader } = req.query as Record<string, string>;
   if (date_by !== 'added' && date_by !== 'taken') {
     return res.status(400).json({ code: 'BAD_REQUEST', message: 'date_by must be added or taken' });
   }
@@ -136,6 +136,11 @@ assetsRouter.get('/', requireAuth(authConfig, TEAM), async (req: any, res) => {
     params.push(`%${q}%`);
     conditions.push(`(title ILIKE $${params.length} OR description ILIKE $${params.length})`);
   }
+  if (typeof uploader === 'string' && uploader.trim()) {
+    // Name or email, part of it, any case. Wildcards typed by the user are matched literally.
+    params.push(`%${uploader.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    conditions.push(`(uploader_name ILIKE $${params.length} OR uploader_contact ILIKE $${params.length})`);
+  }
   if (from) {
     params.push(new Date(from).toISOString());
     conditions.push(`${dateCol} >= $${params.length}`);
@@ -166,7 +171,7 @@ assetsRouter.get('/', requireAuth(authConfig, TEAM), async (req: any, res) => {
   }
   params.push(take + 1);
   const { rows: found } = await db.query(
-    `SELECT id, media_type, storage_key, original_name, mime_type, size_bytes, title, description, tags, uploaded_by, status, captured_at, created_at, ${sortCol}::text AS cursor_ts
+    `SELECT id, media_type, storage_key, original_name, mime_type, size_bytes, title, description, tags, uploaded_by, uploader_name, uploader_contact_kind, uploader_contact, status, captured_at, created_at, ${sortCol}::text AS cursor_ts
        FROM media_assets WHERE ${conditions.join(' AND ')} ORDER BY ${sortCol} DESC, id DESC LIMIT $${params.length}`,
     params
   );

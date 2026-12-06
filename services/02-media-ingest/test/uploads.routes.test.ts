@@ -210,6 +210,15 @@ describe('POST /uploads/:id/files/:fileId/complete', () => {
     expect(JSON.parse(event.Detail).user_id).toBe(OWNER_OID);
   });
 
+  it('carries the uploader saved on the session into the event', async () => {
+    const metadata = { uploader_name: 'Pat Smith', uploader_contact_kind: 'email', uploader_contact: 'pat@example.com', event: 'Game' };
+    setDb({ session: { ...anonSession, metadata } as any, file: fileRow() });
+    mockS3Send.mockResolvedValue({ ContentLength: 1000 });
+    await request(app).post(url);
+    expect(JSON.parse(publishedEvents()[0].Detail)).toMatchObject({ uploader_name: 'Pat Smith', uploader_contact_kind: 'email', uploader_contact: 'pat@example.com' });
+    expect(JSON.parse(publishedEvents()[0].Detail)).not.toHaveProperty('event');
+  });
+
   it('returns 409 and publishes nothing when the file never arrived', async () => {
     setDb({ file: fileRow() });
     mockS3Send.mockRejectedValue(new Error('NotFound'));
@@ -381,6 +390,12 @@ describe('POST /uploads with REQUIRE_VERIFIED_CONTACT', () => {
     const res = await request(app).post('/uploads').send({ name: '  Pat  Smith ', verified_token: good(), metadata: { uploader_contact: 'forged@x.co' } });
     expect(res.status).toBe(201);
     expect(res.body.metadata).toEqual({ uploader_name: 'Pat Smith', uploader_contact_kind: 'email', uploader_contact: 'pat@example.com' });
+  });
+
+  it('a signed-in team member is recorded from their Microsoft account', async () => {
+    mockVerify.mockResolvedValue({ oid: OWNER_OID, roles: ['volunteer'], name: 'Sam Staff', email: 'Sam@FlatheadRapids.com' });
+    const res = await request(app).post('/uploads').set('Authorization', 'Bearer good').send({ metadata: { uploader_name: 'forged' } });
+    expect(res.body.metadata).toEqual({ uploader_name: 'Sam Staff', uploader_contact_kind: 'email', uploader_contact: 'sam@flatheadrapids.com' });
   });
 
   it('flag on: a team member needs no token', async () => {
