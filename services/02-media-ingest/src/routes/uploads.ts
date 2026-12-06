@@ -7,6 +7,8 @@ import type { MediaUploadedAnonymousEvent, MediaUploadedAuthenticatedEvent } fro
 import { db } from '../db/client.js';
 import { randomUUID } from 'crypto';
 import { validateFile, safeFileName, isUuid, MAX_FILES_PER_SESSION } from '../validation.js';
+import { identityRequired } from './verify.js';
+import { normalizeName, verifyContactToken } from '../identity.js';
 import { requireWebhookSecret, validateInboundKey, type InboundChannel } from '../webhook.js';
 
 export const uploadsRouter = Router();
@@ -45,7 +47,29 @@ uploadsRouter.post('/', async (req, res) => {
 
   // Browser sessions only; email and SMS sessions are created by their webhooks.
   const source = 'web';
-  const { metadata = {} } = req.body ?? {};
+  const { metadata: clientMetadata = {}, verified_token, name } = req.body ?? {};
+
+  // Who sent it. Team members (token with a role) are known already. Everyone else must
+  // show a verified contact token and give a name, once REQUIRE_VERIFIED_CONTACT is on.
+  // Before that, the old anonymous flow keeps working so the rollout never breaks it.
+  const metadata: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(clientMetadata && typeof clientMetadata === 'object' ? clientMetadata : {})) {
+    if (!k.startsWith('uploader_')) metadata[k] = v; // callers cannot forge the uploader fields
+  }
+  if (!userId) {
+    const claims = verifyContactToken(process.env.UPLOAD_IDENTITY_SECRET ?? '', verified_token);
+    const who = normalizeName(name);
+    if (claims && who) {
+      metadata.uploader_name = who;
+      metadata.uploader_contact_kind = claims.k;
+      metadata.uploader_contact = claims.c;
+    } else if (identityRequired()) {
+      return res.status(401).json({
+        code: claims ? 'NAME_REQUIRED' : 'VERIFY_REQUIRED',
+        message: claims ? 'Enter your name to upload.' : 'Verify your email to upload.',
+      });
+    }
+  }
 
   const { rows } = await db.query(
     `INSERT INTO upload_sessions (user_id, source, metadata)

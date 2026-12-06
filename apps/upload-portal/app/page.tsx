@@ -9,7 +9,7 @@ export default function Home() {
         <header className="flex flex-col gap-2">
           <h1 className="text-2xl font-bold md:text-3xl">Share your photos and videos</h1>
           <p className="text-base text-neutral-600 dark:text-neutral-400">
-            Got a great shot from a game or practice? Send it to Flathead Rapids Youth Soccer. No account needed.
+            Got a great shot from a game or practice? Send it to Flathead Rapids Youth Soccer. No account needed. We ask for your name and a verified email so the team can credit you and reach you.
           </p>
         </header>
 

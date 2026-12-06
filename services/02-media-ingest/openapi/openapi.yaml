@@ -37,7 +37,14 @@ paths:
                   default: web
                 metadata:
                   type: object
-                  description: Free-form details, for example an event name or a note from the uploader
+                  description: Free-form details, for example an event name or a note from the uploader. Keys starting with uploader_ are ignored.
+                name:
+                  type: string
+                  maxLength: 100
+                  description: The uploader's name. Required with verified_token when the server has REQUIRE_VERIFIED_CONTACT on.
+                verified_token:
+                  type: string
+                  description: Token from POST /verify/check. The server stores the name and the verified contact in the session metadata (uploader_name, uploader_contact_kind, uploader_contact).
       responses:
         '201':
           description: Upload session created
@@ -45,12 +52,96 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UploadSession'
+        '401':
+          description: A verified contact and a name are required (code VERIFY_REQUIRED or NAME_REQUIRED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '429':
           description: Rate limit exceeded (anonymous uploads only)
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
+  /verify/options:
+    get:
+      tags: [verify]
+      summary: What the upload page should ask for
+      security: []
+      responses:
+        '200':
+          description: Settings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  required: { type: boolean, description: Uploads need a verified contact }
+                  email: { type: boolean }
+                  phone: { type: boolean, description: Text message codes are offered }
+
+  /verify/start:
+    post:
+      tags: [verify]
+      summary: Send a 6 digit code to an email address or phone number
+      description: The code expires in 10 minutes and allows 5 tries. At most 5 sends per contact and 20 per network address per hour.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: { type: string }
+                phone: { type: string, description: 'US/Canada number or E.164. Only when text codes are on.' }
+      responses:
+        '201':
+          description: Code sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  expires_in: { type: integer }
+        '400': { description: Bad or unsupported contact, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: Rate limited, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '502': { description: The code could not be sent, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '503': { description: Verification is not set up yet, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /verify/check:
+    post:
+      tags: [verify]
+      summary: Check a code and get a signed token (valid 90 days)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, code]
+              properties:
+                id: { type: string, format: uuid }
+                code: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        '200':
+          description: Verified
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  expires_at: { type: string, format: date-time }
+                  kind: { type: string, enum: [email, phone] }
+                  contact: { type: string }
+        '400': { description: Wrong or malformed code, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '410': { description: Code expired or already used, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: Too many wrong tries, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /uploads/{id}:
     get:

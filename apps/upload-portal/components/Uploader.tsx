@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { displayName } from '../lib/auth';
+import { clearIdentity, type Identity } from '../lib/identity';
+import IdentityGate from './IdentityGate';
 import FileRow from './FileRow';
 import OverallProgress from './OverallProgress';
 import Summary from './Summary';
@@ -16,7 +18,19 @@ export default function Uploader() {
   const [event, setEvent] = useState('');
   const [note, setNote] = useState('');
   const { account } = useAuth();
-  const { items, stats, busy, sessionMode, add, retry, retryAll, dismiss, reset } = useUploads({ event, note });
+  const [identity, setIdentity] = useState<Identity | null>(null);
+  const [ready, setReady] = useState(false);
+  const [gateKey, setGateKey] = useState(0);
+  const onGate = useCallback((id: Identity | null, ok: boolean) => {
+    setIdentity(id);
+    setReady(ok);
+  }, []);
+  // The server turned the saved proof down: forget it and show the form again.
+  const onRejected = useCallback(() => {
+    clearIdentity({ local: window.localStorage, session: window.sessionStorage });
+    setGateKey((k) => k + 1);
+  }, []);
+  const { items, stats, busy, sessionMode, add, retry, retryAll, dismiss, reset } = useUploads({ event, note, identity, onRejected });
 
   useWakeLock(busy);
 
@@ -54,6 +68,8 @@ export default function Uploader() {
         add(e.dataTransfer.files);
       }}
     >
+      {account ? null : <IdentityGate key={gateKey} onChange={onGate} />}
+
       {items.length > 0 && <OverallProgress stats={stats} busy={busy} />}
 
       {busy && (
@@ -62,6 +78,7 @@ export default function Uploader() {
         </p>
       )}
 
+      {(ready || account) && (
       <div
         className={`rounded-2xl border-2 border-dashed p-4 transition-colors motion-reduce:transition-none md:p-10 ${
           dragging ? 'border-brand bg-brand/10' : 'border-neutral-300 dark:border-neutral-700'
@@ -100,6 +117,7 @@ export default function Uploader() {
           <p className="hidden text-center text-sm text-neutral-500 md:block">or drag photos and videos here</p>
         </div>
       </div>
+      )}
 
       <details className="rounded-xl border border-neutral-200 px-4 py-3 dark:border-neutral-800">
         <summary className="min-h-12 cursor-pointer py-2 text-base font-medium">Add details (optional)</summary>

@@ -3,6 +3,7 @@
 import express from 'express';
 import { optionalCors } from './cors.js';
 import { uploadsRouter } from './routes/uploads.js';
+import { createVerifyRouter } from './routes/verify.js';
 
 const app = express();
 app.use(optionalCors(process.env.CORS_ALLOW_ORIGINS));
@@ -13,5 +14,6 @@ app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'media-inges
 
 // Routes
 app.use('/uploads', uploadsRouter);
+app.use('/verify', createVerifyRouter());
 
 export default app;

@@ -15,13 +15,13 @@ export class ApiError extends Error {
 }
 
 /** Sends a bearer token when given one. Without it the request is anonymous. */
-async function call<T>(path: string, body?: unknown, token?: string): Promise<T> {
+async function call<T>(path: string, body?: unknown, token?: string, method: 'GET' | 'POST' = 'POST'): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${BASE}${path}`, {
-      method: 'POST',
+      method,
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify(body ?? {}),
+      body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
       signal: AbortSignal.timeout(JSON_TIMEOUT_MS),
     });
   } catch (e) {
@@ -42,8 +42,18 @@ export type SignedUpload = {
   headers: Record<string, string>;
 };
 
-export const createSession = (metadata: Record<string, string>, token?: string) =>
-  call<UploadSession>('/uploads', { source: 'web', metadata }, token);
+/** `who` is the uploader's name plus the proof from checkCode. The server ignores it for signed-in team members. */
+export const createSession = (metadata: Record<string, string>, token?: string, who?: { name: string; verified_token: string }) =>
+  call<UploadSession>('/uploads', { source: 'web', metadata, ...who }, token);
+
+export type VerifyOptions = { required: boolean; email: boolean; phone: boolean };
+export const getVerifyOptions = () => call<VerifyOptions>('/verify/options', undefined, undefined, 'GET');
+
+export const sendCode = (contact: { email: string } | { phone: string }) =>
+  call<{ id: string; expires_in: number }>('/verify/start', contact);
+
+export type Verified = { token: string; expires_at: string; kind: 'email' | 'phone'; contact: string };
+export const checkCode = (id: string, code: string) => call<Verified>('/verify/check', { id, code });
 
 export const requestUpload = (
   sessionId: string,
