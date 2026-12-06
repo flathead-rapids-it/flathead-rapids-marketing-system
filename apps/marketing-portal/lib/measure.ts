@@ -267,43 +267,62 @@ export function freshnessView(f: Freshness | null, settlingPosts = 0, now = Date
 
 // ---------- charts ----------
 
-/** SVG path for a sparkline. A null breaks the line: a missing day is a gap, not a drop to 0. */
-export function linePath(values: (number | null)[], w: number, h: number, pad = 2, max?: number, min?: number): string {
-  const nums = values.filter((v): v is number => v !== null);
-  if (!nums.length) return '';
-  const lo = min ?? Math.min(0, ...nums);
-  const hi = max ?? Math.max(...nums);
-  const span = hi - lo || 1;
-  const step = values.length > 1 ? (w - pad * 2) / (values.length - 1) : 0;
-  let d = '';
-  let pen = false;
-  values.forEach((v, i) => {
-    if (v === null) { pen = false; return; }
-    const x = values.length > 1 ? pad + i * step : w / 2;
-    const y = h - pad - ((v - lo) / span) * (h - pad * 2);
-    d += `${pen ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
-    pen = true;
-  });
-  return d;
+export type ChartPoint = { period: string; value: number | null; na?: boolean; n_na?: number; n_pending?: number };
+export type ChartLine = { key: string; points: ChartPoint[] };
+export type PointState = 'ok' | 'gap' | 'none';
+/** One drawn piece of a line. `dataKey` names its values in `ChartRow.run`. */
+export type ChartRun = { dataKey: string; key: string; previous: boolean; dots: boolean };
+export type ChartRow = { period: string; info: Record<string, { value: number | null; state: PointState; period: string }>; run: Record<string, number | null> };
+
+/**
+ * A day with a number is 'ok'. A day the platform said it cannot give (na or pending) is a 'gap': the line breaks there and it is never 0.
+ * A day with no row at all ('none', nobody read it) is not a break: the line joins the real points on both sides.
+ */
+export function pointState(p: ChartPoint | undefined): PointState {
+  if (!p) return 'none';
+  if (p.value !== null && Number.isFinite(p.value)) return 'ok';
+  return p.na || (p.n_na ?? 0) > 0 || (p.n_pending ?? 0) > 0 ? 'gap' : 'none';
 }
 
 /**
- * Dots for points a line cannot show: a number with a gap (null) or an edge on both sides, so linePath draws nothing for it.
- * Same scale and positions as linePath. Needed because Meta gives lifetime totals, so early history is sparse.
+ * Turns the trend response into what the chart library draws: one row per period, and for each line a list of runs
+ * (pieces between two gaps). Each run joins its real points even across 'none' days. Dots show on every real point
+ * of a short chart, and always on a run of one point (a line cannot show it). `settle` = how many last periods are under 72 h.
  */
-export function isolatedDots(values: (number | null)[], w: number, h: number, pad = 2, max?: number, min?: number): { x: number; y: number }[] {
-  const nums = values.filter((v): v is number => v !== null);
-  if (!nums.length) return [];
-  const lo = min ?? Math.min(0, ...nums);
-  const hi = max ?? Math.max(...nums);
-  const span = hi - lo || 1;
-  const step = values.length > 1 ? (w - pad * 2) / (values.length - 1) : 0;
-  const out: { x: number; y: number }[] = [];
-  values.forEach((v, i) => {
-    if (v === null || values[i - 1] != null || values[i + 1] != null) return;
-    out.push({ x: values.length > 1 ? pad + i * step : w / 2, y: h - pad - ((v - lo) / span) * (h - pad * 2) });
-  });
-  return out;
+export function chartModel(series: ChartLine[], previous: ChartLine[] | undefined, settle = 0, denseAbove = 45) {
+  const lines = [...series.map((l) => ({ l, prev: false })), ...(previous ?? []).map((l) => ({ l, prev: true }))];
+  const n = Math.max(0, ...series.map((s) => s.points.length));
+  const rows: ChartRow[] = Array.from({ length: n }, (_, i) => ({ period: series.find((s) => s.points[i])?.points[i].period ?? '', info: {}, run: {} }));
+  const runs: ChartRun[] = [];
+  let okDays = 0, okTotal = 0;
+  for (const { l, prev } of lines) {
+    const id = prev ? `prev:${l.key}` : l.key;
+    let cur: number[] = [];
+    const flush = () => {
+      if (cur.length) {
+        const dataKey = `${id}#${runs.length}`;
+        cur.forEach((i) => { rows[i].run[dataKey] = l.points[i].value; });
+        runs.push({ dataKey, key: l.key, previous: prev, dots: cur.length === 1 });
+      }
+      cur = [];
+    };
+    for (let i = 0; i < n; i++) {
+      const p = l.points[i];
+      const state = pointState(p);
+      rows[i].info[id] = { value: state === 'ok' ? p.value : null, state, period: p?.period ?? '' };
+      if (state === 'ok') cur.push(i); else if (state === 'gap') flush();
+    }
+    flush();
+    if (!prev) { const ok = l.points.filter((p) => pointState(p) === 'ok').length; okDays = Math.max(okDays, ok); okTotal += ok; }
+  }
+  if (okTotal <= denseAbove) runs.forEach((r) => { r.dots = true; });
+  const k = Math.min(settle, n - 1);
+  return { rows, runs, okDays, settleFrom: settle > 0 && n > 1 ? rows[n - k].period : null, shadeFrom: settle > 0 && n > 1 ? rows[n - 1 - k].period : null };
+}
+
+/** "Dec 5" for a day. Anything else (an age such as "3 h") is shown as it is. */
+export function periodLabel(p: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(p) ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${p}T00:00:00Z`)) : p;
 }
 
 /** One line under the chart when few days have a number. Null when the chart has enough to read. */
