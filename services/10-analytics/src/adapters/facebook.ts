@@ -11,7 +11,16 @@ const TOTALS = { post_reactions_by_type_total: 'post_reactions_total', post_clic
 const CURVES = ['post_video_retention_graph'];
 
 const FB = 'https://www.facebook.com';
-const absolute = (u: unknown): string | undefined => (typeof u === 'string' && u ? (u.startsWith('http') ? u : `${FB}${u.startsWith('/') ? '' : '/'}${u}`) : undefined);
+/**
+ * Absolute link to a post. Graph answers with a path like /1602183631906357/videos/<id>, where the first number is not the
+ * Page (Graph says that object does not exist). The Page's own id in that spot opens the same post (checked 2026-12-06,
+ * redirects to the canonical link), so the Page id is put there.
+ */
+export const absolute = (u: unknown, pageId?: string): string | undefined => {
+  if (typeof u !== 'string' || !u) return undefined;
+  const full = u.startsWith('http') ? u : `${FB}${u.startsWith('/') ? '' : '/'}${u}`;
+  return pageId && /^\d+$/.test(pageId) ? full.replace(/^(https:\/\/www\.facebook\.com\/)\d+(\/(?:posts|videos|reel)\/)/, `$1${pageId}$2`) : full;
+};
 const clip = (t: unknown): string | undefined => (typeof t === 'string' && t.trim() ? t.trim().replace(/\s+/g, ' ').slice(0, 140) : undefined);
 
 export const facebook: PlatformAdapter = {
@@ -45,18 +54,18 @@ export const facebook: PlatformAdapter = {
     const reelIds = new Set(reels.map((r) => String(r.id)));
     const videoIds = new Set([...reelIds, ...videos.map((v) => String(v.id))]);
     for (const r of reels) {
-      out.set(String(r.id), { platformObjectId: String(r.id), objectType: 'short_video', publishedAt: created(r), title: clip(r.description), permalink: absolute(r.permalink_url), durationS: Number(r.length) || undefined, attrs: { source: 'platform' } });
+      out.set(String(r.id), { platformObjectId: String(r.id), objectType: 'short_video', publishedAt: created(r), title: clip(r.description), permalink: absolute(r.permalink_url, account.platformAccountId), durationS: Number(r.length) || undefined, attrs: { source: 'platform' } });
     }
     for (const v of videos) {
       if (reelIds.has(String(v.id))) continue;
-      out.set(String(v.id), { platformObjectId: String(v.id), objectType: 'video', publishedAt: created(v), title: clip(v.description), permalink: absolute(v.permalink_url), durationS: Number(v.length) || undefined, attrs: { source: 'platform' } });
+      out.set(String(v.id), { platformObjectId: String(v.id), objectType: 'video', publishedAt: created(v), title: clip(v.description), permalink: absolute(v.permalink_url, account.platformAccountId), durationS: Number(v.length) || undefined, attrs: { source: 'platform' } });
     }
     for (const p of posts) {
       const att: any[] = Array.isArray(p.attachments?.data) ? p.attachments.data : [];
       const isVideo = att.some((a) => /video/i.test(String(a.media_type ?? a.type ?? '')) || videoIds.has(String(a.target?.id ?? '')));
       if (isVideo) continue;
       const kind = String(att[0]?.media_type ?? '').toLowerCase();
-      out.set(String(p.id), { platformObjectId: String(p.id), objectType: kind === 'photo' ? 'image' : kind === 'album' ? 'carousel' : 'post', publishedAt: created(p), title: clip(p.message), permalink: absolute(p.permalink_url), attrs: { source: 'platform', status_type: p.status_type } });
+      out.set(String(p.id), { platformObjectId: String(p.id), objectType: kind === 'photo' ? 'image' : kind === 'album' ? 'carousel' : 'post', publishedAt: created(p), title: clip(p.message), permalink: absolute(p.permalink_url, account.platformAccountId), attrs: { source: 'platform', status_type: p.status_type } });
     }
     return [...out.values()];
   },
