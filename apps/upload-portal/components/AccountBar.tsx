@@ -3,13 +3,20 @@
 import { useAuth } from './AuthProvider';
 import { displayName } from '../lib/auth';
 
-/** Secondary on purpose: most visitors are parents and should not need to sign in. */
+/** Bottom of the page, secondary on purpose: most visitors are parents and should not need to sign in. */
 export default function AccountBar() {
   const { enabled, ready, account, signIn, signOut } = useAuth();
   if (!enabled || !ready) return null;
 
   return (
-    <div className="flex items-center justify-between gap-3 text-sm text-neutral-600 dark:text-neutral-400">
+    <section
+      aria-labelledby="staff-signin-heading"
+      className="flex flex-col gap-2 border-t border-neutral-200 pt-4 pb-[env(safe-area-inset-bottom)] text-sm text-neutral-600 dark:border-neutral-800 dark:text-neutral-400"
+    >
+      <h2 id="staff-signin-heading" className="text-base font-semibold text-neutral-900 dark:text-neutral-100">
+        Flathead Rapids employees and board members
+      </h2>
+      <div className="flex items-center justify-between gap-3">
       {account ? (
         <>
           <span className="min-w-0 truncate">
@@ -21,12 +28,13 @@ export default function AccountBar() {
         </>
       ) : (
         <>
-          <span>Part of the team?</span>
+          <span>Team members sign in here.</span>
           <button type="button" onClick={signIn} className="min-h-12 shrink-0 px-2 font-medium text-brand underline">
             Sign in with Microsoft
           </button>
         </>
       )}
-    </div>
+      </div>
+    </section>
   );
 }

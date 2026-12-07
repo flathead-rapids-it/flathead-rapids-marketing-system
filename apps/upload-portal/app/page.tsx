@@ -1,4 +1,5 @@
 import AuthProvider from '../components/AuthProvider';
+import AccountBar from '../components/AccountBar';
 import Uploader from '../components/Uploader';
 
 export default function Home() {
@@ -15,6 +16,8 @@ export default function Home() {
             </header>
           }
         />
+
+        <AccountBar />
 
         <footer className="mt-auto pt-6 text-xs text-neutral-600 dark:text-neutral-400">
           <p>
