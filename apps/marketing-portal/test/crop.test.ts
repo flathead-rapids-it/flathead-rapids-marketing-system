@@ -188,3 +188,14 @@ describe('revealEditor', () => {
     expect(e.scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
   });
 });
+
+describe('on-screen crop buttons use the key steps', () => {
+  const r = { x: 400, y: 400, w: 540, h: 960 };
+  it('one arrow step moves by 1% of the photo width, and Zoom in (-) makes the crop smaller', () => {
+    expect(nudge(r, 'ArrowRight', false, 3000, 4000, 9 / 16)).toMatchObject({ x: 430, y: 400, w: 540 });
+    const zoomIn = nudge(r, '-', false, 3000, 4000, 9 / 16)!;
+    const zoomOut = nudge(r, '+', false, 3000, 4000, 9 / 16)!;
+    expect(zoomIn.w).toBeLessThan(r.w);
+    expect(zoomOut.w).toBeGreaterThan(r.w);
+  });
+});

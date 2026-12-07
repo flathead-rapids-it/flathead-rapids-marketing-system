@@ -1,3 +1,6 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ReelCropEditor from '../components/ReelCropEditor';
 import { defaultFadeMs, driftLevel, driftMs, driftText, medianBeatMs, resyncTarget } from '../lib/reels';
 import { dragBeat, pinchFactor, sliderToZoom, tickLabel, tickStepMs, ticksIn, zoomAround, zoomToSlider, FRAME_MS } from '../lib/beat-grid';
 
@@ -76,4 +79,20 @@ describe('dragBeat', () => {
     expect(dragBeat(1000, 80, 0, beats, [1, 2, 3, 4], [1, 2])).toBe(2);
   });
   it('adds the offset', () => expect(dragBeat(0, 80, 500, beats, [1, 2], [1, 2])).toBe(1));
+});
+
+describe('crop editor on a phone', () => {
+  const r = { x: 0, y: 0, w: 540, h: 960 };
+  const html = renderToStaticMarkup(createElement(ReelCropEditor, { imageUrl: 'https://x/p.jpg', crop: r, storyCrop: r, onDone: () => {}, onCancel: () => {} }));
+  it('fills the screen above the tab bar (z-50) with Done and Cancel in a sticky top bar', () => {
+    expect(html).toContain('fixed inset-0 z-[60]');
+    expect(html.indexOf('Cancel')).toBeLessThan(html.indexOf('Zoom'));
+    expect(html.indexOf('>Done<')).toBeLessThan(html.indexOf('Zoom'));
+    expect(html).toContain('sticky top-0');
+  });
+  it('has a button for every move and zoom, 44 px each, and keeps the bottom safe area', () => {
+    for (const label of ['Move crop left', 'Move crop right', 'Move crop up', 'Move crop down', 'Zoom in', 'Zoom out']) expect(html).toContain(`aria-label="${label}"`);
+    expect(html).toContain('size-11');
+    expect(html).toContain('safe-area-inset-bottom');
+  });
 });
