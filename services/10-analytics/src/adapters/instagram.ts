@@ -32,11 +32,11 @@ export const instagram: PlatformAdapter = {
    * Unverified: Reels in the list (the account had none), and Stories (none were live). A Story lives 24 hours,
    * so the daily run sees only those still up; it cannot backfill them. Carousel children are not listed.
    */
-  async discover(account, since, g, scope = 'all') {
+  async discover(account, since, g, scope = 'all', opts = {}) {
     const token = await g.pageToken(process.env.META_PAGE_ID ?? '');
     const id = account.platformAccountId;
     const stamp = (m: any) => parseDate(m?.timestamp);
-    const media = scope === 'stories' ? [] : await listPaged(g, { token, path: `/${id}/media`, limit: 50, since: Math.floor(since.getTime() / 1000), sinceDate: since, dateOf: stamp, fields: 'id,media_product_type,media_type,timestamp,permalink,caption', minimalFields: 'id,media_type,timestamp,permalink' });
+    const media = scope === 'stories' ? [] : await listPaged(g, { token, path: `/${id}/media`, limit: opts.pageSize ?? 50, since: Math.floor(since.getTime() / 1000), sinceDate: since, ...(opts.until ? { until: Math.floor(opts.until.getTime() / 1000), untilDate: opts.until } : {}), dateOf: stamp, fields: 'id,media_product_type,media_type,timestamp,permalink,caption', minimalFields: 'id,media_type,timestamp,permalink' }, 25, opts.stopAtUsagePct ?? 60, opts.maxCalls ?? 60);
     const stories = scope === 'posts' ? [] : await listPaged(g, { token, path: `/${id}/stories`, limit: 50, sinceDate: since, dateOf: stamp, fields: 'id,media_type,timestamp,permalink', minimalFields: 'id,timestamp' });
     const out = new Map<string, DiscoveredObject>();
     for (const m of media) out.set(String(m.id), toObject(m, false));

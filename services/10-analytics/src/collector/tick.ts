@@ -148,7 +148,7 @@ async function tickAccount(d: TickDeps, adapter: PlatformAdapter, accountId: str
 
 const restore = (db: Db, id: string, was: unknown) => db.query('UPDATE meas_object SET next_fetch_at = $2 WHERE id = $1', [id, was]);
 
-async function afterSuccess(db: Db, adapter: PlatformAdapter, obj: MeasObject, at: Date): Promise<void> {
+export async function afterSuccess(db: Db, adapter: PlatformAdapter, obj: MeasObject, at: Date): Promise<void> {
   const ageHours = obj.publishedAt ? (at.getTime() - obj.publishedAt.getTime()) / 3_600_000 : 0;
   const next = adapter.schedule({ objectType: obj.objectType, ageHours, stage: obj.fetchStage });
   const settled = ageHours >= adapter.settlingHours ? at : null;
@@ -159,7 +159,7 @@ async function afterSuccess(db: Db, adapter: PlatformAdapter, obj: MeasObject, a
   );
 }
 
-async function putRaw(d: TickDeps, platform: string, objectId: string, at: Date, raw: unknown): Promise<void> {
+export async function putRaw(d: TickDeps, platform: string, objectId: string, at: Date, raw: unknown): Promise<void> {
   if (!d.putRaw) return;
   const [y, m, day] = at.toISOString().slice(0, 10).split('-');
   try {

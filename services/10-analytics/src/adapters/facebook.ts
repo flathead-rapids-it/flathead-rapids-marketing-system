@@ -30,16 +30,18 @@ export const facebook: PlatformAdapter = {
    *  - videos: every Page video, Reels included. A video that is also a Reel is listed once, as a Reel.
    * Unverified: how a video post made in the Facebook app shows in published_posts (none existed in the window).
    */
-  async discover(account, since, g, scope = 'all') {
+  async discover(account, since, g, scope = 'all', opts = {}) {
     if (scope === 'stories') return []; // the Page has no Stories edge
     const token = await g.pageToken(account.platformAccountId);
     const page = `/${account.platformAccountId}`;
     const created = (r: any) => parseDate(r?.created_time);
     const unix = Math.floor(since.getTime() / 1000);
-    const common = { token, limit: 100, sinceDate: since, dateOf: created };
-    const posts = await listPaged(g, { ...common, path: `${page}/published_posts`, since: unix, fields: 'id,created_time,message,permalink_url,status_type,attachments{media_type,type,target{id}}', minimalFields: 'id,created_time,message,permalink_url' });
-    const reels = await listPaged(g, { ...common, path: `${page}/video_reels`, fields: 'id,created_time,description,permalink_url,length', minimalFields: 'id,created_time' });
-    const videos = await listPaged(g, { ...common, path: `${page}/videos`, fields: 'id,created_time,description,permalink_url,length', minimalFields: 'id,created_time' });
+    const common = { token, limit: opts.pageSize ?? 100, sinceDate: since, dateOf: created, ...(opts.until ? { untilDate: opts.until } : {}) };
+    const until = opts.until ? { until: Math.floor(opts.until.getTime() / 1000) } : {};
+    const paged = (c: Parameters<typeof listPaged>[1]) => listPaged(g, c, 25, opts.stopAtUsagePct ?? 60, opts.maxCalls ?? 60);
+    const posts = await paged({ ...common, ...until, path: `${page}/published_posts`, since: unix, fields: 'id,created_time,message,permalink_url,status_type,attachments{media_type,type,target{id}}', minimalFields: 'id,created_time,message,permalink_url' });
+    const reels = await paged({ ...common, path: `${page}/video_reels`, fields: 'id,created_time,description,permalink_url,length', minimalFields: 'id,created_time' });
+    const videos = await paged({ ...common, path: `${page}/videos`, fields: 'id,created_time,description,permalink_url,length', minimalFields: 'id,created_time' });
 
     const out = new Map<string, DiscoveredObject>();
     const reelIds = new Set(reels.map((r) => String(r.id)));
