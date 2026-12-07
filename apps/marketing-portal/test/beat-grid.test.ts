@@ -1,6 +1,6 @@
 import {
   allowedCuts, barBeat, beatKinds, clampCustom, clampZoom, clipTimes, commit, cutRange, cutAnnouncement, cutValueText, decodeWave, goodCutBeats, gridSummary,
-  handleKey, moveCut, msToPx, nearestCut, pxToMs, redo, reorderPhotos, setLength, snapBeats, startHistory, totalMs, undo, HISTORY_LIMIT, type BeatClip,
+  centreMs, defaultZoom, handleHitWidth, nudgeCut, nudgeTarget, preciseClock, scrollForMs, handleKey, moveCut, msToPx, nearestCut, pxToMs, redo, reorderPhotos, setLength, snapBeats, startHistory, totalMs, undo, HISTORY_LIMIT, type BeatClip,
 } from '../lib/beat-grid';
 
 // 24 beats, 500 ms apart (120 BPM), bar starts at 0, 4, 8, ...
@@ -180,5 +180,58 @@ describe('handle keys', () => {
     expect(handleKey('End', false, 2, 4)).toEqual({ jump: 'end' });
     expect(handleKey('Escape', false, 2, 4)).toEqual({ cancel: true });
     expect(handleKey('x', false, 2, 4)).toBeNull();
+  });
+});
+
+describe('phone timeline helpers (M5)', () => {
+  it('shows about 8 s on a phone and never zooms past 80 px/s', () => {
+    expect(defaultZoom(343)).toBeCloseTo(42.875);
+    expect(defaultZoom(1200)).toBe(80);
+    expect(defaultZoom(0)).toBe(20);
+  });
+  it('maps the centre line to a time and back', () => {
+    expect(centreMs(80, 80, 60000)).toBe(1000);
+    expect(centreMs(-5, 80, 60000)).toBe(0);
+    expect(centreMs(99999, 80, 5000)).toBe(5000);
+    expect(scrollForMs(1000, 80)).toBe(80);
+  });
+  it('nudges a cut by beats inside its range', () => {
+    const range = [5, 6, 7, 8, 9];
+    expect(nudgeTarget(7, 1, range)).toBe(8);
+    expect(nudgeTarget(7, -4, range)).toBe(5);
+    expect(nudgeTarget(9, 1, range)).toBeNull();
+    expect(nudgeTarget(5, -4, range)).toBeNull();
+    expect(nudgeTarget(7, 4, range)).toBe(9);
+    expect(nudgeTarget(7, 1, [])).toBeNull();
+  });
+  it('moves at least one allowed place when the wanted beat is not allowed', () => {
+    expect(nudgeTarget(4, 1, [2, 4, 6])).toBe(6);
+    expect(nudgeTarget(4, -1, [2, 4, 6])).toBe(2);
+  });
+  it('shrinks the touch area of crowded handles, never under 16 px', () => {
+    expect(handleHitWidth(200)).toBe(44);
+    expect(handleHitWidth(20)).toBe(20);
+    expect(handleHitWidth(3)).toBe(16);
+  });
+  it('writes a precise clock', () => {
+    expect(preciseClock(4000)).toBe('0:04.00');
+    expect(preciseClock(83450)).toBe('1:23.45');
+  });
+});
+
+describe('nudgeCut (M5)', () => {
+  it('moves a cut one beat and says what changed', () => {
+    const r = nudgeCut(clips(), 1, 1, false, beats, downbeats, 0);
+    expect(r.blocked).toBeUndefined();
+    expect(r.clips[0].lenBeats).toBe(5);
+    expect(r.clips[1]).toEqual({ photoId: 'b', startBeat: 5, lenBeats: 3 });
+    expect(r.text).toBe('Cut 1 moved to bar 2 beat 2. Photo 2 is now 3 beats, 1.5 seconds. Total 6.0 seconds.');
+  });
+  it('stops at the limit and gives a reason', () => {
+    const r = nudgeCut(clips(), 1, 4, false, beats, downbeats, 0);
+    expect(r.clips[1].startBeat).toBe(7);
+    const end = nudgeCut(r.clips, 1, 1, false, beats, downbeats, 0);
+    expect(end.blocked).toBe('That cut cannot move any further.');
+    expect(nudgeCut(clips(), 0, 1, false, beats, downbeats, 0).blocked).toBe('There is no cut there.');
   });
 });

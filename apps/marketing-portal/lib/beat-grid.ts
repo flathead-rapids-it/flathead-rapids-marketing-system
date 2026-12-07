@@ -284,3 +284,54 @@ export function handleKey(key: string, shift: boolean, step: number, barBeats: n
 export function cutAnnouncement(cutNo: number, bar: number, beat: number, photoNo: number, lenBeats: number, lenMs: number, totalMsValue: number): string {
   return `Cut ${cutNo} moved to bar ${bar} beat ${beat}. Photo ${photoNo} is now ${lenBeats} ${lenBeats === 1 ? 'beat' : 'beats'}, ${(lenMs / 1000).toFixed(1)} seconds. Total ${(totalMsValue / 1000).toFixed(1)} seconds.`;
 }
+
+// ---- phone timeline: centre playhead, select and nudge ----
+/** Seconds of the song a phone sees at first. Wider screens keep the old 80 px/s. */
+export const DEFAULT_VIEW_SECONDS = 8;
+/** Starting zoom for a view `viewPx` wide: about 8 s on a phone, never above 80 px/s. */
+export const defaultZoom = (viewPx: number) => clampZoom(Math.min(80, viewPx / DEFAULT_VIEW_SECONDS));
+
+/** Time (Reel ms) under the fixed centre line. The lanes have half a view of padding on each side, so scrollLeft 0 is time 0. */
+export const centreMs = (scrollLeft: number, pxPerSec: number, spanMs: number) => Math.min(spanMs, Math.max(0, pxToMs(scrollLeft, pxPerSec)));
+/** The scrollLeft that puts Reel time `ms` under the centre line. */
+export const scrollForMs = (ms: number, pxPerSec: number) => Math.max(0, msToPx(ms, pxPerSec));
+
+/**
+ * Where the nudge buttons send a cut: `move` beats from `current` (negative = earlier), kept inside `inRange`
+ * (the beats the cut may take). Always moves at least one allowed place in that direction when there is one. Null when it cannot move.
+ */
+export function nudgeTarget(current: number, move: number, inRange: number[]): number | null {
+  if (!inRange.length || move === 0) return null;
+  const want = current + move;
+  let best = inRange[0];
+  for (const b of inRange) if (Math.abs(b - want) < Math.abs(best - want)) best = b;
+  if (move > 0 ? best > current : best < current) return best;
+  const step = move > 0 ? inRange.find((b) => b > current) : [...inRange].reverse().find((b) => b < current);
+  return step ?? null;
+}
+
+/**
+ * The nudge buttons: moves the cut in front of clip `i` by `move` beats (every beat allowed), inside its range.
+ * Returns the new clips and the live-region sentence, or a reason it cannot move.
+ */
+export function nudgeCut(clips: BeatClip[], i: number, move: number, ripple: boolean, beatsMs: number[], downbeats: number[], offsetMs: number): { clips: BeatClip[]; text?: string; blocked?: string } {
+  if (i < 1 || i >= clips.length) return { clips, blocked: 'There is no cut there.' };
+  const [lo, hi] = cutRange(clips, i, ripple, beatsMs.length);
+  const inRange = allowedCuts(beatsMs.length, downbeats, 1).filter((b) => b >= lo && b <= hi);
+  const to = nudgeTarget(clips[i].startBeat, move, inRange);
+  if (to == null) return { clips, blocked: 'That cut cannot move any further.' };
+  const r = moveCut(clips, i, to, ripple, beatsMs.length);
+  if (r.blocked) return r;
+  const { bar, beat } = barBeat(to, downbeats);
+  const t = clipTimes(r.clips, beatsMs, offsetMs);
+  return { clips: r.clips, text: cutAnnouncement(i, bar, beat, i + 1, r.clips[i].lenBeats, t[i].endMs - t[i].startMs, t[t.length - 1].endMs) };
+}
+
+/** Width of a cut handle's touch area: 44 px, narrower when the next handle is closer than that, never under `min`. */
+export const handleHitWidth = (gapPx: number, full = 44, min = 16) => Math.max(min, Math.min(full, Math.floor(gapPx)));
+
+/** "0:04.00": the readout over the centre line and the selected cut. */
+export function preciseClock(ms: number): string {
+  const m = Math.max(0, Math.round(ms));
+  return `${Math.floor(m / 60_000)}:${String(Math.floor((m % 60_000) / 1000)).padStart(2, '0')}.${String(Math.floor((m % 1000) / 10)).padStart(2, '0')}`;
+}
