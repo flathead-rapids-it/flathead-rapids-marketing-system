@@ -71,10 +71,12 @@ export const putTimeoutMs = (sizeBytes: number) => Math.min(2 * 3600_000, Math.m
 export function putToStorage(
   target: SignedUpload,
   file: File,
-  onProgress: (loaded: number, total: number) => void
+  onProgress: (loaded: number, total: number) => void,
+  signal?: AbortSignal
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true });
     xhr.open(target.method, target.upload_url);
     for (const [k, v] of Object.entries(target.headers)) xhr.setRequestHeader(k, v);
     xhr.timeout = putTimeoutMs(file.size);

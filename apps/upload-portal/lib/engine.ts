@@ -2,7 +2,7 @@ import { ApiError, type SignedUpload } from './api';
 import { fileKey } from './dupes';
 import { checkFile } from './files';
 import { SessionManager, type Slot } from './sessions';
-import { withRetry } from './retry';
+import { isRetryable, withRetry } from './retry';
 
 export type Status = 'queued' | 'uploading' | 'finishing' | 'done' | 'error' | 'skipped';
 
@@ -16,6 +16,8 @@ export type Item = {
   progress: number; // 0..1
   retries: number; // automatic retries used so far
   error?: string;
+  /** True when the failure was a network or server one that a new try can fix. */
+  retryable?: boolean;
   duplicate?: boolean;
   previewUrl?: string;
 };
@@ -23,12 +25,15 @@ export type Item = {
 export type EngineDeps = {
   createSession: () => Promise<string>;
   requestUpload: (sessionId: string, file: { name: string; mime_type: string; size_bytes: number }) => Promise<SignedUpload>;
-  put: (signed: SignedUpload, file: File, onProgress: (loaded: number, total: number) => void) => Promise<void>;
+  put: (signed: SignedUpload, file: File, onProgress: (loaded: number, total: number) => void, signal?: AbortSignal) => Promise<void>;
   complete: (sessionId: string, fileId: string) => Promise<unknown>;
   sleep: (ms: number) => Promise<void>;
   isSent: (key: string) => boolean;
   markSent: (key: string) => void;
   onChange: () => void;
+  /** Browser network state. Without these, retries never wait for the network. */
+  isOnline?: () => boolean;
+  waitOnline?: () => Promise<void>;
   concurrency?: number;
   random?: () => number;
   now?: () => number;
@@ -45,6 +50,7 @@ export class UploadEngine {
   private items = new Map<string, Item>();
   private files = new Map<string, File>();
   private queue: string[] = [];
+  private aborts = new Map<string, AbortController>();
   private active = 0;
   private sessions: SessionManager;
   /** Cumulative bytes put on the wire, including re-sent bytes. Only goes up. */
@@ -102,13 +108,26 @@ export class UploadEngine {
   retry(id: string): void {
     const it = this.items.get(id);
     if (!it || (it.status !== 'error' && !(it.status === 'skipped' && it.duplicate))) return;
-    this.update(id, { status: 'queued', error: undefined, duplicate: false, progress: 0, retries: 0 });
+    this.update(id, { status: 'queued', error: undefined, retryable: undefined, duplicate: false, progress: 0, retries: 0 });
     this.queue.push(id);
     this.pump();
   }
 
   retryAll(): void {
     for (const it of this.snapshot()) if (it.status === 'error') this.retry(it.id);
+  }
+
+  /** Retries every failed file that a new try can fix. Used when the page returns or the network comes back. Returns how many. */
+  autoRetry(): number {
+    const ids = this.snapshot().filter((i) => i.status === 'error' && i.retryable).map((i) => i.id);
+    ids.forEach((id) => this.retry(id));
+    return ids.length;
+  }
+
+  /** The page is visible again. A phone may have frozen transfers while locked, so cut those and let them retry, then retry failed files. */
+  resume(hiddenMs: number, minHiddenMs = 5000): void {
+    if (hiddenMs >= minHiddenMs) for (const c of this.aborts.values()) c.abort();
+    this.autoRetry();
   }
 
   dismiss(id: string): void {
@@ -184,11 +203,18 @@ export class UploadEngine {
               signedAt = now();
             }
             lastLoaded = 0;
-            await this.deps.put(signed.signed, file, (loaded, total) => {
-              this.wireBytes += Math.max(0, loaded - lastLoaded);
-              lastLoaded = loaded;
-              this.update(id, { progress: total ? loaded / total : 0 });
-            });
+            const ctl = new AbortController();
+            this.aborts.set(id, ctl);
+            await this.deps.put(
+              signed.signed,
+              file,
+              (loaded, total) => {
+                this.wireBytes += Math.max(0, loaded - lastLoaded);
+                lastLoaded = loaded;
+                this.update(id, { progress: total ? loaded / total : 0 });
+              },
+              ctl.signal
+            );
             putDone = true;
             this.update(id, { status: 'finishing', progress: 1 });
           }
@@ -196,6 +222,8 @@ export class UploadEngine {
         },
         {
           sleep: this.deps.sleep,
+          isOnline: this.deps.isOnline,
+          waitOnline: this.deps.waitOnline,
           random: this.deps.random,
           onRetry: (n) => this.update(id, { retries: n }),
         }
@@ -204,7 +232,9 @@ export class UploadEngine {
       this.update(id, { status: 'done', progress: 1 });
     } catch (e) {
       const message = e instanceof ApiError ? e.message : 'Something went wrong. Please try again.';
-      this.update(id, { status: 'error', error: message });
+      this.update(id, { status: 'error', error: message, retryable: isRetryable(e) });
+    } finally {
+      this.aborts.delete(id);
     }
   }
 }

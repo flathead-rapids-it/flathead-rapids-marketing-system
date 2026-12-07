@@ -22,16 +22,25 @@ export async function withRetry<T>(
     retries?: number;
     random?: () => number;
     onRetry?: (retryIndex: number, error: unknown) => void;
+    /** While this says false, a failure waits for `waitOnline` and does not use up a retry. */
+    isOnline?: () => boolean;
+    waitOnline?: () => Promise<void>;
   }
 ): Promise<T> {
   const retries = opts.retries ?? MAX_RETRIES;
-  for (let i = 0; ; i++) {
+  for (let i = 0; ; ) {
     try {
       return await fn(i);
     } catch (e) {
-      if (i >= retries || !isRetryable(e)) throw e;
+      if (!isRetryable(e)) throw e;
+      if (opts.isOnline && opts.waitOnline && !opts.isOnline()) {
+        await opts.waitOnline();
+        continue;
+      }
+      if (i >= retries) throw e;
       opts.onRetry?.(i + 1, e);
       await opts.sleep(backoffMs(i, opts.random));
+      i++;
     }
   }
 }
