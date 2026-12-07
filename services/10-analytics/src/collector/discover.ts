@@ -52,10 +52,13 @@ export interface PlatformDiscoverDeps { db: Db; fetch: FetchFn; token: string | 
 export interface PlatformDiscoverResult { found: number; created: number; linked: number; error?: string; calls?: number; usage?: { app_call_pct: number; buc_call_pct: number; stop_pct: number } }
 const STORY_DAYS = 2; // a Story lives 24 hours
 
-/** Backfill window in days: MEASURE_BACKFILL_DAYS, default 90, between 1 and 365. */
+/** Longest backfill window: 2025-01-01 is about 700 days back; Meta keeps insights for 2 years. */
+export const MAX_BACKFILL_DAYS = 800;
+
+/** Backfill window in days: MEASURE_BACKFILL_DAYS, default 90, between 1 and 800. */
 export function backfillDays(env: NodeJS.ProcessEnv = process.env): number {
   const n = Number(env.MEASURE_BACKFILL_DAYS);
-  return Number.isInteger(n) && n >= 1 && n <= 365 ? n : 90;
+  return Number.isInteger(n) && n >= 1 && n <= MAX_BACKFILL_DAYS ? n : 90;
 }
 
 /**

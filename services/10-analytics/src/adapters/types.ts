@@ -43,6 +43,14 @@ export interface RateLimitPolicy {
 /** 'stories' = only the Instagram Stories edge (hourly); 'posts' = feed, Reels and Page posts (every 6 h); default 'all'. */
 export type DiscoverScope = 'all' | 'stories' | 'posts';
 
+/** Window and limits for a one-off backfill listing. `until` is exclusive. Defaults are the normal run's. */
+export interface DiscoverOptions {
+  until?: Date;
+  pageSize?: number;
+  stopAtUsagePct?: number;
+  maxCalls?: number;
+}
+
 export type ErrorKind = 'auth' | 'rate' | 'transient' | 'permanent';
 
 export interface PlatformAdapter {
@@ -53,7 +61,7 @@ export interface PlatformAdapter {
   /** Next fetch for an object of this age. null = stop (the object has ended). */
   schedule(obj: { objectType: string; ageHours: number; stage: number }): { delayHours: number; nextStage: number } | null;
   /** Posts on the account made since this date, including ones made outside this system. GET only, paged. */
-  discover?(account: DiscoverAccount, since: Date, g: Graph, scope?: DiscoverScope): Promise<DiscoveredObject[]>;
+  discover?(account: DiscoverAccount, since: Date, g: Graph, scope?: DiscoverScope, opts?: DiscoverOptions): Promise<DiscoveredObject[]>;
   /** Every metric asked for is classified, even when the answer is empty. */
   fetchObject(obj: MeasObject, g: Graph): Promise<FetchResult>;
   classify(err: unknown): { kind: ErrorKind; retryAfterS?: number };

@@ -1,12 +1,13 @@
 // What EventBridge Scheduler sends the collector: { "action": "tick" | "account_daily" | "discover" | "remap", "platform"?: "facebook" }.
 import type { Db } from './db.js';
+import { backfillMonth, type BackfillEvent } from './backfill.js';
 import { buildDaily, REREAD_DAYS } from './daily.js';
 import { discoverPlatforms, discoverPublished } from './discover.js';
 import { remapPlatform } from './observations.js';
 import { syncRegistry } from './sync.js';
 import { runTick, type TickDeps } from './tick.js';
 
-export type CollectorEvent = { action?: 'tick' | 'account_daily' | 'discover' | 'remap' | 'daily'; days?: number; platform?: string; scope?: 'all' | 'stories' | 'posts' };
+export type CollectorEvent = { action?: 'tick' | 'account_daily' | 'discover' | 'remap' | 'daily' | 'backfill'; days?: number; platform?: string; scope?: 'all' | 'stories' | 'posts' } & BackfillEvent;
 
 /** The daily step never fails a tick or the daily run: its error is returned and the next run rebuilds the same rows. */
 async function dailySafe(db: Db, now: Date) {
@@ -40,6 +41,9 @@ export async function handleCollector(ev: CollectorEvent, d: TickDeps & { db: Db
       if (!['all', 'stories', 'posts'].includes(scope)) throw new Error(`Unknown discover scope: ${String(scope)}`);
       return { platforms: await discoverPlatforms({ db: d.db, fetch: d.fetch, token: d.token, version: d.version }, now, scope) };
     }
+    case 'backfill':
+      // One month of one platform (see backfill.ts). Reads only. Not on any schedule: started by hand.
+      return backfillMonth({ db: d.db, fetch: d.fetch, token: d.token, version: d.version, putRaw: d.putRaw, now: d.now }, ev);
     case 'remap': {
       const platform = ev.platform;
       if (!platform || !/^[a-z_]+$/.test(platform)) throw new Error('remap needs a platform');

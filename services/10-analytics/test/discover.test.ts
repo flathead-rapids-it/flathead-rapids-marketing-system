@@ -218,7 +218,7 @@ describe('discovery of every post on the account', () => {
     expect(parseCallCounts(undefined)).toEqual({ app: 0, buc: 0 });
   });
 
-  it('the backfill window is a setting: default 90, whole days 1 to 365', () => {
+  it('the backfill window is a setting: default 90, whole days 1 to 800', () => {
     expect(backfillDays({})).toBe(90);
     expect(backfillDays({ MEASURE_BACKFILL_DAYS: '30' })).toBe(30);
     expect(backfillDays({ MEASURE_BACKFILL_DAYS: '0' })).toBe(90);

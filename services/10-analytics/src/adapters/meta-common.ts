@@ -57,6 +57,9 @@ export interface ListCall {
   /** Time of a row, to stop paging once a whole page is older than the window. Newest first is assumed, not trusted. */
   dateOf?: (row: any) => Date | null;
   sinceDate: Date;
+  /** Rows at or after this time are skipped (a month window). Sent as `until` (Unix seconds) when the edge supports it. */
+  until?: number;
+  untilDate?: Date;
 }
 
 /**
@@ -72,7 +75,7 @@ export async function listPaged(g: Graph, c: ListCall, maxPages = 25, stopAtUsag
   for (let page = 0; page < maxPages; page++) {
     // Our own ceilings, like the tick's: stop and let the caller treat it as a rate block (1 h) rather than push Meta to its limit.
     if (page > 0 && (g.usagePct >= stopAtUsagePct || g.calls >= maxCalls)) throw new GraphError('Discovery stopped at our own call or usage limit', 'api', 429, 4, undefined, 3600);
-    const query: Record<string, string> = { fields, limit: String(c.limit), ...(c.since ? { since: String(c.since) } : {}), ...(after ? { after } : {}) };
+    const query: Record<string, string> = { fields, limit: String(c.limit), ...(c.since ? { since: String(c.since) } : {}), ...(c.until ? { until: String(c.until) } : {}), ...(after ? { after } : {}) };
     let j: any;
     try {
       j = await g.get(c.path, query, c.token);
@@ -86,6 +89,7 @@ export async function listPaged(g: Graph, c: ListCall, maxPages = 25, stopAtUsag
     const dates = c.dateOf ? rows.map(c.dateOf) : [];
     for (let i = 0; i < rows.length; i++) {
       const d = c.dateOf ? dates[i] : null;
+      if (c.untilDate && d && d >= c.untilDate) continue;
       if (!d || d >= c.sinceDate) out.push(rows[i]);
     }
     after = j?.paging?.cursors?.after;

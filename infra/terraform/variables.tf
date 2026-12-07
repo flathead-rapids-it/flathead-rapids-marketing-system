@@ -121,12 +121,12 @@ variable "meta_ig_user_id" {
 }
 
 variable "measure_backfill_days" {
-  description = "How many days back the collector's first post discovery reads on each platform (1 to 365). Later daily runs read the last 7 days."
+  description = "How many days back the collector's first post discovery reads on each platform (1 to 800). Later daily runs read the last 7 days."
   type        = number
   default     = 90
   validation {
-    condition     = var.measure_backfill_days >= 1 && var.measure_backfill_days <= 365 && floor(var.measure_backfill_days) == var.measure_backfill_days
-    error_message = "measure_backfill_days must be a whole number from 1 to 365."
+    condition     = var.measure_backfill_days >= 1 && var.measure_backfill_days <= 800 && floor(var.measure_backfill_days) == var.measure_backfill_days
+    error_message = "measure_backfill_days must be a whole number from 1 to 800."
   }
 }
 
