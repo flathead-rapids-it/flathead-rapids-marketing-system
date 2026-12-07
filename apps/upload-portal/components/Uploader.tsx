@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { displayName } from '../lib/auth';
 import { clearIdentity, type Identity } from '../lib/identity';
-import AccountBar from './AccountBar';
 import IdentityGate from './IdentityGate';
 import FileRow from './FileRow';
 import OverallProgress from './OverallProgress';
@@ -73,7 +72,6 @@ export default function Uploader({ intro }: { intro?: ReactNode }) {
       }}
     >
       {!started && intro}
-      <AccountBar />
 
       {account ? null : <IdentityGate key={gateKey} onChange={onGate} />}
 
