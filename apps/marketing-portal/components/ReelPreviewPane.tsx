@@ -1,7 +1,7 @@
 'use client';
 
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { frameAt, type Plan } from '@frys/reel-plan';
 import ReelStage, { type ReelStageHandle } from './ReelStage';
 import ReelCropEditor from './ReelCropEditor';
@@ -18,11 +18,82 @@ export const beatFramesOf = (beatMs: number | null | undefined) => (beatMs && be
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}.${Math.floor((ms % 1000) / 100)}`;
 
 /**
+ * How the Timing step is laid out. 'wide': stage beside the controls (tablet and desktop).
+ * 'phone': one pinned editor region (stage and transport on top, timeline under it, toolbar at the bottom).
+ * 'landscape': a phone on its side, two panes (stage left, timeline and toolbar right), no page scroll.
+ */
+export type EditorLayout = 'wide' | 'phone' | 'landscape';
+export function editorLayoutFor(width: number, height: number): EditorLayout {
+  if (width > height && height <= 500) return 'landscape';
+  if (width < 768) return 'phone';
+  return 'wide';
+}
+
+/** The layout for this window, updated on resize and rotate. 'wide' on the server and before the first measure. */
+export function useEditorLayout(): EditorLayout {
+  const [l, setL] = useState<EditorLayout>('wide');
+  useEffect(() => {
+    const read = () => setL(editorLayoutFor(window.innerWidth, window.innerHeight));
+    read();
+    window.addEventListener('resize', read);
+    return () => window.removeEventListener('resize', read);
+  }, []);
+  return l;
+}
+
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex="0"]';
+
+/** A bottom sheet over the editor: focus moves in, Tab stays inside, Escape or the backdrop closes it, focus goes back to the button that opened it. */
+export function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const back = document.activeElement as HTMLElement | null;
+    box.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return close.current();
+      if (e.key !== 'Tab' || !box.current) return;
+      const els = Array.from(box.current.querySelectorAll<HTMLElement>(FOCUSABLE));
+      if (!els.length) return;
+      if (e.shiftKey && document.activeElement === els[0]) {
+        e.preventDefault();
+        els[els.length - 1].focus();
+      } else if (!e.shiftKey && document.activeElement === els[els.length - 1]) {
+        e.preventDefault();
+        els[0].focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      back?.focus?.();
+    };
+  }, []);
+  return (
+    <div className="fixed inset-0 z-[55]">
+      <button type="button" aria-label="Close" tabIndex={-1} onClick={onClose} className="absolute inset-0 bg-black/50" />
+      <div ref={box} role="dialog" aria-modal="true" aria-label={label} className="absolute inset-x-0 bottom-0 grid max-h-[80dvh] gap-3 overflow-y-auto overscroll-contain rounded-t-2xl border-t border-neutral-200 bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] dark:border-neutral-800 dark:bg-neutral-950">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">{label}</h2>
+          <button type="button" onClick={onClose} className={btn}>Done</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** What the Timing step can ask of the preview: move the song clock, stop it, open the crop of one photo. */
+export type PreviewPaneHandle = { seek: (ms: number) => void; pause: () => void; openCrop: (photoIndex: number) => void };
+
+/**
  * The 9:16 picture of the Reel, with the song as the clock: play, scrub, pick a photo to see it and set its crop.
- * Pinned at the top of the screen on a phone; beside the controls from `md` up. The picture is a preview: the file is made at the last step.
+ * 'wide': beside the controls. 'phone' and 'landscape': only the stage and the transport (the parent pins them over the timeline);
+ * the photo strip opens as a sheet (`photosOpen`). The picture is a preview: the file is made at the last step.
  */
 export default function ReelPreviewPane({
-  photos, startsMs, plan, beatMs, crops, onCrop, audioUrl, songOffsetMs, volume, onHead, onPlaying,
+  photos, startsMs, plan, beatMs, crops, onCrop, audioUrl, songOffsetMs, volume, onHead, onPlaying, layout = 'wide', side, photosOpen = false, onPhotosClose, ref,
 }: {
   /** In play order. */
   photos: Photo[];
@@ -40,6 +111,13 @@ export default function ReelPreviewPane({
   volume: number;
   onHead?: (ms: number) => void;
   onPlaying?: (playing: boolean) => void;
+  layout?: EditorLayout;
+  /** Extra buttons next to the transport in the phone layouts (Undo, Redo, Fit). */
+  side?: ReactNode;
+  /** Phone layouts: show the photo strip and its Crop button in a sheet. */
+  photosOpen?: boolean;
+  onPhotosClose?: () => void;
+  ref?: Ref<PreviewPaneHandle>;
 }) {
   const stage = useRef<ReelStageHandle>(null);
   const [playing, setPlaying] = useState(false);
@@ -58,85 +136,141 @@ export default function ReelPreviewPane({
   const onPlay = useCallback((v: boolean) => { setPlaying(v); onPlaying?.(v); }, [onPlaying]);
 
   const cur = photos[Math.min(sel, photos.length - 1)];
-  const canCrop = !!cur?.originalUrl && !!cur.storyCrop;
+  const canCrop = (ph: Photo | undefined) => !!ph?.originalUrl && !!ph.storyCrop;
   const custom = (id: string) => !!crops[id];
 
-  return (
-    <div className="grid content-start gap-3 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] md:items-start">
-      <div className="sticky top-0 z-10 grid gap-2 bg-white/95 py-2 md:static dark:bg-neutral-950/95">
-        <div className="mx-auto w-full max-w-[11rem] md:max-w-none">
-          {total > 0 ? (
-            <ReelStage
-              ref={stage}
-              frameAt={frame}
-              totalFrames={total}
-              photos={sources}
-              audioUrl={audioUrl}
-              songOffsetMs={songOffsetMs}
-              volume={volume}
-              width={540}
-              onTime={onTime}
-              onPlayingChange={onPlay}
-            />
-          ) : (
-            <div className="grid aspect-[9/16] w-full place-items-center rounded-lg bg-neutral-900 p-3 text-center text-sm text-white">Pick photos to see the Reel here.</div>
-          )}
+  useImperativeHandle(ref, () => ({
+    seek: (t: number) => stage.current?.seek(t),
+    pause: () => stage.current?.pause(),
+    openCrop: (i: number) => {
+      if (!canCrop(photos[i])) return;
+      setSel(i);
+      stage.current?.pause();
+      stage.current?.seek(startsMs[i] ?? 0);
+      setEditing(true);
+    },
+  }));
+
+  const compact = layout !== 'wide';
+
+  const stageEl = total > 0 ? (
+    <ReelStage
+      ref={stage}
+      frameAt={frame}
+      totalFrames={total}
+      photos={sources}
+      audioUrl={audioUrl}
+      songOffsetMs={songOffsetMs}
+      volume={volume}
+      width={540}
+      onTime={onTime}
+      onPlayingChange={onPlay}
+    />
+  ) : (
+    <div className="grid aspect-[9/16] h-full w-full place-items-center rounded-lg bg-neutral-900 p-2 text-center text-xs text-white">Pick photos to see the Reel here.</div>
+  );
+
+  const playBtn = (
+    <button type="button" className={`${btn} ${compact ? 'min-h-14 w-full text-lg' : 'min-w-24'}`} disabled={!total} onClick={() => (playing ? stage.current?.pause() : void stage.current?.play())}>
+      {playing ? 'Pause' : 'Play'}
+    </button>
+  );
+  const scrub = (
+    <input
+      type="range"
+      aria-label="Position in the Reel"
+      min={0}
+      max={Math.max(1, totalMs)}
+      step={10}
+      value={Math.min(ms, totalMs)}
+      disabled={!total}
+      onChange={(e) => stage.current?.seek(Number(e.target.value))}
+      className="h-11 w-full min-w-0 flex-1"
+    />
+  );
+
+  const strip = (
+    <>
+      {failed.length > 0 && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{failed.length} photo{failed.length === 1 ? '' : 's'} could not be shown in the preview. The final Reel is not affected.</p>}
+      <ol aria-label="Photos in the Reel" className="flex min-w-0 gap-2 overflow-x-auto pb-1">
+        {photos.map((ph, i) => (
+          <li key={ph.variantId} className="shrink-0">
+            <button
+              type="button"
+              aria-pressed={i === sel}
+              aria-label={`Photo ${i + 1}: ${ph.name}${custom(ph.variantId) ? ', custom crop' : ''}`}
+              onClick={() => { setSel(i); stage.current?.seek(startsMs[i] ?? 0); }}
+              className={`relative block h-20 w-[45px] overflow-hidden rounded border-2 ${i === sel ? 'border-brand' : 'border-transparent'}`}
+            >
+              {ph.thumbUrl ? <img src={ph.thumbUrl} alt="" className="size-full object-cover" /> : <span className="block size-full bg-neutral-200 dark:bg-neutral-800" />}
+              {custom(ph.variantId) && <span className="absolute inset-x-0 bottom-0 bg-amber-500 text-center text-xs font-semibold text-black">Crop</span>}
+            </button>
+          </li>
+        ))}
+      </ol>
+      {cur && (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="min-w-0 max-w-full truncate text-sm font-medium">Photo {Math.min(sel, photos.length - 1) + 1}: {cur.name}</span>
+          <button type="button" className={btn} disabled={!canCrop(cur)} onClick={() => { stage.current?.pause(); onPhotosClose?.(); setEditing(true); }}>Crop</button>
+          {custom(cur.variantId) && <button type="button" className={btn} onClick={() => onCrop(cur.variantId, null)}>Reset to Story crop</button>}
+          {!canCrop(cur) && <span className="text-xs text-neutral-600 dark:text-neutral-400">The full photo is not available, so the crop cannot be changed here.</span>}
         </div>
-        <div className="flex items-center gap-2">
-          <button type="button" className={`${btn} min-w-24`} disabled={!total} onClick={() => (playing ? stage.current?.pause() : void stage.current?.play())}>
-            {playing ? 'Pause' : 'Play'}
-          </button>
-          <input
-            type="range"
-            aria-label="Position in the Reel"
-            min={0}
-            max={Math.max(1, totalMs)}
-            step={10}
-            value={Math.min(ms, totalMs)}
-            disabled={!total}
-            onChange={(e) => stage.current?.seek(Number(e.target.value))}
-            className="h-11 min-w-0 flex-1"
-          />
-          <span className="w-16 text-right text-xs tabular-nums">{mmss(ms)}</span>
+      )}
+    </>
+  );
+
+  const cropEl = editing && cur?.originalUrl && cur.storyCrop && (
+    <ReelCropEditor
+      imageUrl={cur.originalUrl}
+      crop={crops[cur.variantId] ?? cur.storyCrop}
+      storyCrop={cur.storyCrop}
+      onDone={(r: Rect) => { onCrop(cur.variantId, r); setEditing(false); stage.current?.seek(startsMs[sel] ?? 0); }}
+      onCancel={() => setEditing(false)}
+    />
+  );
+
+  if (compact) {
+    const land = layout === 'landscape';
+    // Phone: stage on the left (at most 35% of the screen height), transport on the right.
+    // On its side the root is `contents`: the parent grid puts the stage in its own column (full height) and the transport over the timeline.
+    return (
+      <div data-testid="editor-stage" className={land ? 'contents' : 'flex h-[min(35dvh,16rem)] shrink-0 gap-3'}>
+        <div className={land ? 'row-span-2 h-full w-[calc((100dvh-var(--maker-chrome,7.5rem))*0.5625)] max-w-[40vw]' : 'aspect-[9/16] h-full shrink-0'}>{stageEl}</div>
+        <div className={land ? 'col-start-2 flex min-w-0 flex-wrap items-center gap-1' : 'flex min-w-0 flex-1 flex-col justify-between gap-1'}>
+          {land ? <button type="button" className={`${btn} min-w-20`} disabled={!total} onClick={() => (playing ? stage.current?.pause() : void stage.current?.play())}>{playing ? 'Pause' : 'Play'}</button> : playBtn}
+          <div className={`flex min-w-0 items-center gap-2 ${land ? 'flex-1 basis-40' : ''}`}>
+            {scrub}
+            <span className="w-14 shrink-0 text-right text-sm tabular-nums">{mmss(ms)}</span>
+          </div>
+          {side && <div className="flex flex-wrap items-center gap-1">{side}</div>}
+        </div>
+        {photosOpen && (
+          <Sheet label="Photos and crop" onClose={() => onPhotosClose?.()}>
+            <p className="text-sm text-neutral-700 dark:text-neutral-300">Tap a photo to see it, then Crop to change what part shows.</p>
+            {strip}
+          </Sheet>
+        )}
+        {/* A phone on its side can be wider than md, where the crop editor is drawn in place: keep it full screen here. */}
+        {cropEl && <div className="fixed inset-0 z-[60] overflow-y-auto bg-white dark:bg-neutral-950">{cropEl}</div>}
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid min-w-0 content-start gap-3 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] md:items-start">
+      <div className="sticky top-0 z-10 grid min-w-0 gap-2 bg-white/95 py-2 md:static dark:bg-neutral-950/95">
+        <div className="mx-auto w-full max-w-[11rem] md:max-w-none">{stageEl}</div>
+        <div className="flex min-w-0 items-center gap-2">
+          {playBtn}
+          {scrub}
+          <span className="w-16 shrink-0 text-right text-xs tabular-nums">{mmss(ms)}</span>
         </div>
       </div>
 
-      <div className="grid content-start gap-3">
+      <div className="grid min-w-0 content-start gap-3">
         <p className="text-xs text-neutral-600 dark:text-neutral-400">Preview. It shows the 9:16 picture with your crops. The final file is made in the last step. Tap the picture to play.</p>
-        {failed.length > 0 && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{failed.length} photo{failed.length === 1 ? '' : 's'} could not be shown in the preview. The final Reel is not affected.</p>}
-        <ol aria-label="Photos in the Reel" className="flex gap-2 overflow-x-auto pb-1">
-          {photos.map((ph, i) => (
-            <li key={ph.variantId} className="shrink-0">
-              <button
-                type="button"
-                aria-pressed={i === sel}
-                aria-label={`Photo ${i + 1}: ${ph.name}${custom(ph.variantId) ? ', custom crop' : ''}`}
-                onClick={() => { setSel(i); stage.current?.seek(startsMs[i] ?? 0); }}
-                className={`relative block h-20 w-[45px] overflow-hidden rounded border-2 ${i === sel ? 'border-brand' : 'border-transparent'}`}
-              >
-                {ph.thumbUrl ? <img src={ph.thumbUrl} alt="" className="size-full object-cover" /> : <span className="block size-full bg-neutral-200 dark:bg-neutral-800" />}
-                {custom(ph.variantId) && <span className="absolute inset-x-0 bottom-0 bg-amber-500 text-center text-[10px] font-semibold text-black">Crop</span>}
-              </button>
-            </li>
-          ))}
-        </ol>
-        {cur && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="min-w-0 truncate text-sm font-medium">Photo {Math.min(sel, photos.length - 1) + 1}: {cur.name}</span>
-            <button type="button" className={btn} disabled={!canCrop} onClick={() => { stage.current?.pause(); setEditing(true); }}>Crop</button>
-            {custom(cur.variantId) && <button type="button" className={btn} onClick={() => onCrop(cur.variantId, null)}>Reset to Story crop</button>}
-            {!canCrop && <span className="text-xs text-neutral-600 dark:text-neutral-400">The full photo is not available, so the crop cannot be changed here.</span>}
-          </div>
-        )}
-        {editing && cur?.originalUrl && cur.storyCrop && (
-          <ReelCropEditor
-            imageUrl={cur.originalUrl}
-            crop={crops[cur.variantId] ?? cur.storyCrop}
-            storyCrop={cur.storyCrop}
-            onDone={(r: Rect) => { onCrop(cur.variantId, r); setEditing(false); stage.current?.seek(startsMs[sel] ?? 0); }}
-            onCancel={() => setEditing(false)}
-          />
-        )}
+        {strip}
+        {cropEl}
       </div>
     </div>
   );
