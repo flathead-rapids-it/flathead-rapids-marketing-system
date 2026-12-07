@@ -62,3 +62,19 @@ export function reelPostLabel(p: Pick<PublishedPost, 'status' | 'channel' | 'ree
 /** The list is refreshed while any Reel post is still processing. */
 export const reelPostsBusy = (posts: Pick<PublishedPost, 'status' | 'asset_variant_ids' | 'reel_job'>[]): boolean =>
   posts.some((p) => p.status === 'pending' && isReelPost(p));
+
+// ---- Address bar state (?status=, ?page=) ----
+
+/** The ?status= value when it names a real status, else '' (All). */
+export function statusParam(value: string | null, valid: readonly string[]): string {
+  return value && valid.includes(value) ? value : '';
+}
+
+/** ?page= is 1-based in the link and 0-based in the list. Anything unusable is the first page. */
+export function pageIndex(value: string | null): number {
+  const n = parseInt(value ?? '', 10);
+  return Number.isFinite(n) && n > 1 ? n - 1 : 0;
+}
+
+/** The ?page= value for a 0-based page. The first page leaves it out. */
+export const pageParamValue = (index: number): string | null => (index > 0 ? String(index + 1) : null);

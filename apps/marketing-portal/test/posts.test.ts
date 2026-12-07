@@ -58,3 +58,20 @@ describe('reel posts', () => {
     expect(P.reelPostsBusy([{ status: 'published', asset_variant_ids: [] }])).toBe(false);
   });
 });
+
+describe('address bar state', () => {
+  it('accepts only real statuses', () => {
+    expect(P.statusParam('failed', ['published', 'failed'])).toBe('failed');
+    expect(P.statusParam('nope', ['published', 'failed'])).toBe('');
+    expect(P.statusParam(null, ['failed'])).toBe('');
+  });
+  it('turns ?page= into a 0-based index and back', () => {
+    expect(P.pageIndex('3')).toBe(2);
+    expect(P.pageIndex('1')).toBe(0);
+    expect(P.pageIndex('0')).toBe(0);
+    expect(P.pageIndex('abc')).toBe(0);
+    expect(P.pageIndex(null)).toBe(0);
+    expect(P.pageParamValue(0)).toBeNull();
+    expect(P.pageParamValue(2)).toBe('3');
+  });
+});
