@@ -113,7 +113,7 @@ export default function ReelCropEditor({
   return (
     <div role="dialog" aria-modal="true" aria-label="Crop this photo for the Reel" className="fixed inset-0 z-[60] flex flex-col overflow-y-auto bg-white md:static md:z-auto md:grid md:gap-3 md:overflow-visible md:rounded-xl md:border md:border-neutral-300 md:p-4 dark:bg-neutral-950 dark:md:border-neutral-700">
       {/* Top bar: always in view, above the tab bar, so a crop can always be confirmed or dropped. */}
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-neutral-200 bg-white px-4 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] md:static md:border-0 md:p-0 dark:border-neutral-800 dark:bg-neutral-950">
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-neutral-200 bg-white px-2 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] md:static md:border-0 md:p-0 dark:border-neutral-800 dark:bg-neutral-950">
         {onCancel ? (
           <button type="button" onClick={onCancel} className="min-h-11 min-w-11 rounded-lg px-3 font-medium underline">
             Cancel
@@ -121,7 +121,7 @@ export default function ReelCropEditor({
         ) : (
           <span />
         )}
-        <h3 className="min-w-0 truncate text-center font-semibold">Crop for the Reel{changed && <span className="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">Custom</span>}</h3>
+        <h3 className="min-w-0 flex-1 truncate text-center font-semibold">Crop for the Reel</h3>
         <button type="button" onClick={() => onDone(rect)} className="min-h-11 min-w-11 rounded-lg bg-brand px-4 font-semibold text-white">
           Done
         </button>
@@ -189,9 +189,12 @@ export default function ReelCropEditor({
           </div>
         </div>
 
-        <button type="button" onClick={() => set(natural ? clampRect(storyCrop, natural.w, natural.h, STORY_AR) : storyCrop)} disabled={sameRect(rect, storyCrop)} className="min-h-11 justify-self-start rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-50 dark:border-neutral-700">
+        <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => set(natural ? clampRect(storyCrop, natural.w, natural.h, STORY_AR) : storyCrop)} disabled={sameRect(rect, storyCrop)} className="min-h-11 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-50 dark:border-neutral-700">
           Reset to Story crop
         </button>
+          {changed && <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">Custom crop</span>}
+        </div>
       </div>
     </div>
   );
