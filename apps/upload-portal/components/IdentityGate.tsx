@@ -51,7 +51,15 @@ export default function IdentityGate({ onChange }: { onChange: (id: Identity | n
     loadOptions();
   }, [loadOptions]);
 
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (loaded) return setSlow(false);
+    const t = setTimeout(() => setSlow(true), 3000);
+    return () => clearTimeout(t);
+  }, [loaded]);
+
   const required = options?.required ?? false;
+  const optionalNote = loaded && !required;
   useEffect(() => {
     if (loaded) onChange(identity, !!identity || (!required && !optionsFailed));
   }, [loaded, identity, required, optionsFailed, onChange]);
@@ -66,9 +74,9 @@ export default function IdentityGate({ onChange }: { onChange: (id: Identity | n
     if (error) errorRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [error]);
 
-  if (!loaded) return <p className="min-h-24 text-sm text-neutral-500" role="status">Loading…</p>;
-
-  if (optionsFailed && !identity) {
+  // The form paints at once. Until the options arrive it reads as required (fail closed), and
+  // uploading stays off because onChange only fires after `loaded`.
+  if (loaded && optionsFailed && !identity) {
     return (
       <section className="flex flex-col gap-3 rounded-2xl border border-neutral-200 p-4 dark:border-neutral-800">
         <p role="alert" className="text-base">We could not check the sign-in settings. Check your signal and try again.</p>
@@ -154,7 +162,12 @@ export default function IdentityGate({ onChange }: { onChange: (id: Identity | n
 
   return (
     <section className="flex min-h-[22rem] flex-col gap-3 rounded-2xl border border-neutral-200 p-4 dark:border-neutral-800">
-      <h2 className="text-lg font-semibold">{required ? 'Who is sending?' : 'Who is sending? (optional for now)'}</h2>
+      <h2 className="text-lg font-semibold">{optionalNote ? 'Who is sending? (optional for now)' : 'Who is sending?'}</h2>
+      {slow && (
+        <p role="status" className="flex items-center gap-2 text-sm text-neutral-500">
+          <Spinner /> Still checking the sign-in settings…
+        </p>
+      )}
 
       {step === 'form' ? (
         <form onSubmit={send} className="flex flex-col gap-3">
