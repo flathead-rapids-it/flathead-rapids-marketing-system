@@ -37,3 +37,17 @@ body {
     font-size: 16px;
   }
 }
+
+/* Small text links keep their look but get a 44 px tap area (WCAG 2.5.5 target size). */
+.hit {
+  position: relative;
+}
+.hit::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}

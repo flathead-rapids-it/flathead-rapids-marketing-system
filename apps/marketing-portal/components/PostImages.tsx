@@ -73,7 +73,7 @@ export default function PostImages({ asset }: { asset: Asset }) {
                 {variantLabel(v)}
               </span>
               <span className="text-xs text-neutral-500">{cropNumbers(v)}</span>
-              <button type="button" onClick={() => setEditing(v.id)} className="hidden min-h-11 self-start font-medium text-brand underline md:block">
+              <button type="button" onClick={() => setEditing(v.id)} className="hidden min-h-11 self-start font-medium text-brand underline dark:text-sky-400 md:block">
                 Adjust crop
               </button>
             </li>

@@ -79,7 +79,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           You are signed in as <strong>{displayName(account)}</strong>, but this portal is for marketing managers and admins.
           Ask an admin to give you the Marketing Manager role.
         </p>
-        <button type="button" onClick={signOut} className="min-h-12 px-4 font-medium text-brand underline">
+        <button type="button" onClick={signOut} className="min-h-12 px-4 font-medium text-brand underline dark:text-sky-400">
           Sign out
         </button>
       </Centered>
@@ -101,12 +101,12 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <a
         href="#main"
         onClick={skip}
-        className="sr-only z-[60] rounded-md bg-white px-4 py-3 font-semibold text-brand focus:not-sr-only focus:fixed focus:left-2 focus:top-2 dark:bg-neutral-950"
+        className="sr-only z-[60] rounded-md bg-white px-4 py-3 font-semibold text-brand dark:text-sky-400 focus:not-sr-only focus:fixed focus:left-2 focus:top-2 dark:bg-neutral-950"
       >
         Skip to content
       </a>
       <div className="flex min-h-dvh">
-        <nav aria-label="Main" className="hidden w-56 shrink-0 flex-col border-r border-neutral-200 p-4 md:flex dark:border-neutral-800">
+        <nav aria-label="Main, desktop" className="hidden w-56 shrink-0 flex-col border-r border-neutral-200 p-4 md:flex dark:border-neutral-800">
           <p className="mb-6 font-semibold">Flathead Rapids<br />Marketing</p>
           <ul className="flex flex-col gap-1">
             {nav.map((n) => (
@@ -124,7 +124,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </ul>
           <div className="mt-auto text-sm text-neutral-600 dark:text-neutral-400">
             <p className="truncate">{displayName(account)}</p>
-            <button type="button" onClick={signOut} className="min-h-11 font-medium text-brand underline">
+            <button type="button" onClick={signOut} className="min-h-11 font-medium text-brand underline dark:text-sky-400">
               Sign out
             </button>
           </div>

@@ -47,7 +47,7 @@ export default function Media({
         {!thumb && (
           <>
             <span className="text-sm">This browser cannot show this file.</span>
-            <a href={url} target="_blank" rel="noopener noreferrer" className="min-h-11 py-2 text-sm font-medium text-brand underline">
+            <a href={url} target="_blank" rel="noopener noreferrer" className="min-h-11 py-2 text-sm font-medium text-brand underline dark:text-sky-400">
               Open or download
             </a>
           </>

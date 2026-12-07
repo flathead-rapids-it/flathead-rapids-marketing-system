@@ -127,7 +127,7 @@ export default function ModerationQueue() {
       <header className="flex flex-wrap items-center gap-3 border-b border-neutral-200 p-4 dark:border-neutral-800">
         <h1 className="text-xl font-semibold">Moderation</h1>
         <span className="text-sm text-neutral-600 dark:text-neutral-400">{loading ? 'Loading…' : `${items.length} waiting`}</span>
-        <button type="button" onClick={() => void load()} className="ml-auto min-h-11 px-3 text-sm font-medium text-brand underline">
+        <button type="button" onClick={() => void load()} className="ml-auto min-h-11 px-3 text-sm font-medium text-brand underline dark:text-sky-400">
           Refresh
         </button>
         <p className="hidden w-full text-xs text-neutral-500 lg:block">
