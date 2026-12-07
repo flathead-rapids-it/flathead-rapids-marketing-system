@@ -310,6 +310,23 @@ export function nudgeTarget(current: number, move: number, inRange: number[]): n
   return step ?? null;
 }
 
+/**
+ * The nudge buttons: moves the cut in front of clip `i` by `move` beats (every beat allowed), inside its range.
+ * Returns the new clips and the live-region sentence, or a reason it cannot move.
+ */
+export function nudgeCut(clips: BeatClip[], i: number, move: number, ripple: boolean, beatsMs: number[], downbeats: number[], offsetMs: number): { clips: BeatClip[]; text?: string; blocked?: string } {
+  if (i < 1 || i >= clips.length) return { clips, blocked: 'There is no cut there.' };
+  const [lo, hi] = cutRange(clips, i, ripple, beatsMs.length);
+  const inRange = allowedCuts(beatsMs.length, downbeats, 1).filter((b) => b >= lo && b <= hi);
+  const to = nudgeTarget(clips[i].startBeat, move, inRange);
+  if (to == null) return { clips, blocked: 'That cut cannot move any further.' };
+  const r = moveCut(clips, i, to, ripple, beatsMs.length);
+  if (r.blocked) return r;
+  const { bar, beat } = barBeat(to, downbeats);
+  const t = clipTimes(r.clips, beatsMs, offsetMs);
+  return { clips: r.clips, text: cutAnnouncement(i, bar, beat, i + 1, r.clips[i].lenBeats, t[i].endMs - t[i].startMs, t[t.length - 1].endMs) };
+}
+
 /** Width of a cut handle's touch area: 44 px, narrower when the next handle is closer than that, never under `min`. */
 export const handleHitWidth = (gapPx: number, full = 44, min = 16) => Math.max(min, Math.min(full, Math.floor(gapPx)));
 

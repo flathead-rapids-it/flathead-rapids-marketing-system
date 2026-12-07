@@ -6,7 +6,7 @@ import { followScroll, type LaneRamp } from '../../lib/beat-plan';
 import {
   allowedCuts, barBeat, beatKinds, clampZoom, clipEnd, clipTimes, CONFIDENCE_TEXT, cutRange, cutValueText, decodeWave, goodCutBeats, gridSummary, handleKey, moveCut,
   dragBeat, fitZoom, msToPx, nearestCut, pinchFactor, pxToMs, snapBeats, sliderToZoom, tickLabel, tickStepMs, ticksIn, zoomAround, zoomToSlider, clock,
-  centreMs, defaultZoom, handleHitWidth, nudgeTarget, preciseClock, scrollForMs, type BeatClip, type Grid, type Snap,
+  centreMs, defaultZoom, handleHitWidth, nudgeCut, preciseClock, scrollForMs, type BeatClip, type Grid, type Snap,
 } from '../../lib/beat-grid';
 
 export type TimelinePhoto = { name: string; thumbUrl: string | null };
@@ -38,17 +38,23 @@ type Props = {
    * Without it the red playhead moves over the lanes as before.
    */
   onSeek?: (ms: number) => void;
+  /** The selected cut (1 = the cut before photo 2), when the parent owns it. Leave out to let the timeline keep its own. */
+  selected?: number | null;
+  /** Called when a cut is tapped or focused. When given, the parent shows the nudge buttons (for example in a sheet) and the timeline does not. */
+  onSelect?: (cut: number | null) => void;
 };
 
 const nudgeBtn = 'min-h-11 min-w-11 rounded-lg border border-neutral-300 px-3 text-sm font-medium disabled:opacity-40 dark:border-neutral-700';
 
 /** Lanes 1 to 5 of the beat timeline: ruler, sections, energy, waveform with beat grid, clips with cut handles. */
-export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked, playheadMs = null, playing = false, ramps, windowMs, onSeek }: Props) {
+export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked, playheadMs = null, playing = false, ramps, windowMs, onSeek, selected, onSelect }: Props) {
   const [pxPerSec, setPxPerSec] = useState(80);
   const centred = !!onSeek;
   const [viewW, setViewW] = useState(0);
   const half = centred ? Math.round(viewW / 2) : 0; // padding each side, so any time can reach the centre line
-  const [sel, setSel] = useState<number | null>(null);
+  const [ownSel, setOwnSel] = useState<number | null>(null);
+  const sel = selected !== undefined ? selected : ownSel;
+  const setSel = (i: number | null) => (onSelect ? onSelect(i) : setOwnSel(i));
   const programmatic = useRef<number | null>(null); // the scrollLeft we set ourselves, so its scroll event is not a swipe
   const lastSwipe = useRef(0);
   const seekRaf = useRef(0);
@@ -165,11 +171,9 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
   /** Move the selected cut by `move` beats (every beat is allowed here: the buttons are an explicit nudge, not a drag). */
   function nudgeSel(move: number) {
     if (selIdx == null) return;
-    const [lo, hi] = cutRange(clips, selIdx, ripple, beats.length);
-    const inRange = allowedCuts(beats.length, grid.downbeats, 1).filter((b) => b >= lo && b <= hi);
-    const t = nudgeTarget(clips[selIdx].startBeat, move, inRange);
-    if (t == null) return onBlocked('That cut cannot move any further.');
-    apply(selIdx, t);
+    const r = nudgeCut(clips, selIdx, move, ripple, beats, grid.downbeats, offsetMs);
+    if (r.blocked) return onBlocked(r.blocked);
+    onChange(r.clips, r.text ?? '');
   }
 
   /** Zoom keeping the time under viewport x `anchorX` still. Several calls in one frame build on each other. */
@@ -456,7 +460,7 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
       </div>
       </div>
 
-      {selIdx != null && (
+      {selIdx != null && !onSelect && (
         <div role="group" aria-label={`Nudge cut ${selIdx}`} className="grid gap-2 rounded-lg border-2 border-amber-500 p-2">
           <p className="text-base font-semibold tabular-nums" data-testid="cut-readout">
             Cut {selIdx}: {preciseClock(times[selIdx].startMs)} · bar {barBeat(clips[selIdx].startBeat, grid.downbeats).bar} beat {barBeat(clips[selIdx].startBeat, grid.downbeats).beat}
@@ -470,7 +474,7 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
           <button type="button" className={`${nudgeBtn} justify-self-start`} onClick={() => setSel(null)}>Done</button>
         </div>
       )}
-      {selIdx == null && clips.length > 1 && <p className="text-xs text-neutral-600 dark:text-neutral-400">Tap a cut to select it, then nudge it by a beat or a bar.</p>}
+      {selIdx == null && clips.length > 1 && !onSelect && <p className="text-xs text-neutral-600 dark:text-neutral-400">Tap a cut to select it, then nudge it by a beat or a bar.</p>}
 
       {/* zoom: thumb side, under the lanes */}
       <div className="flex items-center justify-between gap-2">

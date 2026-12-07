@@ -1,6 +1,6 @@
 import {
   allowedCuts, barBeat, beatKinds, clampCustom, clampZoom, clipTimes, commit, cutRange, cutAnnouncement, cutValueText, decodeWave, goodCutBeats, gridSummary,
-  centreMs, defaultZoom, handleHitWidth, nudgeTarget, preciseClock, scrollForMs, handleKey, moveCut, msToPx, nearestCut, pxToMs, redo, reorderPhotos, setLength, snapBeats, startHistory, totalMs, undo, HISTORY_LIMIT, type BeatClip,
+  centreMs, defaultZoom, handleHitWidth, nudgeCut, nudgeTarget, preciseClock, scrollForMs, handleKey, moveCut, msToPx, nearestCut, pxToMs, redo, reorderPhotos, setLength, snapBeats, startHistory, totalMs, undo, HISTORY_LIMIT, type BeatClip,
 } from '../lib/beat-grid';
 
 // 24 beats, 500 ms apart (120 BPM), bar starts at 0, 4, 8, ...
@@ -216,5 +216,22 @@ describe('phone timeline helpers (M5)', () => {
   it('writes a precise clock', () => {
     expect(preciseClock(4000)).toBe('0:04.00');
     expect(preciseClock(83450)).toBe('1:23.45');
+  });
+});
+
+describe('nudgeCut (M5)', () => {
+  it('moves a cut one beat and says what changed', () => {
+    const r = nudgeCut(clips(), 1, 1, false, beats, downbeats, 0);
+    expect(r.blocked).toBeUndefined();
+    expect(r.clips[0].lenBeats).toBe(5);
+    expect(r.clips[1]).toEqual({ photoId: 'b', startBeat: 5, lenBeats: 3 });
+    expect(r.text).toBe('Cut 1 moved to bar 2 beat 2. Photo 2 is now 3 beats, 1.5 seconds. Total 6.0 seconds.');
+  });
+  it('stops at the limit and gives a reason', () => {
+    const r = nudgeCut(clips(), 1, 4, false, beats, downbeats, 0);
+    expect(r.clips[1].startBeat).toBe(7);
+    const end = nudgeCut(r.clips, 1, 1, false, beats, downbeats, 0);
+    expect(end.blocked).toBe('That cut cannot move any further.');
+    expect(nudgeCut(clips(), 0, 1, false, beats, downbeats, 0).blocked).toBe('There is no cut there.');
   });
 });
