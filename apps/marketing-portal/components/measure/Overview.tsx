@@ -26,7 +26,7 @@ const TOP_METRICS = [
 /** /measure/: all platforms at the top, then a platform filter that follows you down the pages. */
 export default function Overview() {
   const api = useApi();
-  const { params, set } = useParams();
+  const { params, set, setMany } = useParams();
   if (!params) return <main className={PAGE}><h1 className="text-xl font-semibold">Measure</h1></main>;
 
   const { range, days, custom } = resolveRange({ days: params.get('days'), from: params.get('from'), to: params.get('to') });
@@ -47,7 +47,7 @@ export default function Overview() {
       <div className="grid gap-3">
         <Crumbs items={breadcrumb({ platform: platform || null }, {})} />
         <h1 className="text-xl font-semibold">Measure</h1>
-        <RangeControls params={params} set={set} range={range} days={days} custom={custom} today={today} />
+        <RangeControls params={params} set={set} setMany={setMany} range={range} days={days} custom={custom} today={today} />
         <label className="flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" checked={compare === 'prev'} onChange={(e) => set('compare', e.target.checked ? null : 'none')} className="size-5" />
           Compare with the days before
@@ -99,7 +99,20 @@ export default function Overview() {
         <Load label="Loading campaigns" deps={key + 'camp'} minH="min-h-28" fn={() => api.measureBreakdown(qs({ by: 'campaign', metrics: 'views,interactions_std,link_clicks', from: range.from, to: range.to, platform, side }))}>
           {(b) => (b.empty ? <Empty title="No campaign numbers yet" /> : (
             <div>
-              <table className="w-full table-fixed text-left text-sm">
+              {/* phones: one card per campaign, name first, then three labelled numbers */}
+              <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:hidden">
+                {b.rows.map((r) => (
+                  <li key={r.key} className={`${CARD} grid gap-2`}>
+                    {r.key === 'unlinked' ? <span className="font-medium">{r.label}</span> : <Link href={measureHref('campaign', { ...keep, id: r.key })} className="flex min-h-11 items-center font-medium underline">{r.label}</Link>}
+                    <dl className="grid grid-cols-3 gap-2 text-sm">
+                      {([['views', 'Views'], ['interactions_std', 'Actions'], ['link_clicks', 'Clicks']] as const).map(([m, l]) => (
+                        <div key={m} className="min-w-0"><dt className="text-xs text-neutral-600 dark:text-neutral-400">{l}</dt><dd className="font-semibold"><Value s={shownScope(r.metrics[m], 'count')} /></dd></div>
+                      ))}
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+              <table className="hidden w-full table-fixed text-left text-sm sm:table">
                 <thead><tr className="border-b border-neutral-200 align-top dark:border-neutral-800"><th className="w-2/5 py-1 pr-2 font-medium">Campaign</th><th className="py-1 pr-2 text-right font-medium"><MetricLabel metric="views" label="Views" /></th><th className="py-1 pr-2 text-right font-medium"><MetricLabel metric="interactions_std" label="Actions" /></th><th className="py-1 text-right font-medium"><MetricLabel metric="link_clicks" label="Clicks" /></th></tr></thead>
                 <tbody>
                   {b.rows.map((r) => (
@@ -122,7 +135,19 @@ export default function Overview() {
         <Load label="Loading the comparison" deps={key + 'type'} minH="min-h-28" fn={() => api.measureBreakdown(qs({ by: 'object_type', metrics: 'views,interactions_std', from: range.from, to: range.to, platform, side }))}>
           {(b) => (b.empty ? <Empty title="No numbers yet" /> : (
             <div>
-              <table className="w-full table-fixed text-left text-sm">
+              <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:hidden">
+                {b.rows.map((r) => (
+                  <li key={r.key} className={`${CARD} grid gap-2`}>
+                    <span className="font-medium">{objectTypeName(r.key)}</span>
+                    <dl className="grid grid-cols-3 gap-2 text-sm">
+                      <div className="min-w-0"><dt className="text-xs text-neutral-600 dark:text-neutral-400">Posts</dt><dd className="font-semibold">{r.n_objects}</dd></div>
+                      <div className="min-w-0"><dt className="text-xs text-neutral-600 dark:text-neutral-400">Views</dt><dd className="font-semibold"><Value s={shownScope(r.metrics.views, 'count')} /></dd></div>
+                      <div className="min-w-0"><dt className="text-xs text-neutral-600 dark:text-neutral-400">Actions</dt><dd className="font-semibold"><Value s={shownScope(r.metrics.interactions_std, 'count')} /></dd></div>
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+              <table className="hidden w-full table-fixed text-left text-sm sm:table">
                 <thead><tr className="border-b border-neutral-200 align-top dark:border-neutral-800"><th className="w-2/5 py-1 pr-2 font-medium">Type</th><th className="py-1 pr-2 text-right font-medium">Posts</th><th className="py-1 pr-2 text-right font-medium"><MetricLabel metric="views" label="Views" /></th><th className="py-1 text-right font-medium"><MetricLabel metric="interactions_std" label="Actions" /></th></tr></thead>
                 <tbody>
                   {b.rows.map((r) => (

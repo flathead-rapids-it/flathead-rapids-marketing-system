@@ -4,10 +4,12 @@ import Link from 'next/link';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Wait from '../Wait';
+import NotFound from '../NotFound';
 import { Sparkline, TrendChart } from './TrendChart';
 import { useApi } from '../Shell';
 import { ApiError } from '../../lib/api';
 import { helpFor } from '../../lib/metricHelp';
+import { setParams as setUrlParams, URL_EVENT } from '../../lib/deeplink';
 import {
   barPct, deltaChip, loadPhase, previousRange, qs, shownScope, SLOW_MS, QUALITY, trapFocusIndex,
   type Banner, type Card, type Crumb, type Range, type Scope, type Shown, type Trend, type Unit,
@@ -21,29 +23,34 @@ export const PAGE = 'mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] con
 export const CARD = 'rounded-lg border border-neutral-200 p-3 dark:border-neutral-800';
 
 /** Query-string values of the page, read after mount (the pages are static files). null until then. */
-export function useParams(): { params: URLSearchParams | null; set: (k: string, v: string | null) => void } {
+export function useParams(): { params: URLSearchParams | null; set: (k: string, v: string | null) => void; setMany: (c: Record<string, string | null>) => void } {
   const [params, setParams] = useState<URLSearchParams | null>(null);
-  useEffect(() => setParams(new URLSearchParams(window.location.search)), []);
-  const set = useCallback((k: string, v: string | null) => {
-    setParams((p) => {
-      const n = new URLSearchParams(p ?? undefined);
-      if (v === null || v === '') n.delete(k); else n.set(k, v);
-      window.history.replaceState(null, '', `${window.location.pathname}${n.toString() ? `?${n}` : ''}`);
-      return n;
-    });
+  useEffect(() => {
+    // Re-read on Back/Forward and on URL changes made anywhere on the page.
+    const read = () => setParams(new URLSearchParams(window.location.search));
+    read();
+    window.addEventListener('popstate', read);
+    window.addEventListener(URL_EVENT, read);
+    return () => { window.removeEventListener('popstate', read); window.removeEventListener(URL_EVENT, read); };
   }, []);
-  return { params, set };
+  // One history entry per change, so Back steps through range and chip changes.
+  const setMany = useCallback((c: Record<string, string | null>) => setUrlParams(c, 'push'), []);
+  const set = useCallback((k: string, v: string | null) => setUrlParams({ [k]: v }, 'push'), []);
+  return { params, set, setMany };
 }
 
 /**
  * Runs `fn` when `key` changes. Shows a skeleton of height `minH` for the first 3 s, then the shared Wait notice.
  * When it reloads (a chip was tapped) the old numbers stay on screen, dimmed, so nothing jumps.
  */
-export function Load<T>({ fn, deps, minH = 'min-h-40', label, children }: {
+export function Load<T>({ fn, deps, minH = 'min-h-40', label, children, onError }: {
   fn: () => Promise<T>; deps: string; minH?: string; label: string; children: (data: T) => React.ReactNode;
+  /** Return a node to show instead of the retry notice (for example Not found on a 404). Return null for the default. */
+  onError?: (e: ApiError) => React.ReactNode;
 }) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [apiError, setApiError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(true);
   const [slow, setSlow] = useState(false);
   const [tries, setTries] = useState(0);
@@ -52,16 +59,18 @@ export function Load<T>({ fn, deps, minH = 'min-h-40', label, children }: {
 
   useEffect(() => {
     let live = true;
-    setLoading(true); setError(null); setSlow(false);
+    setLoading(true); setError(null); setApiError(null); setSlow(false);
     const timer = setTimeout(() => live && setSlow(true), SLOW_MS);
     latest.current()
       .then((d) => live && setData(d))
-      .catch((e) => live && setError(e instanceof ApiError ? e.message : 'Could not load the numbers.'))
+      .catch((e) => { if (!live) return; setApiError(e instanceof ApiError ? e : null); setError(e instanceof ApiError ? e.message : 'Could not load the numbers.'); })
       .finally(() => { clearTimeout(timer); if (live) { setLoading(false); setSlow(false); } });
     return () => { live = false; clearTimeout(timer); };
   }, [deps, tries]);
 
   const phase = loadPhase({ hasData: data !== null, loading, error, slow });
+  const custom = phase === 'error' && apiError && onError ? onError(apiError) : null;
+  if (custom) return <div className={minH}>{custom}</div>;
   if (phase === 'error') return <div className={minH}><Wait active={false} message="" error={error} onRetry={() => setTries((n) => n + 1)} scroll={false} /></div>;
   if (phase === 'skeleton' || phase === 'wait') {
     return (
@@ -102,7 +111,7 @@ export function Crumbs({ items }: { items: Crumb[] }) {
       {items.map((c, i) => (
         <span key={i} className="flex min-w-0 max-w-full items-center gap-1">
           {i > 0 && <span aria-hidden>›</span>}
-          {c.href ? <Link href={c.href} title={c.label} className="inline-flex min-h-11 max-w-[40vw] items-center truncate underline sm:max-w-xs">{c.label}</Link> : <span title={c.label} className="truncate font-medium text-neutral-900 dark:text-neutral-100">{c.label}</span>}
+          {c.href ? <Link href={c.href} title={c.label} className="inline-flex min-h-11 max-w-[40vw] items-center truncate underline sm:max-w-xs">{c.label}</Link> : <span title={c.label} className="line-clamp-2 min-w-0 break-words font-medium text-neutral-900 dark:text-neutral-100">{c.label}</span>}
         </span>
       ))}
     </nav>
@@ -168,8 +177,8 @@ export function KpiCard({ card, basis, settling = false }: { card: Card; basis?:
  * Range chips for a page: 7, 28, 90 days or a custom From and To. The choice lives in the URL (`days`, or `from` and `to`).
  * `flight` adds a first chip for the page's own default (a campaign's flight dates), shown when none of those are in the URL.
  */
-export function RangeControls({ params, set, range, days, custom, today, flight }: {
-  params: URLSearchParams; set: (k: string, v: string | null) => void; range: Range; days: number; custom: boolean; today: string; flight?: boolean;
+export function RangeControls({ params, set, setMany, range, days, custom, today, flight }: {
+  params: URLSearchParams; set: (k: string, v: string | null) => void; setMany: (c: Record<string, string | null>) => void; range: Range; days: number; custom: boolean; today: string; flight?: boolean;
 }) {
   const none = flight && !params.has('days') && !params.has('from') && !params.has('to');
   const options = [...(flight ? [{ value: 'flight', label: 'Flight' }] : []), { value: '7', label: '7 days' }, { value: '28', label: '28 days' }, { value: '90', label: '90 days' }, { value: 'custom', label: 'Custom' }];
@@ -177,9 +186,8 @@ export function RangeControls({ params, set, range, days, custom, today, flight 
   return (
     <div className="grid gap-3">
       <Chips label="Days" value={none ? 'flight' : custom ? 'custom' : String(days)} options={options} onPick={(v) => {
-        if (v === 'custom') { set('from', range.from); set('to', range.to); set('days', null); return; }
-        set('from', null); set('to', null);
-        set('days', v === 'flight' ? null : flight ? v : v === '28' ? null : v);
+        if (v === 'custom') { setMany({ from: range.from, to: range.to, days: null }); return; }
+        setMany({ from: null, to: null, days: v === 'flight' ? null : flight ? v : v === '28' ? null : v });
       }} />
       {custom && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -270,6 +278,12 @@ export function BarRows({ rows, unit, onPick, hrefFor }: {
 export function QualityChip({ q }: { q: string | null | undefined }) {
   if (!q || !QUALITY[q]) return null;
   return <span className="rounded bg-neutral-100 px-1.5 text-xs dark:bg-neutral-900">{QUALITY[q]}</span>;
+}
+
+/** The Not found (404, or 400 for a malformed ID) or No access (403) screen for a Measure object, else null so Load shows its retry notice. */
+export function notFoundFor(what: string, id: string, e: { status: number }): React.ReactNode {
+  if (e.status !== 404 && e.status !== 400 && e.status !== 403) return null;
+  return <NotFound what={what} id={id} kind={e.status === 403 ? 'forbidden' : 'not_found'} backHref="/measure/" backLabel="Back to Measure" />;
 }
 
 export const H2 = ({ children }: { children: React.ReactNode }) => <h2 className="mb-2 text-base font-semibold">{children}</h2>;

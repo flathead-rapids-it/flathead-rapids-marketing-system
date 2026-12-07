@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
 import { useApi } from '../Shell';
 import { Banners, CARD, Chips, Crumbs, Empty, KpiCard, Load, PAGE, RangeControls, TrendSection, useParams, Value } from './parts';
 import OpenOnPlatform from './OpenOnPlatform';
+import IdChip from '../IdChip';
+import CopyLink from '../CopyLink';
+import { notFoundFor } from './parts';
 import { breadcrumb, isSettling, measureHref, objectTypeName, platformName, qs, rangeSettling, resolveRange, shownScope, type CampaignView } from '../../lib/measure';
 
 const TREND_METRICS = [
@@ -16,7 +18,7 @@ const TREND_METRICS = [
 /** /measure/campaign/?id=: one campaign's numbers, its platforms as tabs, and its posts and Reels. */
 export default function CampaignPage() {
   const api = useApi();
-  const { params, set } = useParams();
+  const { params, set, setMany } = useParams();
   if (!params) return <main className={PAGE} />;
   const id = params.get('id');
   if (!id) return <main className={PAGE}><Empty title="No campaign chosen">Pick one from the Measure page.</Empty><Link href="/measure/" className="min-h-11 underline">Back to Measure</Link></main>;
@@ -27,8 +29,9 @@ export default function CampaignPage() {
   const today = resolveRange({}).range.to;
   return (
     <main className={PAGE}>
-      <RangeControls params={params} set={set} range={range} days={days} custom={custom} today={today} flight />
-      <Load label="Loading the campaign" deps={id + (chosen ? `${range.from}|${range.to}` : 'flight')} minH="min-h-[30rem]" fn={() => api.measureCampaign(id, qs({ compare: 'prev', from: chosen ? range.from : null, to: chosen ? range.to : null }))}>
+      <RangeControls params={params} set={set} setMany={setMany} range={range} days={days} custom={custom} today={today} flight />
+      <Load label="Loading the campaign" deps={id + (chosen ? `${range.from}|${range.to}` : 'flight')} minH="min-h-[30rem]" fn={() => api.measureCampaign(id, qs({ compare: 'prev', from: chosen ? range.from : null, to: chosen ? range.to : null }))}
+        onError={(e) => notFoundFor('campaign', id, e)}>
         {(c) => <Body c={c} keep={keep} params={params} set={set} />}
       </Load>
     </main>
@@ -36,13 +39,18 @@ export default function CampaignPage() {
 }
 
 function Body({ c, keep, params, set }: { c: CampaignView; keep: Record<string, string | null>; params: URLSearchParams; set: (k: string, v: string | null) => void }) {
-  const [tab, setTab] = useState(keep.platform ?? '');
+  const tab = params.get('platform') ?? '';
+  const setTab = (v: string) => set('platform', v || null);
   const platforms = c.platforms.map((p) => p.platform);
   const objects = c.objects.filter((o) => !tab || o.platform === tab);
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <Crumbs items={breadcrumb({ platform: tab || null, campaign: { id: c.campaign.id, name: c.campaign.name } }, keep)} />
       <h1 className="break-words text-xl font-semibold">{c.campaign.name}</h1>
+      <div className="flex flex-wrap items-center gap-2">
+        <IdChip id={c.campaign.id} label="Campaign ID" showLabel />
+        <CopyLink params={Object.fromEntries(params)} />
+      </div>
       <p className="text-sm text-neutral-600 dark:text-neutral-400">{c.range.from} to {c.range.to}</p>
       {c.objects_summary.settling > 0 && <Banners items={[{ tone: 'info', text: `Numbers still settling for ${c.objects_summary.settling} ${c.objects_summary.settling === 1 ? 'post' : 'posts'}. Meta can take up to 48 hours to finish counting.` }]} />}
       {c.empty && <Empty title="No numbers yet">The first ones appear about an hour after a post goes live.</Empty>}
