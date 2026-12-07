@@ -1,15 +1,15 @@
 'use client';
 
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import Wait from './Wait';
 import BeatTimeline from './beat/BeatTimeline';
-import ReelPreviewPane from './ReelPreviewPane';
+import ReelPreviewPane, { Sheet, useEditorLayout, type PreviewPaneHandle } from './ReelPreviewPane';
 import { beatSlideshowProblems, slideshowBeatBody } from '../lib/beat-plan';
 import { ApiError, type BeatBody, type BeatGridData } from '../lib/api';
 import {
-  SNAP_LABEL, barBeat, clampCustom, clipTimes, commit, cutOnDrop, dropTimes, lengthToReachDrop, reorderPhotos, redo, setLength, snapBeats, startHistory, totalMs, undo, type BeatClip, type SnapUnit,
+  CONFIDENCE_TEXT, SNAP_LABEL, barBeat, clampCustom, clipTimes, gridSummary, nudgeCut, preciseClock, commit, cutOnDrop, dropTimes, lengthToReachDrop, reorderPhotos, redo, setLength, snapBeats, startHistory, totalMs, undo, type BeatClip, type SnapUnit,
 } from '../lib/beat-grid';
 import {
   DEFAULT_PHOTO_MS, MAX_PHOTO_MS, MIN_PHOTO_MS, MOTION_LABEL, STYLE_LABEL, beatClipsToPhotoMs, cropsToSend, defaultFadeMs, evenClips, fixedPlan, medianBeatMs, planRequest, planToClips, slideshowProblems,
@@ -22,12 +22,14 @@ export type SlideshowResult = { photos: Photo[]; photoMs: number[]; fadeMs: numb
 export type SlideshowInitial = { clips: BeatClip[] | null; photoMs: number[] | null; motion: Motion; fadeMs: number; crops: Record<string, Crop> };
 
 const btn = 'min-h-11 min-w-11 rounded-lg border border-neutral-300 px-3 font-medium disabled:opacity-40 dark:border-neutral-700';
+const tight = 'min-h-11 min-w-0 rounded-lg border border-neutral-300 px-1 text-sm font-medium disabled:opacity-40 dark:border-neutral-700';
+type PhoneSheet = 'photos' | 'list' | 'motion' | 'more' | 'fit' | null;
 
 /**
  * Step 3 for photos. With a beat grid: the beat timeline (snap, Auto-fit, List view, undo).
  * Without a track: a list with seconds per photo. Reports the order and times upward.
  */
-export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, volume, initial, onResult }: { photos: Photo[]; grid: BeatGridData | null; offsetMs: number; /** Preview link of the song, or null. */ songUrl: string | null; /** 0 to 1. */ volume: number; initial?: SlideshowInitial | null; onResult: (r: SlideshowResult) => void }) {
+export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, volume, initial, onResult, onEditorMode }: { photos: Photo[]; grid: BeatGridData | null; offsetMs: number; /** Preview link of the song, or null. */ songUrl: string | null; /** 0 to 1. */ volume: number; initial?: SlideshowInitial | null; onResult: (r: SlideshowResult) => void; /** Told when the phone editor (pinned stage, timeline, bottom toolbar) is on, so the page can hide its own bars. */ onEditorMode?: (on: boolean) => void }) {
   const api = useApi();
   const byId = useMemo(() => Object.fromEntries(photos.map((p) => [p.variantId, p])), [photos]);
   const ids = useMemo(() => photos.map((p) => p.variantId), [photos]);
@@ -52,6 +54,15 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const snap = { unit: snapUnit, custom };
   const [head, setHead] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const layout = useEditorLayout();
+  const phone = layout !== 'wide';
+  const [sheet, setSheet] = useState<PhoneSheet>(null);
+  const [sel, setSel] = useState<number | null>(null);
+  const pane = useRef<PreviewPaneHandle>(null);
+  useEffect(() => {
+    onEditorMode?.(phone);
+  }, [phone, onEditorMode]);
+  useEffect(() => () => onEditorMode?.(false), [onEditorMode]);
   const setCrop = (id: string, c: Crop | null) => setCrops((m) => { const { [id]: _drop, ...rest } = m; void _drop; return c ? { ...rest, [id]: c } : rest; });
 
   const beats = grid?.beats_ms ?? [];
@@ -119,7 +130,10 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       setHist((h) => (e.shiftKey ? redo(h) : undo(h)));
-    } else if (e.key === 'a' || e.key === 'A') setFitOpen(true);
+    } else if (e.key === 'a' || e.key === 'A') {
+      if (phone) setSheet('fit');
+      else setFitOpen(true);
+    }
   }
 
   const movePhoto = (i: number, d: number) => {
@@ -135,22 +149,251 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   };
 
   const total = result.totalMs;
+  const photoInfo = Object.fromEntries(photos.map((p) => [p.variantId, { name: p.name, thumbUrl: p.thumbUrl }]));
+  const selIdx = sel != null && sel >= 1 && sel < clips.length ? sel : null;
+  const nudge = (move: number) => {
+    if (!grid || selIdx == null) return;
+    const r = nudgeCut(clips, selIdx, move, ripple, beats, grid.downbeats, offsetMs);
+    if (r.blocked) return setMessage(r.blocked);
+    edit(r.clips, r.text ?? '');
+  };
+  const barStep = grid ? snapBeats({ unit: 'bar', custom: 4 }, grid.downbeats) : 4;
+
+  const undoRedo = grid && (
+    <>
+      <button type="button" disabled={!hist.past.length} onClick={() => setHist(undo)} className={btn}>Undo</button>
+      <button type="button" disabled={!hist.future.length} onClick={() => setHist(redo)} className={btn}>Redo</button>
+    </>
+  );
+  const totalEl = (
+    <p aria-live="polite" className={`text-sm font-medium ${phone ? '' : 'ml-auto'} ${totalOutOfRange(total) ? 'text-red-700 dark:text-red-300' : ''}`}>
+      Total {(total / 1000).toFixed(1)} s{totalOutOfRange(total) ? ' (must be 3 to 90 s)' : ''}
+    </p>
+  );
+
+  const fitPanel = grid && (
+    <div role="region" aria-label="Fit to beat" className="grid gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="grid gap-1 text-sm">
+          Style
+          <select value={style} onChange={(e) => setStyle(e.target.value as Style)} className="min-h-11 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900">
+            {(Object.keys(STYLE_LABEL) as Style[]).map((s) => <option key={s} value={s}>{STYLE_LABEL[s]}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm">
+          Length in seconds (empty = use all photos)
+          <input inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value.replace(/[^\d]/g, '').slice(0, 2))} className="min-h-11 w-24 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
+        </label>
+        <button type="button" disabled={planning} onClick={() => void fit()} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-50">{planning ? 'Working…' : 'Suggest cuts'}</button>
+      </div>
+      {drops.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {drops.slice(0, 2).map((d, n) => (
+            <button key={d} type="button" disabled={planning} onClick={() => { const secs = lengthToReachDrop(d); setTarget(String(secs)); void fit(secs, d); }} className={btn}>
+              Reach the {n === 0 ? 'first' : 'second'} drop ({(d / 1000).toFixed(1)} s)
+            </button>
+          ))}
+          <span className="text-xs text-neutral-600 dark:text-neutral-400">Sets the length so a cut lands on the drop, then suggests cuts.</span>
+        </div>
+      )}
+      <Wait active={planning} message="Working out the cuts" usually="About 5 s." />
+      {planNotes.length > 0 && <ul className="list-disc pl-5 text-sm text-amber-900 dark:text-amber-100">{planNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+      {ghost && (
+        <div className="flex flex-wrap gap-2">
+          <span className="self-center text-sm">The dashed row on the timeline is the suggestion.</span>
+          <button type="button" onClick={accept} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white">Accept</button>
+          <button type="button" onClick={() => { accept(); setTab('timeline'); }} className={btn}>Accept and edit</button>
+          <button type="button" onClick={() => setGhost(null)} className={btn}>Discard</button>
+        </div>
+      )}
+    </div>
+  );
+
+  const alerts = (
+    <>
+      {message && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{message}</p>}
+      <p className="sr-only" role="status" aria-live="polite">{announce}</p>
+      {grid && grid.confidence.label === 'low' && (
+        <div role="alert" className="grid gap-2 rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          Cuts may not land on the beat.
+          <span className="text-xs">Try a different snap size, or pick another track.</span>
+        </div>
+      )}
+    </>
+  );
+
+  const snapRow = grid && (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <label className="flex items-center gap-2">
+        Snap
+        <select value={snapUnit} onChange={(e) => setSnapUnit(e.target.value as SnapUnit)} className="min-h-11 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900">
+          {(Object.keys(SNAP_LABEL) as SnapUnit[]).map((u) => <option key={u} value={u}>{SNAP_LABEL[u]}</option>)}
+        </select>
+      </label>
+      {snapUnit === 'custom' && (
+        <label className="flex items-center gap-2">
+          Beats
+          <input type="number" min={1} max={16} value={custom} onChange={(e) => setCustom(clampCustom(Number(e.target.value)))} className="min-h-11 w-20 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
+        </label>
+      )}
+      <label className="flex min-h-11 items-center gap-2">
+        <input type="checkbox" checked={ripple} onChange={(e) => setRipple(e.target.checked)} className="size-5" /> Ripple (move later cuts too)
+      </label>
+    </div>
+  );
+
+  const help = (
+    <p className="text-xs text-neutral-600 dark:text-neutral-400">
+      {phone ? 'Swipe the timeline to move the red line. Tap a cut to nudge it by a beat or a bar, or drag it. Pinch or use + and − to zoom.' : 'Drag a cut, or focus it and use the arrow keys (Shift = one bar, Home and End = the limits). Pinch, Ctrl + wheel or the zoom buttons zoom.'}{' '}
+      Stars mark good places to cut. The box shows the part of the song the Reel uses. Instagram starts the track at 0:00 (not yet checked) and cannot start it later, so the Reel always uses the start of the song.
+    </p>
+  );
+
+  const timelineEl = grid && (
+    <BeatTimeline
+      playheadMs={head}
+      playing={playing}
+      grid={grid}
+      offsetMs={offsetMs}
+      clips={clips}
+      photos={photoInfo}
+      ghost={ghost}
+      windowMs={result.totalMs}
+      snap={snap}
+      ripple={ripple}
+      onChange={edit}
+      onBlocked={setMessage}
+      {...(phone ? { onSeek: (ms: number) => pane.current?.seek(ms), selected: selIdx, onSelect: setSel } : {})}
+    />
+  );
+
+  const listEl = (
+    <ol className="grid gap-2">
+      {(grid ? clips.map((c) => ({ id: c.photoId })) : fixed).map((row, i) => {
+        const p = byId[row.id];
+        const tt = grid ? clipTimes(clips, beats, offsetMs)[i] : null;
+        return (
+          <li key={`${row.id}-${i}`} className="flex flex-wrap items-center gap-2 rounded-lg border border-neutral-200 p-2 dark:border-neutral-800">
+            {p?.thumbUrl ? <img src={p.thumbUrl} alt="" className="h-14 w-10 rounded object-cover" /> : <span className="h-14 w-10 rounded bg-neutral-100 dark:bg-neutral-900" />}
+            <span className="min-w-0 flex-1 text-sm">
+              <span className="block truncate font-medium">{i + 1}. {p?.name ?? 'Photo'}</span>
+              <span className="block text-xs text-neutral-600 dark:text-neutral-400">
+                {grid && tt ? `Starts ${(tt.startMs / 1000).toFixed(1)} s (bar ${where(i).bar}, beat ${where(i).beat}), ${((tt.endMs - tt.startMs) / 1000).toFixed(1)} s` : `${(fixed[i].ms / 1000).toFixed(1)} s`}
+              </span>
+            </span>
+            <span className="flex items-center gap-1" role="group" aria-label={`Length of photo ${i + 1}`}>
+              <button type="button" aria-label="Shorter" className={btn} onClick={() => (grid ? shorten(i, -1) : setFixed((f) => f.map((x, k) => (k === i ? { ...x, ms: Math.max(MIN_PHOTO_MS, x.ms - 500) } : x))))}>−</button>
+              <span className="min-w-16 text-center text-sm">{grid ? `${clips[i].lenBeats} ${clips[i].lenBeats === 1 ? 'beat' : 'beats'}` : `${(fixed[i].ms / 1000).toFixed(1)} s`}</span>
+              <button type="button" aria-label="Longer" className={btn} onClick={() => (grid ? shorten(i, 1) : setFixed((f) => f.map((x, k) => (k === i ? { ...x, ms: Math.min(MAX_PHOTO_MS, x.ms + 500) } : x))))}>+</button>
+            </span>
+            <span className="flex gap-1">
+              <button type="button" aria-label={`Move photo ${i + 1} up`} disabled={i === 0} onClick={() => movePhoto(i, -1)} className={btn}>↑</button>
+              <button type="button" aria-label={`Move photo ${i + 1} down`} disabled={i === photos.length - 1} onClick={() => movePhoto(i, 1)} className={btn}>↓</button>
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+
+  const motionRow = (
+    <div className="flex flex-wrap gap-3 text-sm">
+      <label className="grid gap-1">
+        Motion
+        <select value={motion} onChange={(e) => setMotion(e.target.value as Motion)} className="min-h-11 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900">
+          {(Object.keys(MOTION_LABEL) as Motion[]).map((m) => <option key={m} value={m}>{MOTION_LABEL[m]}</option>)}
+        </select>
+      </label>
+      <label className="grid gap-1">
+        Fade (ms)
+        <input type="number" min={0} max={1000} step={10} value={fadeMs} onChange={(e) => setFadeMs(Math.min(1000, Math.max(0, Math.round(Number(e.target.value) || 0))))} className="min-h-11 w-24 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
+      </label>
+    </div>
+  );
+
+  const problemsEl = result.problems.length > 0 && (
+    <ul role="alert" className="list-disc rounded-md bg-red-50 p-3 pl-7 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">
+      {result.problems.map((p) => <li key={p}>{p}</li>)}
+    </ul>
+  );
+
+  const paneProps = {
+    photos: result.photos, startsMs, plan: previewPlan, beatMs: medianBeatMs(beats), crops, onCrop: setCrop, audioUrl: songUrl, songOffsetMs: offsetMs, volume, onHead: setHead, onPlaying: setPlaying,
+  };
+
+  if (phone) {
+    const tool = (id: Exclude<PhoneSheet, null>, label: string, icon: string) => (
+      <button type="button" aria-haspopup="dialog" onClick={(e) => { e.currentTarget.focus(); setSheet(id); }} className="flex min-h-12 flex-col items-center justify-center rounded-lg text-xs font-medium active:bg-neutral-100 dark:active:bg-neutral-900">
+        <span aria-hidden className="text-lg leading-none">{icon}</span>
+        {label}
+      </button>
+    );
+    const cutPhoto = selIdx != null ? byId[clips[selIdx].photoId] : null;
+    return (
+      <div onKeyDown={onKeys} data-testid="phone-editor" data-layout={layout} className={`${layout === 'landscape' ? 'grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-x-3 gap-y-1' : 'flex flex-col gap-2'} h-[calc(100dvh-var(--maker-chrome,7.5rem))] min-h-[16rem] min-w-0`}>
+        <ReelPreviewPane
+          ref={pane}
+          {...paneProps}
+          layout={layout}
+          photosOpen={sheet === 'photos'}
+          onPhotosClose={() => setSheet(null)}
+          side={
+            <>
+              {undoRedo}
+              {grid && <button type="button" onClick={(e) => { e.currentTarget.focus(); setSheet('fit'); }} aria-haspopup="dialog" className={btn}>Fit</button>}
+              {totalEl}
+            </>
+          }
+        />
+        <div className={`flex min-h-0 min-w-0 flex-1 flex-col gap-2 ${layout === 'landscape' ? 'col-start-2' : ''}`}>
+          <div data-testid="editor-scroll" className="grid min-h-0 min-w-0 flex-1 content-start gap-2 overflow-y-auto overscroll-contain">
+            {alerts}
+            {problemsEl}
+            {grid ? timelineEl : listEl}
+          </div>
+          {selIdx != null && grid ? (
+            <div role="region" aria-label={`Cut ${selIdx}`} data-testid="clip-sheet" className="grid shrink-0 gap-2 rounded-t-xl border-2 border-amber-500 bg-white p-2 dark:bg-neutral-950">
+              <p className={`${layout === 'landscape' ? 'text-sm' : 'text-base'} font-semibold tabular-nums`}>
+                Cut {selIdx}: {preciseClock(clipTimes(clips, beats, offsetMs)[selIdx].startMs)} · bar {where(selIdx).bar} beat {where(selIdx).beat}
+              </p>
+              <div className={`grid gap-1 ${layout === 'landscape' ? 'grid-cols-8' : 'grid-cols-4'}`}>
+                <button type="button" className={tight} onClick={() => nudge(-barStep)}><span aria-hidden>◀◀ </span>bar<span className="sr-only"> earlier</span></button>
+                <button type="button" className={tight} onClick={() => nudge(-1)}><span aria-hidden>◀ </span>beat<span className="sr-only"> earlier</span></button>
+                <button type="button" className={tight} onClick={() => nudge(1)}>beat<span className="sr-only"> later</span><span aria-hidden> ▶</span></button>
+                <button type="button" className={tight} onClick={() => nudge(barStep)}>bar<span className="sr-only"> later</span><span aria-hidden> ▶▶</span></button>
+                <button type="button" className={tight} disabled={!cutPhoto?.originalUrl || !cutPhoto.storyCrop} onClick={() => pane.current?.openCrop(selIdx)}>Crop<span className="sr-only"> photo {selIdx + 1}</span></button>
+                <button type="button" className={tight} onClick={() => shorten(selIdx, -1)}>Shorter</button>
+                <button type="button" className={tight} onClick={() => shorten(selIdx, 1)}>Longer</button>
+                <button type="button" className={`${tight} bg-brand text-white`} onClick={() => setSel(null)}>Done</button>
+              </div>
+            </div>
+          ) : (
+            <nav aria-label="Edit tools" className="grid shrink-0 grid-cols-4 gap-1 border-t border-neutral-200 pt-1 dark:border-neutral-800">
+              {tool('photos', 'Photos', '▦')}
+              {tool('list', 'List', '☰')}
+              {tool('motion', 'Motion', '◐')}
+              {tool('more', 'More', '⋯')}
+            </nav>
+          )}
+        </div>
+        {sheet === 'list' && <Sheet label="Photos in order" onClose={() => setSheet(null)}>{listEl}</Sheet>}
+        {sheet === 'motion' && <Sheet label="Motion and fade" onClose={() => setSheet(null)}>{motionRow}</Sheet>}
+        {sheet === 'fit' && <Sheet label="Fit to beat" onClose={() => setSheet(null)}>{fitPanel}</Sheet>}
+        {sheet === 'more' && (
+          <Sheet label="More" onClose={() => setSheet(null)}>
+            {grid && <p className="text-sm text-neutral-700 dark:text-neutral-300">{CONFIDENCE_TEXT[grid.confidence.label].label} ({Math.round(grid.confidence.overall * 100)}%). {gridSummary(grid)}.</p>}
+            {snapRow}
+            {help}
+          </Sheet>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className="grid gap-3" onKeyDown={onKeys}>
-      <ReelPreviewPane
-        photos={result.photos}
-        startsMs={startsMs}
-        plan={previewPlan}
-        beatMs={medianBeatMs(beats)}
-        crops={crops}
-        onCrop={setCrop}
-        audioUrl={songUrl}
-        songOffsetMs={offsetMs}
-        volume={volume}
-        onHead={setHead}
-        onPlaying={setPlaying}
-      />
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="grid min-w-0 gap-3" onKeyDown={onKeys}>
+      <ReelPreviewPane ref={pane} {...paneProps} />
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         {grid && (
           <div role="tablist" aria-label="Edit as" className="flex gap-1">
             {(['timeline', 'list'] as const).map((t) => (
@@ -160,137 +403,26 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
             ))}
           </div>
         )}
-        {grid && (
-          <>
-            <button type="button" onClick={() => setFitOpen((o) => !o)} aria-expanded={fitOpen} className={btn}>Fit to beat (A)</button>
-            <button type="button" disabled={!hist.past.length} onClick={() => setHist(undo)} className={btn}>Undo</button>
-            <button type="button" disabled={!hist.future.length} onClick={() => setHist(redo)} className={btn}>Redo</button>
-          </>
-        )}
-        <p aria-live="polite" className={`ml-auto text-sm font-medium ${totalOutOfRange(total) ? 'text-red-700 dark:text-red-300' : ''}`}>
-          Total {(total / 1000).toFixed(1)} s{totalOutOfRange(total) ? ' (must be 3 to 90 s)' : ''}
-        </p>
+        {grid && <button type="button" onClick={() => setFitOpen((o) => !o)} aria-expanded={fitOpen} className={btn}>Fit to beat (A)</button>}
+        {undoRedo}
+        {totalEl}
       </div>
 
-      {grid && fitOpen && (
-        <div role="region" aria-label="Fit to beat" className="grid gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="grid gap-1 text-sm">
-              Style
-              <select value={style} onChange={(e) => setStyle(e.target.value as Style)} className="min-h-11 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900">
-                {(Object.keys(STYLE_LABEL) as Style[]).map((s) => <option key={s} value={s}>{STYLE_LABEL[s]}</option>)}
-              </select>
-            </label>
-            <label className="grid gap-1 text-sm">
-              Length in seconds (empty = use all photos)
-              <input inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value.replace(/[^\d]/g, '').slice(0, 2))} className="min-h-11 w-24 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
-            </label>
-            <button type="button" disabled={planning} onClick={() => void fit()} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-50">{planning ? 'Working…' : 'Suggest cuts'}</button>
-          </div>
-          {drops.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              {drops.slice(0, 2).map((d, n) => (
-                <button key={d} type="button" disabled={planning} onClick={() => { const secs = lengthToReachDrop(d); setTarget(String(secs)); void fit(secs, d); }} className={btn}>
-                  Reach the {n === 0 ? 'first' : 'second'} drop ({(d / 1000).toFixed(1)} s)
-                </button>
-              ))}
-              <span className="text-xs text-neutral-600 dark:text-neutral-400">Sets the length so a cut lands on the drop, then suggests cuts.</span>
-            </div>
-          )}
-          {planNotes.length > 0 && <ul className="list-disc pl-5 text-sm text-amber-900 dark:text-amber-100">{planNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
-          {ghost && (
-            <div className="flex flex-wrap gap-2">
-              <span className="self-center text-sm">The dashed row on the timeline is the suggestion.</span>
-              <button type="button" onClick={accept} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white">Accept</button>
-              <button type="button" onClick={() => { accept(); setTab('timeline'); }} className={btn}>Accept and edit</button>
-              <button type="button" onClick={() => setGhost(null)} className={btn}>Discard</button>
-            </div>
-          )}
-        </div>
-      )}
-
-      <Wait active={planning} message="Working out the cuts" usually="About 5 s." />
-      {message && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{message}</p>}
-      <p className="sr-only" role="status" aria-live="polite">{announce}</p>
-
-      {grid && grid.confidence.label === 'low' && (
-        <div role="alert" className="grid gap-2 rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
-          Cuts may not land on the beat.
-          <span className="text-xs">Try a different snap size, or pick another track.</span>
-        </div>
-      )}
+      {fitOpen && fitPanel}
+      {alerts}
 
       {grid && tab === 'timeline' && (
         <>
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <label className="flex items-center gap-2">
-              Snap
-              <select value={snapUnit} onChange={(e) => setSnapUnit(e.target.value as SnapUnit)} className="min-h-11 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900">
-                {(Object.keys(SNAP_LABEL) as SnapUnit[]).map((u) => <option key={u} value={u}>{SNAP_LABEL[u]}</option>)}
-              </select>
-            </label>
-            {snapUnit === 'custom' && (
-              <label className="flex items-center gap-2">
-                Beats
-                <input type="number" min={1} max={16} value={custom} onChange={(e) => setCustom(clampCustom(Number(e.target.value)))} className="min-h-11 w-20 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
-              </label>
-            )}
-            <label className="flex min-h-11 items-center gap-2">
-              <input type="checkbox" checked={ripple} onChange={(e) => setRipple(e.target.checked)} className="size-5" /> Ripple (move later cuts too)
-            </label>
-          </div>
-          <BeatTimeline playheadMs={head} playing={playing} grid={grid} offsetMs={offsetMs} clips={clips} photos={Object.fromEntries(photos.map((p) => [p.variantId, { name: p.name, thumbUrl: p.thumbUrl }]))} ghost={ghost} windowMs={result.totalMs} snap={snap} ripple={ripple} onChange={edit} onBlocked={setMessage} />
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">Drag a cut, or focus it and use the arrow keys (Shift = one bar, Home and End = the limits). Stars mark good places to cut. Pinch zoom is not built yet: use the zoom buttons or Whole song. The box shows the part of the song the Reel uses. Instagram starts the track at 0:00 (not yet checked) and cannot start it later, so the Reel always uses the start of the song.</p>
+          {snapRow}
+          {timelineEl}
+          {help}
         </>
       )}
 
-      {(!grid || tab === 'list') && (
-        <ol className="grid gap-2">
-          {(grid ? clips.map((c) => ({ id: c.photoId })) : fixed).map((row, i) => {
-            const p = byId[row.id];
-            const tt = grid ? clipTimes(clips, beats, offsetMs)[i] : null;
-            return (
-              <li key={`${row.id}-${i}`} className="flex flex-wrap items-center gap-2 rounded-lg border border-neutral-200 p-2 dark:border-neutral-800">
-                {p?.thumbUrl ? <img src={p.thumbUrl} alt="" className="h-14 w-10 rounded object-cover" /> : <span className="h-14 w-10 rounded bg-neutral-100 dark:bg-neutral-900" />}
-                <span className="min-w-0 flex-1 text-sm">
-                  <span className="block truncate font-medium">{i + 1}. {p?.name ?? 'Photo'}</span>
-                  <span className="block text-xs text-neutral-600 dark:text-neutral-400">
-                    {grid && tt ? `Starts ${(tt.startMs / 1000).toFixed(1)} s (bar ${where(i).bar}, beat ${where(i).beat}), ${((tt.endMs - tt.startMs) / 1000).toFixed(1)} s` : `${(fixed[i].ms / 1000).toFixed(1)} s`}
-                  </span>
-                </span>
-                <span className="flex items-center gap-1" role="group" aria-label={`Length of photo ${i + 1}`}>
-                  <button type="button" aria-label="Shorter" className={btn} onClick={() => (grid ? shorten(i, -1) : setFixed((f) => f.map((x, k) => (k === i ? { ...x, ms: Math.max(MIN_PHOTO_MS, x.ms - 500) } : x))))}>−</button>
-                  <span className="min-w-16 text-center text-sm">{grid ? `${clips[i].lenBeats} ${clips[i].lenBeats === 1 ? 'beat' : 'beats'}` : `${(fixed[i].ms / 1000).toFixed(1)} s`}</span>
-                  <button type="button" aria-label="Longer" className={btn} onClick={() => (grid ? shorten(i, 1) : setFixed((f) => f.map((x, k) => (k === i ? { ...x, ms: Math.min(MAX_PHOTO_MS, x.ms + 500) } : x))))}>+</button>
-                </span>
-                <span className="flex gap-1">
-                  <button type="button" aria-label={`Move photo ${i + 1} up`} disabled={i === 0} onClick={() => movePhoto(i, -1)} className={btn}>↑</button>
-                  <button type="button" aria-label={`Move photo ${i + 1} down`} disabled={i === photos.length - 1} onClick={() => movePhoto(i, 1)} className={btn}>↓</button>
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-      )}
+      {(!grid || tab === 'list') && listEl}
 
-      <div className="flex flex-wrap gap-3 text-sm">
-        <label className="grid gap-1">
-          Motion
-          <select value={motion} onChange={(e) => setMotion(e.target.value as Motion)} className="min-h-11 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900">
-            {(Object.keys(MOTION_LABEL) as Motion[]).map((m) => <option key={m} value={m}>{MOTION_LABEL[m]}</option>)}
-          </select>
-        </label>
-        <label className="grid gap-1">
-          Fade (ms)
-          <input type="number" min={0} max={1000} step={10} value={fadeMs} onChange={(e) => setFadeMs(Math.min(1000, Math.max(0, Math.round(Number(e.target.value) || 0))))} className="min-h-11 w-24 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
-        </label>
-      </div>
-
-      {result.problems.length > 0 && (
-        <ul role="alert" className="list-disc rounded-md bg-red-50 p-3 pl-7 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">
-          {result.problems.map((p) => <li key={p}>{p}</li>)}
-        </ul>
-      )}
+      {motionRow}
+      {problemsEl}
     </div>
   );
 
