@@ -98,11 +98,11 @@ export function Chips<T extends string | number>({ label, value, options, onPick
 
 export function Crumbs({ items }: { items: Crumb[] }) {
   return (
-    <nav aria-label="Where you are" className="flex min-h-6 flex-wrap items-center gap-1 text-sm text-neutral-600 dark:text-neutral-400">
+    <nav aria-label="Where you are" className="flex min-h-11 flex-wrap items-center gap-1 text-sm text-neutral-600 dark:text-neutral-400">
       {items.map((c, i) => (
         <span key={i} className="flex min-w-0 max-w-full items-center gap-1">
           {i > 0 && <span aria-hidden>›</span>}
-          {c.href ? <Link href={c.href} title={c.label} className="min-h-6 max-w-[40vw] truncate underline sm:max-w-xs">{c.label}</Link> : <span title={c.label} className="truncate font-medium text-neutral-900 dark:text-neutral-100">{c.label}</span>}
+          {c.href ? <Link href={c.href} title={c.label} className="inline-flex min-h-11 max-w-[40vw] items-center truncate underline sm:max-w-xs">{c.label}</Link> : <span title={c.label} className="truncate font-medium text-neutral-900 dark:text-neutral-100">{c.label}</span>}
         </span>
       ))}
     </nav>
