@@ -27,9 +27,9 @@ export default function LibraryStatsBar({ admin, refreshKey }: { admin: boolean;
 
   const cells = statsCells(stats, admin);
   return (
-    <dl aria-label="Library totals" className={`mb-3 grid gap-2 ${cells.length === 5 ? 'grid-cols-3 sm:grid-cols-5' : 'grid-cols-2 sm:grid-cols-4'}`}>
+    <dl aria-label="Library totals" className={`mb-3 flex gap-2 overflow-x-auto sm:grid ${cells.length === 5 ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
       {cells.map((c) => (
-        <div key={c.label} className="min-w-0 rounded-md border border-neutral-200 px-2 py-1.5 dark:border-neutral-800">
+        <div key={c.label} className="min-w-28 shrink-0 rounded-md border sm:min-w-0 sm:shrink border-neutral-200 px-2 py-1.5 dark:border-neutral-800">
           <dt className="truncate text-xs text-neutral-600 dark:text-neutral-400">{c.label}</dt>
           <dd className="text-lg font-semibold tabular-nums">{c.value}</dd>
         </div>
