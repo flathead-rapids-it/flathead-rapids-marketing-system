@@ -51,3 +51,20 @@ body {
   height: max(100%, 44px);
   transform: translate(-50%, -50%);
 }
+
+/* Phone tab bar height (MobileNav: 3.5rem plus the home-bar inset). Sticky rows sit on top of it. */
+:root {
+  --tabbar-h: calc(3.5rem + env(safe-area-inset-bottom));
+  --tabbar-space: calc(4rem + env(safe-area-inset-bottom));
+}
+
+/* Phone editor mode (lib/nav.ts setEditorMode): no tab bar; the editor fills the screen under its own top bar. */
+html[data-editor] {
+  --tabbar-h: 0px;
+  --tabbar-space: env(safe-area-inset-bottom);
+  /* Top bar 3.5rem + gap and bottom padding 1rem + both insets. */
+  --maker-chrome: calc(4.5rem + env(safe-area-inset-top) + env(safe-area-inset-bottom));
+}
+html[data-editor] .phone-tabs {
+  display: none;
+}

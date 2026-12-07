@@ -130,7 +130,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </nav>
 
-        <div className="flex min-w-0 flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+        <div className="flex min-w-0 flex-1 flex-col pb-[var(--tabbar-space)] md:pb-0">
           {ended && (
             <div role="alert" className="flex flex-wrap items-center gap-3 bg-amber-100 p-3 text-amber-950">
               <span>Your sign-in has ended. Sign in again to keep working. Text you typed stays on this page.</span>
