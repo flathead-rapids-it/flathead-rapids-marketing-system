@@ -1,4 +1,4 @@
-import { isUnscreened, actionFor, afterRemoval, levelOf, move, scoresOf, topScore } from '../lib/review';
+import { isUnscreened, actionFor, afterRemoval, indexForItem, levelOf, move, prefetchUrl, scoresOf, topScore } from '../lib/review';
 
 describe('scores', () => {
   const item = { score_explicit: '12.50', score_violence: 61, score_hate: null };
@@ -66,4 +66,25 @@ describe('cursor', () => {
 describe('unscreened files', () => {
   it('has no scores at all', () => expect(isUnscreened({ score_explicit: null, score_violence: null, score_hate: null })).toBe(true));
   it('a real 0 score is screened', () => expect(isUnscreened({ score_explicit: 0, score_violence: '0.00', score_hate: null })).toBe(false));
+});
+
+describe('deep link and prefetch', () => {
+  const items = [
+    { id: 'a', preview_url: 'u-a', mime_type: 'image/jpeg' },
+    { id: 'b', preview_url: 'u-b', mime_type: 'image/jpeg' },
+    { id: 'c', preview_url: 'u-c', mime_type: 'video/mp4' },
+    { id: 'd', preview_url: null, mime_type: 'image/png' },
+  ];
+  it('finds the linked item, the first with no link, and -1 when it is gone', () => {
+    expect(indexForItem(items, 'b')).toBe(1);
+    expect(indexForItem(items, null)).toBe(0);
+    expect(indexForItem([], null)).toBe(-1);
+    expect(indexForItem(items, 'zzz')).toBe(-1);
+  });
+  it('prefetches only the next photo that has a link', () => {
+    expect(prefetchUrl(items, 0)).toBe('u-b');
+    expect(prefetchUrl(items, 1)).toBeNull(); // video
+    expect(prefetchUrl(items, 2)).toBeNull(); // no url
+    expect(prefetchUrl(items, 3)).toBeNull(); // last
+  });
 });

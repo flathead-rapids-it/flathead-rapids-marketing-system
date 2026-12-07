@@ -86,3 +86,16 @@ export function afterRemoval<T extends { id: string }>(items: T[], removed: Set<
   const next = items.slice(oldIndex + 1).find((i) => !removed.has(i.id));
   return { items: left, index: next ? left.indexOf(next) : left.length - 1 };
 }
+
+/** The item a `?item=` link points at. With no link the first item is open. -1 means it is not in the queue. */
+export function indexForItem(items: { id: string }[], id: string | null): number {
+  if (!id) return items.length ? 0 : -1;
+  return items.findIndex((i) => i.id === id);
+}
+
+/** The preview of the next item, when it is a photo a browser can draw. Loaded early so Next feels instant. */
+export function prefetchUrl(items: { preview_url: string | null; mime_type: string | null }[], index: number): string | null {
+  const next = items[index + 1];
+  if (!next?.preview_url || !next.mime_type?.startsWith('image/')) return null;
+  return next.preview_url;
+}

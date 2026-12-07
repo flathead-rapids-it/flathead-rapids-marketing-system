@@ -4,8 +4,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import Media from './Media';
 import ScoreBars, { ScoreBadge } from './ScoreBars';
+import IdChip from './IdChip';
+import CopyLink from './CopyLink';
+import NotFound from './NotFound';
+import Wait from './Wait';
+import { useQueryParam } from './useQueryParam';
 import { ApiError, type ModerationItem } from '../lib/api';
-import { actionFor, afterRemoval, move } from '../lib/review';
+import { actionFor, afterRemoval, indexForItem, move, prefetchUrl } from '../lib/review';
 import { formatSize, formatWhen, uploaderLabel } from '../lib/library';
 
 // Preview links work for 5 minutes. Refresh the queue before they run out.
@@ -13,35 +18,40 @@ const REFRESH_MS = 4 * 60 * 1000;
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
+// On a phone on its side the photo takes the left half and everything else the right half.
+const side = 'max-md:landscape:col-start-2';
+
 export default function ModerationQueue() {
   const api = useApi();
   const [items, setItems] = useState<ModerationItem[]>([]);
-  const [index, setIndex] = useState(0);
+  const [itemParam, setItemParam, ready] = useQueryParam('item');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Set when the queue itself could not load. The count is hidden then: "0 waiting" would be false. */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   /** Items waiting for a reject note, or null when the note box is closed. */
   const [rejecting, setRejecting] = useState<string[] | null>(null);
   const [note, setNote] = useState('');
   const noteRef = useRef<HTMLTextAreaElement>(null);
-  const currentIdRef = useRef<string | undefined>(undefined);
 
-  const current = items[index];
-  currentIdRef.current = current?.id;
+  // The address bar names the open item (?item=). With no link, the first one is open.
+  const index = indexForItem(items, itemParam);
+  const current = index >= 0 ? items[index] : undefined;
+  const missing = ready && !loading && !loadError && !!itemParam && !current;
+  const go = useCallback((i: number) => setItemParam(items[i]?.id ?? null), [items, setItemParam]);
 
   const load = useCallback(async () => {
     setError(null);
     try {
       const { data } = await api.moderationQueue();
       setItems(data);
-      // Stay on the same item after a refresh when it is still there.
-      const at = data.findIndex((i) => i.id === currentIdRef.current);
-      setIndex(at >= 0 ? at : 0);
+      setLoadError(null);
       setSelected((s) => new Set([...s].filter((id) => data.some((i) => i.id === id))));
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not load the queue.');
+      setLoadError(e instanceof ApiError ? e.message : 'Could not load the queue.');
     } finally {
       setLoading(false);
     }
@@ -76,13 +86,14 @@ export default function ModerationQueue() {
       }
       const next = afterRemoval(items, done, current?.id);
       setItems(next.items);
-      setIndex(next.index);
+      // Keep the link in step with the open item, once a link exists.
+      if (itemParam || next.items.length === 0) setItemParam(next.items[next.index]?.id ?? null);
       setSelected((s) => new Set([...s].filter((id) => !done.has(id))));
       setMessage(`${done.size} ${verdict === 'approve' ? 'approved and sent to the library' : 'rejected and deleted'}.`);
       if (failure) setError(failure);
       setBusy(false);
     },
-    [api, items, current]
+    [api, items, current, itemParam, setItemParam]
   );
 
   const startReject = useCallback(() => {
@@ -90,7 +101,7 @@ export default function ModerationQueue() {
     if (!ids.length) return;
     setNote('');
     setRejecting(ids);
-    setTimeout(() => noteRef.current?.focus(), 0);
+    setTimeout(() => noteRef.current?.focus({ preventScroll: true }), 0);
   }, [targets]);
 
   const toggle = useCallback((id: string) => {
@@ -110,15 +121,21 @@ export default function ModerationQueue() {
       const action = actionFor(e, typing);
       if (!action) return;
       e.preventDefault();
-      if (action === 'next') setIndex((i) => move(i, items.length, 1));
-      if (action === 'prev') setIndex((i) => move(i, items.length, -1));
+      if (action === 'next') go(move(index, items.length, 1));
+      if (action === 'prev') go(move(index, items.length, -1));
       if (action === 'approve') void decide(targets(), 'approve');
       if (action === 'reject') startReject();
       if (action === 'toggle' && current) toggle(current.id);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [busy, rejecting, items.length, decide, targets, startReject, toggle, current]);
+  }, [busy, rejecting, items.length, index, go, decide, targets, startReject, toggle, current]);
+
+  // Fetch the next photo while this one is on screen.
+  const nextUrl = prefetchUrl(items, index);
+  useEffect(() => {
+    if (nextUrl) new Image().src = nextUrl;
+  }, [nextUrl]);
 
   const count = selected.size || (current ? 1 : 0);
 
@@ -126,7 +143,7 @@ export default function ModerationQueue() {
     <main className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-wrap items-center gap-3 border-b border-neutral-200 p-4 dark:border-neutral-800">
         <h1 className="text-xl font-semibold">Moderation</h1>
-        <span className="text-sm text-neutral-600 dark:text-neutral-400">{loading ? 'Loading…' : `${items.length} waiting`}</span>
+        <span className="text-sm text-neutral-600 dark:text-neutral-400">{loading || loadError ? '' : `${items.length} waiting`}</span>
         <button type="button" onClick={() => void load()} className="ml-auto min-h-11 px-3 text-sm font-medium text-brand underline dark:text-sky-400">
           Refresh
         </button>
@@ -135,19 +152,27 @@ export default function ModerationQueue() {
         </p>
       </header>
 
-      <div aria-live="polite" className="px-4">
+      <div aria-live="polite" className="grid gap-3 px-4 empty:hidden">
+        {loading && <Wait active message="Loading the queue" usually="Usually about 2 s." className="mt-3" scroll={false} />}
+        {loadError && <Wait active={false} message="" error={loadError} onRetry={() => void load()} className="mt-3" />}
         {error && <p className="mt-3 rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
         {message && !error && <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">{message}</p>}
       </div>
 
-      {!loading && items.length === 0 && !error && (
+      {missing && (
+        <div className="p-4">
+          <NotFound what="upload" id={itemParam ?? ''} backHref="/moderation/" backLabel="Back to the queue" />
+        </div>
+      )}
+
+      {!loading && !missing && items.length === 0 && !error && !loadError && (
         <div className="m-auto p-8 text-center">
           <p className="text-lg font-semibold">All clear</p>
           <p className="text-neutral-600 dark:text-neutral-400">No uploads are waiting for review.</p>
         </div>
       )}
 
-      {items.length > 0 && (
+      {items.length > 0 && !missing && (
         <div className="flex min-h-0 flex-1">
           <ul aria-label="Waiting for review" className="hidden w-80 shrink-0 overflow-y-auto border-r border-neutral-200 md:block dark:border-neutral-800">
             {items.map((item, i) => (
@@ -159,7 +184,7 @@ export default function ModerationQueue() {
                   onChange={() => toggle(item.id)}
                   className="size-5"
                 />
-                <button type="button" onClick={() => setIndex(i)} aria-current={i === index ? 'true' : undefined} className="flex min-h-16 flex-1 items-center gap-3 text-left">
+                <button type="button" onClick={() => go(i)} aria-current={i === index ? 'true' : undefined} className="flex min-h-16 flex-1 items-center gap-3 text-left">
                   <Media url={item.preview_url} mime={item.mime_type} alt="" thumb className="size-12 shrink-0 rounded" />
                   <span className="flex min-w-0 flex-col">
                     <span className="truncate text-sm">Taken {formatWhen(item.captured_at)}</span>
@@ -172,14 +197,16 @@ export default function ModerationQueue() {
           </ul>
 
           {current && (
-            <section aria-label="Open upload" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+            <section aria-label="Open upload" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4 max-md:landscape:grid max-md:landscape:grid-cols-2 max-md:landscape:content-start">
               <Media
                 url={current.preview_url}
                 mime={current.mime_type}
                 alt={`Upload from ${when(current.created_at)}`}
-                className="max-h-[60dvh] w-full rounded-lg bg-neutral-100 object-contain dark:bg-neutral-900"
+                className="max-h-[55dvh] w-full rounded-lg bg-neutral-100 object-contain max-md:landscape:col-start-1 max-md:landscape:row-span-4 max-md:landscape:row-start-1 max-md:landscape:max-h-[calc(100dvh-8rem)] dark:bg-neutral-900"
               />
-              <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-neutral-600 dark:text-neutral-400">
+              <div className={`flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-neutral-600 dark:text-neutral-400 ${side}`}>
+                <IdChip id={current.id} label="Upload ID" />
+                <CopyLink params={{ item: current.id }} />
                 <span>
                   <strong className="font-medium text-neutral-900 dark:text-neutral-100">Taken:</strong> {formatWhen(current.captured_at)}
                 </span>
@@ -187,7 +214,7 @@ export default function ModerationQueue() {
                   <strong className="font-medium text-neutral-900 dark:text-neutral-100">Uploaded:</strong> {when(current.created_at)}
                 </span>
                 <span>
-                  <strong className="font-medium text-neutral-900 dark:text-neutral-100">Uploaded by:</strong> <span className="break-all">{uploaderLabel(current)}</span>
+                  <strong className="font-medium text-neutral-900 dark:text-neutral-100">Uploaded by:</strong> <span className="break-words [overflow-wrap:anywhere]">{uploaderLabel(current)}</span>
                 </span>
                 <span>{current.mime_type ?? 'unknown type'}</span>
                 <span>{formatSize(current.size_bytes)}</span>
@@ -195,7 +222,9 @@ export default function ModerationQueue() {
                   {index + 1} of {items.length}
                 </span>
               </div>
-              <ScoreBars item={current} />
+              <div className={side}>
+                <ScoreBars item={current} />
+              </div>
 
               {rejecting ? (
                 <form
@@ -206,7 +235,7 @@ export default function ModerationQueue() {
                     setRejecting(null);
                     void decide(ids, 'reject', note.trim());
                   }}
-                  className="grid gap-2"
+                  className="fixed inset-x-0 bottom-0 z-[55] grid gap-2 border-t border-neutral-200 bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl md:static md:z-auto md:border-0 md:bg-transparent md:p-0 md:shadow-none dark:border-neutral-800 dark:bg-neutral-950"
                 >
                   <label htmlFor="note" className="text-sm font-medium">
                     Why reject {rejecting.length > 1 ? `these ${rejecting.length}` : 'this'}? The file is deleted.
@@ -231,7 +260,7 @@ export default function ModerationQueue() {
                   </div>
                 </form>
               ) : (
-                <div className="flex gap-2">
+                <div className={`sticky bottom-0 z-10 -mx-4 flex gap-2 border-t border-neutral-200 bg-white/95 px-4 py-3 md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 dark:border-neutral-800 dark:bg-neutral-950/95 ${side}`}>
                   <button type="button" disabled={busy} onClick={() => void decide(targets(), 'approve')} className="min-h-12 flex-1 rounded-lg bg-emerald-700 px-4 font-semibold text-white disabled:opacity-50">
                     Approve{count > 1 ? ` ${count}` : ''}
                   </button>
@@ -241,11 +270,11 @@ export default function ModerationQueue() {
                 </div>
               )}
 
-              <div className="flex justify-between md:hidden">
-                <button type="button" onClick={() => setIndex((i) => move(i, items.length, -1))} disabled={index === 0} className="min-h-12 px-4 font-medium underline disabled:opacity-40">
+              <div className={`flex justify-between md:hidden ${side}`}>
+                <button type="button" onClick={() => go(move(index, items.length, -1))} disabled={index === 0} className="min-h-12 px-4 font-medium underline disabled:opacity-40">
                   ← Previous
                 </button>
-                <button type="button" onClick={() => setIndex((i) => move(i, items.length, 1))} disabled={index >= items.length - 1} className="min-h-12 px-4 font-medium underline disabled:opacity-40">
+                <button type="button" onClick={() => go(move(index, items.length, 1))} disabled={index >= items.length - 1} className="min-h-12 px-4 font-medium underline disabled:opacity-40">
                   Next →
                 </button>
               </div>
