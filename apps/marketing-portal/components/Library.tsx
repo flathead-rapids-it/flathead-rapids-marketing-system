@@ -7,13 +7,19 @@ import { useAuth } from './AuthProvider';
 import Media from './Media';
 import PostImages from './PostImages';
 import LibraryStatsBar from './LibraryStatsBar';
+import IdChip from './IdChip';
+import CopyLink from './CopyLink';
+import NotFound from './NotFound';
+import Wait from './Wait';
+import { useQueryParam } from './useQueryParam';
+import { setParams } from '../lib/deeplink';
 import { useScrollLock } from './useScrollLock';
 import { ApiError, type Asset } from '../lib/api';
-import { NO_FILTERS, PURGE_WORD, appendUnique, canHidePhoto, canManageHidden, formatSize, gridUrl, hideConfirmText, purgeAllowed, formatWhen, uploaderLabel, toQuery, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
+import { NO_FILTERS, PURGE_WORD, filterChips, filtersFromSearch, filtersToParams, withoutFilter, appendUnique, canHidePhoto, canManageHidden, formatSize, gridUrl, hideConfirmText, purgeAllowed, formatWhen, uploaderLabel, toQuery, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
-const input = 'min-h-11 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900';
+const input = 'min-h-11 min-w-0 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900';
 
 export default function Library() {
   const api = useApi();
@@ -32,6 +38,14 @@ export default function Library() {
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [open, setOpen] = useState<Asset | null>(null);
+  // The open item lives in the address bar as ?asset=<id>, so reload, Back and a shared link all land on it.
+  const [assetId, setAssetId] = useQueryParam('asset');
+  const [missing, setMissing] = useState<'not_found' | 'forbidden' | null>(null);
+  // Filters are read from the address bar once, before the first load.
+  const [urlReady, setUrlReady] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  // "Loading…" gets a spinner only after 3 s, so a quick load does not flash.
+  const [slow, setSlow] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
   // Each first-page load gets a number. An answer for an older number is dropped (the filter changed meanwhile).
   const run = useRef(0);
@@ -55,7 +69,50 @@ export default function Library() {
     }
   }, [api, filters]);
 
-  useEffect(() => void load(), [load]);
+  useEffect(() => {
+    const f = filtersFromSearch(window.location.search, admin);
+    setDraft(f);
+    setFilters(f);
+    setUrlReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (urlReady) void load();
+  }, [load, urlReady]);
+
+  useEffect(() => {
+    if (!loading) return setSlow(false);
+    const t = setTimeout(() => setSlow(true), 3000);
+    return () => clearTimeout(t);
+  }, [loading]);
+
+  // Keeps the panel in step with ?asset=: looks in the loaded list first, then asks the API (a link to an older photo).
+  useEffect(() => {
+    if (!assetId) {
+      setOpen(null);
+      setMissing(null);
+      setTyped('');
+      setActionError(null);
+      return;
+    }
+    if (open?.id === assetId) return;
+    const hit = assets.find((a) => a.id === assetId);
+    if (hit) {
+      setMissing(null);
+      setOpen(hit);
+      return;
+    }
+    if (loading || !urlReady) return;
+    let live = true;
+    api
+      .asset(assetId)
+      .then((a) => live && (setMissing(null), setOpen(a)))
+      .catch((e) => live && (setOpen(null), setMissing(e instanceof ApiError && e.status === 403 ? 'forbidden' : 'not_found')));
+    return () => {
+      live = false;
+    };
+  }, [assetId, assets, loading, urlReady, open?.id, api]);
 
   /** The next page, appended. Does nothing while a load is running or at the end. */
   const loadMore = useCallback(async () => {
@@ -85,7 +142,7 @@ export default function Library() {
     return () => io.disconnect();
   }, [nextCursor, error, loadMore, assets.length]);
 
-  useScrollLock(!!open);
+  useScrollLock(!!open || sheet);
 
   // Focus goes back to the tile that opened the panel.
   const opener = useRef<HTMLElement | null>(null);
@@ -105,9 +162,17 @@ export default function Library() {
   }, [open]);
 
   const close = () => {
+    setAssetId(null, 'push');
     setOpen(null);
     setTyped('');
     setActionError(null);
+  };
+
+  const apply = (f: LibraryFilters) => {
+    setDraft(f);
+    setFilters(f);
+    setSheet(false);
+    setParams(filtersToParams(f), 'replace');
   };
 
   /** Runs one delete/restore call, then closes the panel and reloads. Errors (such as 409 "in a campaign") show in the panel. */
@@ -133,11 +198,19 @@ export default function Library() {
         aria-label="Filters"
         onSubmit={(e) => {
           e.preventDefault();
-          setFilters(draft);
+          apply(draft);
         }}
-        className="grid shrink-0 gap-3 border-b border-neutral-200 p-4 md:w-64 md:content-start md:border-r md:border-b-0 dark:border-neutral-800"
+        className={`shrink-0 gap-3 p-4 md:static md:grid md:max-h-none md:w-64 md:content-start md:overflow-visible md:rounded-none md:border-r md:border-b-0 md:border-neutral-200 md:bg-transparent dark:md:border-neutral-800 ${
+          sheet ? 'fixed inset-x-0 bottom-0 z-40 grid max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-white pb-[max(1rem,env(safe-area-inset-bottom))] dark:bg-neutral-950' : 'hidden'
+        }`}
       >
-        <h1 className="text-xl font-semibold">Library</h1>
+        <div className="flex items-center justify-between">
+          <h1 className="hidden text-xl font-semibold md:block">Library</h1>
+          <h2 className="text-lg font-semibold md:hidden">Filters</h2>
+          <button type="button" onClick={() => setSheet(false)} className="min-h-11 px-3 font-medium underline md:hidden">
+            Close
+          </button>
+        </div>
         <label className="grid gap-1 text-sm">
           Type
           <select value={draft.mediaType} onChange={(e) => setDraft({ ...draft, mediaType: e.target.value as MediaType })} className={input}>
@@ -184,30 +257,46 @@ export default function Library() {
           <button type="submit" className="min-h-11 flex-1 rounded-lg bg-brand px-4 font-semibold text-white">
             Show
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setDraft(NO_FILTERS);
-              setFilters(NO_FILTERS);
-            }}
-            className="min-h-11 px-3 font-medium underline"
-          >
+          <button type="button" onClick={() => apply(NO_FILTERS)} className="min-h-11 px-3 font-medium underline">
             Clear
           </button>
         </div>
       </form>
 
+      {sheet && <div aria-hidden="true" className="fixed inset-0 z-30 bg-black/50 md:hidden" onClick={() => setSheet(false)} />}
+
       <section aria-label="Results" className="min-w-0 flex-1 overflow-y-auto p-4">
+        <div className="mb-3 md:hidden">
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-xl font-semibold">Library</h1>
+            <button type="button" onClick={() => setSheet(true)} className="min-h-11 rounded-lg border border-neutral-300 px-4 font-medium dark:border-neutral-700">
+              Filters{filterChips(filters).length ? ` (${filterChips(filters).length})` : ''}
+            </button>
+          </div>
+          {filterChips(filters).length > 0 && (
+            <ul aria-label="Active filters" className="mt-2 flex flex-wrap gap-2">
+              {filterChips(filters).map((c) => (
+                <li key={c.key}>
+                  <button type="button" onClick={() => apply(withoutFilter(filters, c.key))} aria-label={`Remove filter ${c.label}`} className="min-h-11 max-w-full truncate rounded-full bg-neutral-100 px-4 text-sm dark:bg-neutral-900">
+                    {c.label} <span aria-hidden="true">×</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {assetId && missing && <div className="mb-4"><NotFound what="asset" id={assetId} kind={missing} backHref="/library/" backLabel="Back to Library" /></div>}
         <LibraryStatsBar admin={admin} refreshKey={version} />
         <p aria-live="polite" className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
           {loading ? 'Loading…' : `${assets.length} shown${nextCursor ? ', more below' : ''}`}
         </p>
-        {error && <p className="mb-3 rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
+        <Wait active={loading && slow && assets.length === 0} message="Loading the library" scroll={false} className="mb-3" />
+        {error && <Wait active={false} message="" error={error} onRetry={() => void (assets.length && nextCursor ? loadMore() : load())} scroll={false} className="mb-3" />}
 
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
+        <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-5">
           {assets.map((a) => (
-            <li key={a.id}>
-              <button type="button" onClick={(e) => { opener.current = e.currentTarget; setOpen(a); }} className="block w-full overflow-hidden rounded-lg border border-neutral-200 text-left dark:border-neutral-800">
+            <li key={a.id} className="min-w-0">
+              <button type="button" onClick={(e) => { opener.current = e.currentTarget; setOpen(a); setAssetId(a.id, 'push'); }} className="block w-full overflow-hidden rounded-lg border border-neutral-200 text-left dark:border-neutral-800">
                 <Media url={gridUrl(a)} mime={a.mime_type} alt={a.title ?? a.original_name} thumb className="aspect-[4/3] w-full" />
                 <span className="block p-2 text-sm">
                   <span className="block truncate">{a.title ?? a.original_name}</span>
@@ -234,10 +323,14 @@ export default function Library() {
         <div role="dialog" aria-modal="true" aria-label={open.title ?? open.original_name} className="fixed inset-0 z-10 flex justify-end bg-black/50" onClick={close}>
           <div className="flex h-full w-full max-w-2xl flex-col gap-4 overflow-y-auto overscroll-contain bg-white p-4 dark:bg-neutral-950" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
-              <h2 className="truncate text-lg font-semibold">{open.title ?? open.original_name}</h2>
+              <h2 className="min-w-0 truncate text-lg font-semibold">{open.title ?? open.original_name}</h2>
               <button type="button" onClick={close} className="min-h-11 px-3 font-medium underline" autoFocus>
                 Close
               </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <IdChip id={open.id} label="Asset ID" showLabel />
+              <CopyLink params={{ asset: open.id, ...(filters.hidden ? { hidden: '1' } : {}) }} />
             </div>
             <Media url={open.view_url} poster={open.poster_url} playbackReady={open.playback_ready} mime={open.mime_type} alt={open.title ?? open.original_name} className="max-h-[60dvh] w-full rounded-lg bg-neutral-100 object-contain dark:bg-neutral-900" />
             <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
@@ -246,17 +339,21 @@ export default function Library() {
               <dt className="text-neutral-500">Uploaded</dt>
               <dd>{formatWhen(open.created_at)}</dd>
               <dt className="text-neutral-500">Uploaded by</dt>
-              <dd className="break-all">{uploaderLabel(open)}</dd>
+              <dd className="[overflow-wrap:anywhere]">{uploaderLabel(open)}</dd>
               <dt className="text-neutral-500">Type</dt>
               <dd>{open.mime_type} · {formatSize(open.size_bytes)}</dd>
               <dt className="text-neutral-500">File name</dt>
-              <dd className="break-all">{open.original_name}</dd>
-              <dt className="text-neutral-500">Tags</dt>
-              <dd className="flex flex-wrap gap-1">
-                {open.tags.map((t) => (
-                  <span key={t} className="rounded bg-neutral-100 px-2 py-0.5 dark:bg-neutral-900">{t}</span>
-                ))}
-              </dd>
+              <dd className="[overflow-wrap:anywhere]">{open.original_name}</dd>
+              {open.tags.length > 0 && (
+                <>
+                  <dt className="text-neutral-500">Tags</dt>
+                  <dd className="flex flex-wrap gap-1">
+                    {open.tags.map((t) => (
+                      <span key={t} className="rounded bg-neutral-100 px-2 py-0.5 dark:bg-neutral-900">{t}</span>
+                    ))}
+                  </dd>
+                </>
+              )}
             </dl>
             {!filters.hidden && (open.media_type === 'photo' || open.media_type === 'video') && (
               <Link href={`/reels/?${open.media_type}=${encodeURIComponent(open.id)}`} className="inline-flex min-h-11 items-center self-start rounded-lg border border-neutral-300 px-4 font-medium dark:border-neutral-700">
@@ -265,6 +362,7 @@ export default function Library() {
             )}
             {actionError && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{actionError}</p>}
             {!filters.hidden && canHide && (
+              <div className="mt-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
               <button
                 type="button"
                 disabled={busy}
@@ -273,6 +371,7 @@ export default function Library() {
               >
                 {busy ? 'Deleting…' : 'Delete'}
               </button>
+              </div>
             )}
             {filters.hidden && admin && (
               <div className="grid gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">

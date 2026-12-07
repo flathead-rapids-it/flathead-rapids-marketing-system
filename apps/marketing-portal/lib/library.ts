@@ -129,3 +129,55 @@ export const gridUrl = (a: { thumb_url?: string | null; view_url: string | null 
  * at the start. An original phone .mov keeps its index at the end, so preloading it would pull the tail.
  */
 export const videoPreload = (playbackReady?: boolean): 'metadata' | 'none' => (playbackReady ? 'metadata' : 'none');
+
+// ---- Filters in the address bar (/library/?type=photo&tags=goal&asset=<id>) ----
+
+/** Param names, shared with the other pages' pattern. `asset` is the open item and is not a filter. */
+export const FILTER_PARAMS = ['type', 'tags', 'by', 'from', 'to', 'hidden', 'dates'] as const;
+
+/** Filters as query params. Defaults are left out, so a clean Library has a clean URL. */
+export function filtersToParams(f: LibraryFilters): Record<(typeof FILTER_PARAMS)[number], string | null> {
+  return {
+    type: f.mediaType || null,
+    tags: f.tags.trim() || null,
+    by: f.uploader.trim() || null,
+    from: isDay(f.from) ? f.from : null,
+    to: isDay(f.to) ? f.to : null,
+    hidden: f.hidden ? '1' : null,
+    dates: f.dateBy === 'added' ? 'added' : null,
+  };
+}
+
+/** The reverse. Unknown or malformed values fall back to the default. `hidden` needs an admin, so it is dropped otherwise. */
+export function filtersFromSearch(search: string, admin = true): LibraryFilters {
+  const q = new URLSearchParams(search);
+  const type = q.get('type');
+  const from = q.get('from') ?? '';
+  const to = q.get('to') ?? '';
+  return {
+    mediaType: type === 'photo' || type === 'video' || type === 'document' ? type : '',
+    dateBy: q.get('dates') === 'added' ? 'added' : 'taken',
+    tags: q.get('tags') ?? '',
+    from: isDay(from) ? from : '',
+    to: isDay(to) ? to : '',
+    hidden: admin && q.get('hidden') === '1',
+    uploader: q.get('by') ?? '',
+  };
+}
+
+export type FilterChip = { key: keyof LibraryFilters; label: string };
+
+/** One chip per filter that is not at its default, for the phone summary row. `dateBy` is not a chip: it only changes what the dates mean. */
+export function filterChips(f: LibraryFilters): FilterChip[] {
+  const chips: FilterChip[] = [];
+  if (f.mediaType) chips.push({ key: 'mediaType', label: { photo: 'Photos', video: 'Videos', document: 'Documents' }[f.mediaType] });
+  if (parseTags(f.tags).length) chips.push({ key: 'tags', label: `Tags: ${parseTags(f.tags).join(', ')}` });
+  if (f.uploader.trim()) chips.push({ key: 'uploader', label: `By ${f.uploader.trim()}` });
+  if (isDay(f.from)) chips.push({ key: 'from', label: `From ${f.from}` });
+  if (isDay(f.to)) chips.push({ key: 'to', label: `To ${f.to}` });
+  if (f.hidden) chips.push({ key: 'hidden', label: 'Hidden' });
+  return chips;
+}
+
+/** The filters with one chip's filter put back to its default. */
+export const withoutFilter = (f: LibraryFilters, key: keyof LibraryFilters): LibraryFilters => ({ ...f, [key]: NO_FILTERS[key] });
