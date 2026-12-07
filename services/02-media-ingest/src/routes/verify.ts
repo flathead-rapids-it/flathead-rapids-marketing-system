@@ -11,6 +11,7 @@ import {
   CODE_TTL_MS, MAX_TRIES, hashCode, hashIp, makeCode, normalizeEmail, normalizePhone, safeEqual, signToken,
   type ContactKind,
 } from '../identity.js';
+import { identityRequired } from '../settings.js';
 import { awsSender, SenderNotConfigured, type Sender } from '../senders.js';
 
 // Sends per contact and per address, per hour.
@@ -19,14 +20,13 @@ export const LIMIT_PER_IP = 20;
 const WINDOW_MS = 3600_000;
 
 export const smsOn = (env = process.env) => env.SMS_ENABLED === 'true';
-export const identityRequired = (env = process.env) => env.REQUIRE_VERIFIED_CONTACT === 'true';
 
 export function createVerifyRouter(send: Sender = awsSender()) {
   const router = Router();
   const secret = () => process.env.UPLOAD_IDENTITY_SECRET ?? '';
 
-  router.get('/options', (_req, res) => {
-    res.json({ required: identityRequired(), email: true, phone: smsOn() });
+  router.get('/options', async (_req, res) => {
+    res.json({ required: await identityRequired(), email: true, phone: smsOn() });
   });
 
   router.post('/start', async (req, res) => {

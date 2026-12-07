@@ -13,6 +13,8 @@ servers:
 tags:
   - name: uploads
     description: Upload session management
+  - name: settings
+    description: Admin switches for the upload site
   - name: webhooks
     description: Internal ingest webhooks (email, SMS)
 
@@ -142,6 +144,68 @@ paths:
         '400': { description: Wrong or malformed code, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '410': { description: Code expired or already used, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '429': { description: Too many wrong tries, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /settings/verification:
+    get:
+      tags: [settings]
+      summary: Read the "Require verified email for uploads" switch (admin only)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Current state. source is "default" until an admin changes it (then the Terraform value applies).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationSetting'
+        '401':
+          description: Missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not an admin
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags: [settings]
+      summary: Turn the verified-email requirement on or off (admin only)
+      description: Takes effect within 30 seconds. Each change is saved in an audit table with who changed it and when.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [required]
+              properties:
+                required: { type: boolean }
+      responses:
+        '200':
+          description: New state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationSetting'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not an admin
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /uploads/{id}:
     get:
@@ -535,6 +599,15 @@ components:
               s3_key: {}
               reason:
                 type: string
+
+    VerificationSetting:
+      type: object
+      required: [required, source, updated_at, updated_by_name]
+      properties:
+        required: { type: boolean }
+        source: { type: string, enum: [setting, default] }
+        updated_at: { type: [string, 'null'], format: date-time }
+        updated_by_name: { type: [string, 'null'] }
 
     Error:
       type: object

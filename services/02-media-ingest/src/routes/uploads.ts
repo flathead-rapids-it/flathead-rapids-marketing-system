@@ -7,7 +7,7 @@ import type { MediaUploadedAnonymousEvent, MediaUploadedAuthenticatedEvent } fro
 import { db } from '../db/client.js';
 import { randomUUID } from 'crypto';
 import { validateFile, safeFileName, isUuid, MAX_FILES_PER_SESSION } from '../validation.js';
-import { identityRequired } from './verify.js';
+import { identityRequired } from '../settings.js';
 import { normalizeEmail, normalizeName, verifyContactToken } from '../identity.js';
 import { requireWebhookSecret, validateInboundKey, type InboundChannel } from '../webhook.js';
 
@@ -73,7 +73,7 @@ uploadsRouter.post('/', async (req, res) => {
       metadata.uploader_name = who;
       metadata.uploader_contact_kind = claims.k;
       metadata.uploader_contact = claims.c;
-    } else if (identityRequired()) {
+    } else if (await identityRequired()) {
       return res.status(401).json({
         code: claims ? 'NAME_REQUIRED' : 'VERIFY_REQUIRED',
         message: claims ? 'Enter your name to upload.' : 'Verify your email to upload.',
