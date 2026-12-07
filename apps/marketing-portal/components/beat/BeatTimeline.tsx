@@ -411,7 +411,7 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
                   aria-valuenow={c.startBeat}
                   aria-valuetext={cutValueText(times[i].startMs, c.startBeat, c.lenBeats, grid.downbeats)}
                   onKeyDown={(e) => onKey(e, i)}
-                  onFocus={() => setSel(i)}
+                  onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) setSel(i); }} // keyboard focus selects; focus put back by a closing sheet does not
                   onPointerDown={(e) => {
                     setSel(i);
                     e.currentTarget.setPointerCapture(e.pointerId);
