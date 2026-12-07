@@ -1,6 +1,7 @@
 'use client';
 
 import type { Item } from '../lib/engine';
+import { failureReason } from '../lib/summary';
 import type { Stats } from './useUploads';
 
 type Props = {
@@ -16,6 +17,7 @@ const BTN = 'min-h-12 rounded-xl px-5 text-base font-semibold';
 export default function Summary({ items, stats, onRetryAll, onRetry, onReset }: Props) {
   const failed = items.filter((i) => i.status === 'error');
   const skipped = items.filter((i) => i.status === 'skipped');
+  const sent = items.filter((i) => i.status === 'done');
   return (
     <section aria-labelledby="summary-title" className="flex flex-col gap-4 rounded-2xl border border-neutral-200 p-4 dark:border-neutral-800">
       <h2 id="summary-title" className="text-lg font-semibold">
@@ -27,13 +29,24 @@ export default function Summary({ items, stats, onRetryAll, onRetry, onReset }: 
         <li>Skipped: {skipped.length}</li>
       </ul>
 
+      {sent.length > 0 && (
+        <details className="text-sm">
+          <summary className="min-h-12 cursor-pointer py-3 font-medium">Files we received ({sent.length})</summary>
+          <ul className="flex flex-col gap-1 pb-2">
+            {sent.map((i) => (
+              <li key={i.id} className="[overflow-wrap:anywhere]">✓ {i.name}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       {failed.length > 0 && (
         <div>
           <h3 className="font-medium">Failed</h3>
           <ul className="mt-1 flex flex-col gap-1 text-sm">
             {failed.map((i) => (
               <li key={i.id}>
-                <span className="font-medium break-all">{i.name}</span>: {i.error}
+                <span className="font-medium [overflow-wrap:anywhere]">{i.name}</span>: {failureReason(i.error)}
               </li>
             ))}
           </ul>

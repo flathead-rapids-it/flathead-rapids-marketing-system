@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { displayName } from '../lib/auth';
 import { clearIdentity, type Identity } from '../lib/identity';
+import AccountBar from './AccountBar';
 import IdentityGate from './IdentityGate';
 import FileRow from './FileRow';
 import OverallProgress from './OverallProgress';
@@ -13,7 +14,7 @@ import { useWakeLock } from './useWakeLock';
 
 const PAGE = 50; // rows drawn at a time; "Show more" adds another page
 
-export default function Uploader() {
+export default function Uploader({ intro }: { intro?: ReactNode }) {
   const [dragging, setDragging] = useState(false);
   const [event, setEvent] = useState('');
   const [note, setNote] = useState('');
@@ -32,6 +33,8 @@ export default function Uploader() {
     setGateKey((k) => k + 1);
   }, []);
   const { items, stats, busy, sessionMode, add, retry, retryAll, dismiss, reset } = useUploads({ event, note, identity, onRejected });
+  const enabled = ready || !!account;
+  const started = items.length > 0; // once files exist the page is a status screen: no intro, no extra fields
 
   useWakeLock(busy);
 
@@ -66,60 +69,32 @@ export default function Uploader() {
       onDrop={(e) => {
         e.preventDefault();
         setDragging(false);
-        add(e.dataTransfer.files);
+        if (enabled) add(e.dataTransfer.files);
       }}
     >
+      {!started && intro}
+      <AccountBar />
+
       {account ? null : <IdentityGate key={gateKey} onChange={onGate} />}
 
       {items.length > 0 && <OverallProgress stats={stats} busy={busy} />}
 
-      {busy && (
-        <p role="note" className="rounded-xl bg-amber-100 px-4 py-3 text-sm font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-100">
-          Keep this page open and your screen on until it says Done.
-        </p>
-      )}
-
-      {(ready || account) && (
       <div
-        className={`rounded-2xl border-2 border-dashed p-4 transition-colors motion-reduce:transition-none md:p-10 ${
-          dragging ? 'border-brand bg-brand/10' : 'border-neutral-300 dark:border-neutral-700'
+        className={`rounded-2xl border-2 border-dashed transition-colors motion-reduce:transition-none ${started ? 'p-2' : 'p-4 md:p-10'} ${
+          dragging && enabled ? 'border-brand bg-brand/10' : 'border-neutral-300 dark:border-neutral-700'
         }`}
       >
-        <div className="flex flex-col gap-3 md:mx-auto md:max-w-md">
+        <div className={`${started ? 'grid grid-cols-3 gap-2' : 'flex flex-col gap-3'} md:mx-auto md:max-w-md`}>
           {/* capture opens the camera directly on phones; desktops ignore it and show a file picker */}
-          <label className="flex min-h-14 cursor-pointer items-center justify-center rounded-xl bg-brand px-6 text-lg font-semibold text-white active:opacity-80 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand">
-            Take a photo or video
-            <input
-              type="file"
-              accept="image/*,video/*"
-              capture="environment"
-              className="sr-only"
-              onChange={(e) => {
-                add(e.target.files);
-                e.target.value = '';
-              }}
-            />
-          </label>
-
-          <label className="flex min-h-14 cursor-pointer items-center justify-center rounded-xl border-2 border-brand px-6 text-lg font-semibold text-brand active:opacity-80 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand">
-            Choose from library
-            <input
-              type="file"
-              accept="image/*,video/*,.heic,.heif"
-              multiple
-              className="sr-only"
-              onChange={(e) => {
-                add(e.target.files);
-                e.target.value = '';
-              }}
-            />
-          </label>
-
-          <p className="hidden text-center text-sm text-neutral-500 md:block">or drag photos and videos here</p>
+          <Pick label={started ? 'Photo' : 'Take a photo'} enabled={enabled} compact={started} accept="image/*" capture onFiles={add} primary />
+          <Pick label={started ? 'Video' : 'Record a video'} enabled={enabled} compact={started} accept="video/*" capture onFiles={add} primary />
+          <Pick label={started ? 'Library' : 'Choose from library'} enabled={enabled} compact={started} accept="image/*,video/*,.heic,.heif" multiple onFiles={add} />
         </div>
+        {!enabled && <p className="mt-3 text-center text-sm text-neutral-600 dark:text-neutral-400">Verify your email first, then pick your photos.</p>}
+        {!started && <p className="mt-3 hidden text-center text-sm text-neutral-600 dark:text-neutral-400 md:block">or drag photos and videos here</p>}
       </div>
-      )}
 
+      {!started && (
       <details className="rounded-xl border border-neutral-200 px-4 py-3 dark:border-neutral-800">
         <summary className="min-h-12 cursor-pointer py-2 text-base font-medium">Add details (optional)</summary>
         <div className="mt-3 flex flex-col gap-3">
@@ -143,9 +118,10 @@ export default function Uploader() {
               className="min-h-12 rounded-lg border border-neutral-300 bg-transparent px-3 text-base dark:border-neutral-700"
             />
           </label>
-          <p className="text-xs text-neutral-500">Details apply to the files you send next.</p>
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">Details apply to the files you send next.</p>
         </div>
       </details>
+      )}
 
       {sessionMode === 'team' && (
         <p role="status" className="rounded-xl bg-brand/10 px-4 py-3 text-sm">
@@ -169,7 +145,7 @@ export default function Uploader() {
             ))}
           </ul>
           {(waiting > 0 || hidden > 0) && (
-            <p className="text-center text-sm text-neutral-500">
+            <p className="text-center text-sm text-neutral-600 dark:text-neutral-400">
               {waiting > 0 && `${waiting} waiting`}
               {waiting > 0 && hidden > 0 && ' · '}
               {hidden > 0 && `${hidden} more not shown`}
@@ -183,5 +159,39 @@ export default function Uploader() {
         </>
       )}
     </div>
+  );
+}
+
+const pickBase =
+  'flex cursor-pointer items-center justify-center rounded-xl text-center font-semibold active:opacity-80 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand';
+
+function Pick(p: {
+  label: string;
+  enabled: boolean;
+  compact: boolean;
+  accept: string;
+  capture?: boolean;
+  multiple?: boolean;
+  primary?: boolean;
+  onFiles: (f: FileList | null) => void;
+}) {
+  const look = p.primary || p.compact ? 'bg-brand text-white' : 'border-2 border-brand text-brand';
+  const size = p.compact ? 'min-h-12 px-2 text-sm' : 'min-h-14 px-6 text-lg';
+  return (
+    <label className={`${pickBase} ${look} ${size} ${p.enabled ? '' : 'cursor-not-allowed opacity-50'}`}>
+      {p.label}
+      <input
+        type="file"
+        accept={p.accept}
+        {...(p.capture ? { capture: 'environment' as const } : {})}
+        multiple={p.multiple}
+        disabled={!p.enabled}
+        className="sr-only"
+        onChange={(e) => {
+          p.onFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+    </label>
   );
 }

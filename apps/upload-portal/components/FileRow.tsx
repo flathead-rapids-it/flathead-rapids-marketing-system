@@ -33,7 +33,7 @@ function FileRow({ item: it, onRetry, onDismiss }: Props) {
 
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{it.name}</p>
-        <p className="text-xs text-neutral-500">{formatBytes(it.size)}</p>
+        <p className="text-xs text-neutral-500 dark:text-neutral-400">{formatBytes(it.size)}</p>
 
         {active && <p className="mt-1 text-sm font-medium">{it.status === 'finishing' ? 'Finishing…' : `Uploading ${pct}%`}</p>}
         {active && (
@@ -53,7 +53,7 @@ function FileRow({ item: it, onRetry, onDismiss }: Props) {
             Connection trouble. Trying again ({it.retries} of {MAX_RETRIES})…
           </p>
         )}
-        {it.status === 'queued' && <p className="mt-1 text-xs text-neutral-500">Waiting…</p>}
+        {it.status === 'queued' && <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">Waiting…</p>}
         {it.status === 'done' && <p className="mt-1 text-sm font-medium text-green-700 dark:text-green-400">✓ Received</p>}
         {(it.status === 'error' || it.status === 'skipped') && <p className="mt-1 text-sm text-red-700 dark:text-red-400">{it.status === 'error' ? 'Failed. ' : ''}{it.error}</p>}
       </div>
@@ -70,7 +70,7 @@ function FileRow({ item: it, onRetry, onDismiss }: Props) {
               Send anyway
             </button>
           )}
-          <button type="button" onClick={() => onDismiss(it.id)} className={`${BTN} text-neutral-500`}>
+          <button type="button" onClick={() => onDismiss(it.id)} className={`${BTN} text-neutral-500 dark:text-neutral-400`}>
             Dismiss
           </button>
         </div>
