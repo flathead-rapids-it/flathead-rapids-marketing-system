@@ -43,7 +43,7 @@ export default function PostLog({ usage, state, onRetry }: { usage: ReelUsage | 
                       {p.status === 'unknown' && <span className="block text-xs">Meta did not answer. Do not post again until checked.</span>}
                     </td>
                     <td className="py-1">
-                      {p.permalink ? <a href={p.permalink} target="_blank" rel="noreferrer" className="underline">Open on {CHANNEL_NAME[p.channel] ?? p.channel}</a> : p.status === 'dry_run' ? <span className="text-neutral-500">Nothing was sent</span> : null}
+                      {p.permalink ? <a href={p.permalink} target="_blank" rel="noreferrer" className="hit underline">Open on {CHANNEL_NAME[p.channel] ?? p.channel}</a> : p.status === 'dry_run' ? <span className="text-neutral-500">Nothing was sent</span> : null}
                       {p.error && <span className="block break-words text-xs text-red-700 dark:text-red-300">{p.error}</span>}
                     </td>
                   </tr>
@@ -62,7 +62,7 @@ export default function PostLog({ usage, state, onRetry }: { usage: ReelUsage | 
               {c.name} ({c.status})
             </span>
           ))}
-          . <a href="/campaigns/" className="underline">Open Campaigns</a>
+          . <a href="/campaigns/" className="hit underline">Open Campaigns</a>
         </p>
       )}
     </section>

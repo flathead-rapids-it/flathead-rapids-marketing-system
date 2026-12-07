@@ -211,7 +211,7 @@ export default function NewCampaign({ onCreated, onCancel, initialReelId }: { on
                       {PRESET_LABEL[v.preset]}
                     </span>
                   </label>
-                  <button type="button" onClick={() => setEditing(v.id)} className="hidden min-h-11 font-medium text-brand underline md:block">Adjust crop</button>
+                  <button type="button" onClick={() => setEditing(v.id)} className="hidden min-h-11 font-medium text-brand underline dark:text-sky-400 md:block">Adjust crop</button>
                 </li>
               ))}
             </ul>

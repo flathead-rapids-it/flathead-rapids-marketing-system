@@ -199,7 +199,7 @@ export default function ReelDetail() {
 
   return (
     <main className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 content-start gap-4 p-4">
-      <Link href="/reels/" className="text-sm underline">‹ Reels</Link>
+      <Link href="/reels/" className="hit text-sm underline">‹ Reels</Link>
       {!render && !error && <Wait active message="Opening the Reel" usually="This takes a few seconds." />}
       {error && !render && <Wait active={false} message="" error={error} onRetry={error.includes('could not be found') ? undefined : () => setReload((n) => n + 1)} />}
       {error && render && <Alert>{error}</Alert>}
@@ -211,7 +211,7 @@ export default function ReelDetail() {
             {renaming === null ? (
               <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold">
                 {title}
-                <button type="button" className="text-sm font-normal underline" onClick={() => setRenaming(render.title ?? '')}>Rename</button>
+                <button type="button" className="hit text-sm font-normal underline" onClick={() => setRenaming(render.title ?? '')}>Rename</button>
               </h1>
             ) : (
               <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void rename(); }}>
@@ -221,7 +221,7 @@ export default function ReelDetail() {
                 <button type="button" className={secondary} onClick={() => setRenaming(null)}>Cancel</button>
               </form>
             )}
-            {hidden && <p className="text-sm text-amber-900 dark:text-amber-200">Hidden from the library. <button type="button" className="underline" disabled={busy} onClick={() => void hide(false)}>Show it again</button></p>}
+            {hidden && <p className="text-sm text-amber-900 dark:text-amber-200">Hidden from the library. <button type="button" className="hit underline" disabled={busy} onClick={() => void hide(false)}>Show it again</button></p>}
           </header>
 
           <div className="grid gap-4 md:grid-cols-[18rem_minmax(0,1fr)]">
@@ -263,7 +263,7 @@ export default function ReelDetail() {
                 <div role="dialog" aria-label="Post this Reel again" className="grid gap-2 rounded-lg border border-amber-600 p-3 text-sm">
                   <p>{warning}</p>
                   <ul className="list-disc pl-5">
-                    {alreadyPosted(usage).map((d) => d.link && <li key={d.channel}><a className="underline" href={d.link} target="_blank" rel="noreferrer">Open the earlier {d.channel === 'instagram' ? 'Instagram' : 'Facebook'} post</a></li>)}
+                    {alreadyPosted(usage).map((d) => d.link && <li key={d.channel}><a className="hit underline" href={d.link} target="_blank" rel="noreferrer">Open the earlier {d.channel === 'instagram' ? 'Instagram' : 'Facebook'} post</a></li>)}
                   </ul>
                   <p className="text-xs">A new campaign starts as a dry run and needs approval, as always.</p>
                   <div className="flex gap-2">
