@@ -11,12 +11,13 @@ import { useAuth } from './AuthProvider';
 import { useUploads } from './useUploads';
 import { useWakeLock } from './useWakeLock';
 
-const FINISHED_WINDOW = 50;
+const PAGE = 50; // rows drawn at a time; "Show more" adds another page
 
 export default function Uploader() {
   const [dragging, setDragging] = useState(false);
   const [event, setEvent] = useState('');
   const [note, setNote] = useState('');
+  const [pages, setPages] = useState(1);
   const { account } = useAuth();
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [ready, setReady] = useState(false);
@@ -42,17 +43,17 @@ export default function Uploader() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [busy]);
 
-  // Show the files in motion, then only the latest finished ones. The rest are counted, not drawn.
+  // Show the files in motion, then the latest finished ones a page at a time. The rest are counted, not drawn.
   const { visible, waiting, hidden } = useMemo(() => {
     const active = items.filter((i) => i.status === 'uploading' || i.status === 'finishing');
     const queued = items.filter((i) => i.status === 'queued');
     const finished = items.filter((i) => i.status === 'done' || i.status === 'error' || i.status === 'skipped').reverse();
     return {
-      visible: [...active, ...finished.slice(0, FINISHED_WINDOW)],
+      visible: [...active, ...finished.slice(0, PAGE * pages)],
       waiting: queued.length,
-      hidden: Math.max(0, finished.length - FINISHED_WINDOW),
+      hidden: Math.max(0, finished.length - PAGE * pages),
     };
-  }, [items]);
+  }, [items, pages]);
 
   return (
     <div
@@ -160,7 +161,7 @@ export default function Uploader() {
 
       {!busy && items.length > 0 && <Summary items={items} stats={stats} onRetryAll={retryAll} onRetry={retry} onReset={reset} />}
 
-      {busy && (
+      {items.length > 0 && (
         <>
           <ul className="flex flex-col gap-3">
             {visible.map((it) => (
@@ -171,8 +172,13 @@ export default function Uploader() {
             <p className="text-center text-sm text-neutral-500">
               {waiting > 0 && `${waiting} waiting`}
               {waiting > 0 && hidden > 0 && ' · '}
-              {hidden > 0 && `${hidden} earlier files not shown`}
+              {hidden > 0 && `${hidden} more not shown`}
             </p>
+          )}
+          {hidden > 0 && (
+            <button type="button" onClick={() => setPages((p) => p + 1)} className="min-h-12 rounded-xl border-2 border-brand px-5 text-base font-semibold text-brand">
+              Show more
+            </button>
           )}
         </>
       )}

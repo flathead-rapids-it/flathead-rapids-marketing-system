@@ -6,9 +6,10 @@ import type { Identity } from '../lib/identity';
 import { createSentStore } from '../lib/dupes';
 import { UploadEngine, type Item } from '../lib/engine';
 import { RateTracker, formatSpeed, formatTimeLeft, secondsLeft } from '../lib/eta';
-import { canPreview, makeThumbnail } from '../lib/preview';
+import { createThumbQueue, makePreview } from '../lib/preview';
 import { useAuth } from './AuthProvider';
 
+const thumbs = createThumbQueue(makePreview);
 const FLUSH_MS = 250; // progress state updates at about 4 per second
 
 /** Resolves after `ms`, or sooner when the browser comes back online. */
@@ -137,9 +138,7 @@ export function useUploads(details: { event: string; note: string; identity: Ide
       const added = engine.add(Array.from(list));
       for (const it of added) {
         const file = engine.fileOf(it.id);
-        if (it.status === 'queued' && file && canPreview(it.mimeType, it.size) && engine.takePreviewSlot()) {
-          void makeThumbnail(file).then((url) => url && engine.setPreview(it.id, url));
-        }
+        if (file && (it.status === 'queued' || it.duplicate)) thumbs.add(file, it.mimeType, (url) => engine.setPreview(it.id, url));
       }
     },
     [engine]

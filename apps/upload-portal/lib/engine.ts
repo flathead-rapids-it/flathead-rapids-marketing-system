@@ -35,7 +35,6 @@ export type EngineDeps = {
 };
 
 export const POOL_SIZE = 3;
-export const PREVIEW_LIMIT = 30;
 // A signed URL lives 15 minutes; do not reuse one older than this.
 const SIGNED_REUSE_MS = 10 * 60_000;
 
@@ -48,7 +47,6 @@ export class UploadEngine {
   private queue: string[] = [];
   private active = 0;
   private sessions: SessionManager;
-  private previewsGiven = 0;
   /** Cumulative bytes put on the wire, including re-sent bytes. Only goes up. */
   wireBytes = 0;
   maxActive = 0;
@@ -91,11 +89,6 @@ export class UploadEngine {
     this.deps.onChange();
     this.pump();
     return added;
-  }
-
-  /** True while the first PREVIEW_LIMIT files are still being handed out. */
-  takePreviewSlot(): boolean {
-    return this.previewsGiven < PREVIEW_LIMIT && ++this.previewsGiven > 0;
   }
 
   fileOf(id: string): File | undefined {

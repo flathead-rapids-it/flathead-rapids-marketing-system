@@ -31,23 +31,22 @@ beforeEach(() => {
   mockCapture.mockResolvedValue(new Date('2026-09-12T20:30:00Z'));
 });
 
-it('saves the file details and announces an approval', async () => {
+it('sends a clean photo to manual review, never straight to the library', async () => {
   rekSend.mockResolvedValue({ ModerationLabels: [] });
   await handler(event);
-  expect(mockQuery.mock.calls[0][1]).toEqual(['f1', 'approved', 0, 0, 0, 'uploads/s1/f1/a.jpg', 'image/jpeg', 999, new Date('2026-09-12T20:30:00Z'), null, null, null, null]);
+  expect(mockQuery.mock.calls[0][1]).toEqual(['f1', 'manual_review', 0, 0, 0, 'uploads/s1/f1/a.jpg', 'image/jpeg', 999, new Date('2026-09-12T20:30:00Z'), null, null, null, null]);
   expect(mockCapture).toHaveBeenCalledWith(expect.anything(), undefined, 'uploads/s1/f1/a.jpg', 'image/jpeg');
-  expect(mockPublishApproved).toHaveBeenCalledWith(
-    expect.objectContaining({ file_id: 'f1', storage_key: 'uploads/s1/f1/a.jpg', mime_type: 'image/jpeg', size_bytes: 999 })
-  );
+  expect(mockPutEvent).toHaveBeenCalledWith('frys.guard', 'media.guard.manual_review', expect.objectContaining({ file_id: 'f1' }));
+  expect(mockPublishApproved).not.toHaveBeenCalled();
   expect(mockDiscard).not.toHaveBeenCalled();
 });
 
-it('keeps who sent the file and passes it on with the approval', async () => {
+it('keeps who sent the file in the moderation row', async () => {
   rekSend.mockResolvedValue({ ModerationLabels: [] });
   const who = { uploader_name: 'Pat Smith', uploader_contact_kind: 'email', uploader_contact: 'pat@example.com' };
   await handler({ ...event, detail: { ...event.detail, ...who } });
   expect((mockQuery.mock.calls[0][1] as unknown[]).slice(-3)).toEqual(['Pat Smith', 'email', 'pat@example.com']);
-  expect(mockPublishApproved).toHaveBeenCalledWith(expect.objectContaining(who));
+  expect(mockPublishApproved).not.toHaveBeenCalled();
 });
 
 it('deletes the file when it is rejected', async () => {
@@ -77,7 +76,7 @@ it('still screens a file whose time cannot be read', async () => {
   mockCapture.mockResolvedValue(null);
   await handler(event);
   expect((mockQuery.mock.calls[0][1] as unknown[])[8]).toBeNull();
-  expect(mockPublishApproved).toHaveBeenCalled();
+  expect(mockQuery.mock.calls[0][1]).toEqual(expect.arrayContaining(['manual_review']));
 });
 
 describe('files Rekognition cannot screen', () => {
@@ -104,7 +103,7 @@ describe('files Rekognition cannot screen', () => {
     rekSend.mockResolvedValue({ ModerationLabels: [] });
     await handler(big({ mime_type: 'image/png', size_bytes: 15 * 1024 * 1024 }));
     expect(rekSend).toHaveBeenCalledTimes(1);
-    expect(mockPublishApproved).toHaveBeenCalled();
+    expect((mockQuery.mock.calls[0][1] as unknown[]).slice(0, 5)).toEqual(['f1', 'manual_review', 0, 0, 0]);
   });
 
   it('is quiet when the same file comes twice', async () => {

@@ -4,6 +4,7 @@ import { memo } from 'react';
 import type { Item } from '../lib/engine';
 import { MAX_RETRIES } from '../lib/retry';
 import { formatBytes } from '../lib/files';
+import { tileLabel } from '../lib/preview';
 
 const BTN = 'min-h-12 min-w-12 rounded-lg px-3 text-sm';
 
@@ -18,13 +19,15 @@ function FileRow({ item: it, onRetry, onDismiss }: Props) {
   const active = it.status === 'uploading' || it.status === 'finishing';
   const pct = Math.round(it.progress * 100);
   return (
-    <li className="flex items-center gap-3 rounded-xl border border-neutral-200 p-3 dark:border-neutral-800">
+    // content-visibility: rows scrolled off screen are not laid out or painted, so a long list stays light.
+    <li className="flex items-center gap-3 rounded-xl border border-neutral-200 p-3 [contain-intrinsic-size:auto_88px] [content-visibility:auto] dark:border-neutral-800">
       {it.previewUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={it.previewUrl} alt="" className="size-14 shrink-0 rounded-lg object-cover" />
+        <img src={it.previewUrl} alt="" width={64} height={64} className="size-16 shrink-0 rounded-lg object-cover" />
       ) : (
-        <div aria-hidden className="flex size-14 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-2xl dark:bg-neutral-800">
-          {it.mimeType.startsWith('video/') ? '🎬' : '🖼'}
+        <div aria-hidden className="flex size-16 shrink-0 flex-col items-center justify-center rounded-lg bg-neutral-100 text-xs font-semibold text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+          <span className="text-xl">{it.mimeType.startsWith('video/') ? '▶' : '🖼'}</span>
+          {tileLabel(it.name, it.mimeType)}
         </div>
       )}
 
@@ -32,6 +35,7 @@ function FileRow({ item: it, onRetry, onDismiss }: Props) {
         <p className="truncate text-sm font-medium">{it.name}</p>
         <p className="text-xs text-neutral-500">{formatBytes(it.size)}</p>
 
+        {active && <p className="mt-1 text-sm font-medium">{it.status === 'finishing' ? 'Finishing…' : `Uploading ${pct}%`}</p>}
         {active && (
           <div
             role="progressbar"
@@ -51,7 +55,7 @@ function FileRow({ item: it, onRetry, onDismiss }: Props) {
         )}
         {it.status === 'queued' && <p className="mt-1 text-xs text-neutral-500">Waiting…</p>}
         {it.status === 'done' && <p className="mt-1 text-sm font-medium text-green-700 dark:text-green-400">✓ Received</p>}
-        {(it.status === 'error' || it.status === 'skipped') && <p className="mt-1 text-sm text-red-700 dark:text-red-400">{it.error}</p>}
+        {(it.status === 'error' || it.status === 'skipped') && <p className="mt-1 text-sm text-red-700 dark:text-red-400">{it.status === 'error' ? 'Failed. ' : ''}{it.error}</p>}
       </div>
 
       {(it.status === 'error' || it.status === 'skipped') && (
