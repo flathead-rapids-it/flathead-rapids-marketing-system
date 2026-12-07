@@ -27,6 +27,15 @@ describe('identity gate form on phones', () => {
     expect(src).toContain('!required && !optionsFailed');
   });
 
+  it('paints the form at once, fail closed, with a wait sign after 3 s', () => {
+    expect(src).not.toContain('if (!loaded) return');
+    expect(src).not.toContain('Loading…');
+    expect(src).toContain('if (loaded) onChange(identity, !!identity || (!required && !optionsFailed))');
+    expect(src).toContain("optionalNote ? 'Who is sending? (optional for now)' : 'Who is sending?'");
+    expect(src).toContain('setTimeout(() => setSlow(true), 3000)');
+    expect(src).toContain('min-h-[22rem]');
+  });
+
   it('wraps the masked email instead of cutting it off', () => {
     expect(src).not.toContain('min-w-0 truncate');
     expect(src).toContain('[overflow-wrap:anywhere]');
