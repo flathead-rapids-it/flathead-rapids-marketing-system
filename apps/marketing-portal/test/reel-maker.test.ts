@@ -1,3 +1,6 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MusicRow } from '../components/MusicPicker';
 import { frameAt, type Plan } from '@frys/reel-plan';
 import { assetIdFromKey, parseReopen } from '../lib/reel-reopen';
 import { cropsToSend, fixedPlan, reelMeta, slideshowSpec, type Photo } from '../lib/reels';
@@ -90,5 +93,21 @@ describe('what the stage decodes', () => {
   it('without the full photo it shows the small picture as it is', () => {
     const p: Photo = { ...ph('v1'), originalUrl: null, thumbUrl: 'https://x/t.jpg' };
     expect(photoKey(p, { v1: story })).toMatchObject({ url: 'https://x/t.jpg', crop: null });
+  });
+});
+
+describe('music row on a narrow phone', () => {
+  const track = { audio_id: 'au1', title: 'A very long song title '.repeat(8), artist: 'Band', duration_ms: 200000, preview_url: 'https://x/a.mp3', cover_url: null } as never;
+  const html = renderToStaticMarkup(createElement(MusicRow, { t: track, on: false, picked: true, onToggle: () => {}, onPick: () => {} }));
+  it('lets the row wrap and the title shrink, so nothing widens the page', () => {
+    expect(html).toContain('flex-wrap');
+    expect(html).toContain('min-w-0');
+    expect(html).toContain('break-words');
+    expect(html).not.toContain('truncate font-medium');
+  });
+  it('keeps 44 px Play and Use buttons', () => {
+    expect(html).toContain('size-11');
+    expect(html).toContain('min-h-11');
+    expect(html).toContain('Picked ✓');
   });
 });
