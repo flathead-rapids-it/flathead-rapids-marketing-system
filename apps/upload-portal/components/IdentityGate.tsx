@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, checkCode, getVerifyOptions, sendCode, type VerifyOptions } from '../lib/api';
 import { clearIdentity, loadIdentity, maskContact, saveIdentity, type Identity } from '../lib/identity';
 
@@ -32,28 +32,57 @@ export default function IdentityGate({ onChange }: { onChange: (id: Identity | n
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState<'send' | 'check' | null>(null);
   const [error, setError] = useState('');
+  const [optionsFailed, setOptionsFailed] = useState(false);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+
+  const loadOptions = useCallback(() => {
+    setOptionsFailed(false);
+    getVerifyOptions()
+      .then(setOptions)
+      .catch(() => setOptionsFailed(true)) // cannot tell whether a code is needed: say so instead of promising "optional"
+      .finally(() => setLoaded(true));
+  }, []);
 
   useEffect(() => {
     const saved = loadIdentity(stores());
     setIdentity(saved);
     if (saved) setName(saved.name);
-    getVerifyOptions()
-      .then(setOptions)
-      .catch(() => setOptions({ required: false, email: true, phone: false })) // cannot tell: do not lock the page
-      .finally(() => setLoaded(true));
-  }, []);
+    loadOptions();
+  }, [loadOptions]);
 
   const required = options?.required ?? false;
   useEffect(() => {
-    if (loaded) onChange(identity, !!identity || !required);
-  }, [loaded, identity, required, onChange]);
+    if (loaded) onChange(identity, !!identity || (!required && !optionsFailed));
+  }, [loaded, identity, required, optionsFailed, onChange]);
+
+  // After "Send me a code" the code field takes focus, so the keyboard stays up and the autofill chip shows.
+  useEffect(() => {
+    if (step === 'code') codeRef.current?.focus();
+  }, [step]);
+
+  // A new error is read out and brought into view right under the field it belongs to.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [error]);
 
   if (!loaded) return <p className="min-h-24 text-sm text-neutral-500" role="status">Loading…</p>;
+
+  if (optionsFailed && !identity) {
+    return (
+      <section className="flex flex-col gap-3 rounded-2xl border border-neutral-200 p-4 dark:border-neutral-800">
+        <p role="alert" className="text-base">We could not check the sign-in settings. Check your signal and try again.</p>
+        <button type="button" className={primary} onClick={() => { setLoaded(false); loadOptions(); }}>
+          Try again
+        </button>
+      </section>
+    );
+  }
 
   if (identity) {
     return (
       <div className="flex items-center justify-between gap-3 rounded-xl bg-brand/10 px-4 py-3 text-sm">
-        <span className="min-w-0 truncate">
+        <span className="min-w-0 [overflow-wrap:anywhere]">
           Sending as <strong>{identity.name}</strong> ({maskContact(identity.kind, identity.contact)})
         </span>
         <button
@@ -72,7 +101,21 @@ export default function IdentityGate({ onChange }: { onChange: (id: Identity | n
     );
   }
 
-  const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
+  const fail = (e: unknown) => {
+    setError(e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
+    codeRef.current?.select(); // wrong code: ready to type over it (no-op on the first step)
+  };
+  const errorBlock = error ? (
+    <p
+      id="gate-error"
+      ref={errorRef}
+      role="alert"
+      className="rounded-xl bg-red-100 px-4 py-3 text-sm text-red-900 dark:bg-red-950 dark:text-red-100"
+    >
+      {error}
+    </p>
+  ) : null;
+  const invalid = error ? { 'aria-invalid': true, 'aria-describedby': 'gate-error' } : {};
 
   async function send(e?: React.FormEvent) {
     e?.preventDefault();
@@ -117,7 +160,7 @@ export default function IdentityGate({ onChange }: { onChange: (id: Identity | n
         <form onSubmit={send} className="flex flex-col gap-3">
           <label className="flex flex-col gap-1 text-sm">
             Your name
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} autoComplete="name" required className={input} />
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} autoComplete="name" autoCapitalize="words" enterKeyHint="next" required className={input} {...invalid} />
           </label>
 
           {options?.phone && (
@@ -148,8 +191,12 @@ export default function IdentityGate({ onChange }: { onChange: (id: Identity | n
               type={kind === 'email' ? 'email' : 'tel'}
               inputMode={kind === 'email' ? 'email' : 'tel'}
               autoComplete={kind === 'email' ? 'email' : 'tel'}
+              autoCapitalize="none"
+              spellCheck={false}
+              enterKeyHint="send"
               required
               className={input}
+              {...invalid}
             />
           </label>
 
@@ -157,6 +204,8 @@ export default function IdentityGate({ onChange }: { onChange: (id: Identity | n
             <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="size-5" />
             Remember me on this device
           </label>
+
+          {errorBlock}
 
           <button type="submit" disabled={busy !== null} className={primary}>
             {busy === 'send' ? (<><Spinner /> Sending code…</>) : 'Send me a code'}
@@ -175,10 +224,14 @@ export default function IdentityGate({ onChange }: { onChange: (id: Identity | n
               inputMode="numeric"
               autoComplete="one-time-code"
               pattern="[0-9]{6}"
+              enterKeyHint="done"
+              ref={codeRef}
               required
               className={`${input} tracking-widest`}
+              {...invalid}
             />
           </label>
+          {errorBlock}
           <button type="submit" disabled={busy !== null || code.length !== 6} className={primary}>
             {busy === 'check' ? (<><Spinner /> Checking…</>) : 'Verify'}
           </button>
@@ -191,12 +244,6 @@ export default function IdentityGate({ onChange }: { onChange: (id: Identity | n
             </button>
           </div>
         </form>
-      )}
-
-      {error && (
-        <p role="alert" className="rounded-xl bg-red-100 px-4 py-3 text-sm text-red-900 dark:bg-red-950 dark:text-red-100">
-          {error}
-        </p>
       )}
     </section>
   );
