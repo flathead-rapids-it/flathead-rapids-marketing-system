@@ -11,7 +11,7 @@ import {
 import { S3Client } from '@aws-sdk/client-s3';
 import { createDb } from '@frys/db';
 import { readCaptureTime } from '@frys/media-meta';
-import { putEvent, publishApproved, discardFile } from './publish.js';
+import { putEvent, discardFile } from './publish.js';
 import type {
   MediaUploadedAnonymousEvent,
   MediaGuardRejectedEvent,
@@ -24,8 +24,7 @@ const s3 = new S3Client({ region: process.env.AWS_REGION });
 // A function handles one event at a time, so it needs very few connections.
 const db = createDb({ ...process.env, DB_POOL_MAX: process.env.DB_POOL_MAX ?? '2' });
 
-// Scores above this threshold require human review; above REJECT they are auto-rejected.
-const REVIEW_THRESHOLD = parseFloat(process.env.REKOGNITION_THRESHOLD ?? '50');
+// Scores at or above this are auto-rejected. Everything else goes to staff review.
 const REJECT_THRESHOLD = 90;
 
 // Rekognition image calls take JPEG and PNG only, and an S3 object up to 15 MB.
@@ -67,7 +66,9 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
 
   let labels: NonNullable<DetectModerationLabelsCommandOutput['ModerationLabels']> = [];
   let scores = { explicit: 0, violence: 0, hate_symbols: 0 };
-  let status: 'approved' | 'rejected' | 'manual_review' = 'manual_review';
+  // Owner rule: every anonymous or verified-uploader file waits in Moderation until staff approve it.
+  // The AI scores only decide the extreme case (auto-reject); a clean score no longer auto-approves.
+  let status: 'rejected' | 'manual_review' = 'manual_review';
 
   if (!skipReason) {
     const rekognitionResult = await rekognition.send(
@@ -82,8 +83,6 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
     scores = { explicit: top('Explicit Nudity'), violence: top('Violence'), hate_symbols: top('Hate Symbols') };
     const maxScore = Math.max(scores.explicit, scores.violence, scores.hate_symbols);
     if (maxScore >= REJECT_THRESHOLD) status = 'rejected';
-    else if (maxScore >= REVIEW_THRESHOLD) status = 'manual_review';
-    else status = 'approved';
   }
   // A file that was not screened has no scores. Stored as NULL, not 0, so the screen can say so.
   const stored = skipReason ? [null, null, null] : [scores.explicit, scores.violence, scores.hate_symbols];
@@ -108,20 +107,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
   }
 
   // Emit guard event
-  if (status === 'approved') {
-    await publishApproved({
-      file_id,
-      storage_key,
-      mime_type,
-      size_bytes,
-      score_explicit: scores.explicit,
-      score_violence: scores.violence,
-      score_hate: scores.hate_symbols,
-      uploader_name,
-      uploader_contact_kind,
-      uploader_contact,
-    });
-  } else if (status === 'rejected') {
+  if (status === 'rejected') {
     const topLabel = labels.sort((a, b) => (b.Confidence ?? 0) - (a.Confidence ?? 0))[0];
     await publishGuardEvent({
       source: 'frys.guard',
