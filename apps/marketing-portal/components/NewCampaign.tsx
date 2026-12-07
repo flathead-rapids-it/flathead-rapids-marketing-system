@@ -177,14 +177,20 @@ export default function NewCampaign({ onCreated, onCancel, initialReelId }: { on
           <>
             <p className="text-neutral-600 dark:text-neutral-400">Choose a photo, then pick its post images. A photo without them can get them here.</p>
             {photos === null && <p aria-live="polite">Loading photos…</p>}
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">✓ has post images, ! none yet.</p>
             <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
               {photos?.map((a) => (
                 <li key={a.id}>
                   <button type="button" onClick={() => setAsset(a)} className="relative block min-h-11 w-full overflow-hidden rounded-md border border-neutral-200 dark:border-neutral-800">
                     {a.view_url ? <img src={a.view_url} alt={a.title ?? a.original_name} loading="lazy" className="aspect-square w-full object-cover" /> : <span className="block p-4">No preview</span>}
                     {counts[a.id] !== undefined && (
-                      <span className={`absolute bottom-1 left-1 rounded px-1.5 py-0.5 text-xs font-medium ${counts[a.id] ? 'bg-green-100 text-green-900' : 'bg-amber-100 text-amber-900'}`}>
-                        {counts[a.id] ? 'Has post images' : 'No post images'}
+                      <span
+                        role="img"
+                        aria-label={counts[a.id] ? 'Has post images' : 'No post images'}
+                        title={counts[a.id] ? 'Has post images' : 'No post images'}
+                        className={`absolute bottom-1 left-1 grid size-6 place-items-center rounded-full text-xs font-bold ${counts[a.id] ? 'bg-green-100 text-green-900' : 'bg-amber-100 text-amber-900'}`}
+                      >
+                        <span aria-hidden>{counts[a.id] ? '✓' : '!'}</span>
                       </span>
                     )}
                   </button>
@@ -234,7 +240,7 @@ export default function NewCampaign({ onCreated, onCancel, initialReelId }: { on
       )}
 
       {error && <Alert>{error}</Alert>}
-      <div className="flex gap-2">
+      <div className="sticky bottom-14 z-10 -mx-4 flex gap-2 border-t border-neutral-200 bg-white/95 px-4 py-2 md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 dark:border-neutral-800 dark:bg-neutral-950/95 md:dark:bg-transparent">
         <button type="submit" disabled={busy} className={primary}>{busy ? 'Saving…' : 'Save draft'}</button>
         <button type="button" onClick={onCancel} className="min-h-11 px-3 font-medium underline">Cancel</button>
       </div>

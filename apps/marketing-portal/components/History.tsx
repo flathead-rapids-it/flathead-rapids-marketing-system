@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import { useAuth } from './AuthProvider';
 import { msg } from './ui';
+import Wait from './Wait';
 import type { HistoryEntry } from '../lib/api';
 import { historyLabel, whoText } from '../lib/campaigns';
 import { formatWhen } from '../lib/library';
@@ -15,6 +16,7 @@ export default function History({ id, refresh }: { id: string; refresh: string }
   const me = account?.idTokenClaims?.oid ?? account?.localAccountId;
   const [rows, setRows] = useState<HistoryEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setTry] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -25,12 +27,12 @@ export default function History({ id, refresh }: { id: string; refresh: string }
     return () => {
       live = false;
     };
-  }, [api, id, refresh]);
+  }, [api, id, refresh, attempt]);
 
   return (
     <section aria-label="History" className="grid gap-2">
       <h3 className="font-semibold">History</h3>
-      {error && <p className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+      {error && <Wait active={false} message="" error={error} onRetry={() => { setError(null); setTry((n) => n + 1); }} scroll={false} />}
       {!rows && !error && <p className="text-sm text-neutral-500">Loading…</p>}
       {rows && rows.length === 0 && <p className="text-sm text-neutral-500">Nothing has happened yet.</p>}
       <ol className="grid gap-2">

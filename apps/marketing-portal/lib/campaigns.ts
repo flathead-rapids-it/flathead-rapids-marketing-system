@@ -267,3 +267,11 @@ export function scheduleRowState(row: { state: string; channel: Channel; result?
 
 /** True when a Reel schedule row still needs refreshing. */
 export const reelRowsBusy = (rows: { state: string }[], reel: boolean) => reel && rows.some((r) => r.state === 'firing');
+
+/** What a failed campaign load means for the page: 404 is "not found", 401/403 is "no access", anything else is a plain error. */
+export function loadErrorKind(e: unknown): 'not_found' | 'forbidden' | null {
+  if (!(e instanceof ApiError)) return null;
+  if (e.status === 404) return 'not_found';
+  if (e.status === 403) return 'forbidden';
+  return null;
+}
