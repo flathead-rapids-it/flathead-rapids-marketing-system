@@ -92,7 +92,9 @@ export default function Library() {
   useEffect(() => {
     if (!open) return;
     const from = opener.current;
-    return () => from?.isConnected && from.focus();
+    return () => {
+      if (from?.isConnected) from.focus();
+    };
   }, [open]);
 
   useEffect(() => {
