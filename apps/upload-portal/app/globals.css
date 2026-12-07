@@ -12,6 +12,12 @@
 body {
   background: #ffffff;
   color: #171717;
+  /* viewport-fit=cover lets content reach the screen edges, so keep it out from under the notch in landscape. */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+  /* A pull down must not reload the page and drop the files being sent. */
+  overscroll-behavior-y: contain;
 }
 
 @media (prefers-color-scheme: dark) {
