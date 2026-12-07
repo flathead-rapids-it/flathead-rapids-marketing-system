@@ -1,0 +1,40 @@
+// The portal's menu: who sees what, and which items sit in the phone's bottom bar.
+
+export type NavItem = {
+  href: string;
+  label: string;
+  icon: string;
+  /** In the phone's bottom bar. The rest go under More. Keep this to 4: with More that makes 5 tabs. */
+  primary?: boolean;
+  /** Admins only. Everyone who can open the portal (marketing_manager, admin) sees the others. */
+  adminOnly?: boolean;
+};
+
+export const NAV: NavItem[] = [
+  { href: '/moderation/', label: 'Moderation', icon: '⚑', primary: true },
+  { href: '/library/', label: 'Library', icon: '▦', primary: true },
+  { href: '/reels/', label: 'Reels', icon: '▶', primary: true },
+  { href: '/campaigns/', label: 'Campaigns', icon: '✉', primary: true },
+  { href: '/posts/', label: 'Posts', icon: '☰' },
+  { href: '/measure/', label: 'Measure', icon: '◔' },
+  { href: '/settings/', label: 'Settings', icon: '⚙', adminOnly: true },
+];
+
+/** The items this person sees, in menu order. */
+export function navFor(roles: string[]): NavItem[] {
+  const admin = roles.includes('admin');
+  return NAV.filter((n) => !n.adminOnly || admin);
+}
+
+/** Bottom bar items and the More list. When nothing needs the More list, everything is a tab. */
+export function splitNav(items: NavItem[]): { tabs: NavItem[]; more: NavItem[] } {
+  const more = items.filter((n) => !n.primary);
+  return more.length === 0 ? { tabs: items, more } : { tabs: items.filter((n) => n.primary), more };
+}
+
+/** True on the item's own page and on pages under it (/reels/new/ counts for Reels). */
+export function isActive(path: string | null, href: string): boolean {
+  if (!path) return false;
+  const base = href.replace(/\/$/, '');
+  return path === base || path.startsWith(`${base}/`);
+}

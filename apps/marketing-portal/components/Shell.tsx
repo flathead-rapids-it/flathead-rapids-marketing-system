@@ -6,17 +6,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { displayName, hasAnyRole, rolesOf } from '@frys/web-auth';
 import { API_URL, useAuth } from './AuthProvider';
 import { createApi, type Api } from '../lib/api';
+import MobileNav from './MobileNav';
+import { isActive, navFor } from '../lib/nav';
 import { REDIRECT_FLAG, hasUnsavedInput, shouldAutoRedirect } from '../lib/session';
-
-const NAV = [
-  { href: '/moderation/', label: 'Moderation', icon: '⚑' },
-  { href: '/library/', label: 'Library', icon: '▦' },
-  { href: '/reels/', label: 'Reels', icon: '▶' },
-  { href: '/campaigns/', label: 'Campaigns', icon: '✉' },
-  { href: '/posts/', label: 'Posts', icon: '☰' },
-  { href: '/measure/', label: 'Measure', icon: '◔' },
-];
-const SETTINGS_NAV = { href: '/settings/', label: 'Settings', icon: '⚙' };
 
 const ApiContext = createContext<Api | null>(null);
 
@@ -94,11 +86,25 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const nav = rolesOf(account).includes('admin') ? [...NAV, SETTINGS_NAV] : NAV;
-  const isActive = (href: string) => path === href || path === href.replace(/\/$/, '');
+  const nav = navFor(rolesOf(account));
+  // Pages draw their own <main>, so the skip link finds it instead of pointing at an id.
+  const skip = (e: React.MouseEvent) => {
+    const main = document.querySelector<HTMLElement>('main');
+    if (!main) return;
+    e.preventDefault();
+    main.tabIndex = -1;
+    main.focus();
+  };
 
   return (
     <ApiContext.Provider value={api}>
+      <a
+        href="#main"
+        onClick={skip}
+        className="sr-only z-[60] rounded-md bg-white px-4 py-3 font-semibold text-brand focus:not-sr-only focus:fixed focus:left-2 focus:top-2 dark:bg-neutral-950"
+      >
+        Skip to content
+      </a>
       <div className="flex min-h-dvh">
         <nav aria-label="Main" className="hidden w-56 shrink-0 flex-col border-r border-neutral-200 p-4 md:flex dark:border-neutral-800">
           <p className="mb-6 font-semibold">Flathead Rapids<br />Marketing</p>
@@ -107,8 +113,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               <li key={n.href}>
                 <Link
                   href={n.href}
-                  aria-current={isActive(n.href) ? 'page' : undefined}
-                  className={`flex min-h-11 items-center gap-2 rounded-md px-3 ${isActive(n.href) ? 'bg-brand text-white' : 'hover:bg-neutral-100 dark:hover:bg-neutral-900'}`}
+                  aria-current={isActive(path, n.href) ? 'page' : undefined}
+                  className={`flex min-h-11 items-center gap-2 rounded-md px-3 ${isActive(path, n.href) ? 'bg-brand text-white' : 'hover:bg-neutral-100 dark:hover:bg-neutral-900'}`}
                 >
                   <span aria-hidden>{n.icon}</span>
                   {n.label}
@@ -124,7 +130,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </nav>
 
-        <div className="flex min-w-0 flex-1 flex-col pb-16 md:pb-0">
+        <div className="flex min-w-0 flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
           {ended && (
             <div role="alert" className="flex flex-wrap items-center gap-3 bg-amber-100 p-3 text-amber-950">
               <span>Your sign-in has ended. Sign in again to keep working. Text you typed stays on this page.</span>
@@ -136,19 +142,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {children}
         </div>
 
-        <nav aria-label="Main" className="fixed inset-x-0 bottom-0 flex border-t border-neutral-200 bg-white md:hidden dark:border-neutral-800 dark:bg-neutral-950">
-          {nav.map((n) => (
-            <Link
-              key={n.href}
-              href={n.href}
-              aria-current={isActive(n.href) ? 'page' : undefined}
-              className={`flex min-h-14 flex-1 flex-col items-center justify-center text-sm ${isActive(n.href) ? 'font-semibold text-brand' : ''}`}
-            >
-              <span aria-hidden>{n.icon}</span>
-              {n.label}
-            </Link>
-          ))}
-        </nav>
+        <MobileNav items={nav} path={path} name={displayName(account)} onSignOut={signOut} />
       </div>
     </ApiContext.Provider>
   );
