@@ -70,6 +70,14 @@ export type LibraryStats = {
   by_month: { month: string; count: number }[];
 };
 
+/** GET /ingest/v1/settings/verification. source is "default" until an admin changes it. */
+export type VerificationSetting = {
+  required: boolean;
+  source: 'setting' | 'default';
+  updated_at: string | null;
+  updated_by_name: string | null;
+};
+
 export type Page<T> = { data: T[]; total: number };
 
 /** Library list: no total. next_cursor is null on the last page. */
@@ -445,6 +453,10 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     makeReelPreview: (id: string) => call<unknown>('POST', `/studio/v1/reels/${encodeURIComponent(id)}/preview`),
     /** Stores our own copy of the track preview (reused when it is already there). */
     copyAudio: (id: string) => call<{ status: 'stored' }>('POST', `/publisher/v1/audio/${encodeURIComponent(id)}/copy`),
+
+    // Upload site switch (Media Ingest). Admin only.
+    verificationSetting: () => call<VerificationSetting>('GET', '/ingest/v1/settings/verification'),
+    setVerificationSetting: (required: boolean) => call<VerificationSetting>('PUT', '/ingest/v1/settings/verification', { required }),
 
     // Channel Publisher
     posts: (query = '') => call<Page<PublishedPost>>('GET', `/publisher/v1/posts${query ? `?${query}` : ''}`),

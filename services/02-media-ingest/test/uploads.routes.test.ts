@@ -15,7 +15,10 @@ const mockEbSend = jest.fn();
 const mockVerify = jest.fn();
 const mockPresign = jest.fn();
 
-jest.mock('../src/db/client', () => ({ db: { query: (...a: unknown[]) => mockQuery(...a) } }));
+// The runtime switch table has its own tests (settings.test.ts). Here: no row, so the env default applies.
+jest.mock('../src/db/client', () => ({
+  db: { query: (sql: string, ...a: unknown[]) => (String(sql).includes('upload_settings') ? { rows: [] } : mockQuery(sql, ...a)) },
+}));
 jest.mock('@aws-sdk/client-s3', () => ({
   S3Client: class { send = (...a: unknown[]) => mockS3Send(...a); },
   PutObjectCommand: class { constructor(public input: unknown) {} },
@@ -29,6 +32,7 @@ jest.mock('@aws-sdk/s3-request-presigner', () => ({ getSignedUrl: (...a: unknown
 jest.mock('@frys/auth-middleware', () => ({ verifyToken: (...a: unknown[]) => mockVerify(...a) }));
 
 import { uploadsRouter } from '../src/routes/uploads';
+import { resetSettingsCache } from '../src/settings';
 
 const app = express();
 app.use(express.json());
@@ -74,6 +78,7 @@ const publishedEvents = () => mockEbSend.mock.calls.map((c) => (c[0] as any).inp
 const presignedInput = () => (mockPresign.mock.calls[0][1] as any).input;
 
 beforeEach(() => {
+  resetSettingsCache();
   jest.resetAllMocks();
   mockPresign.mockResolvedValue('https://signed.example/upload');
   mockEbSend.mockResolvedValue({});
@@ -354,6 +359,7 @@ describe('POST /uploads with REQUIRE_VERIFIED_CONTACT', () => {
   afterEach(() => {
     delete process.env.REQUIRE_VERIFIED_CONTACT;
   });
+  beforeEach(resetSettingsCache);
   const { signToken } = require('../src/identity');
   const good = () => signToken(SECRET, 'email', 'pat@example.com').token;
 

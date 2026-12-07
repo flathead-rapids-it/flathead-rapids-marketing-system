@@ -9,6 +9,7 @@ let table: Row[] = [];
 const mockQuery = jest.fn(async (sql: string, p: any[]) => {
   if (sql.includes('COUNT(*)') && sql.includes('contact = $1')) return { rows: [{ n: table.filter((r) => r.contact === p[0]).length }] };
   if (sql.includes('COUNT(*)') && sql.includes('ip_hash = $1')) return { rows: [{ n: table.filter((r) => r.ip_hash === p[0]).length }] };
+  if (sql.includes('upload_settings')) return { rows: [] };
   if (sql.startsWith('INSERT')) {
     table.push({ id: p[0], kind: p[1], contact: p[2], code_hash: p[3], ip_hash: p[4], expires_at: p[5], attempts: 0, used: false });
     return { rows: [] };
@@ -31,6 +32,7 @@ const mockQuery = jest.fn(async (sql: string, p: any[]) => {
 jest.mock('../src/db/client', () => ({ db: { query: (...a: any[]) => (mockQuery as any)(...a) } }));
 
 import { createVerifyRouter, LIMIT_PER_CONTACT } from '../src/routes/verify';
+import { resetSettingsCache } from '../src/settings';
 import { SenderNotConfigured } from '../src/senders';
 import { normalizeEmail, normalizePhone, signToken, verifyContactToken } from '../src/identity';
 
@@ -45,6 +47,7 @@ app.use(express.json());
 app.use('/verify', createVerifyRouter(fake));
 
 beforeEach(() => {
+  resetSettingsCache();
   table = [];
   sent = [];
   failWith = null;

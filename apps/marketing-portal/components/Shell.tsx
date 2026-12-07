@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { displayName, hasAnyRole } from '@frys/web-auth';
+import { displayName, hasAnyRole, rolesOf } from '@frys/web-auth';
 import { API_URL, useAuth } from './AuthProvider';
 import { createApi, type Api } from '../lib/api';
 import { REDIRECT_FLAG, hasUnsavedInput, shouldAutoRedirect } from '../lib/session';
@@ -16,6 +16,7 @@ const NAV = [
   { href: '/posts/', label: 'Posts', icon: '☰' },
   { href: '/measure/', label: 'Measure', icon: '◔' },
 ];
+const SETTINGS_NAV = { href: '/settings/', label: 'Settings', icon: '⚙' };
 
 const ApiContext = createContext<Api | null>(null);
 
@@ -93,6 +94,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const nav = rolesOf(account).includes('admin') ? [...NAV, SETTINGS_NAV] : NAV;
   const isActive = (href: string) => path === href || path === href.replace(/\/$/, '');
 
   return (
@@ -101,7 +103,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <nav aria-label="Main" className="hidden w-56 shrink-0 flex-col border-r border-neutral-200 p-4 md:flex dark:border-neutral-800">
           <p className="mb-6 font-semibold">Flathead Rapids<br />Marketing</p>
           <ul className="flex flex-col gap-1">
-            {NAV.map((n) => (
+            {nav.map((n) => (
               <li key={n.href}>
                 <Link
                   href={n.href}
@@ -135,7 +137,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav aria-label="Main" className="fixed inset-x-0 bottom-0 flex border-t border-neutral-200 bg-white md:hidden dark:border-neutral-800 dark:bg-neutral-950">
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <Link
               key={n.href}
               href={n.href}
