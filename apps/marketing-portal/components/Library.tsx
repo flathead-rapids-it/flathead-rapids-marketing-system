@@ -7,6 +7,7 @@ import { useAuth } from './AuthProvider';
 import Media from './Media';
 import PostImages from './PostImages';
 import LibraryStatsBar from './LibraryStatsBar';
+import { useScrollLock } from './useScrollLock';
 import { ApiError, type Asset } from '../lib/api';
 import { NO_FILTERS, PURGE_WORD, appendUnique, canHidePhoto, canManageHidden, formatSize, gridUrl, hideConfirmText, purgeAllowed, formatWhen, uploaderLabel, toQuery, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
 
@@ -83,6 +84,16 @@ export default function Library() {
     io.observe(el);
     return () => io.disconnect();
   }, [nextCursor, error, loadMore, assets.length]);
+
+  useScrollLock(!!open);
+
+  // Focus goes back to the tile that opened the panel.
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const from = opener.current;
+    return () => from?.isConnected && from.focus();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -194,7 +205,7 @@ export default function Library() {
         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
           {assets.map((a) => (
             <li key={a.id}>
-              <button type="button" onClick={() => setOpen(a)} className="block w-full overflow-hidden rounded-lg border border-neutral-200 text-left dark:border-neutral-800">
+              <button type="button" onClick={(e) => { opener.current = e.currentTarget; setOpen(a); }} className="block w-full overflow-hidden rounded-lg border border-neutral-200 text-left dark:border-neutral-800">
                 <Media url={gridUrl(a)} mime={a.mime_type} alt={a.title ?? a.original_name} thumb className="aspect-[4/3] w-full" />
                 <span className="block p-2 text-sm">
                   <span className="block truncate">{a.title ?? a.original_name}</span>
@@ -219,7 +230,7 @@ export default function Library() {
 
       {open && (
         <div role="dialog" aria-modal="true" aria-label={open.title ?? open.original_name} className="fixed inset-0 z-10 flex justify-end bg-black/50" onClick={close}>
-          <div className="flex h-full w-full max-w-2xl flex-col gap-4 overflow-y-auto bg-white p-4 dark:bg-neutral-950" onClick={(e) => e.stopPropagation()}>
+          <div className="flex h-full w-full max-w-2xl flex-col gap-4 overflow-y-auto overscroll-contain bg-white p-4 dark:bg-neutral-950" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h2 className="truncate text-lg font-semibold">{open.title ?? open.original_name}</h2>
               <button type="button" onClick={close} className="min-h-11 px-3 font-medium underline" autoFocus>
