@@ -6,6 +6,7 @@ import type { Identity } from '../lib/identity';
 import { createSentStore } from '../lib/dupes';
 import { UploadEngine, type Item } from '../lib/engine';
 import { RateTracker, formatSpeed, formatTimeLeft, secondsLeft } from '../lib/eta';
+import { clearUnsent, loadUnsent, saveUnsent, type UnsentFile } from '../lib/unsent';
 import { createThumbQueue, makePreview } from '../lib/preview';
 import { useAuth } from './AuthProvider';
 
@@ -24,6 +25,15 @@ const sleepOrOnline = (ms: number) =>
     window.addEventListener('online', done);
   });
 
+/** Resolves on the next `online` event. */
+const waitOnline = () =>
+  new Promise<void>((resolve) => window.addEventListener('online', () => resolve(), { once: true }));
+
+const WELCOME_MS = 5000;
+/** Files that still need sending: waiting, in flight or failed. */
+const unsentOf = (items: Item[]): UnsentFile[] =>
+  items.filter((i) => ['queued', 'uploading', 'finishing', 'error'].includes(i.status)).map((i) => ({ name: i.name, size: i.size }));
+
 export type Stats = {
   total: number;
   done: number;
@@ -40,6 +50,8 @@ export function useUploads(details: { event: string; note: string; identity: Ide
   const [items, setItems] = useState<Item[]>([]);
   const [wire, setWire] = useState(0);
   const [tick, setTick] = useState(0);
+  const [welcomeBack, setWelcomeBack] = useState(false);
+  const [lostFiles, setLostFiles] = useState<UnsentFile[]>([]);
   const [sessionMode, setSessionMode] = useState<'team' | 'screened' | null>(null);
   const detailsRef = useRef(details);
   const getTokenRef = useRef(getToken);
@@ -55,7 +67,9 @@ export function useUploads(details: { event: string; note: string; identity: Ide
     const flush = () => {
       timer.current = null;
       const e = engineRef.current!;
-      setItems(e.snapshot());
+      const snap = e.snapshot();
+      saveUnsent(window.sessionStorage, unsentOf(snap));
+      setItems(snap);
       setWire(e.wireBytes);
     };
     engineRef.current = new UploadEngine({
@@ -80,6 +94,8 @@ export function useUploads(details: { event: string; note: string; identity: Ide
       put: putToStorage,
       complete: async (id, fileId) => completeUpload(id, fileId, await auth()),
       sleep: sleepOrOnline,
+      isOnline: () => navigator.onLine,
+      waitOnline,
       isSent: sent.has,
       markSent: sent.add,
       onChange: () => {
@@ -90,6 +106,39 @@ export function useUploads(details: { event: string; note: string; identity: Ide
   const engine = engineRef.current;
 
   const busy = items.some((i) => i.status === 'queued' || i.status === 'uploading' || i.status === 'finishing');
+
+  // After a reload the files are gone: say which ones were not sent.
+  useEffect(() => setLostFiles(loadUnsent(window.sessionStorage)), []);
+
+  // Coming back from a locked screen or another app: say so, retry what stalled or failed.
+  // When the network returns, retry what failed while it was gone.
+  useEffect(() => {
+    if (!engine) return;
+    let hiddenAt = 0;
+    let hideTimer: ReturnType<typeof setTimeout> | undefined;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (!hiddenAt) return;
+      const hiddenMs = Date.now() - hiddenAt;
+      hiddenAt = 0;
+      if (!engine.busy && !engine.snapshot().some((i) => i.status === 'error' && i.retryable)) return;
+      engine.resume(hiddenMs);
+      setWelcomeBack(true);
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => setWelcomeBack(false), WELCOME_MS);
+    };
+    const onOnline = () => void engine.autoRetry();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    return () => {
+      clearTimeout(hideTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [engine]);
 
   // While busy, tick once a second so speed and time left stay fresh even when no bytes move.
   useEffect(() => {
@@ -135,6 +184,7 @@ export function useUploads(details: { event: string; note: string; identity: Ide
   const add = useCallback(
     (list: FileList | null) => {
       if (!engine || !list || list.length === 0) return;
+      setLostFiles([]);
       const added = engine.add(Array.from(list));
       for (const it of added) {
         const file = engine.fileOf(it.id);
@@ -149,6 +199,12 @@ export function useUploads(details: { event: string; note: string; identity: Ide
     stats,
     busy,
     sessionMode,
+    welcomeBack,
+    lostFiles,
+    dismissLost: useCallback(() => {
+      clearUnsent(window.sessionStorage);
+      setLostFiles([]);
+    }, []),
     add,
     retry: useCallback((id: string) => engine?.retry(id), [engine]),
     retryAll: useCallback(() => engine?.retryAll(), [engine]),

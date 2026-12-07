@@ -32,7 +32,7 @@ export default function Uploader({ intro }: { intro?: ReactNode }) {
     clearIdentity({ local: window.localStorage, session: window.sessionStorage });
     setGateKey((k) => k + 1);
   }, []);
-  const { items, stats, busy, sessionMode, add, retry, retryAll, dismiss, reset } = useUploads({ event, note, identity, onRejected });
+  const { items, stats, busy, sessionMode, welcomeBack, lostFiles, dismissLost, add, retry, retryAll, dismiss, reset } = useUploads({ event, note, identity, onRejected });
   const enabled = ready || !!account;
   const started = items.length > 0; // once files exist the page is a status screen: no intro, no extra fields
 
@@ -77,6 +77,27 @@ export default function Uploader({ intro }: { intro?: ReactNode }) {
 
       {account ? null : <IdentityGate key={gateKey} onChange={onGate} />}
 
+      {welcomeBack && (
+        <p role="status" className="rounded-xl bg-brand/10 px-4 py-3 text-sm">
+          Welcome back, resuming.
+        </p>
+      )}
+      {lostFiles.length > 0 && items.length === 0 && (
+        <div role="status" className="flex flex-col gap-2 rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          <p>
+            {lostFiles.length === 1 ? '1 file was' : `${lostFiles.length} files were`} not sent. Pick {lostFiles.length === 1 ? 'it' : 'them'} again.
+          </p>
+          <ul className="list-disc pl-5">
+            {lostFiles.slice(0, 5).map((f, i) => (
+              <li key={i} className="break-all">{f.name} ({Math.max(1, Math.round(f.size / 1024))} KB)</li>
+            ))}
+          </ul>
+          {lostFiles.length > 5 && <p>and {lostFiles.length - 5} more</p>}
+          <button type="button" onClick={dismissLost} className="min-h-12 self-start rounded-lg border border-current px-4 font-semibold">
+            Got it
+          </button>
+        </div>
+      )}
       {items.length > 0 && <OverallProgress stats={stats} busy={busy} />}
 
       <div
