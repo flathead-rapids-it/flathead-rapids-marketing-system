@@ -2,22 +2,26 @@
 
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import MusicPicker from './MusicPicker';
 import Wait from './Wait';
 import ReelMediaPicker from './ReelMediaPicker';
 import ReelTrim, { type TrimResult } from './ReelTrim';
 import VideoBeatPlan from './beat/VideoBeatPlan';
+import NotFound from './NotFound';
+import CopyLink from './CopyLink';
 import SlideshowTimeline, { type SlideshowInitial, type SlideshowResult } from './SlideshowTimeline';
-import { ApiError, type Asset, type AudioTrack, type BeatBody, type BeatGridData, type ReelCreate, type Variant } from '../lib/api';
+import { ApiError, type Asset, type AudioTrack, type BeatBody, type BeatGridData, type ReelCreate, type ReelPlan, type Variant } from '../lib/api';
 import { gridSummary } from '../lib/beat-grid';
+import { readParam, setParams } from '../lib/deeplink';
+import { setEditorMode } from '../lib/nav';
+import { STEP_ORDER, draftHasPicks, listDrafts, loadDraft, newDraftId, parseStep, reachableStep, saveDraft, savedAgo, type ReelDraft, type Step } from '../lib/reel-draft';
 import { planMessages } from '../lib/beat-plan';
 import { assetIdFromKey, parseReopen } from '../lib/reel-reopen';
 import { gridUrl } from '../lib/library';
-import { BEATS_POLL_MS, MIN_PHOTOS, beatsStep, clampVolume, reelMeta, slideshowSpec, trackLabel, videoReelBody, type Photo } from '../lib/reels';
+import { BEATS_POLL_MS, MIN_PHOTOS, beatsStep, clampVolume, planToClips, reelMeta, slideshowSpec, trackLabel, videoReelBody, type Photo } from '../lib/reels';
 
-type Step = 'music' | 'media' | 'timing' | 'render';
 const STEPS: { id: Step; label: string }[] = [
   { id: 'music', label: '1 Music' },
   { id: 'media', label: '2 Photos or video' },
@@ -28,6 +32,23 @@ type Beats = { state: 'idle' } | { state: 'pending' } | { state: 'ready'; grid: 
 
 const btn = 'min-h-11 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700';
 const primary = 'min-h-11 rounded-lg bg-brand px-5 font-semibold text-white disabled:opacity-40';
+/** Where the Timing step starts when it opens again: the cuts (beat mode) or seconds (plain mode) it last reported. */
+const slideToInitial = (s: SlideshowResult): SlideshowInitial => ({
+  clips: s.beat ? planToClips(s.beat.plan as Pick<ReelPlan, 'clips'>, s.photos.map((p) => p.variantId)) : null,
+  photoMs: s.beat ? null : s.photoMs,
+  motion: s.motion,
+  fadeMs: s.fadeMs,
+  crops: s.crops,
+});
+
+/** This browser's local storage, or null where it is blocked (some private modes throw on access). */
+const deviceStore = (): Storage | null => {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+};
 const errText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
 /** A photo for the maker: its Story post image (the id the render uses), the full photo for the preview and the crop, and the Story crop as the starting crop. */
@@ -70,6 +91,92 @@ export default function ReelBuilder() {
   const [beatTry, setBeatTry] = useState(0);
   // Saving our own copy of the song. The Reel can be made without it, so a failure only warns.
   const [copy, setCopy] = useState<'idle' | 'pending' | 'done' | 'failed'>('idle');
+  // The draft on this device (?draft=), a bad link's Not found, a draft to offer back, and the phone editor (no page bars).
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [notFound, setNotFound] = useState<{ what: string; id: string; note?: string; back: string; backLabel: string } | null>(null);
+  const [resume, setResume] = useState<[string, ReelDraft] | null>(null);
+  const [editorOn, setEditorOn] = useState(false);
+  const pushed = useRef(0);
+  const stepRef = useRef<Step>('music');
+  stepRef.current = step;
+  const haveRef = useRef({ kind, photosReady: photos.length >= MIN_PHOTOS, hasVideo: pickedVideo.length > 0 });
+  haveRef.current = { kind, photosReady: photos.length >= MIN_PHOTOS, hasVideo: pickedVideo.length > 0 };
+
+  /** Open a step. 'push' adds a history entry, so the browser's Back (and the Android back gesture) goes to the step before. */
+  const goTo = useCallback((s: Step, mode: 'push' | 'replace' = 'push') => {
+    if (mode === 'push' && s !== stepRef.current) pushed.current += 1;
+    setStep(s);
+    setParams({ step: s }, mode);
+  }, []);
+  /** The song, also kept in the address (?track=), so a reload or a shared link opens it again. */
+  const pickTrack = useCallback((t: AudioTrack | null) => {
+    setTrack(t);
+    setParams({ track: t?.audio_id ?? null });
+  }, []);
+
+  const madeRef = useRef<string | null>(null);
+  const applyDraft = useCallback((d: ReelDraft) => {
+    madeRef.current = d.madeId ?? null;
+    setKind(d.kind);
+    setTrack(d.track);
+    setPickedPhotos(d.pickedPhotos);
+    setPickedVideo(d.pickedVideo);
+    setPhotos(d.photos);
+    setInitial(d.photos.length ? { clips: d.clips, photoMs: d.photoMs, motion: d.motion, fadeMs: d.fadeMs, crops: d.crops } : null);
+    setTitle(d.title);
+    setMusicVol(d.musicVol);
+    setOrigVol(d.origVol);
+    const s = reachableStep(d.step, { kind: d.kind, photosReady: d.photos.length >= MIN_PHOTOS, hasVideo: d.pickedVideo.length > 0 });
+    setStep(s);
+    setParams({ step: s, track: d.track?.audio_id ?? null });
+  }, []);
+
+  // First load: a draft (?draft=), else a song (?track=) and a step (?step=). Then offer back the last draft on this device.
+  useEffect(() => {
+    const q = window.location.search;
+    const did = readParam(q, 'draft');
+    if (did) {
+      const store = deviceStore();
+      const d = store ? loadDraft(store, did) : null;
+      if (d) {
+        setDraftId(did);
+        applyDraft(d);
+      } else setNotFound({ what: 'draft', id: did, note: 'A draft is kept only on the phone or computer that made it, for 7 days.', back: '/reels/new/', backLabel: 'Start a new Reel' });
+    } else if (!readParam(q, 'from') && !readParam(q, 'photo') && !readParam(q, 'video')) {
+      const t = readParam(q, 'track');
+      if (t) {
+        api.audioTrack(t).then(setTrack).catch((e) => {
+          if (e instanceof ApiError && e.status === 404) setNotFound({ what: 'track', id: t, back: '/reels/new/', backLabel: 'Pick another song' });
+          else setError(errText(e, 'Could not open that song.'));
+        });
+      }
+      // Without picks only the first two steps can open.
+      const s = parseStep(readParam(q, 'step'));
+      if (s) goTo(reachableStep(s, { kind: 'slideshow', photosReady: false, hasVideo: false }), 'replace');
+      const store = deviceStore();
+      const last = store ? listDrafts(store)[0] : undefined;
+      if (last && draftHasPicks(last[1]) && !last[1].madeId) setResume(last);
+    }
+    setReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on load
+  }, []);
+
+  // Browser Back and Forward between steps: the step comes from the address.
+  useEffect(() => {
+    const read = () => {
+      const s = parseStep(readParam(window.location.search, 'step')) ?? 'music';
+      if (s === stepRef.current) return;
+      if (STEP_ORDER.indexOf(s) < STEP_ORDER.indexOf(stepRef.current)) pushed.current = Math.max(0, pushed.current - 1);
+      setError(null);
+      // A step the picks do not allow (Forward after the photos were cleared) falls back to the photo step.
+      const ok = reachableStep(s, haveRef.current);
+      setStep(ok);
+      if (ok !== s) setParams({ step: ok });
+    };
+    window.addEventListener('popstate', read);
+    return () => window.removeEventListener('popstate', read);
+  }, []);
 
   // A Library button opens this page as /reels/?photo=ID or /reels/?video=ID.
   useEffect(() => {
@@ -134,6 +241,55 @@ export default function ReelBuilder() {
   useEffect(() => setVideoBeat(null), [trackId, videoId, offsetMs, grid]);
 
   const onSlide = useCallback((r: SlideshowResult) => setSlide(r), []);
+
+  // Autosave: every change is kept on this device under ?draft=, so Back, a reload or a lost sign-in never loses the picks.
+  useEffect(() => {
+    if (!ready || notFound) return;
+    const d: ReelDraft = {
+      v: 1,
+      savedAt: Date.now(),
+      step,
+      kind,
+      track,
+      pickedPhotos,
+      pickedVideo,
+      // The timing step reports photos in play order; until then the prepared order.
+      photos: slide?.photos.length ? slide.photos : photos,
+      // Before the timing step reports (just after a restore), keep what the draft had.
+      ...(slide ? slideToInitial(slide) : { clips: initial?.clips ?? null, photoMs: initial?.photoMs ?? null, motion: initial?.motion ?? 'zoom_in', fadeMs: initial?.fadeMs ?? 0, crops: initial?.crops ?? {} }),
+      title,
+      musicVol,
+      origVol,
+      ...(madeRef.current ? { madeId: madeRef.current } : {}),
+    };
+    if (!draftHasPicks(d)) return;
+    const t = setTimeout(() => {
+      const id = draftId ?? newDraftId();
+      const store = deviceStore();
+      if (!store || !saveDraft(store, id, d)) return; // private mode or storage full: the maker still works, only without autosave
+      if (!draftId) {
+        setDraftId(id);
+        setParams({ draft: id });
+        setResume(null);
+      }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [ready, notFound, step, kind, track, pickedPhotos, pickedVideo, photos, slide, initial, title, musicVol, origVol, draftId]);
+
+  // Leaving the Timing step (Back, or on to Make) closes the timeline. Keep its cuts, order, motion and crops, so coming back shows them again.
+  useEffect(() => {
+    if (step === 'timing' || kind !== 'slideshow' || !slide?.photos.length) return;
+    setPhotos(slide.photos);
+    setInitial(slideToInitial(slide));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the step changes
+  }, [step]);
+
+  // Phone editor (Timing step with photos): the page bars go and the editor fills the screen.
+  const editor = editorOn && step === 'timing' && kind === 'slideshow';
+  useEffect(() => {
+    setEditorMode(editor);
+    return () => setEditorMode(false);
+  }, [editor]);
   const onTrim = useCallback((r: TrimResult) => setTrim(r), []);
 
   // A song preview link lasts about 1.5 days, so ask for a fresh one when a song is picked.
@@ -177,9 +333,11 @@ export default function ReelBuilder() {
         setInitial({ clips: re.clips, photoMs: re.photoMs, motion: re.motion, fadeMs: re.fadeMs, crops: re.crops });
         setTrack(song);
         if (re.audioId && !song) setError('The song of this Reel could not be found, so the cuts are set by seconds per photo.');
-        setStep('timing');
+        goTo('timing', 'replace');
       } catch (e) {
-        if (live) setError(e instanceof ApiError && e.status === 404 ? 'That Reel could not be found.' : errText(e, e instanceof Error ? e.message : 'Could not open that Reel.'));
+        if (!live) return;
+        if (e instanceof ApiError && e.status === 404) setNotFound({ what: 'Reel', id: from, back: '/reels/', backLabel: 'Back to Reels' });
+        else setError(errText(e, e instanceof Error ? e.message : 'Could not open that Reel.'));
       } finally {
         if (live) setOpening(false);
       }
@@ -192,6 +350,8 @@ export default function ReelBuilder() {
   /** Each photo needs a complete Story (1080x1920) post image. Make it when it is missing. */
   async function preparePhotos() {
     setError(null);
+    // Same picks as before (Back to look, then Next): keep the cuts and crops already made.
+    if (photos.length === pickedPhotos.length && pickedPhotos.every((a) => photos.some((p) => p.assetId === a.id))) return goTo('timing');
     const out: Photo[] = [];
     try {
       for (let i = 0; i < pickedPhotos.length; i++) {
@@ -206,7 +366,7 @@ export default function ReelBuilder() {
       setPhotos(out);
       setInitial(null);
       setSlide(null);
-      setStep('timing');
+      goTo('timing');
     } catch (e) {
       setError(e instanceof ApiError ? (e.status === 422 ? 'Only photos approved by moderation can be used.' : e.message) : e instanceof Error ? e.message : 'Could not prepare the photos.');
     } finally {
@@ -216,12 +376,20 @@ export default function ReelBuilder() {
 
   function next() {
     setError(null);
-    if (step === 'music') return setStep('media');
+    if (step === 'music') return goTo('media');
     if (step === 'media') {
-      if (kind === 'video') return pickedVideo.length ? (setTrim(null), setStep('timing')) : setError('Pick a video first.');
+      if (kind === 'video') return pickedVideo.length ? (setTrim(null), goTo('timing')) : setError('Pick a video first.');
       return pickedPhotos.length >= MIN_PHOTOS ? void preparePhotos() : setError(`Pick at least ${MIN_PHOTOS} photos.`);
     }
-    if (step === 'timing') setStep('render');
+    if (step === 'timing') goTo('render');
+  }
+
+  /** Back: the browser's own Back when this page added the entry (so both buttons agree), else the step before. */
+  function back() {
+    setError(null);
+    if (pushed.current > 0) return window.history.back();
+    const i = STEP_ORDER.indexOf(step);
+    if (i > 0) goTo(STEP_ORDER[i - 1], 'replace');
   }
 
   // With a video beat plan the plan sets the section and the length, so only the crop has to be valid.
@@ -247,6 +415,11 @@ export default function ReelBuilder() {
       } else if (slide) body = slideshowSpec(slide.photos, slide.photoMs, slide.motion, slide.fadeMs, slide.crops);
       if (!body) return setError('Nothing to make yet.');
       const made = (await api.createReel({ ...body, meta })).data;
+      // Back from the Reel's page still finds the maker as it was; the draft is no longer offered as unfinished.
+      const store = deviceStore();
+      const kept = draftId && store ? loadDraft(store, draftId) : null;
+      madeRef.current = made.id;
+      if (kept && store && draftId) saveDraft(store, draftId, { ...kept, madeId: made.id });
       // The Reel's page shows the progress and the finished file.
       router.push(`/reels/view/?id=${encodeURIComponent(made.id)}`);
     } catch (e) {
@@ -258,18 +431,60 @@ export default function ReelBuilder() {
 
   const idx = STEPS.findIndex((s) => s.id === step);
 
+  if (notFound) {
+    return (
+      <main className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 content-start gap-4 p-4">
+        <h1 className="text-xl font-semibold">Make a Reel</h1>
+        <NotFound what={notFound.what} id={notFound.id} backHref={notFound.back} backLabel={notFound.backLabel} />
+        {notFound.note && <p className="mx-auto max-w-md text-sm text-neutral-700 dark:text-neutral-300">{notFound.note}</p>}
+      </main>
+    );
+  }
+
+  const nextLabel = step === 'music' && !track ? 'Skip music' : 'Next';
+  const nextDisabled = !!prep || opening || (step === 'timing' && !timingOk);
+
   return (
-    <main className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 content-start gap-4 p-4">
-      <h1 className="text-xl font-semibold">Make a Reel</h1>
-      <ol className="flex flex-wrap gap-1" aria-label="Steps">
-        {STEPS.map((s, i) => (
-          <li key={s.id}>
-            <button type="button" aria-current={i === idx ? 'step' : undefined} disabled={i > idx} onClick={() => setStep(s.id)} className={`min-h-11 rounded-lg px-3 text-sm font-medium ${i === idx ? 'bg-brand text-white' : 'border border-neutral-300 disabled:opacity-40 dark:border-neutral-700'}`}>
-              {s.label}
-            </button>
-          </li>
-        ))}
-      </ol>
+    <main className={`mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 content-start ${editor ? 'gap-2 px-4 pb-2' : 'gap-4 p-4'}`}>
+      {editor ? (
+        // Phone editor: one top bar instead of the title, the step list, the Back/Next row and the tab bar.
+        <div className="sticky top-0 z-20 -mx-4 flex min-h-14 items-center justify-between gap-2 border-b border-neutral-200 bg-white px-2 pt-[env(safe-area-inset-top)] dark:border-neutral-800 dark:bg-neutral-950">
+          <button type="button" className={btn} disabled={!!prep || starting} onClick={back}>
+            <span aria-hidden>‹ </span>Back
+          </button>
+          <h1 className="min-w-0 truncate text-base font-semibold">
+            Timing <span className="font-normal text-neutral-600 dark:text-neutral-400">· step 3 of 4</span>
+          </h1>
+          <button type="button" className={primary} disabled={nextDisabled} onClick={next}>{nextLabel}</button>
+        </div>
+      ) : (
+        <>
+          <h1 className="text-xl font-semibold">Make a Reel</h1>
+          <ol className="flex flex-wrap gap-1" aria-label="Steps">
+            {STEPS.map((s, i) => (
+              <li key={s.id}>
+                <button type="button" aria-current={i === idx ? 'step' : undefined} disabled={i > idx} onClick={() => goTo(s.id)} className={`min-h-11 rounded-lg px-3 text-sm font-medium ${i === idx ? 'bg-brand text-white' : 'border border-neutral-300 disabled:opacity-40 dark:border-neutral-700'}`}>
+                  {s.label}
+                </button>
+              </li>
+            ))}
+          </ol>
+          {resume && !draftId && (
+            <div role="region" aria-label="Unfinished Reel" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500 p-3 text-sm">
+              <span className="min-w-0 flex-1">You have an unfinished Reel on this device, saved {savedAgo(resume[1].savedAt)}.</span>
+              <button type="button" className={primary} onClick={() => { setDraftId(resume[0]); applyDraft(resume[1]); setParams({ draft: resume[0] }); setResume(null); }}>Resume</button>
+              <button type="button" className={btn} onClick={() => setResume(null)}>Start new</button>
+            </div>
+          )}
+          {draftId && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
+              <span>Saved on this device as you go.</span>
+              <CopyLink params={{ step, track: track?.audio_id, draft: draftId }} />
+              <span>The song and step open anywhere; the photos and crops only on this device.</span>
+            </div>
+          )}
+        </>
+      )}
 
       <Wait active={opening} message="Opening your Reel" usually="This takes a few seconds." scroll={false} />
       <Wait active={false} message="" error={error} />
@@ -277,7 +492,7 @@ export default function ReelBuilder() {
       {step === 'music' && (
         <>
           <p className="text-sm text-neutral-700 dark:text-neutral-300">Start with a song. The cuts will land on its beat. You can also skip music.</p>
-          <MusicPicker selectedId={trackId} onPick={setTrack} />
+          <MusicPicker selectedId={trackId} onPick={pickTrack} />
           {track && (
             <div className="grid gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
               <p className="text-sm font-medium">Picked: {trackLabel(track)}</p>
@@ -294,7 +509,7 @@ export default function ReelBuilder() {
                   <input type="range" min={1} max={100} value={origVol} onChange={(e) => setOrigVol(clampVolume(Number(e.target.value)))} className="h-11" />
                 </label>
               )}
-              <button type="button" className={`${btn} justify-self-start`} onClick={() => setTrack(null)}>Remove the song</button>
+              <button type="button" className={`${btn} justify-self-start`} onClick={() => pickTrack(null)}>Remove the song</button>
             </div>
           )}
         </>
@@ -321,9 +536,9 @@ export default function ReelBuilder() {
           {!grid && <p className="text-sm text-neutral-700 dark:text-neutral-300">{track ? 'No beat data for this song, so set seconds per photo.' : 'No song picked: set seconds per photo.'}</p>}
           <Wait active={beats.state === 'pending'} message="Still finding the beats" usually="About 15-20 s." />
           {beats.state !== 'pending' && (
-            <SlideshowTimeline key={`${trackId}-${grid ? 'g' : 'f'}-${photos.map((p) => p.variantId).join(',')}`} photos={photos} grid={grid} offsetMs={offsetMs} songUrl={songUrl} volume={musicVol / 100} initial={initial} onResult={onSlide} />
+            <SlideshowTimeline key={`${trackId}-${grid ? 'g' : 'f'}-${photos.map((p) => p.variantId).join(',')}`} photos={photos} grid={grid} offsetMs={offsetMs} songUrl={songUrl} volume={musicVol / 100} initial={initial} onResult={onSlide} onEditorMode={setEditorOn} />
           )}
-          {grid && offsetMs === 0 && <p className="text-xs text-neutral-600 dark:text-neutral-400">Instagram start not yet checked. Timing may be off by a fraction of a second.</p>}
+          {grid && offsetMs === 0 && !editor && <p className="text-xs text-neutral-600 dark:text-neutral-400">Instagram start not yet checked. Timing may be off by a fraction of a second.</p>}
         </>
       )}
 
@@ -356,15 +571,17 @@ export default function ReelBuilder() {
         </section>
       )}
 
-      {/* Stays in view above the phone's bottom tabs, so Back and Next never need a scroll. */}
-      <div className="sticky bottom-14 z-10 -mx-4 flex flex-wrap justify-between gap-2 border-t border-neutral-200 bg-white/95 px-4 py-2 md:bottom-0 dark:border-neutral-800 dark:bg-neutral-950/95">
-        <button type="button" className={btn} disabled={idx === 0 || !!prep || starting} onClick={() => setStep(STEPS[idx - 1].id)}>Back</button>
-        {step !== 'render' && (
-          <button type="button" className={primary} disabled={!!prep || opening || (step === 'timing' && !timingOk)} onClick={next}>
-            {step === 'music' && !track ? 'Skip music' : 'Next'}
-          </button>
-        )}
-      </div>
+      {/* Stays in view above the phone's bottom tabs (their height includes the home-bar inset), so Back and Next never need a scroll. */}
+      {!editor && (
+        <div className="sticky bottom-[var(--tabbar-h)] z-10 -mx-4 flex flex-wrap justify-between gap-2 border-t border-neutral-200 bg-white/95 px-4 py-2 md:bottom-0 dark:border-neutral-800 dark:bg-neutral-950/95">
+          <button type="button" className={btn} disabled={idx === 0 || !!prep || starting} onClick={back}>Back</button>
+          {step !== 'render' && (
+            <button type="button" className={primary} disabled={nextDisabled} onClick={next}>
+              {nextLabel}
+            </button>
+          )}
+        </div>
+      )}
     </main>
   );
 }

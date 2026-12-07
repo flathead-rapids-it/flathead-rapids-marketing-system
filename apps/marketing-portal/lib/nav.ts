@@ -38,3 +38,11 @@ export function isActive(path: string | null, href: string): boolean {
   const base = href.replace(/\/$/, '');
   return path === base || path.startsWith(`${base}/`);
 }
+
+/** Set on <html> while a full-screen phone editor (the Reel timing step) is open: globals.css then hides the bottom tab bar. */
+export const EDITOR_ATTR = 'data-editor';
+
+/** Turns the phone editor mode on or off. Safe to call on the server (does nothing). */
+export function setEditorMode(on: boolean, root: { toggleAttribute: (name: string, force: boolean) => void } | null = typeof document === 'undefined' ? null : document.documentElement): void {
+  root?.toggleAttribute(EDITOR_ATTR, on);
+}

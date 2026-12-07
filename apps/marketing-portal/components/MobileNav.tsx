@@ -106,7 +106,7 @@ export default function MobileNav(props: { items: NavItem[]; path: string | null
       <nav
         aria-label="Main, phone"
         style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-        className="fixed inset-x-0 bottom-0 z-50 grid border-t border-neutral-200 bg-white pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] md:hidden dark:border-neutral-800 dark:bg-neutral-950"
+        className="phone-tabs fixed inset-x-0 bottom-0 z-50 grid border-t border-neutral-200 bg-white pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] md:hidden dark:border-neutral-800 dark:bg-neutral-950"
       >
         {tabs.map((n) => (
           <Link
