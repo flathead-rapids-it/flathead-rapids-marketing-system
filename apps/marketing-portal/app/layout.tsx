@@ -6,6 +6,12 @@ export const metadata: Metadata = {
   title: 'Marketing | Flathead Rapids Youth Soccer',
   description: 'Review uploads and browse the media library.',
   robots: { index: false, follow: false },
+  manifest: '/manifest.webmanifest',
+  icons: {
+    icon: [{ url: '/favicon.ico' }, { url: '/icon-192.png', sizes: '192x192', type: 'image/png' }],
+    apple: '/apple-touch-icon.png',
+  },
+  appleWebApp: { capable: true, title: 'FR Marketing', statusBarStyle: 'default' },
 };
 
 export const viewport: Viewport = {
@@ -13,6 +19,10 @@ export const viewport: Viewport = {
   initialScale: 1,
   // Lets the page use the notch area; the bars pad themselves with env(safe-area-inset-*).
   viewportFit: 'cover',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#0a6cbc' },
+    { media: '(prefers-color-scheme: dark)', color: '#0a0a0a' },
+  ],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
