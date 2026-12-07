@@ -95,7 +95,7 @@ export function checkInstagramRatio({ width, height }: { width: number; height: 
   const r = width / height;
   if (r < IG_MIN_RATIO || r > IG_MAX_RATIO) {
     throw new ImageError(
-      `Instagram needs a ratio from 4:5 to 1.91:1. This image is ${width}x${height} (${r.toFixed(2)}).`
+      `Instagram feed photos need a ratio from 4:5 to 1.91:1. This image is ${width}x${height} (${r.toFixed(2)}). Tall 9:16 images are for Reels and Stories, which this system cannot post yet.`
     );
   }
 }
