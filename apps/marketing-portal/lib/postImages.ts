@@ -8,6 +8,16 @@ export function usableVariants(list: Variant[]): Variant[] {
   return list.filter((v) => v.status === 'complete').sort((a, b) => PRESET_ORDER.indexOf(a.preset) - PRESET_ORDER.indexOf(b.preset));
 }
 
+/** Shown instead of the Story box when the post goes to Instagram. The server refuses it too (INSTAGRAM_RATIO). */
+export const STORY_BLOCKED_TEXT =
+  'Instagram feed photos need 4:5 to 1.91:1. 1080x1920 is for Reels and Stories, which this system cannot post yet. For tall images, use the Reels maker.';
+
+/** The Story crop (1080x1920) cannot go to an Instagram feed post. Facebook-only posts may use it. */
+export const storyBlocked = (preset: Variant['preset'], targets: readonly string[]): boolean => preset === 'story' && targets.includes('instagram');
+
+/** Which crop to pick for a feed photo. */
+export const FEED_CROP_HINT = 'For Instagram feed photos pick Instagram portrait (4:5) or Square. For Facebook any crop works.';
+
 /** Plain words for a failed "Create post images" call. */
 export function createErrorText(e: unknown): string {
   if (e instanceof ApiError) {

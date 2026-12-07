@@ -1,7 +1,20 @@
 import { ApiError, type Variant } from '../lib/api';
-import { createErrorText, eachLimited, usableVariants } from '../lib/postImages';
+import { createErrorText, eachLimited, storyBlocked, usableVariants } from '../lib/postImages';
 
 const v = (preset: Variant['preset'], status = 'complete') => ({ id: preset, preset, status }) as unknown as Variant;
+
+describe('storyBlocked', () => {
+  it('blocks the Story crop when Instagram is a target', () => {
+    expect(storyBlocked('story', ['instagram'])).toBe(true);
+    expect(storyBlocked('story', ['facebook', 'instagram'])).toBe(true);
+  });
+  it('allows the Story crop for Facebook only, and other crops for Instagram', () => {
+    expect(storyBlocked('story', ['facebook'])).toBe(false);
+    expect(storyBlocked('story', [])).toBe(false);
+    expect(storyBlocked('ig_portrait', ['instagram'])).toBe(false);
+    expect(storyBlocked('square', ['instagram'])).toBe(false);
+  });
+});
 
 describe('usableVariants', () => {
   it('drops unfinished ones and sorts by size order', () => {

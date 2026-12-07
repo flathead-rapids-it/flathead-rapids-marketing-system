@@ -10,7 +10,7 @@ import { Alert, input, msg, primary } from './ui';
 import type { Asset, Campaign, Channel, Variant } from '../lib/api';
 import { CAPTION_MAX, buildCampaignInput, buildReelCampaignInput, buildReelInput, createProblem, isRenderId, reelCreateProblem } from '../lib/campaigns';
 import { PRESET_LABEL, toRect } from '../lib/crop';
-import { createErrorText, eachLimited, usableVariants } from '../lib/postImages';
+import { FEED_CROP_HINT, STORY_BLOCKED_TEXT, createErrorText, eachLimited, storyBlocked, usableVariants } from '../lib/postImages';
 
 type Picked = { variant: Variant; asset: Asset };
 
@@ -79,7 +79,12 @@ export default function NewCampaign({ onCreated, onCancel, initialReelId }: { on
   }
 
   const editVariant = variants?.find((v) => v.id === editing);
-  const toggleTarget = (c: Channel) => setTargets((t) => (t.includes(c) ? t.filter((x) => x !== c) : [...t, c]));
+  const toggleTarget = (c: Channel) => {
+    const next = targets.includes(c) ? targets.filter((x) => x !== c) : [...targets, c];
+    setTargets(next);
+    // A Story crop that was ticked before Instagram was added would only be refused by the server.
+    setPicked((l) => l.filter((p) => !storyBlocked(p.variant.preset, next)));
+  };
   const isPicked = (id: string) => picked.some((p) => p.variant.id === id);
   const togglePick = (p: Picked) => setPicked((l) => (isPicked(p.variant.id) ? l.filter((x) => x.variant.id !== p.variant.id) : [...l, p]));
 
@@ -207,14 +212,16 @@ export default function NewCampaign({ onCreated, onCancel, initialReelId }: { on
                   <label className="grid cursor-pointer gap-1">
                     {asset.view_url && <CropPreview url={asset.view_url} rect={toRect(v)} alt={PRESET_LABEL[v.preset]} className="w-full rounded-md" />}
                     <span className="flex min-h-11 items-center gap-2">
-                      <input type="checkbox" checked={isPicked(v.id)} onChange={() => togglePick({ variant: v, asset })} className="size-5" />
+                      <input type="checkbox" checked={isPicked(v.id)} disabled={storyBlocked(v.preset, targets)} onChange={() => togglePick({ variant: v, asset })} className="size-5" />
                       {PRESET_LABEL[v.preset]}
                     </span>
+                    {storyBlocked(v.preset, targets) && <span className="text-xs text-neutral-600 dark:text-neutral-400">{STORY_BLOCKED_TEXT}</span>}
                   </label>
                   <button type="button" onClick={() => setEditing(v.id)} className="hidden min-h-11 font-medium text-brand underline dark:text-sky-400 md:block">Adjust crop</button>
                 </li>
               ))}
             </ul>
+            {variants?.length ? <p className="text-sm text-neutral-600 dark:text-neutral-400">{FEED_CROP_HINT}</p> : null}
             {variants?.length ? <p className="text-sm text-neutral-600 md:hidden dark:text-neutral-400">Adjust crops on a desktop.</p> : null}
             {editVariant && asset.view_url && (
               <div className="hidden rounded-lg border border-neutral-200 p-3 md:block dark:border-neutral-800">

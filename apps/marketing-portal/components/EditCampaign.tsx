@@ -9,7 +9,7 @@ import { Alert, input, primary, secondary } from './ui';
 import type { Asset, Campaign, Channel, Variant } from '../lib/api';
 import { CAPTION_MAX, buildCampaignPatch, editErrorText, editProblem } from '../lib/campaigns';
 import { PRESET_LABEL, toRect } from '../lib/crop';
-import { usableVariants } from '../lib/postImages';
+import { FEED_CROP_HINT, STORY_BLOCKED_TEXT, storyBlocked, usableVariants } from '../lib/postImages';
 
 /**
  * Edit a draft: name, caption, channels and post images.
@@ -148,15 +148,17 @@ export default function EditCampaign({
             <button type="button" onClick={() => setAsset(null)} className="min-h-11 self-start font-medium underline">← Other photos</button>
             {variants === null && <p aria-live="polite">Loading…</p>}
             {variants?.length === 0 && <p>This photo has no post images yet. Create them from New campaign.</p>}
+            {variants?.length ? <p className="text-sm text-neutral-600 dark:text-neutral-400">{FEED_CROP_HINT}</p> : null}
             <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {variants?.map((v) => (
                 <li key={v.id}>
                   <label className="grid cursor-pointer gap-1">
                     {asset.view_url && <CropPreview url={asset.view_url} rect={toRect(v)} alt={PRESET_LABEL[v.preset]} className="w-full rounded-md" />}
                     <span className="flex min-h-11 items-center gap-2">
-                      <input type="checkbox" checked={variantIds.includes(v.id)} disabled={busy} onChange={() => void toggleImage(v.id)} className="size-5" />
+                      <input type="checkbox" checked={variantIds.includes(v.id)} disabled={busy || (storyBlocked(v.preset, targets) && !variantIds.includes(v.id))} onChange={() => void toggleImage(v.id)} className="size-5" />
                       {PRESET_LABEL[v.preset]}
                     </span>
+                    {storyBlocked(v.preset, targets) && <span className="text-xs text-neutral-600 dark:text-neutral-400">{STORY_BLOCKED_TEXT}</span>}
                   </label>
                 </li>
               ))}

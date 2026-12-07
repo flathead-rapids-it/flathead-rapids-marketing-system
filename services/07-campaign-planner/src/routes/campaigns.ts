@@ -28,7 +28,7 @@ export function instagramRatioProblem(width?: number, height?: number): string |
   if (!width || !height) return undefined;
   const ratio = width / height;
   if (ratio >= IG_MIN_RATIO && ratio <= IG_MAX_RATIO) return undefined;
-  return `Instagram needs a ratio from 4:5 to 1.91:1. This image is ${width}x${height} (${ratio.toFixed(2)}). Pick another size or remove Instagram.`;
+  return `Instagram feed photos need a ratio from 4:5 to 1.91:1. This image is ${width}x${height} (${ratio.toFixed(2)}). Tall 9:16 images are for Reels and Stories, which this system cannot post yet. Pick another size or remove Instagram.`;
 }
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
