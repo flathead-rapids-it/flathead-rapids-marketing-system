@@ -106,3 +106,15 @@ export function deleteSheetText(title: string, posted: boolean, campaigns: numbe
   const used = campaigns > 0 ? ` ${campaigns} campaign${campaigns === 1 ? ' uses' : 's use'} it, so Delete is refused until they are removed.` : '';
   return `Delete "${title}"? Its video and picture are removed for good and cannot be brought back.${used}`;
 }
+
+/** The short form of an object ID for the screen: the first 8 characters. The full ID is what gets copied. */
+export const shortId = (id: string): string => id.slice(0, 8);
+
+/** The link to a Reel's page, for the Copy link button. The page URL already carries the ID. */
+export const reelLink = (origin: string, id: string): string => `${origin}/reels/view/?id=${encodeURIComponent(id)}`;
+
+/** 83.4 seconds as 1:23. Not a number or negative gives 0:00. */
+export function clock(sec: number): string {
+  const s = Number.isFinite(sec) && sec > 0 ? Math.floor(sec) : 0;
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}

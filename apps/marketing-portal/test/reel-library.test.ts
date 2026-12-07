@@ -1,5 +1,8 @@
 import type { ReelRenderSummary, ReelUsage } from '../lib/api';
-import { alreadyPosted, badgesFor, deleteSheetText, matchesFilter, reelMusic, reelTitle, reelsRedirect, repostWarning, visibleReels } from '../lib/reel-library';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import CopyButton from '../components/CopyButton';
+import { alreadyPosted, badgesFor, clock, deleteSheetText, matchesFilter, reelLink, reelMusic, reelTitle, reelsRedirect, repostWarning, shortId, visibleReels } from '../lib/reel-library';
 
 const sum = (over: Partial<NonNullable<ReelRenderSummary['posts']>> = {}) => ({ published: { facebook: 0, instagram: 0 }, dry_run: 0, failed: 0, unknown: 0, last_posted_at: null, ...over });
 const row = (over: Partial<ReelRenderSummary> = {}): ReelRenderSummary => ({ id: 'r1', kind: 'slideshow', status: 'complete', error: null, created_at: '2026-12-03T10:00:00Z', duration_ms: 9000, ...over });
@@ -73,5 +76,32 @@ describe('deleteSheetText', () => {
   it('says what is lost and mentions campaigns', () => {
     expect(deleteSheetText('X', false, 0)).toMatch(/removed for good/);
     expect(deleteSheetText('X', false, 2)).toMatch(/2 campaigns use it/);
+  });
+});
+
+describe('Reel ID and link', () => {
+  const id = '8f3a2c71-9d4e-4b1a-a6c5-0e7f1d2b3c4a';
+  it('shows the first 8 characters and links to the page that carries the full ID', () => {
+    expect(shortId(id)).toBe('8f3a2c71');
+    expect(reelLink('https://marketing.example.org', id)).toBe(`https://marketing.example.org/reels/view/?id=${id}`);
+  });
+  it('the old /reels/?render= link still lands on the same page URL', () => {
+    expect(reelsRedirect(`?render=${id}`)).toBe(reelLink('', id));
+  });
+  it('a copy button has a 44 px target and a name that says what it copies, and an empty status line', () => {
+    const html = renderToStaticMarkup(createElement(CopyButton, { text: id, label: 'Copy ID', what: 'Reel ID' }));
+    expect(html).toContain('aria-label="Copy Reel ID"');
+    expect(html).toContain('min-h-11');
+    expect(html).toContain('role="status"');
+    expect(html).not.toContain('Copied');
+  });
+});
+
+describe('clock', () => {
+  it('formats minutes and seconds, and survives bad numbers', () => {
+    expect(clock(83.4)).toBe('1:23');
+    expect(clock(5)).toBe('0:05');
+    expect(clock(NaN)).toBe('0:00');
+    expect(clock(-3)).toBe('0:00');
   });
 });

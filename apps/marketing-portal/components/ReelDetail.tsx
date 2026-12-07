@@ -5,12 +5,13 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import PostLog from './PostLog';
+import CopyButton from './CopyButton';
 import Wait from './Wait';
 import { DriftBadge } from './beat/Transport';
 import { Alert, input, msg, primary, secondary } from './ui';
 import { findPreview } from '../lib/reelPreview';
 import { ApiError, type AudioTrack, type ReelRender, type ReelUsage, type ReelViewUrl } from '../lib/api';
-import { alreadyPosted, deleteSheetText, repostWarning, reelMusic, reelTitle } from '../lib/reel-library';
+import { alreadyPosted, clock, deleteSheetText, reelLink, repostWarning, reelMusic, reelTitle, shortId } from '../lib/reel-library';
 import { audioTimeFor, driftMs, reelLength, renderDone, renderText, resyncTarget, trackLabel } from '../lib/reels';
 
 type Sheet = 'post' | 'delete' | null;
@@ -229,7 +230,7 @@ export default function ReelDetail() {
               {complete && preview ? (
                 <video src={preview} poster={view?.poster_url ?? undefined} controls playsInline loop className="aspect-[9/16] w-full max-w-72 rounded-lg bg-black object-cover" aria-label="Reel preview with music" />
               ) : complete && view ? (
-                <SyncedPlayer view={view} track={track} offsetMs={offsetMs} />
+                <SyncedPlayer view={view} track={track} offsetMs={offsetMs} lengthSec={render.duration_ms ? render.duration_ms / 1000 : null} />
               ) : (
                 <div className="grid aspect-[9/16] w-full max-w-72 content-center gap-2 rounded-lg bg-neutral-200 p-3 text-center text-sm dark:bg-neutral-800">
                   {render.status === 'failed' ? (
@@ -243,6 +244,12 @@ export default function ReelDetail() {
             </div>
             <div className="grid content-start gap-3">
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+                <dt className="text-neutral-600 dark:text-neutral-400">ID</dt>
+                <dd className="flex min-w-0 flex-wrap items-center gap-2">
+                  <code className="rounded bg-neutral-100 px-2 py-1 text-xs dark:bg-neutral-800" title={render.id}>{shortId(render.id)}</code>
+                  <CopyButton text={render.id} label="Copy ID" what="Reel ID" />
+                  <CopyButton text={reelLink(window.location.origin, render.id)} label="Copy link" what="link to this Reel" />
+                </dd>
                 <dt className="text-neutral-600 dark:text-neutral-400">Length</dt>
                 <dd>{render.duration_ms ? reelLength(render.duration_ms) : 'unknown'}{render.width && render.height ? ` · ${render.width}x${render.height}` : ''} · {render.kind === 'video' ? 'video' : 'slideshow'}</dd>
                 <dt className="text-neutral-600 dark:text-neutral-400">Music</dt>
@@ -253,29 +260,28 @@ export default function ReelDetail() {
               </dl>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={primary} disabled={!complete || busy} onClick={() => (warning ? setSheet('post') : openPost(render.id))}>Post this Reel</button>
-                <Link href={`/reels/new/?from=${encodeURIComponent(render.id)}`} className={`${secondary} grid place-items-center`}>Edit plan</Link>
                 <Link href={`/reels/new/?from=${encodeURIComponent(render.id)}`} className={`${secondary} grid place-items-center`}>Duplicate</Link>
                 <button type="button" className={secondary} disabled={busy || usageState === 'loading'} onClick={() => setSheet('delete')}>{posted ? 'Hide from library' : 'Delete'}</button>
               </div>
               {usageState === 'unavailable' && <p className="text-xs text-neutral-600 dark:text-neutral-400">Earlier posts cannot be checked yet, so there is no repeat-post warning. Check the Post log below or Posts first.</p>}
 
               {sheet === 'post' && warning && (
-                <div role="dialog" aria-label="Post this Reel again" className="grid gap-2 rounded-lg border border-amber-600 p-3 text-sm">
+                <BottomSheet label="Post this Reel again" onClose={() => setSheet(null)}>
                   <p>{warning}</p>
                   <ul className="list-disc pl-5">
                     {alreadyPosted(usage).map((d) => d.link && <li key={d.channel}><a className="hit underline" href={d.link} target="_blank" rel="noreferrer">Open the earlier {d.channel === 'instagram' ? 'Instagram' : 'Facebook'} post</a></li>)}
                   </ul>
                   <p className="text-xs">A new campaign starts as a dry run and needs approval, as always.</p>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button type="button" className={primary} onClick={() => openPost(render.id)}>Yes, post it again</button>
                     <button type="button" className={secondary} onClick={() => setSheet(null)}>Cancel</button>
                   </div>
-                </div>
+                </BottomSheet>
               )}
               {sheet === 'delete' && (
-                <div role="dialog" aria-label={posted ? 'Hide this Reel' : 'Delete this Reel'} className="grid gap-2 rounded-lg border border-red-700 p-3 text-sm">
+                <BottomSheet label={posted ? 'Hide this Reel' : 'Delete this Reel'} onClose={() => setSheet(null)}>
                   <p>{deleteSheetText(title, posted, usage?.campaigns.length ?? 0)}</p>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {posted ? (
                       <button type="button" className={primary} disabled={busy} onClick={() => void hide(true)}>Hide from library</button>
                     ) : (
@@ -283,7 +289,7 @@ export default function ReelDetail() {
                     )}
                     <button type="button" className={secondary} onClick={() => setSheet(null)}>Cancel</button>
                   </div>
-                </div>
+                </BottomSheet>
               )}
             </div>
           </div>
@@ -294,15 +300,74 @@ export default function ReelDetail() {
   );
 }
 
+/**
+ * A confirm sheet: slides up from the bottom over the tab bar, with a dimmed backdrop. Focus moves into it, Tab stays inside,
+ * Escape or a tap on the backdrop closes it, and focus goes back to the button that opened it.
+ */
+function BottomSheet({ label, onClose, children }: { label: string; onClose: () => void; children: React.ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    const focusable = () => [...(box.current?.querySelectorAll<HTMLElement>('button:not([disabled]),a[href]') ?? [])];
+    focusable()[0]?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return close.current();
+      if (e.key !== 'Tab') return;
+      const f = focusable();
+      if (!f.length) return;
+      const at = f.indexOf(document.activeElement as HTMLElement);
+      if (e.shiftKey && at <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && at === f.length - 1) { e.preventDefault(); f[0].focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      opener?.focus?.();
+    };
+  }, []);
+  return (
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={box} role="dialog" aria-modal="true" aria-label={label} className="grid max-h-[85dvh] w-full max-w-lg gap-3 overflow-y-auto rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm shadow-2xl md:mb-8 md:rounded-2xl dark:bg-neutral-950">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /** The finished (silent) Reel with the song beside it. The video is the clock; the song follows it (same rules as the builder's preview). */
-function SyncedPlayer({ view, track, offsetMs }: { view: ReelViewUrl; track: AudioTrack | null; offsetMs: number }) {
+function SyncedPlayer({ view, track, offsetMs, lengthSec }: { view: ReelViewUrl; track: AudioTrack | null; offsetMs: number; lengthSec?: number | null }) {
   const video = useRef<HTMLVideoElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
   const [drift, setDrift] = useState<number | null>(null);
   const [songMs, setSongMs] = useState(offsetMs);
+  const [now, setNow] = useState(0);
+  const [fileLength, setLength] = useState(0);
+  // The file's own length, else the length the render recorded.
+  const length = fileLength > 0 ? fileLength : (lengthSec ?? 0);
   useEffect(() => setSongMs(offsetMs), [offsetMs]);
+
+  // Move to a second: the video, and the song with it when it is playing.
+  function seek(sec: number) {
+    const v = video.current;
+    if (!v) return;
+    v.currentTime = sec;
+    setNow(sec);
+    const a = audio.current;
+    if (a && src && playing) {
+      a.currentTime = audioTimeFor(sec, songMs);
+      lastSeek.current = performance.now();
+    }
+  }
+  function fullscreen() {
+    const v = video.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+    if (!v) return;
+    if (v.requestFullscreen) void v.requestFullscreen().catch(() => undefined);
+    else v.webkitEnterFullscreen?.(); // iPhone Safari
+  }
   const src = track?.preview_url ?? null;
   const lastSeek = useRef(0);
   const shown = useRef(0);
@@ -364,12 +429,29 @@ function SyncedPlayer({ view, track, offsetMs }: { view: ReelViewUrl; track: Aud
   return (
     <div className="grid max-w-72 gap-2">
       <div className="aspect-[9/16] w-full overflow-hidden rounded-lg bg-black">
-        <video ref={video} src={view.url} poster={view.poster_url ?? undefined} muted playsInline onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => void startAt(0)} className="size-full object-cover" />
+        <video ref={video} src={view.url} poster={view.poster_url ?? undefined} muted playsInline onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => void startAt(0)} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onLoadedMetadata={(e) => setLength(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)} className="size-full object-cover" />
       </div>
       {src && <audio ref={audio} src={src} preload="auto" onError={() => setFailed(true)} />}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => void toggle()} className={primary}>{playing ? 'Pause' : src ? 'Play with music' : 'Play'}</button>
         {drift != null && <DriftBadge ms={drift} />}
+        <button type="button" onClick={fullscreen} aria-label="Full screen" className={`${secondary} ml-auto`}>Full screen</button>
+      </div>
+      <div className="flex items-center gap-2 text-sm tabular-nums">
+        <span aria-hidden>{clock(now)}</span>
+        <input
+          type="range"
+          min={0}
+          max={length > 0 ? length : 1}
+          step={0.1}
+          value={Math.min(now, length > 0 ? length : 1)}
+          disabled={!(length > 0)}
+          onChange={(e) => seek(Number(e.target.value))}
+          aria-label="Position in the Reel"
+          aria-valuetext={`${clock(now)} of ${clock(length)}`}
+          className="h-11 min-w-0 flex-1"
+        />
+        <span aria-hidden>{clock(length)}</span>
       </div>
       <p className="text-xs text-neutral-600 dark:text-neutral-400">The file has no sound. The song plays beside it from the Meta preview. Instagram may start it elsewhere.</p>
       {track && failed && <p role="status" className="text-sm text-amber-900 dark:text-amber-100">The song preview would not play, so you only see the video.</p>}
