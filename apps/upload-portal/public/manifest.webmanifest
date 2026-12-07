@@ -1,0 +1,15 @@
+{
+  "name": "Share photos and videos | Flathead Rapids Youth Soccer",
+  "short_name": "Share photos",
+  "description": "Send your game and practice photos and videos to Flathead Rapids Youth Soccer.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0a6cbc",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
