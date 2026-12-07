@@ -145,8 +145,8 @@ export default function Library() {
         <fieldset className="grid gap-1 text-sm">
           <legend className="mb-1">Dates are</legend>
           {(['taken', 'added'] as DateBy[]).map((v) => (
-            <label key={v} className="flex min-h-9 items-center gap-2">
-              <input type="radio" name="dateBy" value={v} checked={draft.dateBy === v} onChange={() => setDraft({ ...draft, dateBy: v })} className="size-4" />
+            <label key={v} className="flex min-h-11 items-center gap-2">
+              <input type="radio" name="dateBy" value={v} checked={draft.dateBy === v} onChange={() => setDraft({ ...draft, dateBy: v })} className="size-5" />
               {v === 'taken' ? 'When taken' : 'When uploaded'}
             </label>
           ))}
@@ -163,7 +163,7 @@ export default function Library() {
         </div>
         {admin && (
           <label className="flex min-h-11 items-center gap-2 text-sm">
-            <input type="checkbox" checked={draft.hidden} onChange={(e) => setDraft({ ...draft, hidden: e.target.checked })} className="size-4" />
+            <input type="checkbox" checked={draft.hidden} onChange={(e) => setDraft({ ...draft, hidden: e.target.checked })} className="size-5" />
             Hidden (deleted) photos
           </label>
         )}
