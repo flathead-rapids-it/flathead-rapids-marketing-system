@@ -8,6 +8,9 @@ import { settingsRouter } from './routes/settings.js';
 
 const app = express();
 app.use(optionalCors(process.env.CORS_ALLOW_ORIGINS));
+// A browser preflight carries no sign-in. API Gateway adds the CORS headers; this only has to answer 2xx
+// before any route (the settings router answers 401 to a call without a token).
+app.use((req, res, next) => (req.method === 'OPTIONS' ? res.sendStatus(204) : next()));
 app.use(express.json());
 
 // Health check
