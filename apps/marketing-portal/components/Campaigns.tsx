@@ -1,6 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import CopyLink from './CopyLink';
+import IdChip from './IdChip';
+import NotFound from './NotFound';
+import Wait from './Wait';
+import { useQueryParam } from './useQueryParam';
 import { useApi } from './Shell';
 import { useAuth } from './AuthProvider';
 import { AttachReel, ReelCard } from './CampaignReel';
@@ -13,8 +18,21 @@ import Schedule from './Schedule';
 import VariantThumb from './VariantThumb';
 import { Alert, StatusBadge, input, msg, primary, secondary } from './ui';
 import { ApiError, type Campaign, type CampaignReel } from '../lib/api';
-import { actionsFor, canCreateCampaign, isReelCampaign, isRenderId, canDecide, editErrorText, lifecycleErrorText } from '../lib/campaigns';
+import { actionsFor, canCreateCampaign, isReelCampaign, isRenderId, canDecide, editErrorText, lifecycleErrorText, loadErrorKind } from '../lib/campaigns';
+import { setParams } from '../lib/deeplink';
+import { WAIT_NOTICE_MS } from '../lib/pageError';
 import { formatWhen } from '../lib/library';
+
+/** True once `active` has lasted 3 seconds, so a slow load gets the shared Wait notice. */
+function useSlow(active: boolean) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!active) return setSlow(false);
+    const t = setTimeout(() => setSlow(true), WAIT_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [active]);
+  return slow;
+}
 
 function CampaignDetail({ id, notice, onChanged, onDeleted, onDuplicated }: { id: string; notice?: string; onChanged: () => void; onDeleted: () => void; onDuplicated: (id: string, notice: string) => void }) {
   const api = useApi();
@@ -23,10 +41,16 @@ function CampaignDetail({ id, notice, onChanged, onDeleted, onDuplicated }: { id
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [variantIds, setVariantIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<ReturnType<typeof loadErrorKind>>(null);
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
-  const [editing, setEditing] = useState(false);
+  /** ?view=edit keeps the edit form across a reload and lets Back close it. */
+  const [view] = useQueryParam('view');
+  const editing = view === 'edit';
+  const setEditing = (on: boolean) => setParams({ view: on ? 'edit' : null }, on ? 'push' : 'replace');
+  const [loadKey, setLoadKey] = useState(0);
+  const slow = useSlow(!campaign && !error);
   const [deleting, setDeleting] = useState(false);
   const [confirmRevise, setConfirmRevise] = useState(false);
   const [reel, setReel] = useState<CampaignReel | null>(null);
@@ -43,11 +67,11 @@ function CampaignDetail({ id, notice, onChanged, onDeleted, onDuplicated }: { id
             if (live && !(e instanceof ApiError && e.status === 404)) setError(msg(e, 'Could not load the Reel.'));
           });
       })
-      .catch((e) => live && setError(msg(e, 'Could not load the campaign.')));
+      .catch((e) => live && (setErrorKind(loadErrorKind(e)), setError(msg(e, 'Could not load the campaign.'))));
     return () => {
       live = false;
     };
-  }, [api, id]);
+  }, [api, id, loadKey]);
 
   async function act(fn: () => Promise<Campaign>, words: (e: unknown) => string = (e) => msg(e, 'That did not work. Try again.')) {
     setBusy(true);
@@ -77,11 +101,20 @@ function CampaignDetail({ id, notice, onChanged, onDeleted, onDuplicated }: { id
     }
   }
 
-  if (!campaign) return error ? <Alert>{error}</Alert> : <p aria-live="polite">Loading…</p>;
+  if (!campaign) {
+    if (errorKind) return <NotFound what="campaign" id={id} kind={errorKind} backHref="/campaigns/" backLabel="Back to Campaigns" />;
+    if (error) return <Wait active={false} message="" error={error} onRetry={() => { setError(null); setLoadKey((k) => k + 1); }} scroll={false} />;
+    return (
+      <div aria-busy="true">
+        <p role="status" className="sr-only">Loading the campaign</p>
+        <Wait active={slow} message="Loading the campaign" usually="This is taking longer than usual." scroll={false} />
+      </div>
+    );
+  }
   const isReel = isReelCampaign(campaign);
   const actions = actionsFor(campaign.status, decider, isReel);
 
-  if (editing)
+  if (editing && actions.includes('edit'))
     return (
       <EditCampaign
         campaign={campaign}
@@ -99,9 +132,13 @@ function CampaignDetail({ id, notice, onChanged, onDeleted, onDuplicated }: { id
   return (
     <article className="grid max-w-3xl gap-4">
       <header className="flex flex-wrap items-center gap-2">
-        <h2 className="text-lg font-semibold">{campaign.name}</h2>
+        <h2 className="min-w-0 break-words text-lg font-semibold">{campaign.name}</h2>
         <StatusBadge status={campaign.status} />
       </header>
+      <div className="flex flex-wrap items-center gap-2">
+        <IdChip id={campaign.id} label="Campaign ID" showLabel />
+        <CopyLink params={{ id: campaign.id }} label="Copy link" />
+      </div>
       {notice && <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{notice}</p>}
       <dl className="grid grid-cols-[7rem_1fr] gap-y-2 text-sm">
         <dt className="text-neutral-500">Post to</dt>
@@ -229,13 +266,18 @@ export default function Campaigns() {
   const [list, setList] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  /** ?id=<campaign id> opens a campaign, ?view=new the new-campaign form. Both survive reload and Back. */
+  const [selected] = useQueryParam('id');
+  const [view, , urlReady] = useQueryParam('view');
   const [notice, setNotice] = useState<string | undefined>();
-  const [creating, setCreating] = useState(false);
   /** The Reel builder links here with ?reel=<render id> to start a Reel campaign. */
-  const [reelParam, setReelParam] = useState<string | undefined>();
+  const [reelRaw] = useQueryParam('reel');
+  const reelParam = reelRaw && isRenderId(reelRaw) ? reelRaw : undefined;
   const { account } = useAuth();
   const canCreate = canCreateCampaign(account);
+  const creating = view === 'new' && canCreate && !selected;
+  const slow = useSlow(loading);
+  const openList = () => setParams({ id: null, view: null, reel: null }, 'push');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -251,12 +293,8 @@ export default function Campaigns() {
 
   useEffect(() => void load(), [load]);
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get('reel');
-    if (id && isRenderId(id)) {
-      setReelParam(id);
-      if (canCreate) setCreating(true);
-    }
-  }, [canCreate]);
+    if (urlReady && reelParam && canCreate && !view && !selected) setParams({ view: 'new' }, 'replace');
+  }, [urlReady, reelParam, canCreate, view, selected]);
 
   const showRight = creating || selected;
 
@@ -265,16 +303,22 @@ export default function Campaigns() {
       <section aria-label="Campaigns" className={`shrink-0 border-neutral-200 p-4 md:w-80 md:border-r dark:border-neutral-800 ${showRight ? 'hidden md:block' : ''}`}>
         <div className="mb-3 flex items-center justify-between">
           <h1 className="text-xl font-semibold">Campaigns</h1>
-          {canCreate && <button type="button" onClick={() => { setCreating(true); setSelected(null); }} className={primary}>New campaign</button>}
+          {canCreate && <button type="button" onClick={() => setParams({ view: 'new', id: null, reel: null }, 'push')} className={primary}>New campaign</button>}
         </div>
-        <p aria-live="polite" className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">{loading ? 'Loading…' : `${list.length} campaign${list.length === 1 ? '' : 's'}`}</p>
-        {error && <Alert>{error}</Alert>}
+        {error ? (
+          <Wait active={false} message="" error={error} onRetry={() => void load()} scroll={false} className="mb-2" />
+        ) : (
+          <>
+            <p aria-live="polite" className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">{loading ? 'Loading…' : `${list.length} campaign${list.length === 1 ? '' : 's'}`}</p>
+            <Wait active={loading && slow} message="Loading campaigns" usually="This is taking longer than usual." scroll={false} className="mb-2" />
+          </>
+        )}
         <ul className="grid gap-2">
           {list.map((c) => (
             <li key={c.id}>
               <button
                 type="button"
-                onClick={() => { setSelected(c.id); setCreating(false); setNotice(undefined); }}
+                onClick={() => { setNotice(undefined); setParams({ id: c.id, view: null, reel: null }, 'push'); }}
                 aria-current={selected === c.id ? 'true' : undefined}
                 className={`grid min-h-14 w-full gap-1 rounded-lg border p-3 text-left ${selected === c.id ? 'border-brand' : 'border-neutral-200 dark:border-neutral-800'}`}
               >
@@ -288,15 +332,14 @@ export default function Campaigns() {
 
       {showRight && (
         <section aria-label={creating ? 'New campaign' : 'Campaign'} className="min-w-0 flex-1 overflow-y-auto p-4">
-          <button type="button" onClick={() => { setCreating(false); setSelected(null); }} className="mb-3 min-h-11 font-medium underline md:hidden">← All campaigns</button>
+          <button type="button" onClick={openList} className="mb-3 min-h-11 font-medium underline md:hidden">← All campaigns</button>
           {creating ? (
             <NewCampaign
               initialReelId={reelParam}
-              onCancel={() => setCreating(false)}
+              onCancel={openList}
               onCreated={(c, warning) => {
-                setCreating(false);
-                setSelected(c.id);
                 setNotice(warning);
+                setParams({ id: c.id, view: null, reel: null }, 'push');
                 void load();
               }}
             />
@@ -306,8 +349,8 @@ export default function Campaigns() {
               id={selected}
               notice={notice}
               onChanged={() => void load()}
-              onDeleted={() => { setSelected(null); void load(); }}
-              onDuplicated={(newId, n) => { setNotice(n); setSelected(newId); void load(); }}
+              onDeleted={() => { setParams({ id: null, view: null }, 'replace'); void load(); }}
+              onDuplicated={(newId, n) => { setNotice(n); setParams({ id: newId, view: null }, 'push'); void load(); }}
             />
           )}
         </section>

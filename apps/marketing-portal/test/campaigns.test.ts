@@ -178,3 +178,14 @@ describe('reel campaigns', () => {
     expect(R.formatDuration(null)).toBe('');
   });
 });
+
+describe('loadErrorKind (campaign deep link)', () => {
+  it('maps 404 and 403 to Not found and No access', () => {
+    expect(R.loadErrorKind(new ApiError('x', 404))).toBe('not_found');
+    expect(R.loadErrorKind(new ApiError('x', 403))).toBe('forbidden');
+  });
+  it('leaves other errors as plain errors', () => {
+    expect(R.loadErrorKind(new ApiError('x', 503))).toBeNull();
+    expect(R.loadErrorKind(new Error('offline'))).toBeNull();
+  });
+});
