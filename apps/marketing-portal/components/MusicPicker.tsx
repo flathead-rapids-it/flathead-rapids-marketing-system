@@ -77,49 +77,55 @@ export default function MusicPicker({ selectedId, onPick }: { selectedId: string
   }
 
   return (
-    <section aria-label="Music" className="grid gap-3">
+    <section aria-label="Music" className="grid min-w-0 max-w-full gap-3">
       <label className="grid gap-1 text-sm">
         Search music
         <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Song or artist" maxLength={100} className="min-h-11 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
       </label>
       <h2 className="text-sm font-semibold">{q ? `Results for “${q}”` : 'Trending'}</h2>
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">Facebook gets no Meta music. Preview is approximate: Instagram cannot preview a Reel with attached audio.</p>
+      <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">Facebook gets no Meta music. Preview is approximate: Instagram cannot preview a Reel with attached audio.</p>
       <Wait active={loading} message={q ? 'Searching for music' : 'Loading the music'} usually="This takes a few seconds." error={error} onRetry={() => void load()} scroll={false} />
       {playError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{playError}</p>}
       {!loading && !error && tracks.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">No tracks found.</p>}
-      <ul className="grid gap-2">
-        {tracks.map((t) => {
-          const on = playing === t.audio_id;
-          const picked = selectedId === t.audio_id;
-          return (
-            <li key={t.audio_id} className={`flex items-center gap-3 rounded-lg border p-2 ${picked ? 'border-brand bg-brand/5' : 'border-neutral-200 dark:border-neutral-800'}`}>
-              {t.cover_url ? <img src={t.cover_url} alt="" className="size-12 shrink-0 rounded object-cover" /> : <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded bg-neutral-100 dark:bg-neutral-900">♪</span>}
-              <span className="min-w-0 flex-1 text-sm">
-                <span className="block truncate font-medium">{t.title ?? 'Untitled'}</span>
-                <span className="block truncate text-xs text-neutral-600 dark:text-neutral-400">{[t.artist, trackLength(t.duration_ms)].filter(Boolean).join(' · ')}</span>
-              </span>
-              <button
-                type="button"
-                disabled={!t.preview_url}
-                onClick={() => toggle(t)}
-                aria-pressed={on}
-                aria-label={`${on ? 'Pause' : 'Play'} ${t.title ?? 'track'}`}
-                className="flex size-11 shrink-0 items-center justify-center rounded-full border border-neutral-300 text-lg disabled:opacity-40 dark:border-neutral-700"
-              >
-                {on ? '❚❚' : '▶'}
-              </button>
-              <button
-                type="button"
-                onClick={() => onPick(t)}
-                aria-pressed={picked}
-                className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${picked ? 'bg-brand text-white' : 'border border-neutral-300 dark:border-neutral-700'}`}
-              >
-                {picked ? 'Picked ✓' : 'Use'}
-              </button>
-            </li>
-          );
-        })}
+      <ul className="grid min-w-0 gap-2">
+        {tracks.map((t) => (
+          <MusicRow key={t.audio_id} t={t} on={playing === t.audio_id} picked={selectedId === t.audio_id} onToggle={() => toggle(t)} onPick={() => onPick(t)} />
+        ))}
       </ul>
     </section>
+  );
+}
+
+/**
+ * One track. The title wraps (two lines), and when the row is too narrow the Play and Use buttons drop to a second line
+ * instead of pushing the page wider.
+ */
+export function MusicRow({ t, on, picked, onToggle, onPick }: { t: AudioTrack; on: boolean; picked: boolean; onToggle: () => void; onPick: () => void }) {
+  return (
+    <li className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-2 ${picked ? 'border-brand bg-brand/5' : 'border-neutral-200 dark:border-neutral-800'}`}>
+      {t.cover_url ? <img src={t.cover_url} alt="" className="size-12 shrink-0 rounded object-cover" /> : <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded bg-neutral-100 dark:bg-neutral-900">♪</span>}
+      <span className="min-w-0 flex-1 basis-32 text-sm">
+        <span className="line-clamp-2 break-words font-medium">{t.title ?? 'Untitled'}</span>
+        <span className="block truncate text-xs text-neutral-600 dark:text-neutral-400">{[t.artist, trackLength(t.duration_ms)].filter(Boolean).join(' · ')}</span>
+      </span>
+      <button
+        type="button"
+        disabled={!t.preview_url}
+        onClick={onToggle}
+        aria-pressed={on}
+        aria-label={`${on ? 'Pause' : 'Play'} ${t.title ?? 'track'}`}
+        className="flex size-11 shrink-0 items-center justify-center rounded-full border border-neutral-300 text-lg disabled:opacity-40 dark:border-neutral-700"
+      >
+        {on ? '❚❚' : '▶'}
+      </button>
+      <button
+        type="button"
+        onClick={onPick}
+        aria-pressed={picked}
+        className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${picked ? 'bg-brand text-white' : 'border border-neutral-300 dark:border-neutral-700'}`}
+      >
+        {picked ? 'Picked ✓' : 'Use'}
+      </button>
+    </li>
   );
 }
