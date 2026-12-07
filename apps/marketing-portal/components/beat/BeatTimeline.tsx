@@ -308,14 +308,14 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
 
   return (
     <div className="grid gap-2">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
+      <div className={centred ? 'sr-only' : 'flex flex-wrap items-center gap-2 text-sm'}>
         <span className="rounded-full border border-neutral-300 px-3 py-1 font-medium dark:border-neutral-700" title={`Tempo steadiness ${pct(grid.confidence.tempo_stability)}, bar start ${pct(grid.confidence.downbeat)}`}>
           <span aria-hidden>{conf.icon} </span>
           {conf.label} ({Math.round(grid.confidence.overall * 100)}%)
         </span>
         {grid.confidence.half_double_risk && <span className="text-xs text-amber-800 dark:text-amber-200">The tempo may be half or double.</span>}
       </div>
-      <p id={summaryId} className="text-sm text-neutral-700 dark:text-neutral-300">{gridSummary(grid)}</p>
+      <p id={summaryId} className={centred ? 'sr-only' : 'text-sm text-neutral-700 dark:text-neutral-300'}>{gridSummary(grid)}</p>
 
       <div className="relative min-w-0">
       {centred && (
