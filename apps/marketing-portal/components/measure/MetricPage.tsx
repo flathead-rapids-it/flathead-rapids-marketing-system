@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useApi } from '../Shell';
-import { Crumbs, Empty, InfoButton, Load, PAGE, TrendChart, useParams, Value } from './parts';
+import { Crumbs, Empty, InfoButton, Load, notFoundFor, PAGE, TrendChart, useParams, Value } from './parts';
 import { ageText, breadcrumb, measureHref, shown, type Series } from '../../lib/measure';
 
 /** Points for the timeline: the daily rows when there are any, else the snapshots by age. */
@@ -15,7 +15,7 @@ export function seriesPoints(s: Series): { period: string; value: number | null;
 export function MetricTimeline({ id, metric }: { id: string; metric: string }) {
   const api = useApi();
   return (
-    <Load label="Loading the timeline" deps={`${id}:${metric}`} minH="min-h-72" fn={() => api.measureSeries(id, `metric=${encodeURIComponent(metric)}`)}>
+    <Load label="Loading the timeline" deps={`${id}:${metric}`} minH="min-h-72" fn={() => api.measureSeries(id, `metric=${encodeURIComponent(metric)}`)} onError={(e) => notFoundFor('post', id, e)}>
       {(s) => (s.empty ? <Empty title="No numbers yet">The first ones appear about an hour after a post goes live.</Empty> : (
         <div className="grid gap-4">
           <TrendChart series={[{ key: 'one', points: seriesPoints(s) }]} unit={s.unit} />

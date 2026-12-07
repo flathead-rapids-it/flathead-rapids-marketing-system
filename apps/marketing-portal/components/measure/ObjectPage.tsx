@@ -5,8 +5,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApi } from '../Shell';
 import PostLog from '../PostLog';
 import Wait from '../Wait';
-import { Banners, CARD, Chips, Crumbs, Empty, H2, InfoButton, Load, PAGE, QualityChip, useParams, Value } from './parts';
+import { Banners, CARD, Chips, Crumbs, Empty, H2, InfoButton, Load, notFoundFor, PAGE, QualityChip, useParams, Value } from './parts';
 import OpenOnPlatform from './OpenOnPlatform';
+import IdChip from '../IdChip';
+import CopyLink from '../CopyLink';
 import { MetricTimeline } from './MetricPage';
 import { ApiError, type ReelUsage } from '../../lib/api';
 import {
@@ -23,14 +25,14 @@ export default function ObjectPage() {
   const keep = { days: params.get('days'), from: params.get('from'), to: params.get('to'), platform: params.get('platform'), side: params.get('side') };
   return (
     <main className={PAGE}>
-      <Load label="Loading the post" deps={id} minH="min-h-[34rem]" fn={() => api.measureObject(id)}>
-        {(o) => <Body o={o} keep={keep} />}
+      <Load label="Loading the post" deps={id} minH="min-h-[34rem]" fn={() => api.measureObject(id)} onError={(e) => notFoundFor('post', id, e)}>
+        {(o) => <Body o={o} keep={keep} params={params} />}
       </Load>
     </main>
   );
 }
 
-function Body({ o, keep }: { o: ObjectView; keep: Record<string, string | null> }) {
+function Body({ o, keep, params }: { o: ObjectView; keep: Record<string, string | null>; params: URLSearchParams }) {
   const api = useApi();
   const ob = o.object;
   const [metric, setMetric] = useState('views');
@@ -51,10 +53,14 @@ function Body({ o, keep }: { o: ObjectView; keep: Record<string, string | null> 
   };
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <Crumbs items={breadcrumb({ platform: keep.platform, campaign: campaign ? { id: campaign.target_id, name: campaign.name ?? 'Campaign' } : null, object: title }, keep)} />
       <div className="grid gap-1">
         <h1 className="break-words text-xl font-semibold">{title}</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <IdChip id={ob.id} label="Post ID" showLabel />
+          <CopyLink params={Object.fromEntries(params)} />
+        </div>
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
           {platformName(ob.platform)} · {objectTypeName(ob.object_type)}{ob.published_at ? ` · posted ${agoText(ob.published_at)}` : ''}
         </p>
