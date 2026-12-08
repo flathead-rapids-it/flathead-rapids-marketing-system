@@ -16,6 +16,7 @@ import {
 import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
 import { createDb } from '@frys/db';
 import { readCaptureTime } from '@frys/media-meta';
+import { addAutoTags } from './tags.js';
 import type {
   MediaGuardApprovedEvent,
   MediaUploadedAuthenticatedEvent,
@@ -104,8 +105,8 @@ async function createAsset(params: {
   const { rows } = await db.query(
     `INSERT INTO media_assets
        (file_id, media_type, storage_key, original_name, mime_type, size_bytes, tags, uploaded_by, captured_at, sort_at,
-        uploader_name, uploader_contact_kind, uploader_contact)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($9::timestamptz, NOW()), $10, $11, $12)
+        uploader_name, uploader_contact_kind, uploader_contact, rating, name_sort)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($9::timestamptz, NOW()), $10, $11, $12, 0, $13)
      ON CONFLICT (file_id) DO NOTHING
      RETURNING id`,
     [
@@ -121,10 +122,15 @@ async function createAsset(params: {
       params.uploader?.name ?? null,
       params.uploader?.kind ?? null,
       params.uploader?.contact ?? null,
+      // Sort key for the name sort: lowercase (DSQL sorts case-sensitively) and short (an index key is limited to 1 KiB).
+      (params.storageKey.split('/').pop() ?? params.fileId).toLowerCase().slice(0, 200),
     ]
   );
 
-  return rows[0]?.id ?? '';
+  const assetId: string = rows[0]?.id ?? '';
+  // Dual write: the JSON list above is the read copy, these are the links the tag filter will use.
+  if (assetId) await addAutoTags(assetId, params.tags);
+  return assetId;
 }
 
 export async function handler(event: EventBridgeDetail): Promise<void> {

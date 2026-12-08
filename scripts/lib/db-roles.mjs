@@ -31,7 +31,8 @@ export const SERVICE_GRANTS = {
     },
   },
   // Catalog reads campaigns and variants only to refuse deleting a photo that a live campaign uses.
-  catalog: { tables: { media_assets: RW, usage_records: RW, events: RW, campaigns: ['SELECT'], campaign_assets: ['SELECT'], asset_variants: ['SELECT'], asset_thumbs: ['SELECT'], asset_playback: ['SELECT'] }, eventLambda: true },
+  // It owns tags and asset_tags (a tag link is removed with DELETE), and asset_activity, which can only be added to (like consent_audit_log).
+  catalog: { tables: { media_assets: RW, usage_records: RW, events: RW, tags: RW, asset_tags: RWD, asset_activity: ['SELECT', 'INSERT'], campaigns: ['SELECT'], campaign_assets: ['SELECT'], asset_variants: ['SELECT'], asset_thumbs: ['SELECT'], asset_playback: ['SELECT'] }, eventLambda: true },
   // Studio owns asset_thumbs (library grid thumbnails); catalog only reads it to sign thumb_url.
   // Studio reads media_assets (read-only) to find the original and check it is approved.
   // Studio reads campaigns and campaign_reels to refuse deleting a Reel that a campaign uses, and published_posts (SELECT only) for a Reel's post summary and usage.

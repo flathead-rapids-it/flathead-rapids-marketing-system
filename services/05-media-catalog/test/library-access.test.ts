@@ -36,7 +36,7 @@ const app = express();
 app.use(express.json());
 app.use('/assets', assetsRouter);
 
-const row = { id: 'a1', storage_key: 'assets/uploads/s/f/a.jpg', media_type: 'photo' };
+const row = { id: '3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f', storage_key: 'assets/uploads/s/f/a.jpg', media_type: 'photo' };
 
 beforeEach(() => {
   mockQuery.mockReset();
@@ -54,7 +54,7 @@ describe('only the marketing team may browse the library', () => {
     ['an admin', 'admin', 200],
   ])('%s gets %s', async (_who, roles, status) => {
     expect((await request(app).get('/assets').set('x-test-roles', roles)).status).toBe(status);
-    expect((await request(app).get('/assets/a1').set('x-test-roles', roles)).status).toBe(status);
+    expect((await request(app).get('/assets/3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f').set('x-test-roles', roles)).status).toBe(status);
   });
 });
 
@@ -65,7 +65,7 @@ describe('view links', () => {
   });
 
   it('a single asset has one too', async () => {
-    const res = await request(app).get('/assets/a1').set('x-test-roles', 'marketing_manager');
+    const res = await request(app).get('/assets/3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f').set('x-test-roles', 'marketing_manager');
     expect(res.body.view_url).toContain('https://signed/library/');
   });
 });
@@ -76,7 +76,7 @@ describe('thumbnails', () => {
   it('thumb_url is a signed link when a thumb row exists, and view_url stays', async () => {
     mockQuery.mockImplementation(async (q: string) => {
       if (q.includes('COUNT(*)')) return { rows: [{ total: '1' }] };
-      if (q.includes('FROM asset_thumbs')) return { rows: [{ asset_id: 'a1', storage_key: 'thumbs/a1.jpg' }] };
+      if (q.includes('FROM asset_thumbs')) return { rows: [{ asset_id: '3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f', storage_key: 'thumbs/a1.jpg' }] };
       return { rows: [row] };
     });
     const res = await get();
@@ -91,7 +91,7 @@ describe('thumbnails', () => {
       return { rows: [row] };
     });
     expect((await get()).body.data[0].thumb_url).toBeNull();
-    expect((await request(app).get('/assets/a1').set('x-test-roles', 'marketing_manager')).body.thumb_url).toBeNull();
+    expect((await request(app).get('/assets/3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f').set('x-test-roles', 'marketing_manager')).body.thumb_url).toBeNull();
   });
 
   it('the list still works when the thumb table is missing or not granted', async () => {

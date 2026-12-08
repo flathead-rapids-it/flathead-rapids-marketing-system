@@ -106,3 +106,10 @@ test('analytics owns the meas_* tables in migration 001 and only reads the table
   // No other service touches meas_ tables.
   assert.ok(sqls().every((s) => !/ ON meas_/.test(s) || s.endsWith('TO frys_analytics')));
 });
+
+test('catalog owns tags, asset_tags and asset_activity; asset_activity can only grow, only asset_tags can lose rows', () => {
+  assert.ok(sqls().includes('GRANT SELECT, INSERT, UPDATE ON tags TO frys_catalog'));
+  assert.ok(sqls().includes('GRANT SELECT, INSERT, UPDATE, DELETE ON asset_tags TO frys_catalog'));
+  assert.ok(sqls().includes('GRANT SELECT, INSERT ON asset_activity TO frys_catalog'));
+  for (const t of ['tags', 'asset_tags', 'asset_activity']) assert.equal(sqls().filter((s) => s.includes(` ON ${t} `)).length, 1);
+});
