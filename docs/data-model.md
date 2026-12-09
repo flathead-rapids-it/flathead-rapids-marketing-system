@@ -300,3 +300,9 @@ signup_events     (Analytics) objective_id, item_id, source, quantity, occurred_
 Rules: every media item needs approval by an admin. Published posts keep `published_posts.post_id` = the item id and
 `campaign_id` = the objective id. Reach of an objective is the sum of per item reach and may count a person twice.
 Grants for these tables are in `scripts/lib/db-roles.mjs`; check the state with `scripts/check-objective-model.mjs`.
+
+**Contract step (planner migration 008).** The old tables `campaigns`, `campaign_assets`, `campaign_reels`, `campaign_approvals`,
+`campaign_events`, `campaign_schedules`, `campaign_posts`, `campaign_post_assets`, `campaign_post_reels` and `campaign_post_schedules`
+are dropped. The sections above that describe them are history. `published_posts` is kept: rows from before the objective model
+have no media item (their `post_id` is not a `media_items.id`) and stay as history. The export of the old rows is in
+`.review/objective-legacy-export/`. The flag `POSTS_READ_V2` and `scripts/check-posts-backfill.mjs` are removed.

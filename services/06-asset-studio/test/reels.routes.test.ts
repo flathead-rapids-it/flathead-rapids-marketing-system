@@ -76,10 +76,10 @@ const app = () => {
           if (sql.includes('audio_id = $1 AND id <>')) return { rows: otherUses ? [{}] : [] };
           if (sql.startsWith('DELETE FROM reel_renders')) return void order.push('db:delete') ?? { rows: [] };
           if (sql.includes('JOIN published_posts')) return void sumCalls.push({ sql, params }) ?? { rows: sumRows };
-          if (sql.includes('c.created_at')) return { rows: usageCampaigns };
+          if (sql.includes('i.created_at')) return { rows: usageCampaigns };
           if (sql.includes('FROM published_posts')) return { rows: usagePosts };
           if (sql.startsWith('UPDATE reel_renders') && sql.includes('RETURNING')) return void patched.push({ sql, params }) ?? { rows: patchRow ? [patchRow] : [] };
-          if (sql.includes('FROM campaign_reels')) return { rows: users };
+          if (sql.includes('FROM media_item_reels')) return { rows: users };
           if (sql.includes('cursor_ts')) return void (listArgs = { sql, params }) ?? { rows: listRows ?? (reel ? [reel] : []) };
           if (sql.startsWith('UPDATE reel_renders')) return void updates.push(params) ?? { rows: [] };
           if (sql.includes('FROM reel_renders')) return { rows: reel ? [reel] : [] };

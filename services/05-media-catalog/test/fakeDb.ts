@@ -109,7 +109,7 @@ export function makeQuery(s: FakeState) {
       }
       return { rows: [{ ...a }] };
     }
-    if (q.includes('FROM campaigns')) return { rows: params.filter((id) => s.blocked.has(id)).map((id) => ({ asset_id: id })) };
+    if (q.includes('FROM media_items')) return { rows: params.filter((id) => s.blocked.has(id)).map((id) => ({ asset_id: id })) };
     if (q.startsWith('INSERT INTO events')) {
       s.events.push(...params.map((p) => JSON.parse(p)));
       return { rows: [] };

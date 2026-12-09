@@ -1,12 +1,4 @@
-// Reel campaigns: the saved reel row, its validation, and the payload the Publisher gets.
-// An image campaign has post_kind NULL or 'image' and uses campaign_assets. A reel campaign has
-// post_kind 'reel' and exactly one campaign_reels row. The two never mix.
-import type { Db } from '@frys/db';
-import type { ReelPayload, StudioClient } from './clients.js';
-
-export const REEL_COLS = `campaign_id, render_id, audio_id, audio_title, audio_artist, audio_duration_ms,
-  audio_volume, video_volume, share_to_feed, cover_ms, is_ai_generated, added_by, added_at`;
-
+// Reel validation shared by the objective routes: the limits of a finished render and the body of PUT .../reel.
 // What the render must be (the same limits Studio enforces when it renders).
 export const REEL_MIN_MS = 3_000;
 export const REEL_MAX_MS = 90_000;
@@ -16,14 +8,6 @@ export const DEFAULT_VOLUME = 100;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const AUDIO_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-
-export const isReel = (c: { post_kind?: string | null } | null | undefined): boolean => c?.post_kind === 'reel';
-
-/** True when the campaign has what it posts: at least one asset, or for a reel campaign its reel. */
-export async function hasContent(db: Pick<Db, 'query'>, c: { id: string; post_kind?: string | null }): Promise<boolean> {
-  const sql = isReel(c) ? 'SELECT 1 FROM campaign_reels WHERE campaign_id = $1' : 'SELECT 1 FROM campaign_assets WHERE campaign_id = $1';
-  return (await db.query(sql, [c.id])).rows.length > 0;
-}
 
 export interface ReelValues {
   render_id: string;
@@ -74,36 +58,4 @@ export function parseReelInput(body: any): { values: ReelValues } | { error: str
       is_ai_generated: body.is_ai_generated ?? false,
     },
   };
-}
-
-export type ReelFields =
-  | { ok: true; kind: 'reel'; variants: []; reel: ReelPayload }
-  | { ok: false; status: number; code: string; message: string };
-
-/** The Publisher fields for a reel campaign: the saved row plus a fresh signed link for the file. */
-export async function reelFields(
-  db: Pick<Db, 'query'>,
-  studio: StudioClient,
-  campaignId: string,
-  authorization: string,
-  /** true: `campaignId` is the id of an extra post, and the reel is in campaign_post_reels. */
-  extraPost = false
-): Promise<ReelFields> {
-  const sql = extraPost ? `SELECT ${REEL_COLS.replace('campaign_id', 'post_id')} FROM campaign_post_reels WHERE post_id = $1` : `SELECT ${REEL_COLS} FROM campaign_reels WHERE campaign_id = $1`;
-  const row = (await db.query(sql, [campaignId])).rows[0];
-  if (!row) return { ok: false, status: 409, code: 'INCOMPLETE', message: 'Campaign has no reel' };
-  const r = await studio.reelViewUrl(row.render_id, authorization);
-  if (!r.ok) {
-    return { ok: false, status: r.kind === 'error' ? 502 : r.kind === 'forbidden' ? 403 : 409, code: 'REEL_UNAVAILABLE', message: `${r.message} (${row.render_id})` };
-  }
-  const reel: ReelPayload = {
-    render_id: row.render_id,
-    video_url: r.url,
-    storage_key: r.storage_key,
-    share_to_feed: row.share_to_feed,
-    is_ai_generated: row.is_ai_generated,
-  };
-  if (row.cover_ms !== null) reel.cover_ms = row.cover_ms;
-  if (row.audio_id) reel.audio = { audio_id: row.audio_id, audio_volume: row.audio_volume, video_volume: row.video_volume };
-  return { ok: true, kind: 'reel', variants: [], reel };
 }

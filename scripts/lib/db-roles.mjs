@@ -30,16 +30,16 @@ export const SERVICE_GRANTS = {
       consent_audit_log: ['SELECT', 'INSERT'],
     },
   },
-  // Catalog reads campaigns and variants only to refuse deleting a photo that a live campaign uses.
+  // Catalog reads media_items and objectives only to refuse deleting a photo that a waiting or approved post uses.
   // It owns collections, collection_assets and saved_views (a collection or view can be deleted).
   // It owns tags and asset_tags (a tag link is removed with DELETE), and asset_activity, which can only be added to (like consent_audit_log).
-  catalog: { tables: { media_assets: RW, usage_records: RW, events: RW, tags: RW, asset_tags: RWD, asset_activity: ['SELECT', 'INSERT'], collections: RWD, collection_assets: RWD, saved_views: RWD, campaigns: ['SELECT'], campaign_assets: ['SELECT'], media_items: ['SELECT'], media_item_assets: ['SELECT'], objectives: ['SELECT'], asset_variants: ['SELECT'], asset_thumbs: ['SELECT'], asset_playback: ['SELECT'] }, eventLambda: true },
+  catalog: { tables: { media_assets: RW, usage_records: RW, events: RW, tags: RW, asset_tags: RWD, asset_activity: ['SELECT', 'INSERT'], collections: RWD, collection_assets: RWD, saved_views: RWD, media_items: ['SELECT'], media_item_assets: ['SELECT'], objectives: ['SELECT'], asset_variants: ['SELECT'], asset_thumbs: ['SELECT'], asset_playback: ['SELECT'] }, eventLambda: true },
   // Studio owns asset_thumbs (library grid thumbnails); catalog only reads it to sign thumb_url.
   // Studio reads media_assets (read-only) to find the original and check it is approved.
-  // Studio reads campaigns and campaign_reels to refuse deleting a Reel that a campaign uses, and published_posts (SELECT only) for a Reel's post summary and usage.
+  // Studio reads media_item_reels, media_items and objectives to refuse deleting a Reel that a post uses, and published_posts (SELECT only) for a Reel's post summary and usage.
   // Studio also owns asset_playback (video playback copies). Its separate playback Lambda signs in as frys_studio too.
-  studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, asset_playback: RWD, reel_renders: RWD, media_assets: ['SELECT'], campaigns: ['SELECT'], campaign_reels: ['SELECT'], media_items: ['SELECT'], media_item_reels: ['SELECT'], objectives: ['SELECT'], published_posts: ['SELECT'] }, extraRoles: ['playback-lambda', 'reel-render-lambda'] },
-  planner: { tables: { campaigns: RWD, campaign_assets: RWD, campaign_approvals: ['SELECT', 'INSERT'], campaign_schedules: RW, campaign_events: ['SELECT', 'INSERT'], campaign_reels: RWD, campaign_posts: RWD, campaign_post_assets: RWD, campaign_post_reels: RWD, campaign_post_schedules: RW, objectives: RWD, objective_kpis: RWD, media_items: RWD, media_item_assets: RWD, media_item_reels: RWD, media_item_schedules: RW, media_item_events: ['SELECT', 'INSERT'] } },
+  studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, asset_playback: RWD, reel_renders: RWD, media_assets: ['SELECT'], media_items: ['SELECT'], media_item_reels: ['SELECT'], objectives: ['SELECT'], published_posts: ['SELECT'] }, extraRoles: ['playback-lambda', 'reel-render-lambda'] },
+  planner: { tables: { objectives: RWD, objective_kpis: RWD, media_items: RWD, media_item_assets: RWD, media_item_reels: RWD, media_item_schedules: RW, media_item_events: ['SELECT', 'INSERT'] } },
   // The Publisher also owns reel_jobs and audio_beat_grids (migrations 003 and 004). Its Reel poller Lambda signs in as frys_publisher.
   publisher: { tables: { published_posts: RW, publish_attempts: RW, reel_jobs: RW, audio_beat_grids: RW, audio_offset_calibrations: RW }, extraRoles: ['reel-poller-lambda'] },
   // Analytics owns the meas_* tables (migration 001) and only reads what it measures: our campaigns, Reels and posts.
@@ -48,7 +48,7 @@ export const SERVICE_GRANTS = {
     extraRoles: ['analytics-collector-lambda'],
     tables: {
       ...Object.fromEntries(MEAS_TABLES.map((t) => [t, RWD])),
-      campaigns: ['SELECT'], campaign_reels: ['SELECT'], campaign_assets: ['SELECT'], published_posts: ['SELECT'], reel_renders: ['SELECT'],
+      published_posts: ['SELECT'], reel_renders: ['SELECT'],
       // The objective model (planner migration 007): read-only. signup_events (analytics migration 002) is its own.
       objectives: ['SELECT'], media_items: ['SELECT'], media_item_reels: ['SELECT'],
       signup_events: RWD,

@@ -104,25 +104,3 @@ describe('API calls for posts', () => {
     expect((await run((a) => a.deletePost('x'))).url).toBe('https://a/publisher/v1/posts/x');
   });
 });
-
-describe('screen rules from the audit (phone first, IDs, URL state)', () => {
-  const src = (f: string) => readFileSync(join(__dirname, '..', 'components', f), 'utf8');
-  it('every post shows a copyable ID and the open post lives in ?post=', () => {
-    const list = src('PostList.tsx');
-    expect(list).toContain('<IdChip id={p.id} label="Post ID"');
-    expect(list).toContain('<IdChip id={post.id} label="Post ID" showLabel />');
-    expect(list).toContain("params={{ id: campaign.id, post: post.id }}");
-    expect(list).toContain("useQueryParam('post')");
-    expect(list).toContain('<NotFound what="post"');
-  });
-  it('buttons and fields are at least 44 px tall (min-h-11), and choices are real labels', () => {
-    for (const f of ['PostList.tsx', 'AddPost.tsx', 'PostPhoto.tsx']) {
-      const text = src(f);
-      expect(text).not.toMatch(/<button[^>]*className="[^"]*(?<![-\w])h-\d/);
-      expect(text).toContain('min-h-11');
-    }
-  });
-  it('the campaign detail shows the posts', () => {
-    expect(src('Campaigns.tsx')).toContain('<PostList campaign={campaign}');
-  });
-});

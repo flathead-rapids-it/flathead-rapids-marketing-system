@@ -52,7 +52,7 @@ beforeEach(() => {
   mockEbSend.mockResolvedValue({});
   mockS3Send.mockResolvedValue({});
   mockQuery.mockImplementation(async (q: string) => {
-    if (q.includes('FROM campaigns')) return { rows: blockers };
+    if (q.includes('FROM media_items')) return { rows: blockers };
     if (q.includes('COUNT(*)')) return { rows: [{ total: '0' }] };
     if (q.startsWith('UPDATE media_assets SET status = \'deleted\'')) return { rows: [{ id: ID }] };
     if (q.startsWith('UPDATE media_assets SET status = \'active\'')) return { rows: [{ id: ID, storage_key: KEY }] };
@@ -77,7 +77,7 @@ describe('DELETE /assets/:id (hide)', () => {
     expect(sqlOf(/UPDATE/)).toHaveLength(0);
   });
 
-  it.each(['pending_approval', 'approved', 'scheduled'])('409 when a %s campaign uses it, and nothing changes', async (status) => {
+  it.each(['pending_approval', 'approved'])('409 when a %s post uses it, and nothing changes', async (status) => {
     blockers = [{ id: 'c1', name: 'Fall sign-ups', status }];
     const res = await request(app).delete(`/assets/${ID}`);
     expect(res.status).toBe(409);
@@ -87,18 +87,19 @@ describe('DELETE /assets/:id (hide)', () => {
     expect(mockEbSend).not.toHaveBeenCalled();
   });
 
-  it('the guard only counts waiting, approved and scheduled campaigns (posted and draft do not block)', async () => {
+  it('the guard only counts waiting and approved posts (posted, rejected and draft do not block)', async () => {
     await request(app).delete(`/assets/${ID}`);
-    const q = String(sqlOf(/FROM campaigns/)[0][0]);
-    expect(q).toContain("('pending_approval', 'approved', 'scheduled')");
+    const q = String(sqlOf(/FROM media_items/)[0][0]);
+    expect(q).toContain("('pending_approval', 'approved')");
     expect(q).not.toMatch(/posted|draft/);
   });
 
   it('the same guard also counts media items of an objective that wait for approval or are approved', async () => {
     await request(app).delete(`/assets/${ID}`);
-    const q = String(sqlOf(/FROM campaigns/)[0][0]);
+    const q = String(sqlOf(/FROM media_items/)[0][0]);
     expect(q).toMatch(/FROM media_items i[\s\S]*JOIN media_item_assets/);
     expect(q).toContain("i.state IN ('pending_approval', 'approved')");
+    expect(q).not.toMatch(/\bcampaigns?\b|campaign_assets/); // the old tables are dropped
   });
 
   it('404 for a bad id without touching the database', async () => {
