@@ -83,7 +83,7 @@ Local Postgres is more forgiving than DSQL. The lint test is what keeps migratio
 
 ## Per-service database roles (done on staging)
 
-Each service signs in as its own role (`frys_identity`, `frys_ingest`, `frys_guard`, `frys_consent`, `frys_catalog`), allowed only its own tables. The consent audit log and the catalog's `asset_activity` can only be added to. The catalog may DELETE from `asset_tags` (removing a tag from a photo), and nothing else. Set up per environment, after migrations (each new table needs a rerun before the Lambda that writes it is deployed):
+Each service signs in as its own role (`frys_identity`, `frys_ingest`, `frys_guard`, `frys_consent`, `frys_catalog`), allowed only its own tables. The consent audit log and the catalog's `asset_activity` can only be added to. The catalog may DELETE from `asset_tags` (removing a tag from a photo), `collections`, `collection_assets` and `saved_views`, and nothing else. Set up per environment, after migrations (each new table needs a rerun before the Lambda that writes it is deployed):
 
 ```bash
 node scripts/db-roles.mjs --dsql <endpoint> --account <aws-account-id> --prefix frys-staging

@@ -69,7 +69,7 @@ libraryRouter.get('/facets', requireAuth(authConfig, TEAM), async (req: any, res
 
   const where = await buildWhere(f);
   const hasTagFilter = f.tags.length > 0 || f.not_tags.length > 0 || f.no_tags;
-  const noFilter = !hasTagFilter && !f.q && !f.media_type && !f.uploader && !f.from && !f.to && f.rating_min === undefined && !f.flag;
+  const noFilter = !hasTagFilter && !f.q && !f.media_type && !f.uploader && !f.collection && !f.from && !f.to && f.rating_min === undefined && !f.flag;
 
   const counts = { total: 0, by_type: {} as Record<string, number>, by_rating: {} as Record<string, number>, by_flag: {} as Record<string, number> };
   if (!where.empty) {

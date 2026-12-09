@@ -459,6 +459,271 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /collections:
+    get:
+      tags: [collections]
+      summary: List collections with how many visible photos each has
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Collections, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Collection'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [collections]
+      summary: Make a collection (at most 300)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 80 }
+                description: { type: string, maxLength: 500 }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+        '400':
+          description: Bad name or description, or the limit is reached
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /collections/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [collections]
+      summary: One collection
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: The collection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [collections]
+      summary: Rename, describe or set the cover (the person who made it, or an admin)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 80 }
+                description: { type: string, maxLength: 500 }
+                cover_asset_id: { type: [string, 'null'], format: uuid }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Collection'
+        '400':
+          description: Nothing to change, or a bad value
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [collections]
+      summary: Delete a collection. The photos stay. (the person who made it, or an admin)
+      security:
+        - BearerAuth: []
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /collections/{id}/assets:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [collections]
+      summary: Add photos (at most 100). List them with GET /library/search?collection=id
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollectionAssetIds'
+      responses:
+        '200':
+          description: Per photo result (failed code NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionAssetResult'
+        '400':
+          description: No ids, more than 100, or a bad id
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /collections/{id}/assets/remove:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [collections]
+      summary: Remove photos from the collection (at most 100)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollectionAssetIds'
+      responses:
+        '200':
+          description: Per photo result (failed code NOT_IN_COLLECTION)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionAssetResult'
+        '400':
+          description: No ids, more than 100, or a bad id
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /views:
+    get:
+      tags: [views]
+      summary: My saved views and the team's shared ones
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Views, by name. mine is true for your own.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SavedView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [views]
+      summary: Save the current Library address-bar query (at most 30 per person)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 60 }
+                query: { type: string, maxLength: 1000, description: 'URL query string, for example tags=goal&sort=rating' }
+                shared: { type: boolean }
+      responses:
+        '201':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedView'
+        '400':
+          description: Bad name or query, or the limit is reached
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /views/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [views]
+      summary: Rename, change the query, or share (owner or admin)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 60 }
+                query: { type: string, maxLength: 1000 }
+                shared: { type: boolean }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedView'
+        '400':
+          description: Nothing to change, or a bad value
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [views]
+      summary: Delete a saved view (owner or admin)
+      security:
+        - BearerAuth: []
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /library/search:
     get:
       tags: [library]
@@ -476,6 +741,7 @@ paths:
         - { name: tag_mode, in: query, schema: { type: string, enum: [all, any], default: all } }
         - { name: not_tags, in: query, description: 'Comma-separated tags the photo must not have', schema: { type: string } }
         - { name: no_tags, in: query, description: 'Set to 1 for photos with no tag', schema: { type: string } }
+        - { name: collection, in: query, description: 'Collection id. Only photos in that collection.', schema: { type: string, format: uuid } }
         - { name: rating_min, in: query, schema: { type: integer, minimum: 0, maximum: 5 } }
         - { name: flag, in: query, schema: { type: string, enum: [pick, reject, none] } }
         - { name: uploader, in: query, schema: { type: string } }
@@ -684,6 +950,51 @@ components:
           type: string
           format: date-time
 
+    Collection:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        cover_asset_id: { type: [string, 'null'], format: uuid }
+        created_by_oid: { type: [string, 'null'] }
+        created_by_name: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        count: { type: integer, description: Visible photos in the collection }
+    CollectionAssetIds:
+      type: object
+      required: [asset_ids]
+      properties:
+        asset_ids:
+          type: array
+          maxItems: 100
+          items: { type: string, format: uuid }
+    CollectionAssetResult:
+      type: object
+      properties:
+        ok:
+          type: array
+          items: { type: string, format: uuid }
+        failed:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              code: { type: string }
+    SavedView:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        query: { type: string }
+        owner_oid: { type: string }
+        owner_name: { type: [string, 'null'] }
+        shared: { type: boolean }
+        mine: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     Tag:
       type: object
       properties:

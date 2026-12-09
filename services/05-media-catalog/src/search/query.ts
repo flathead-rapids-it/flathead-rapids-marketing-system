@@ -2,6 +2,7 @@
 // Every value goes in as a parameter. Column names come from fixed tables, never from the request.
 import { resolveTags, normalizeTagName, InvalidTagError } from '../tags.js';
 import { SORTS, type Dir, type SortName } from './cursor.js';
+import { UUID_RE } from '../shared.js';
 
 export const MAX_LIMIT = 100;
 export const MAX_Q = 100;
@@ -17,6 +18,7 @@ export interface Filters {
   rating_min?: number;
   flag?: 'pick' | 'reject' | 'none';
   uploader?: string;
+  collection?: string;
   from?: string;
   to?: string;
   date_by: 'added' | 'taken';
@@ -73,6 +75,8 @@ export function parseSearch(query: Record<string, unknown>): Parsed {
     throw err;
   }
   if (tags.length > MAX_FILTER_TAGS || not_tags.length > MAX_FILTER_TAGS) return bad(`at most ${MAX_FILTER_TAGS} tags per filter`);
+  const collection = one(query.collection);
+  if (collection && !UUID_RE.test(collection)) return bad('collection must be a collection id');
   const no_tags = one(query.no_tags) === '1';
   if (no_tags && tags.length) return bad('no_tags cannot be combined with tags');
   const limit = Math.min(Math.max(parseInt(String(query.limit ?? ''), 10) || 50, 1), MAX_LIMIT);
@@ -88,6 +92,7 @@ export function parseSearch(query: Record<string, unknown>): Parsed {
       rating_min,
       flag,
       uploader: one(query.uploader),
+      collection,
       from,
       to,
       date_by,
@@ -129,6 +134,7 @@ export async function buildWhere(f: Filters, opts: { skipTags?: boolean } = {}):
     const p = add(`%${escapeLike(f.uploader)}%`);
     conditions.push(`(uploader_name ILIKE ${p} OR uploader_contact ILIKE ${p})`);
   }
+  if (f.collection) conditions.push(`id IN (SELECT asset_id FROM collection_assets WHERE collection_id = ${add(f.collection)})`);
   const dateCol = f.date_by === 'taken' ? 'captured_at' : 'created_at';
   if (f.from) conditions.push(`${dateCol} >= ${add(new Date(f.from).toISOString())}`);
   if (f.to) conditions.push(`${dateCol} < ${add(new Date(f.to).toISOString())}`);

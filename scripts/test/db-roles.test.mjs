@@ -113,3 +113,10 @@ test('catalog owns tags, asset_tags and asset_activity; asset_activity can only 
   assert.ok(sqls().includes('GRANT SELECT, INSERT ON asset_activity TO frys_catalog'));
   for (const t of ['tags', 'asset_tags', 'asset_activity']) assert.equal(sqls().filter((s) => s.includes(` ON ${t} `)).length, 1);
 });
+
+test('catalog owns collections, collection_assets and saved_views, and may delete from them', () => {
+  for (const t of ['collections', 'collection_assets', 'saved_views']) {
+    assert.ok(sqls().includes(`GRANT SELECT, INSERT, UPDATE, DELETE ON ${t} TO frys_catalog`), t);
+    assert.equal(sqls().filter((s) => s.includes(` ON ${t} `)).length, 1, t);
+  }
+});
