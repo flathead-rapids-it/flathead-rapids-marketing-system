@@ -7,7 +7,8 @@ import { displayName, hasAnyRole, rolesOf } from '@frys/web-auth';
 import { API_URL, useAuth } from './AuthProvider';
 import { createApi, type Api } from '../lib/api';
 import MobileNav from './MobileNav';
-import { isActive, navFor } from '../lib/nav';
+import NavBadge from './NavBadge';
+import { MODERATION_HREF, badgeLabel, isActive, navFor } from '../lib/nav';
 import { REDIRECT_FLAG, hasUnsavedInput, shouldAutoRedirect } from '../lib/session';
 
 const ApiContext = createContext<Api | null>(null);
@@ -17,6 +18,16 @@ export function useApi(): Api {
   const api = useContext(ApiContext);
   if (!api) throw new Error('useApi must be used inside Shell');
   return api;
+}
+
+// Modest polling for the Moderation badge. The queue page itself refreshes the count as it loads and after each decision.
+const WAITING_REFRESH_MS = 5 * 60 * 1000;
+
+const WaitingContext = createContext<{ setWaiting: (n: number | null) => void } | null>(null);
+
+/** Lets the queue page tell the menu badge the true count right after it loads or after approve/reject. */
+export function useSetWaiting(): (n: number | null) => void {
+  return useContext(WaitingContext)?.setWaiting ?? (() => {});
 }
 
 function Centered({ children }: { children: React.ReactNode }) {
@@ -41,6 +52,34 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     return t;
   }, [getToken]);
   const api = useMemo(() => createApi(API_URL, watchedGetToken), [watchedGetToken]);
+
+  // How many files wait for review. Null = unknown (not loaded yet, or the load failed): no badge then.
+  const [waiting, setWaiting] = useState<number | null>(null);
+  const allowed = ready && !!account && hasAnyRole(account, ['marketing_manager']);
+  const refreshWaiting = useCallback(async () => {
+    try {
+      const r = await api.moderationQueue();
+      setWaiting(typeof r.total === 'number' ? r.total : r.data.length);
+    } catch {
+      setWaiting(null);
+    }
+  }, [api]);
+  useEffect(() => {
+    if (!allowed) return;
+    void refreshWaiting();
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshWaiting();
+    }, WAITING_REFRESH_MS);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshWaiting();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [allowed, refreshWaiting]);
+  const waitingCtl = useMemo(() => ({ setWaiting }), []);
 
   useEffect(() => {
     if (!ended) return;
@@ -98,6 +137,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <ApiContext.Provider value={api}>
+      <WaitingContext.Provider value={waitingCtl}>
       <a
         href="#main"
         onClick={skip}
@@ -114,10 +154,12 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 <Link
                   href={n.href}
                   aria-current={isActive(path, n.href) ? 'page' : undefined}
+                  aria-label={n.href === MODERATION_HREF ? badgeLabel(n.label, waiting) : undefined}
                   className={`flex min-h-11 items-center gap-2 rounded-md px-3 ${isActive(path, n.href) ? 'bg-brand text-white' : 'hover:bg-neutral-100 dark:hover:bg-neutral-900'}`}
                 >
                   <span aria-hidden>{n.icon}</span>
                   {n.label}
+                  {n.href === MODERATION_HREF && <NavBadge count={waiting} className="ml-auto" />}
                 </Link>
               </li>
             ))}
@@ -142,8 +184,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {children}
         </div>
 
-        <MobileNav items={nav} path={path} name={displayName(account)} onSignOut={signOut} />
+        <MobileNav items={nav} path={path} name={displayName(account)} onSignOut={signOut} waiting={waiting} />
       </div>
+      </WaitingContext.Provider>
     </ApiContext.Provider>
   );
 }

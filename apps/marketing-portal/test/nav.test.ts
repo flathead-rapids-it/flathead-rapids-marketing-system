@@ -73,3 +73,29 @@ describe('<MoreSheet>', () => {
     expect(html).toContain('Pat Example');
   });
 });
+
+describe('Moderation badge', () => {
+  const { badgeText, badgeLabel } = jest.requireActual('../lib/nav');
+  it('hides at 0, unknown and bad numbers', () => {
+    for (const v of [0, -1, null, undefined, NaN]) expect(badgeText(v)).toBeNull();
+    expect(badgeLabel('Moderation', 0)).toBeUndefined();
+  });
+  it('shows the number and caps at 99+', () => {
+    expect(badgeText(5)).toBe('5');
+    expect(badgeText(99)).toBe('99');
+    expect(badgeText(100)).toBe('99+');
+  });
+  it('gives a spoken label', () => {
+    expect(badgeLabel('Moderation', 5)).toBe('Moderation, 5 waiting');
+    expect(badgeLabel('Moderation', 250)).toBe('Moderation, more than 99 waiting');
+  });
+  it('draws the badge in the More sheet only when there is a count', () => {
+    const items = [{ href: '/moderation/', label: 'Moderation', icon: '⚑' }];
+    const html = (waiting: number | null) =>
+      renderToStaticMarkup(createElement(MoreSheet, { items, path: '/', name: 'A', onClose: () => {}, onSignOut: () => {}, waiting }));
+    expect(html(7)).toContain('aria-label="Moderation, 7 waiting"');
+    expect(html(7)).toContain('data-testid="nav-badge"');
+    expect(html(0)).not.toContain('nav-badge');
+    expect(html(null)).not.toContain('nav-badge');
+  });
+});
