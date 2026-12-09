@@ -321,6 +321,8 @@ export type PostStatus = 'pending' | 'published' | 'failed' | 'unknown' | 'dry_r
 export type PublishedPost = {
   id: string;
   campaign_id: string;
+  /** The media item (or old campaign post) this row was posted for. */
+  post_id?: string | null;
   channel: Channel;
   channel_post_id: string | null;
   asset_variant_ids: string[];
