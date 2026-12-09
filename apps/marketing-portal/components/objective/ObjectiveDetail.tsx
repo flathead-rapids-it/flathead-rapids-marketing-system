@@ -14,6 +14,7 @@ import HistoryList from './HistoryList';
 import ItemsTab from './ItemsTab';
 import KpiEditor from './KpiEditor';
 import ResultsTab from './ResultsTab';
+import SignupsTab from './SignupsTab';
 import { StatusPill } from './Objectives';
 import { useObjApi, useRoles } from './useObjApi';
 
@@ -22,6 +23,7 @@ export const TABS = [
   { key: 'goals', label: 'Goals' },
   { key: 'posts', label: 'Posts' },
   { key: 'results', label: 'Results' },
+  { key: 'signups', label: 'Signups' },
   { key: 'history', label: 'History' },
 ] as const;
 export type TabKey = (typeof TABS)[number]['key'];
@@ -132,6 +134,7 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
       )}
       {tab === 'posts' && <ItemsTab objective={o} onChanged={refresh} />}
       {tab === 'results' && <ResultsTab objective={o} />}
+      {tab === 'signups' && <SignupsTab objective={o} />}
       {tab === 'history' && <HistoryList id={o.id} refresh={o.status} />}
       {actionError && <Alert>{actionError}</Alert>}
     </article>
