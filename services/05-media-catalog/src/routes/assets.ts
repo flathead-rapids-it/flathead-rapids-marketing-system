@@ -1,93 +1,18 @@
 import { Router } from 'express';
 import { S3Client, DeleteObjectCommand } from '@aws-sdk/client-s3';
-import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
 import { requireAuth } from '@frys/auth-middleware';
 import type { CatalogAssetUpdatedEvent, CatalogAssetDeletedEvent, CatalogAssetPurgedEvent } from '@frys/event-schemas';
-import { InvalidListError, jsonList } from '@frys/db';
 import { db } from '../db/client.js';
-import { viewUrl } from '../view-url.js';
+import { actorOf, logActivity, type ActivityEntry } from '../activity.js';
+import { InvalidTagError, changeAssetTags, normalizeTagList, resolveTags, type NewTag } from '../tags.js';
+import { FLAGS, TEAM, UUID_RE, audit, authConfig, blockingCampaigns, inUse, isAdmin, publishEvent, withThumbs, withView } from '../shared.js';
 import { decodeCursor, encodeCursor } from '../cursor.js';
 
-const withView = async <T extends { storage_key?: string | null }>(row: T) => ({
-  ...row,
-  view_url: await viewUrl(row.storage_key),
-});
-
-/**
- * view_url plus thumb_url (small grid copy made by Asset Studio, null when none).
- * The thumb lookup is its own query and never fails the request: before the asset_thumbs
- * migration or grants are in place, every thumb_url is simply null and the grid uses view_url.
- * Videos: when Asset Studio has made a playback copy (index at the start), view_url is that copy,
- * poster_url its frame and playback_ready true. Otherwise view_url stays the original (old videos still play).
- */
-async function withThumbs<T extends { id?: string; storage_key?: string | null; media_type?: string | null }>(rows: T[]) {
-  const keys = new Map<string, string>();
-  const playback = new Map<string, { playback_key: string; poster_key: string | null }>();
-  if (rows.length) {
-    try {
-      const { rows: found } = await db.query(
-        `SELECT asset_id, storage_key FROM asset_thumbs WHERE asset_id IN (${rows.map((_, i) => `$${i + 1}`).join(', ')})`,
-        rows.map((r) => r.id)
-      );
-      for (const f of found) if (f.asset_id && f.storage_key) keys.set(String(f.asset_id), f.storage_key);
-    } catch (err) {
-      console.error('catalog thumb lookup failed', { err: String(err) });
-    }
-  }
-  const videos = rows.filter((r) => r.media_type === 'video' && r.id);
-  if (videos.length) {
-    try {
-      const { rows: found } = await db.query(
-        `SELECT asset_id, playback_key, poster_key FROM asset_playback WHERE asset_id IN (${videos.map((_, i) => `$${i + 1}`).join(', ')})`,
-        videos.map((r) => r.id)
-      );
-      for (const f of found) if (f.asset_id && f.playback_key) playback.set(String(f.asset_id), f);
-    } catch (err) {
-      console.error('catalog playback lookup failed', { err: String(err) });
-    }
-  }
-  return Promise.all(
-    rows.map(async (r) => {
-      const copy = r.id ? playback.get(r.id) : undefined;
-      return {
-        ...(await withView(r)),
-        ...(copy ? { view_url: await viewUrl(copy.playback_key), poster_url: await viewUrl(copy.poster_key), playback_ready: true } : {}),
-        thumb_url: await viewUrl(r.id ? keys.get(r.id) : null),
-      };
-    })
-  );
-}
-
-// The library holds photos of children. Only the marketing team may browse it.
-const TEAM = 'marketing_manager' as const;
 const MAX_LIMIT = 100;
 
 export const assetsRouter = Router();
 
 const s3 = new S3Client({ region: process.env.AWS_REGION });
-const eb = new EventBridgeClient({ region: process.env.AWS_REGION });
-
-const authConfig = {
-  tenantId: process.env.ENTRA_TENANT_ID!,
-  clientId: process.env.ENTRA_CLIENT_ID!,
-};
-
-async function publishEvent(
-  event: CatalogAssetUpdatedEvent | CatalogAssetDeletedEvent | CatalogAssetPurgedEvent
-): Promise<void> {
-  await eb.send(
-    new PutEventsCommand({
-      Entries: [
-        {
-          Source: event.source,
-          DetailType: event['detail-type'],
-          Detail: JSON.stringify(event.detail),
-          EventBusName: process.env.AWS_EVENTBRIDGE_BUS,
-        },
-      ],
-    })
-  );
-}
 
 // GET /assets — search / list assets
 // Query params: media_type, tags (comma-separated), q (title/description search),
@@ -171,7 +96,7 @@ assetsRouter.get('/', requireAuth(authConfig, TEAM), async (req: any, res) => {
   }
   params.push(take + 1);
   const { rows: found } = await db.query(
-    `SELECT id, media_type, storage_key, original_name, mime_type, size_bytes, title, description, tags, uploaded_by, uploader_name, uploader_contact_kind, uploader_contact, status, captured_at, created_at, ${sortCol}::text AS cursor_ts
+    `SELECT id, media_type, storage_key, original_name, mime_type, size_bytes, title, description, tags, rating, flag, uploaded_by, uploader_name, uploader_contact_kind, uploader_contact, status, captured_at, created_at, ${sortCol}::text AS cursor_ts
        FROM media_assets WHERE ${conditions.join(' AND ')} ORDER BY ${sortCol} DESC, id DESC LIMIT $${params.length}`,
     params
   );
@@ -184,39 +109,94 @@ assetsRouter.get('/', requireAuth(authConfig, TEAM), async (req: any, res) => {
 
 // GET /assets/:id
 assetsRouter.get('/:id', requireAuth(authConfig, TEAM), async (req, res) => {
+  if (!UUID_RE.test(req.params.id)) return res.status(404).json({ code: 'NOT_FOUND', message: 'Asset not found' });
   const { rows } = await db.query("SELECT * FROM media_assets WHERE id = $1 AND status = 'active'", [req.params.id]);
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Asset not found' });
   res.json((await withThumbs([rows[0]]))[0]);
 });
 
-// PATCH /assets/:id — update metadata
+// Keys of metadata that only purge may write. PATCH refuses them, so an edit can never un-purge a row.
+const RESERVED_METADATA = ['purged_at', 'purged_by'];
+
+// PATCH /assets/:id — edit title, description, tags, metadata, rating, flag.
+// metadata keys are merged into the stored object (they no longer replace it).
+// tags go through src/tags.ts (normalized, linked, JSON copy written). Each real change writes an asset_activity row.
 assetsRouter.patch('/:id', requireAuth(authConfig, 'marketing_manager'), async (req: any, res) => {
-  const allowed = ['title', 'description', 'tags', 'metadata'] as const;
-  const fields = allowed.filter(k => req.body[k] !== undefined);
-  if (fields.length === 0) return res.status(400).json({ code: 'BAD_REQUEST', message: 'No updatable fields provided' });
+  const body = req.body ?? {};
+  const allowed = ['title', 'description', 'tags', 'metadata', 'rating', 'flag'] as const;
+  const fields = allowed.filter((k) => body[k] !== undefined);
+  const bad = (message: string, code = 'BAD_REQUEST') => res.status(400).json({ code, message });
+  if (fields.length === 0) return bad('No updatable fields provided');
+  if (!UUID_RE.test(req.params.id)) return res.status(404).json({ code: 'NOT_FOUND', message: 'Asset not found' });
 
-  // metadata must be an object. (A list would be sent to the database as an array and fail.)
-  const meta = req.body.metadata;
-  if (fields.includes('metadata') && (meta === null || typeof meta !== 'object' || Array.isArray(meta))) {
-    return res.status(400).json({ code: 'BAD_REQUEST', message: 'metadata must be an object' });
+  // Check everything before the first query, so a bad request writes nothing.
+  for (const k of ['title', 'description'] as const) {
+    if (fields.includes(k) && typeof body[k] !== 'string') return bad(`${k} must be text`);
+  }
+  if (fields.includes('metadata')) {
+    const meta = body.metadata;
+    if (meta === null || typeof meta !== 'object' || Array.isArray(meta)) return bad('metadata must be an object');
+    const reserved = RESERVED_METADATA.filter((k) => k in meta);
+    if (reserved.length) return bad(`metadata cannot set ${reserved.join(', ')}`, 'RESERVED_KEY');
+  }
+  if (fields.includes('rating') && !(Number.isInteger(body.rating) && body.rating >= 0 && body.rating <= 5)) return bad('rating must be a whole number from 0 to 5');
+  if (fields.includes('flag') && body.flag !== null && !FLAGS.includes(body.flag)) return bad('flag must be pick, reject or null');
+  let newTags: NewTag[] = [];
+  if (fields.includes('tags')) {
+    try {
+      newTags = normalizeTagList(body.tags);
+    } catch (err) {
+      if (err instanceof InvalidTagError) return bad(err.message);
+      throw err;
+    }
   }
 
-  const sets = fields.map((k, i) => `${k} = $${i + 1}`).join(', ');
-  // tags is JSONB, which accepts anything, so check the list before writing it.
-  let values: unknown[];
-  try {
-    values = fields.map(k => (k === 'tags' ? jsonList(req.body.tags, { label: 'tags', max: 50, maxLength: 60 }) : req.body[k]));
-  } catch (err) {
-    if (err instanceof InvalidListError) return res.status(400).json({ code: 'BAD_REQUEST', message: err.message });
-    throw err;
+  const { rows: found } = await db.query("SELECT * FROM media_assets WHERE id = $1 AND status = 'active'", [req.params.id]);
+  const before = found[0];
+  if (!before) return res.status(404).json({ code: 'NOT_FOUND', message: 'Asset not found' });
+
+  const actor = actorOf(req);
+  const entries: ActivityEntry[] = [];
+  const sets: string[] = [];
+  const values: unknown[] = [];
+  const set = (col: string, value: unknown, cast = '') => {
+    values.push(value);
+    sets.push(`${col} = $${values.length}${cast}`);
+  };
+  for (const k of ['title', 'description'] as const) {
+    if (fields.includes(k)) {
+      set(k, body[k]);
+      if (body[k] !== before[k]) entries.push({ assetId: before.id, action: k, diff: { from: before[k] ?? null, to: body[k] } });
+    }
   }
+  if (fields.includes('metadata')) {
+    set('metadata', JSON.stringify({ ...(before.metadata ?? {}), ...body.metadata }), '::jsonb');
+    entries.push({ assetId: before.id, action: 'metadata', diff: { keys: Object.keys(body.metadata) } });
+  }
+  if (fields.includes('rating')) {
+    set('rating', body.rating);
+    if (body.rating !== (before.rating ?? 0)) entries.push({ assetId: before.id, action: 'rating', diff: { from: before.rating ?? 0, to: body.rating } });
+  }
+  if (fields.includes('flag')) {
+    set('flag', body.flag);
+    if (body.flag !== (before.flag ?? null)) entries.push({ assetId: before.id, action: 'flag', diff: { from: before.flag ?? null, to: body.flag } });
+  }
+
+  // Tags first: this also writes the JSON copy, which the UPDATE below must not overwrite.
+  if (fields.includes('tags')) {
+    const tags = await resolveTags(newTags, { actor: actor.oid });
+    const r = await changeAssetTags(before.id, { add: tags, replace: true }, { source: 'manual', actor: actor.oid, jsonTags: before.tags });
+    if (r.added.length) entries.push({ assetId: before.id, action: 'tag_added', diff: { tags: r.added } });
+    if (r.removed.length) entries.push({ assetId: before.id, action: 'tag_removed', diff: { tags: r.removed } });
+  }
+
   values.push(req.params.id);
-
   const { rows } = await db.query(
-    `UPDATE media_assets SET ${sets}, updated_at = NOW() WHERE id = $${fields.length + 1} AND status = 'active' RETURNING *`,
+    `UPDATE media_assets SET ${[...sets, 'updated_at = NOW()'].join(', ')} WHERE id = $${values.length} AND status = 'active' RETURNING *`,
     values
   );
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Asset not found' });
+  await logActivity(actor, entries);
 
   await publishEvent({
     source: 'frys.catalog',
@@ -226,36 +206,6 @@ assetsRouter.patch('/:id', requireAuth(authConfig, 'marketing_manager'), async (
 
   res.json(rows[0]);
 });
-
-const isAdmin = (req: any) => (req.user?.roles ?? []).includes('admin');
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-// A campaign that is waiting, approved or scheduled will post this photo. Draft and rejected ones
-// do not post, and posted ones are already published, so they do not block.
-// shortcut: check-then-act, not one transaction. A campaign approved in the same second can slip
-// through. Post now still refuses a variant that is gone (409), so nothing posts a missing photo.
-const BLOCKING = "('pending_approval', 'approved', 'scheduled')";
-
-async function blockingCampaigns(assetId: string): Promise<{ id: string; name: string; status: string }[]> {
-  const { rows } = await db.query(
-    `SELECT DISTINCT c.id, c.name, c.status
-       FROM campaigns c
-       JOIN campaign_assets ca ON ca.campaign_id = c.id
-       JOIN asset_variants v ON v.id = ca.asset_variant_id
-      WHERE v.asset_id = $1 AND c.status IN ${BLOCKING}`,
-    [assetId]
-  );
-  return rows;
-}
-
-const inUse = (res: any, rows: { name: string; status: string }[], verb: string) =>
-  res.status(409).json({
-    code: 'ASSET_IN_USE',
-    message: `Cannot ${verb}: this photo is in a campaign that is waiting, approved or scheduled (${rows.map((r) => `${r.name}: ${r.status}`).join(', ')}). Remove it from the campaign first.`,
-  });
-
-const audit = (type: string, assetId: string, by: string) =>
-  db.query("INSERT INTO events (event_type, source, payload) VALUES ($1, 'api', $2)", [type, JSON.stringify({ asset_id: assetId, by })]);
 
 // DELETE /assets/:id — hide (soft-delete). Managers and admins. Admins can restore it.
 assetsRouter.delete('/:id', requireAuth(authConfig, 'marketing_manager'), async (req: any, res) => {

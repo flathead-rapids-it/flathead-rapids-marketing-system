@@ -15,6 +15,8 @@ tags:
     description: Media asset management
   - name: events
     description: Event registry for tagging
+  - name: tags
+    description: Tag list and edit, bulk changes (Library DAM, PR D1)
 
 paths:
   /assets:
@@ -194,8 +196,19 @@ paths:
                   type: string
                 tags:
                   type: array
+                  description: The full list. Names are trimmed, lowercased and de-duplicated. At most 50, each at most 60 characters.
                   items:
                     type: string
+                metadata:
+                  type: object
+                  description: Keys are merged into the stored object. purged_at and purged_by are refused (RESERVED_KEY).
+                rating:
+                  type: integer
+                  minimum: 0
+                  maximum: 5
+                flag:
+                  type: [string, 'null']
+                  enum: [pick, reject, null]
                 event_id:
                   type: [string, 'null']
                   format: uuid
@@ -206,6 +219,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MediaAsset'
+        '400':
+          description: Invalid field (BAD_REQUEST, RESERVED_KEY)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -275,6 +294,170 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /assets/bulk:
+    post:
+      tags: [tags]
+      summary: One change on up to 100 photos
+      description: |
+        Requires marketing_manager or admin. Each photo succeeds or fails on its own. Every changed photo gets one activity row.
+        undo lists ready-made requests (same shape as this body) that put the old values back. Hide is undone by an admin Restore.
+        A photo that is in a pending, approved or scheduled campaign is not hidden (ASSET_IN_USE).
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkRequest'
+      responses:
+        '200':
+          description: Per-photo result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkResult'
+        '400':
+          description: Invalid request (BAD_REQUEST, TOO_MANY when over 100 ids)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /tags:
+    get:
+      tags: [tags]
+      summary: List tags with how many visible photos use each
+      description: Most used first. Counts are cached for 30 seconds per instance.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          description: Tag name prefix. Typed wildcards match literally.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 200
+            maximum: 500
+      responses:
+        '200':
+          description: Tags
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Tag'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [tags]
+      summary: Create a tag
+      description: 201 for a new tag, 200 with the existing tag when the normalized name is already there.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                kind:
+                  type: string
+                  enum: [free, sport, season, event, place]
+      responses:
+        '200':
+          description: Existing tag
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tag'
+        '201':
+          description: Created tag
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tag'
+        '400':
+          description: Invalid name or kind
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /tags/{id}:
+    patch:
+      tags: [tags]
+      summary: Change how a tag is shown
+      description: A rename changes capital letters and spaces only (the name filters match stays). Another word is refused with NAME_CHANGE, because it needs a merge.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label:
+                  type: string
+                kind:
+                  type: string
+                  enum: [free, sport, season, event, place]
+      responses:
+        '200':
+          description: Updated tag
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tag'
+        '400':
+          description: Invalid label or kind (BAD_REQUEST, NAME_CHANGE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The tag was merged into another one (TAG_MERGED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /events:
     get:
@@ -359,6 +542,14 @@ components:
           type: string
         description:
           type: string
+        rating:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 5
+          description: 0 or null means no rating.
+        flag:
+          type: [string, 'null']
+          enum: [pick, reject, null]
         media_type:
           type: string
           enum: [photo, video, document]
@@ -405,6 +596,76 @@ components:
         updated_at:
           type: string
           format: date-time
+
+    Tag:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Trimmed, lowercase, single spaces, at most 60 characters. What filters match.
+        label:
+          type: string
+          description: How the tag is shown.
+        kind:
+          type: string
+          enum: [free, sport, season, event, place]
+        count:
+          type: integer
+          description: Visible photos with this tag. Only in the list.
+
+    BulkRequest:
+      type: object
+      required: [ids, action]
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+        action:
+          type: string
+          enum: [add_tags, remove_tags, set_rating, set_flag, hide]
+        tags:
+          type: array
+          items:
+            type: string
+          description: For add_tags and remove_tags.
+        rating:
+          type: integer
+          minimum: 0
+          maximum: 5
+        flag:
+          type: [string, 'null']
+          enum: [pick, reject, null]
+
+    BulkResult:
+      type: object
+      properties:
+        ok:
+          type: array
+          items:
+            type: string
+            format: uuid
+        failed:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              code:
+                type: string
+                description: NOT_FOUND, ASSET_IN_USE, ACTIVITY_FAILED (hide changed the photo but the history row failed) or ERROR
+        undo:
+          type: array
+          items:
+            $ref: '#/components/schemas/BulkRequest'
 
     UsageRecord:
       type: object

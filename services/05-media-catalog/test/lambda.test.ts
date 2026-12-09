@@ -74,24 +74,49 @@ describe('guard approval (anonymous upload)', () => {
   });
 });
 
+describe('rating, name sort key and tag links', () => {
+  const event = { source: 'frys.guard', 'detail-type': 'media.guard.approved', detail: { file_id: 'f1', storage_key: 'uploads/s1/f1/IMG_0042.JPG', mime_type: 'image/jpeg', size_bytes: 1, scores: {} } };
+
+  it('new photos start at rating 0 with a lowercase, short name_sort', async () => {
+    await handler(event);
+    expect(String(mockQuery.mock.calls[0][0])).toContain('rating, name_sort');
+    expect(insertParams().slice(-1)).toEqual(['img_0042.jpg']);
+    const long = { ...event, detail: { ...event.detail, storage_key: `uploads/s1/f1/${'A'.repeat(300)}.jpg` } };
+    mockQuery.mockClear();
+    await handler(long);
+    expect((insertParams().slice(-1)[0] as string).length).toBe(200);
+  });
+
+  it('a failing tag-table write is logged and does not fail the upload or lose the event', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockQuery.mockImplementation(async (q: string) => {
+      if (q.startsWith('INSERT INTO media_assets')) return { rows: [{ id: 'asset1' }] };
+      if (q.includes('FROM tags') || q.includes('asset_tags') || q.startsWith('INSERT INTO tags')) throw new Error('relation "tags" does not exist');
+      return { rows: [] };
+    });
+    await expect(handler(event)).resolves.toBeUndefined();
+    expect(ebSend).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('uploader', () => {
   const who = { uploader_name: 'Pat Smith', uploader_contact_kind: 'email', uploader_contact: 'pat@example.com' };
   const sql = () => String(mockQuery.mock.calls[0][0]);
 
   it('stores who sent a file that came through the guard', async () => {
     await handler({ source: 'frys.guard', 'detail-type': 'media.guard.approved', detail: { file_id: 'f1', storage_key: KEY, mime_type: 'image/jpeg', size_bytes: 1, scores: {}, ...who } });
-    expect(insertParams().slice(-3)).toEqual(['Pat Smith', 'email', 'pat@example.com']);
+    expect(insertParams().slice(-4, -1)).toEqual(['Pat Smith', 'email', 'pat@example.com']);
     expect(sql()).toContain('uploader_contact');
   });
 
   it('stores staff identity from a signed-in upload', async () => {
     await handler({ source: 'frys.ingest', 'detail-type': 'media.uploaded.authenticated', detail: { file_id: 'f1', session_id: 's1', storage_key: KEY, user_id: 'u1', mime_type: 'image/jpeg', size_bytes: 1, ...who } });
-    expect(insertParams().slice(-3)).toEqual(['Pat Smith', 'email', 'pat@example.com']);
+    expect(insertParams().slice(-4, -1)).toEqual(['Pat Smith', 'email', 'pat@example.com']);
   });
 
   it('leaves it empty (not invented) when the event has none', async () => {
     await handler({ source: 'frys.guard', 'detail-type': 'media.guard.approved', detail: { file_id: 'f1', storage_key: KEY, mime_type: 'image/jpeg', size_bytes: 1, scores: {} } });
-    expect(insertParams().slice(-3)).toEqual([null, null, null]);
+    expect(insertParams().slice(-4, -1)).toEqual([null, null, null]);
   });
 
   it('keeps the identity out of the event log and the catalog event', async () => {
