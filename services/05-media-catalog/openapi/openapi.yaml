@@ -459,6 +459,45 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /assets/{id}/activity:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [library]
+      summary: What changed on one photo, newest first
+      description: Read only. Names are the ones stored when the change was made. No account ids are returned.
+      security:
+        - BearerAuth: []
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 50 } }
+        - { name: cursor, in: query, description: next_cursor of the previous page, schema: { type: string } }
+      responses:
+        '200':
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        actor_name: { type: [string, 'null'] }
+                        action: { type: string }
+                        diff: { type: object }
+                        created_at: { type: string, format: date-time }
+                  next_cursor: { type: [string, 'null'] }
+        '400':
+          description: Bad cursor
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /collections:
     get:
       tags: [collections]

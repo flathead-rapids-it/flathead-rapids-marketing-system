@@ -111,6 +111,12 @@ export type BulkRequest = { action: BulkAction; ids: string[]; tags?: string[]; 
 /** Per-photo answer of POST /assets/bulk. undo holds ready-made requests that put the old values back. */
 export type BulkResult = { ok: string[]; failed: { id: string; code: string }[]; undo?: BulkRequest[] };
 
+/** One row of GET /catalog/v1/assets/:id/activity. diff holds the old and new values. */
+export type ActivityRow = { id: string; actor_name: string | null; action: string; diff: Record<string, unknown>; created_at: string };
+
+export type ConsentLink = { id: string; asset_id: string; player_id: string; consent_id: string | null };
+export type ConsentRecord = { id: string; player_id: string; granted: boolean; granted_at: string | null; expires_at: string | null };
+
 /** Answer of the collection add and remove calls. */
 export type CollectionAssetResult = { ok: string[]; failed: { id: string; code: string }[] };
 
@@ -514,6 +520,12 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     createView: (name: string, query: string, shared = false) => call<SavedView>('POST', '/catalog/v1/views', { name, query, shared }),
     patchView: (id: string, patch: { name?: string; query?: string; shared?: boolean }) => call<SavedView>('PATCH', `/catalog/v1/views/${encodeURIComponent(id)}`, patch),
     deleteView: (id: string) => call<unknown>('DELETE', `/catalog/v1/views/${encodeURIComponent(id)}`),
+    /** What changed on one photo, newest first. 20 per page. */
+    assetActivity: (id: string, cursor?: string | null) =>
+      call<CursorPage<ActivityRow>>('GET', `/catalog/v1/assets/${encodeURIComponent(id)}/activity${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`),
+    /** Consent service: the players linked to a photo, and one consent record. Staff only (marketing manager). */
+    assetConsentLinks: (assetId: string) => call<{ data: ConsentLink[] }>('GET', `/consent/v1/asset-links?asset_id=${encodeURIComponent(assetId)}`),
+    consentRecord: (id: string) => call<ConsentRecord>('GET', `/consent/v1/consent/${encodeURIComponent(id)}`),
     /** One Library item (photo or video), with a fresh view link. */
     asset: (id: string) => call<Asset>('GET', `/catalog/v1/assets/${encodeURIComponent(id)}`),
     /** Music search. An empty q gives the trending list. Meta may refuse (502) or be off (503). */

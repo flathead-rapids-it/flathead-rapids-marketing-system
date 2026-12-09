@@ -223,6 +223,12 @@ function LibraryPage() {
   const patch = useCallback((p: Partial<LibraryFilters>) => apply({ ...filters, ...p }), [apply, filters]);
   const onSearch = useCallback((q: string) => patch({ q }), [patch]);
 
+  // A tag, rating or flag was saved in the panel: the grid and the open photo take the new values.
+  const onUpdated = useCallback((id: string, p: Partial<Asset>) => {
+    setAssets((have) => have.map((a) => (a.id === id ? { ...a, ...p } : a)));
+    setOpen((o) => (o && o.id === id ? { ...o, ...p } : o));
+  }, []);
+
   // Arrow keys move through the loaded list while a photo is open. Rate and flag keys are registered by the detail panel (U2).
   const handlers = useMemo<ShortcutHandlers>(() => {
     const step = (by: number) => {
@@ -322,6 +328,7 @@ function LibraryPage() {
           canHide={canHide}
           api={api}
           onClose={close}
+          onUpdated={onUpdated}
           onDone={async () => {
             close();
             setVersion((v) => v + 1);
