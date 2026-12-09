@@ -14,7 +14,7 @@ export const NAV: NavItem[] = [
   { href: '/moderation/', label: 'Moderation', icon: '⚑', primary: true },
   { href: '/library/', label: 'Library', icon: '▦', primary: true },
   { href: '/reels/', label: 'Reels', icon: '▶', primary: true },
-  { href: '/campaigns/', label: 'Campaigns', icon: '✉', primary: true },
+  { href: '/objectives/', label: 'Objectives', icon: '◎', primary: true },
   { href: '/posts/', label: 'Posts', icon: '☰' },
   { href: '/measure/', label: 'Measure', icon: '◔' },
   { href: '/settings/', label: 'Settings', icon: '⚙', adminOnly: true },
