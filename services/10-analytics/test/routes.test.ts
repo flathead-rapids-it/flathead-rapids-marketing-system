@@ -41,7 +41,7 @@ beforeEach(() => { roles = ['marketing_manager']; tables = {}; calls.length = 0;
 const RANGE = 'from=2026-12-01&to=2026-12-07';
 const GETS = [
   `/overview?${RANGE}`, `/trend?metric=views&${RANGE}`, `/breakdown?by=platform&${RANGE}`, `/top?metric=views&${RANGE}`,
-  `/campaigns/${CAMP}`, `/objectives/${CAMP}`, `/objectives/${CAMP}/items`, `/objectives/${CAMP}/signups`, '/best-times', '/freshness', `/objects/${ID}`, `/objects/${ID}/series?metric=views`, `/objects/${ID}/curves`,
+  `/campaigns/${CAMP}`, `/objectives/${CAMP}`, `/objectives/${CAMP}/items`, `/objectives/${CAMP}/signups`, '/best-times', '/baselines', '/freshness', `/objects/${ID}`, `/objects/${ID}/series?metric=views`, `/objects/${ID}/curves`,
 ];
 
 describe('read API: sign-in and role', () => {
@@ -95,6 +95,7 @@ describe('read API: empty data is a correct answer', () => {
     expect((await request(app).get(`/top?metric=views&${RANGE}`)).body).toMatchObject({ empty: true, items: [], unavailable: 0 });
     expect((await request(app).get('/best-times')).body).toMatchObject({ posts: 0, enough: false, cells: [] });
     expect((await request(app).get('/freshness')).body).toMatchObject({ accounts: [], stale: false, last_tick_at: null });
+    expect((await request(app).get('/baselines')).body).toMatchObject({ n_posts: 0, per_post: [], per_week: [] });
   });
 
   it('a campaign with no numbers is a 200 with empty true; an unknown campaign is 404', async () => {

@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, input, primary, secondary } from '../ui';
 import { objErrorText, parseTarget, valueText, type Kpi, type Objective } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
 import { InfoIcon, MetricLabel } from '../InfoIcon';
+import TargetHelp from './TargetHelp';
 
 const METRICS: [string, string][] = [
   ['reach', 'Reach'], ['views', 'Views'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares'], ['saves', 'Saves'], ['link_clicks', 'Link clicks'], ['signups', 'Signups'],
@@ -24,6 +25,13 @@ export default function KpiEditor({ objective, editable, onChanged }: { objectiv
   const [period, setPeriod] = useState<Kpi['period']>('objective');
   const [editing, setEditing] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState('');
+  const [planned, setPlanned] = useState<{ kind: 'image' | 'reel'; channels: ('facebook' | 'instagram')[] }[]>([]);
+  useEffect(() => {
+    let live = true;
+    api.items(objective.id).then((r) => live && setPlanned(r.data.filter((i) => i.state !== 'rejected').map((i) => ({ kind: i.kind, channels: i.channels })))).catch(() => undefined);
+    return () => { live = false; };
+  }, [api, objective.id]);
+  const plan = useMemo(() => ({ start_date: objective.start_date, end_date: objective.end_date, items: planned }), [objective.start_date, objective.end_date, planned]);
   const free = METRICS.filter(([m]) => !kpis.some((k) => k.metric === m));
 
   async function run(fn: () => Promise<unknown>) {
@@ -82,6 +90,7 @@ export default function KpiEditor({ objective, editable, onChanged }: { objectiv
                 <label className="grid gap-1">Target (empty = no target)<input inputMode="decimal" value={editTarget} onChange={(e) => setEditTarget(e.target.value)} className={`${input} w-40`} autoFocus /></label>
                 <button type="button" disabled={busy} onClick={() => saveTarget(k)} className={primary}>Save</button>
                 <button type="button" onClick={() => setEditing(null)} className="min-h-11 px-3 font-medium underline">Cancel</button>
+                <div className="basis-full"><TargetHelp metric={k.metric} period={k.period} plan={plan} onUse={(n) => setEditTarget(String(n))} /></div>
               </div>
             )}
           </li>
@@ -98,6 +107,7 @@ export default function KpiEditor({ objective, editable, onChanged }: { objectiv
             </select>
           </label>
           <label className="grid gap-1">Target (optional)<input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} className={`${input} w-full`} /></label>
+          {metric && <TargetHelp metric={metric} period={period} plan={plan} onUse={(n) => setTarget(String(n))} />}
           <label className="grid gap-1">By (optional)<input type="date" value={by} onChange={(e) => setBy(e.target.value)} className={`${input} w-full`} /></label>
           <label className="grid gap-1">Counted over
             <select value={period} onChange={(e) => setPeriod(e.target.value as Kpi['period'])} className={`${input} w-full`}>

@@ -1,6 +1,7 @@
 // Talks to the API. Every call needs a signed-in team member's token.
 
 import type { ScheduleRow } from './schedule';
+import type { Baselines } from './kpiHelp';
 import type { BestTimes, Breakdown, CampaignView, Curves, Freshness, ObjectView, Overview, Series, Top, Trend } from './measure';
 
 export class ApiError extends Error {
@@ -624,6 +625,7 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     measureBreakdown: (q: string) => call<Breakdown>('GET', `/analytics/v1/breakdown?${q}`),
     measureTop: (q: string) => call<Top>('GET', `/analytics/v1/top?${q}`),
     measureBestTimes: (q: string) => call<BestTimes>('GET', `/analytics/v1/best-times${q ? `?${q}` : ''}`),
+    measureBaselines: () => call<Baselines>('GET', '/analytics/v1/baselines'),
     measureFreshness: () => call<Freshness>('GET', '/analytics/v1/freshness'),
     measureCampaign: (id: string, q: string) => call<CampaignView>('GET', `/analytics/v1/campaigns/${encodeURIComponent(id)}${q ? `?${q}` : ''}`),
     measureObject: (id: string) => call<ObjectView>('GET', `/analytics/v1/objects/${encodeURIComponent(id)}`),
