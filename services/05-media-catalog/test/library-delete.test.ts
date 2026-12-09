@@ -94,6 +94,13 @@ describe('DELETE /assets/:id (hide)', () => {
     expect(q).not.toMatch(/posted|draft/);
   });
 
+  it('the same guard also counts media items of an objective that wait for approval or are approved', async () => {
+    await request(app).delete(`/assets/${ID}`);
+    const q = String(sqlOf(/FROM campaigns/)[0][0]);
+    expect(q).toMatch(/FROM media_items i[\s\S]*JOIN media_item_assets/);
+    expect(q).toContain("i.state IN ('pending_approval', 'approved')");
+  });
+
   it('404 for a bad id without touching the database', async () => {
     expect((await request(app).delete('/assets/nope')).status).toBe(404);
     expect(mockQuery).not.toHaveBeenCalled();

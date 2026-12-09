@@ -3,10 +3,10 @@
 import express from 'express';
 import type { AppDeps } from '../app.js';
 import { INTERACTION_PARTS } from '../core/derive.js';
-import { countUnlinked, loadCampaign, loadCampaignLinks, loadCampaignNames, loadDaily, loadFreshness, type DailyRowX } from '../queries/index.js';
+import { countUnlinked, loadCampaign, loadItemLinks, loadSignupTotals, loadCampaignLinks, loadCampaignNames, loadDaily, loadFreshness, type DailyRowX } from '../queries/index.js';
 import { addDays, eachDay, previousRange, todayDenver } from '../rollup/dates.js';
 import {
-  asScope, bucketSeries, buildObjects, DEFS, delta, followersGaugeNet, median, scopeFor,
+  asScope, bucketSeries, buildObjects, DEFS, delta, followersGaugeNet, median, scopeFor, scopeForObjective,
   type DayRow, type Grain, type ObjScope, type Scope,
 } from '../rollup/index.js';
 import { ah, bad, cacheable, qenum, qlimit, qmetric, qname, qrange, qstr, uuidParam, HttpError } from './http.js';
@@ -37,11 +37,13 @@ function inputsFor(metrics: string[]): string[] | undefined {
   return [...out];
 }
 
+type Scoper = (metric: string, objs: ObjScope[]) => Scope;
+
 const stripInfo = (rows: DailyRowX[]): DayRow[] => rows;
 
 /** One metric (registry or derived) over rows. net_follows falls back to followers at the end minus the start. */
-function compute(metric: string, rows: DayRow[]): Scope {
-  const s = scopeFor(metric, buildObjects(rows));
+function compute(metric: string, rows: DayRow[], scoper: Scoper = scopeFor): Scope {
+  const s = scoper(metric, buildObjects(rows));
   if (metric === 'net_follows' && s.value === null) {
     const g = followersGaugeNet(rows);
     if (g.status === 'ok') return asScope(g, 1);
@@ -59,7 +61,7 @@ const platformOf = (req: express.Request) => qname(req, 'platform');
 const sideOf = (req: express.Request) => qenum(req, 'side', ['organic', 'paid', 'messaging'] as const);
 
 /** KPI cards for a set of rows that cover the previous and the current period. */
-function cards(metrics: string[], rows: DayRow[], cur: { from: string; to: string }, prev: { from: string; to: string } | null) {
+function cards(metrics: string[], rows: DayRow[], cur: { from: string; to: string }, prev: { from: string; to: string } | null, scoper: Scoper = scopeFor) {
   const curRows = rows.filter((r) => r.day >= cur.from && r.day <= cur.to);
   const prevRows = prev ? rows.filter((r) => r.day >= prev.from && r.day <= prev.to) : null;
   const sparkFrom = cur.to > addDays(cur.from, 27) ? addDays(cur.to, -27) : cur.from;
@@ -67,16 +69,16 @@ function cards(metrics: string[], rows: DayRow[], cur: { from: string; to: strin
   const platforms = [...new Set(curRows.map((r) => r.platform))].sort();
   return metrics.map((metric) => {
     const m = meta(metric);
-    const current = compute(metric, curRows);
-    const previous = prevRows ? compute(metric, prevRows) : null;
+    const current = compute(metric, curRows, scoper);
+    const previous = prevRows ? compute(metric, prevRows, scoper) : null;
     return {
       metric,
       ...m,
       current,
       previous,
       delta: delta(current, previous, m.direction),
-      sparkline: bucketSeries(curRows.filter((r) => r.day >= sparkFrom), sparkDays, 'day', (o) => scopeFor(metric, o)).map((b) => ({ day: b.period, value: b.scope.value })),
-      by_platform: Object.fromEntries(platforms.map((p) => [p, compute(metric, curRows.filter((r) => r.platform === p))])),
+      sparkline: bucketSeries(curRows.filter((r) => r.day >= sparkFrom), sparkDays, 'day', (o) => scoper(metric, o)).map((b) => ({ day: b.period, value: b.scope.value })),
+      by_platform: Object.fromEntries(platforms.map((p) => [p, compute(metric, curRows.filter((r) => r.platform === p), scoper)])),
     };
   });
 }
@@ -189,23 +191,31 @@ export function reportRoutes(deps: AppDeps): express.Router {
     });
   }));
 
-  r.get('/campaigns/:id', ah(async (req, res) => {
+  // One objective: the same numbers as /overview, filtered to the objective. /campaigns/:id is the old path of the same route.
+  // ?metrics=reach,likes picks the cards (registry metrics, up to 10). Reach here is the SUM of per item reach
+  // (basis sum_of_items, may_double_count): a person who saw two items counts twice. Overview and trend still never add reach.
+  r.get(['/objectives/:id', '/campaigns/:id'], ah(async (req, res) => {
     const id = uuidParam(req.params.id);
-    const campaign = await loadCampaign(db, id);
-    if (!campaign) throw new HttpError(404, 'NOT_FOUND', 'Campaign not found');
+    const objective = await loadCampaign(db, id);
+    if (!objective) throw new HttpError(404, 'NOT_FOUND', 'Objective not found');
     const today = todayDenver();
-    const flightTo = campaign.flight_end < today ? campaign.flight_end : today;
-    const range = qrange(req, campaign.flight_start <= flightTo ? { from: campaign.flight_start, to: flightTo } : undefined);
+    const flightTo = objective.flight_end < today ? objective.flight_end : today;
+    const range = qrange(req, objective.flight_start <= flightTo ? { from: objective.flight_start, to: flightTo } : undefined);
     const compare = qenum(req, 'compare', ['prev', 'none'] as const, 'none');
     const prev = compare === 'prev' ? previousRange(range.from, range.to) : null;
-    const rows = await loadDaily(db, { from: prev?.from ?? range.from, to: range.to, campaignId: id, metrics: OVERVIEW_INPUTS });
+    const asked = (qstr(req, 'metrics', 500) ?? '').split(',').map((m) => m.trim()).filter(Boolean);
+    if (asked.length > 10) throw bad('metrics must list at most 10 names');
+    for (const m of asked) if (!/^[a-z0-9_]+$/.test(m) || (!DEFS.has(m) && !DERIVED_LABEL[m])) throw bad(`Unknown metric: ${m}`);
+    const wanted = asked.length ? asked : OVERVIEW;
+    const rows = await loadDaily(db, { from: prev?.from ?? range.from, to: range.to, campaignId: id, metrics: [...new Set([...OVERVIEW_INPUTS, ...(inputsFor(wanted) ?? [])])] });
     const curRows = rows.filter((x) => x.day >= range.from);
     const objs = buildObjects(curRows).filter((o) => o.objectType !== 'account');
     const info = new Map(curRows.map((x) => [x.objectId, x]));
     cacheable(res);
     res.json({
-      campaign, range, previous: prev, empty: curRows.length === 0, objects_summary: summary(curRows),
-      cards: cards(curRows.some((x) => x.side === 'paid') ? [...OVERVIEW, 'spend'] : OVERVIEW, stripInfo(rows), range, prev),
+      campaign: objective, objective, range, previous: prev, empty: curRows.length === 0, objects_summary: summary(curRows),
+      cards: cards(!asked.length && curRows.some((x) => x.side === 'paid') ? [...wanted, 'spend'] : wanted, stripInfo(rows), range, prev, scopeForObjective),
+      signups: await loadSignupTotals(db, id, range),
       platforms: [...groupBy(objs, (o) => o.platform).entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([platform, os]) => ({
         platform, n_objects: os.length,
         metrics: Object.fromEntries(['views', 'interactions_std', 'link_clicks'].map((m) => [m, scopeFor(m, os)])),
@@ -216,6 +226,35 @@ export function reportRoutes(deps: AppDeps): express.Router {
           object_id: o.id, title: i.title, platform: o.platform, object_type: o.objectType, permalink: i.permalink, published_at: i.published_at,
           status: i.status, settled: Boolean(i.settled_at),
           metrics: Object.fromEntries(['views', 'interactions_std', 'link_clicks'].map((m) => [m, scopeFor(m, [o])])),
+        };
+      }),
+    });
+  }));
+
+  // The media items of an objective, each with the numbers of what was posted for it. An item that is not posted yet has none.
+  r.get('/objectives/:id/items', ah(async (req, res) => {
+    const id = uuidParam(req.params.id);
+    const objective = await loadCampaign(db, id);
+    if (!objective) throw new HttpError(404, 'NOT_FOUND', 'Objective not found');
+    const metrics = (qstr(req, 'metrics', 500) ?? 'views,reach,interactions_std,link_clicks').split(',').map((m) => m.trim()).filter(Boolean);
+    if (!metrics.length || metrics.length > 10) throw bad('metrics must list 1 to 10 names');
+    for (const m of metrics) if (!/^[a-z0-9_]+$/.test(m) || (!DEFS.has(m) && !DERIVED_LABEL[m])) throw bad(`Unknown metric: ${m}`);
+    const today = todayDenver();
+    const flightTo = objective.flight_end < today ? objective.flight_end : today;
+    const range = qrange(req, objective.flight_start <= flightTo ? { from: objective.flight_start, to: flightTo } : undefined);
+    const rows = await loadDaily(db, { ...range, campaignId: id, metrics: inputsFor(metrics) });
+    const itemOf = await loadItemLinks(db, id);
+    const items = (await db.query('SELECT id, kind, channels, state, caption, position FROM media_items WHERE objective_id = $1 ORDER BY position, created_at', [id])).rows;
+    const byItem = groupBy(rows.filter((x) => itemOf.has(x.objectId)), (x) => itemOf.get(x.objectId)!);
+    cacheable(res);
+    res.json({
+      range, metrics,
+      data: items.map((it: any) => {
+        const rs = byItem.get(String(it.id)) ?? [];
+        const objs = buildObjects(rs).filter((o) => o.objectType !== 'account');
+        return {
+          item_id: it.id, kind: it.kind, channels: it.channels, state: it.state, caption: it.caption, n_objects: objs.length,
+          metrics: Object.fromEntries(metrics.map((m) => [m, scopeForObjective(m, objs)])),
         };
       }),
     });

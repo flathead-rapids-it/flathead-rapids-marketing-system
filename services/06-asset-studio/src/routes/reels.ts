@@ -176,9 +176,14 @@ export function createReelsRouter(d: ReelsDeps): Router {
     // One grouped query for the whole page: posts of every campaign that uses one of these Reels.
     const { rows: postRows } = page.length
       ? await d.db.query(
-          `SELECT cr.render_id, pp.channel, pp.status, COUNT(*) AS n, MAX(pp.published_at) AS last_at
-           FROM campaign_reels cr JOIN published_posts pp ON pp.campaign_id = cr.campaign_id
-           WHERE cr.render_id IN (${placeholders(page.length)}) GROUP BY cr.render_id, pp.channel, pp.status`,
+          `SELECT u.render_id, u.channel, u.status, COUNT(*) AS n, MAX(u.published_at) AS last_at FROM (
+             SELECT cr.render_id, pp.channel, pp.status, pp.published_at
+             FROM campaign_reels cr JOIN published_posts pp ON pp.campaign_id = cr.campaign_id
+             UNION ALL
+             SELECT mr.render_id, pp.channel, pp.status, pp.published_at
+             FROM media_item_reels mr JOIN published_posts pp ON pp.post_id = mr.item_id
+           ) u
+           WHERE u.render_id IN (${placeholders(page.length)}) GROUP BY u.render_id, u.channel, u.status`,
           page.map((r: any) => r.id)
         )
       : { rows: [] };
@@ -224,7 +229,10 @@ export function createReelsRouter(d: ReelsDeps): Router {
     const { rows: found } = await d.db.query('SELECT id FROM reel_renders WHERE id = $1', [id]);
     if (!found[0]) return bad(res, 404, 'NOT_FOUND', 'Reel not found');
     const { rows: campaigns } = await d.db.query(
-      'SELECT c.id, c.name, c.status, c.created_at FROM campaign_reels cr JOIN campaigns c ON c.id = cr.campaign_id WHERE cr.render_id = $1 ORDER BY c.created_at DESC LIMIT 100',
+      `SELECT c.id, c.name, c.status, c.created_at FROM campaign_reels cr JOIN campaigns c ON c.id = cr.campaign_id WHERE cr.render_id = $1
+       UNION ALL
+       SELECT o.id, o.name, i.state AS status, i.created_at FROM media_item_reels mr JOIN media_items i ON i.id = mr.item_id JOIN objectives o ON o.id = i.objective_id WHERE mr.render_id = $1
+       ORDER BY created_at DESC LIMIT 100`,
       [id]
     );
     const { rows: posts } = campaigns.length
@@ -259,7 +267,9 @@ export function createReelsRouter(d: ReelsDeps): Router {
       return bad(res, 409, 'REEL_RENDERING', 'This Reel is still being made. Wait until it finishes, then delete it.');
     }
     const { rows: used } = await d.db.query(
-      'SELECT c.name, c.status FROM campaign_reels cr JOIN campaigns c ON c.id = cr.campaign_id WHERE cr.render_id = $1',
+      `SELECT c.name, c.status FROM campaign_reels cr JOIN campaigns c ON c.id = cr.campaign_id WHERE cr.render_id = $1
+       UNION ALL
+       SELECT o.name, i.state AS status FROM media_item_reels mr JOIN media_items i ON i.id = mr.item_id JOIN objectives o ON o.id = i.objective_id WHERE mr.render_id = $1`,
       [id]
     );
     if (used.length) {

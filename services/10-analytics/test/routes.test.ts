@@ -41,7 +41,7 @@ beforeEach(() => { roles = ['marketing_manager']; tables = {}; calls.length = 0;
 const RANGE = 'from=2026-12-01&to=2026-12-07';
 const GETS = [
   `/overview?${RANGE}`, `/trend?metric=views&${RANGE}`, `/breakdown?by=platform&${RANGE}`, `/top?metric=views&${RANGE}`,
-  `/campaigns/${CAMP}`, '/best-times', '/freshness', `/objects/${ID}`, `/objects/${ID}/series?metric=views`, `/objects/${ID}/curves`,
+  `/campaigns/${CAMP}`, `/objectives/${CAMP}`, `/objectives/${CAMP}/items`, `/objectives/${CAMP}/signups`, '/best-times', '/freshness', `/objects/${ID}`, `/objects/${ID}/series?metric=views`, `/objects/${ID}/curves`,
 ];
 
 describe('read API: sign-in and role', () => {
@@ -52,7 +52,7 @@ describe('read API: sign-in and role', () => {
     expect((await request(app).get(path)).status).toBe(403);
   });
 
-  it.each([[`/objects/${ID}/refresh`], ['/link']])('POST %s answers 401 without a token', async (path) => {
+  it.each([[`/objects/${ID}/refresh`], ['/link'], [`/objectives/${CAMP}/signups`]])('POST %s answers 401 without a token', async (path) => {
     roles = [];
     expect((await request(app).post(path).send({})).status).toBe(401);
   });
@@ -99,7 +99,7 @@ describe('read API: empty data is a correct answer', () => {
 
   it('a campaign with no numbers is a 200 with empty true; an unknown campaign is 404', async () => {
     expect((await request(app).get(`/campaigns/${CAMP}`)).status).toBe(404);
-    tables = { 'FROM campaigns': [{ id: CAMP, name: 'Spring', flight_start: '2026-11-01', flight_end: '2026-11-30' }] };
+    tables = { 'FROM objectives': [{ id: CAMP, name: 'Spring', flight_start: '2026-11-01', flight_end: '2026-11-30' }] };
     const res = await request(app).get(`/campaigns/${CAMP}`);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ empty: true, objects: [], platforms: [] });
@@ -176,7 +176,7 @@ describe('read API: with data', () => {
     const B = '33333333-3333-4333-8333-333333333333';
     tables = {
       'FROM meas_link': [{ object_id: ID, target_id: CAMP }],
-      'FROM campaigns': [{ id: CAMP, name: 'Spring' }],
+      'FROM objectives': [{ id: CAMP, name: 'Spring' }],
       'FROM meas_obs_daily': [daily({ value: '10' }), daily({ value: '40', object_id: B })],
     };
     const res = await request(app).get(`/breakdown?by=campaign&${RANGE}&metrics=views`);
@@ -192,8 +192,8 @@ describe('read API: with data', () => {
         { metric: 'reach', dim_key: '', period: 'lifetime', period_start: '1970-01-01', slot: 1, fetched_at: '2026-12-01T00:00:00Z', value: null, availability: 'na', reason: 'empty_response', currency: null, quality: 'exact', age_s: 3600 },
         { metric: 'likes', dim_key: 'reaction_type=love', period: 'lifetime', period_start: '1970-01-01', slot: 1, fetched_at: '2026-12-01T00:00:00Z', value: '3', availability: 'ok', reason: null, currency: null, quality: 'exact', age_s: 3600 },
       ],
-      'FROM meas_link': [{ link_type: 'organic_of', target_kind: 'campaign', target_id: CAMP, source: 'publisher' }],
-      'FROM campaigns': [{ id: CAMP, name: 'Spring' }],
+      'FROM meas_link': [{ link_type: 'organic_of', target_kind: 'objective', target_id: CAMP, source: 'publisher' }],
+      'FROM objectives': [{ id: CAMP, name: 'Spring' }],
     };
     const res = await request(app).get(`/objects/${ID}`);
     const by = Object.fromEntries(res.body.metrics.map((m: any) => [m.metric, m]));
@@ -252,12 +252,104 @@ describe('read API: manager actions', () => {
     expect((await request(app).post('/link').send({ object_id: ID, campaign_id: CAMP })).status).toBe(404); // no campaign
     tables = {
       'FROM meas_object o JOIN meas_platform': [{ id: ID, side: 'organic' }],
-      'FROM campaigns': [{ id: CAMP, name: 'Spring', flight_start: '2026-11-01', flight_end: '2026-11-30' }],
+      'FROM objectives': [{ id: CAMP, name: 'Spring', flight_start: '2026-11-01', flight_end: '2026-11-30' }],
     };
     const res = await request(app).post('/link').send({ object_id: ID, campaign_id: CAMP });
     expect(res.status).toBe(201);
     const ins = calls.find((c) => c.sql.includes('INSERT INTO meas_link'))!;
     expect(ins.sql).toContain("'manual'");
     expect(ins.params).toEqual([ID, 'organic_of', CAMP]);
+  });
+});
+
+describe('objective routes: sum of items, items, signups', () => {
+  const OBJ_ROW = { id: CAMP, name: 'Spring', objective: 'awareness', status: 'active', media_type: 'free', goal_statement: 'g', flight_start: '2026-12-01', flight_end: '2026-12-07', end_date: null };
+  const B = '33333333-3333-4333-8333-333333333333';
+  const reach = (o: Record<string, unknown>) => daily({ metric: 'reach', object_type: 'image', ...o });
+
+  it('reach of an objective is the sum of its items, labelled; the overview still refuses to add reach', async () => {
+    tables = {
+      'FROM objectives': [OBJ_ROW],
+      'FROM meas_obs_daily': [reach({ value: '100' }), reach({ value: '50', object_id: B })],
+    };
+    const res = await request(app).get(`/objectives/${CAMP}?${RANGE}&metrics=reach`);
+    expect(res.status).toBe(200);
+    expect(res.body.cards[0].current).toMatchObject({ value: 150, basis: 'sum_of_items', may_double_count: true });
+    const old = await request(app).get(`/overview?${RANGE}`);
+    const card = old.body.cards.find((c: any) => c.metric === 'reach');
+    expect(card.current.value).toBeNull();
+  });
+
+  it('an unknown objective is 404, a bad metric is 400, and the old campaigns path answers the same route', async () => {
+    expect((await request(app).get(`/objectives/${CAMP}`)).status).toBe(404);
+    tables = { 'FROM objectives': [OBJ_ROW] };
+    expect((await request(app).get(`/objectives/${CAMP}?metrics=nope`)).status).toBe(400);
+    expect((await request(app).get(`/objectives/${CAMP}?metrics=reach`)).body.objective.id).toBe(CAMP);
+    expect((await request(app).get(`/campaigns/${CAMP}`)).status).toBe(200);
+  });
+
+  it('items: each item has its own numbers; an item with no post has none', async () => {
+    const ITEM1 = '44444444-4444-4444-8444-444444444444';
+    const ITEM2 = '55555555-5555-4555-8555-555555555555';
+    tables = {
+      'FROM objectives': [OBJ_ROW],
+      'FROM meas_link i': [{ object_id: ID, target_id: ITEM1 }],
+      'FROM media_items': [{ id: ITEM1, kind: 'image', channels: ['facebook'], state: 'posted', caption: 'a', position: 0 }, { id: ITEM2, kind: 'reel', channels: ['instagram'], state: 'approved', caption: 'b', position: 1 }],
+      'FROM meas_obs_daily': [reach({ value: '70' })],
+    };
+    const res = await request(app).get(`/objectives/${CAMP}/items?${RANGE}&metrics=reach`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((d: any) => [d.item_id, d.n_objects, d.metrics.reach.value])).toEqual([[ITEM1, 1, 70], [ITEM2, 0, null]]);
+  });
+
+  describe('signups', () => {
+    const post = (b: object) => request(app).post(`/objectives/${CAMP}/signups`).send(b);
+    beforeEach(() => { tables = { 'FROM objectives': [OBJ_ROW] }; });
+
+    it.each([
+      [{ occurred_on: '2026-12-02', quantity: 0 }],
+      [{ occurred_on: '2026-12-02', quantity: 1.5 }],
+      [{ occurred_on: '2026-12-02', quantity: 100001 }],
+      [{ occurred_on: 'yesterday' }],
+      [{ occurred_on: '2999-01-01' }],
+      [{ occurred_on: '2026-12-02', item_id: 'x' }],
+      [{ occurred_on: '2026-12-02', utm: 'x' }],
+      [{ occurred_on: '2026-12-02', utm: { utm_source: 5 } }],
+    ])('refuses %j', async (b) => {
+      expect((await post(b)).status).toBe(400);
+      expect(calls.some((c) => c.sql.includes('INSERT INTO signup_events'))).toBe(false);
+    });
+
+    it('stores a count with the caller id and only the three tracking words; no names are accepted', async () => {
+      tables = { 'FROM objectives': [OBJ_ROW], 'INSERT INTO signup_events': [{ id: B, quantity: 12 }] };
+      const res = await post({ occurred_on: '2026-12-02', quantity: 12, name: 'Sam Smith', email: 'a@b.c', utm: { utm_source: 'instagram', utm_campaign: 'spring', secret: 'x' } });
+      expect(res.status).toBe(201);
+      const ins = calls.find((c) => c.sql.includes('INSERT INTO signup_events'))!;
+      expect(ins.sql).toContain("'manual'");
+      expect(ins.sql).not.toMatch(/name|email/i);
+      expect(JSON.parse(String(ins.params![5]))).toEqual({ utm_source: 'instagram', utm_campaign: 'spring' });
+      expect(ins.params![6]).toBe('a1b2c3d4-0000-4000-8000-00000000aaaa');
+    });
+
+    it('a post that is not in this objective, an unknown objective and a missing manual row are 404', async () => {
+      tables = { 'FROM objectives': [OBJ_ROW] };
+      expect((await post({ occurred_on: '2026-12-02', item_id: B })).status).toBe(404);
+      tables = {};
+      expect((await post({ occurred_on: '2026-12-02' })).status).toBe(404);
+      expect((await request(app).delete(`/objectives/${CAMP}/signups/${B}`)).status).toBe(404);
+    });
+
+    it('the list answers totals by source and a daily series, and delete only touches manual rows', async () => {
+      tables = {
+        'FROM objectives': [OBJ_ROW],
+        'GROUP BY source': [{ source: 'manual', n: '12' }, { source: 'csv', n: '3' }],
+        'GROUP BY occurred_on': [{ day: '2026-12-02', n: '15' }],
+      };
+      const res = await request(app).get(`/objectives/${CAMP}/signups?${RANGE}`);
+      expect(res.body).toMatchObject({ total: 15, by_source: { manual: 12, csv: 3 }, daily: [{ day: '2026-12-02', value: 15 }] });
+      tables = { 'DELETE FROM signup_events': [{ id: B }] };
+      expect((await request(app).delete(`/objectives/${CAMP}/signups/${B}`)).status).toBe(204);
+      expect(calls.at(-1)!.sql).toContain("source = 'manual'");
+    });
   });
 });

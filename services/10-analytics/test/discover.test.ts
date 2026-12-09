@@ -72,7 +72,7 @@ beforeAll(async () => {
   const dir = path.join(__dirname, '../src/db/migrations');
   for (const f of fs.readdirSync(dir).sort()) await db.exec(fs.readFileSync(path.join(dir, f), 'utf8').replace(/INDEX\s+ASYNC/gi, 'INDEX'));
   await db.exec(`CREATE TABLE published_posts (id UUID PRIMARY KEY, campaign_id UUID NOT NULL, post_id UUID, channel TEXT NOT NULL, channel_post_id TEXT, status TEXT NOT NULL, published_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), permalink TEXT);
-                 CREATE TABLE campaign_reels (campaign_id UUID PRIMARY KEY);`);
+                 CREATE TABLE media_items (id UUID PRIMARY KEY, objective_id UUID NOT NULL, kind TEXT NOT NULL DEFAULT 'image');`);
   process.env.META_PAGE_ID = '1000';
   process.env.META_IG_USER_ID = '2000';
   const mk = (id: string, channel: string, pid: string) =>
@@ -105,11 +105,11 @@ describe('discovery of every post on the account', () => {
     const postCalls = calls.filter((c) => c.path === '/1000/published_posts');
     expect(postCalls.length).toBe(2);
     expect(Number(postCalls[0].q.since)).toBe(Math.floor(NOW.getTime() / 1000) - 90 * 86400);
-    // links: only the two published posts, each to its campaign, its campaign post (legacy: post id = campaign id) and its published row
+    // links: only the two published posts, each to its post (legacy: post id = campaign id) and its published row; an old campaign post gets no campaign link
     const links = (await db.query<any>(`SELECT o.platform_object_id AS id, l.target_kind AS k FROM meas_link l JOIN meas_object o ON o.id = l.object_id ORDER BY 1, 2`)).rows;
     expect(links).toEqual([
-      { id: '1000_55', k: 'campaign' }, { id: '1000_55', k: 'post' }, { id: '1000_55', k: 'published_post' },
-      { id: 'ig1', k: 'campaign' }, { id: 'ig1', k: 'post' }, { id: 'ig1', k: 'published_post' },
+      { id: '1000_55', k: 'post' }, { id: '1000_55', k: 'published_post' },
+      { id: 'ig1', k: 'post' }, { id: 'ig1', k: 'published_post' },
     ]);
     const other = (await db.query<any>(`SELECT attrs, title, permalink, published_at FROM meas_object WHERE platform_object_id = 'r700'`)).rows[0];
     expect(other.attrs.source).toBe('platform');
@@ -246,6 +246,20 @@ describe('post links (P3)', () => {
     await db.query(`DELETE FROM meas_link WHERE target_kind = 'post'`); // a missing link is repaired by the next run
     await linkPostIds(db);
     expect(await links('1000_55')).toEqual([CAMPAIGN]);
+  });
+
+  it('a post of a media item links to its objective and its item, once; repair adds a missing link', async () => {
+    const { linkItems } = await import('../src/collector/discover.js');
+    const OBJ = '88888888-8888-4888-8888-888888888888';
+    const ITEM = '99999999-9999-4999-8999-999999999999';
+    await db.query(`INSERT INTO media_items (id, objective_id, kind) VALUES ($1, $2, 'image')`, [ITEM, OBJ]);
+    await db.query(`UPDATE published_posts SET campaign_id = $1, post_id = $2 WHERE channel_post_id = '1000_55'`, [OBJ, ITEM]);
+    const kinds = async () => (await db.query<any>(`SELECT l.target_kind AS k, l.target_id AS t FROM meas_link l JOIN meas_object o ON o.id = l.object_id WHERE o.platform_object_id = '1000_55' AND l.target_kind IN ('objective', 'item') ORDER BY 1`)).rows;
+    expect(await kinds()).toEqual([]);
+    expect(await linkItems(db)).toBe(2);
+    expect(await kinds()).toEqual([{ k: 'item', t: ITEM }, { k: 'objective', t: OBJ }]);
+    expect(await linkItems(db)).toBe(0);
+    await db.query(`UPDATE published_posts SET campaign_id = $1, post_id = NULL WHERE channel_post_id = '1000_55'`, [CAMPAIGN]);
   });
 
   it('does not link an object that is not ours or a post that was never published', async () => {

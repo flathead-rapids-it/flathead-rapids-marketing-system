@@ -8,6 +8,7 @@ import { createGraph, type FetchFn } from '../adapters/graph.js';
 import type { MeasObject } from '../adapters/types.js';
 import { buildDaily } from './daily.js';
 import { insertMany, type Db } from './db.js';
+import { linkPublished } from './discover.js';
 import { writeFetch } from './observations.js';
 import { afterSuccess, putRaw, type RawPut } from './tick.js';
 
@@ -80,12 +81,9 @@ export async function backfillMonth(d: BackfillDeps, ev: BackfillEvent): Promise
           [acc.id, platform, o.platformObjectId, o.objectType, o.title ?? null, o.permalink ?? null, o.durationS ?? null, o.publishedAt, JSON.stringify(attrs)]);
         if (!ins.rows[0]) continue;
         res.created++;
-        const mine = (await d.db.query(`SELECT id, campaign_id FROM published_posts WHERE channel = $1 AND channel_post_id = $2 AND status = 'published' LIMIT 1`, [platform, o.platformObjectId])).rows[0];
+        const mine = (await d.db.query(`SELECT id, campaign_id, post_id FROM published_posts WHERE channel = $1 AND channel_post_id = $2 AND status = 'published' LIMIT 1`, [platform, o.platformObjectId])).rows[0];
         if (mine) {
-          await insertMany(d.db, 'meas_link', ['object_id', 'link_type', 'target_kind', 'target_id', 'source'], [
-            [ins.rows[0].id, 'organic_of', 'campaign', String(mine.campaign_id), 'adapter'],
-            [ins.rows[0].id, 'organic_of', 'published_post', String(mine.id), 'adapter'],
-          ]);
+          await linkPublished(d.db, ins.rows[0].id, mine, 'adapter');
         }
       }
     }

@@ -24,14 +24,45 @@ export async function linkPostIds(db: Db): Promise<number> {
   return r.rowCount ?? 0;
 }
 
+/**
+ * Links a measured object to what we published. Always the published_post. When the post is a media item of an objective
+ * (published_posts.post_id is a media_items.id), also organic_of -> 'objective' (the objective id, published_posts.campaign_id)
+ * and organic_of -> 'item' (the item id). A row from the old campaigns gets no campaign link: those campaigns are gone.
+ */
+export async function linkPublished(db: Db, objectId: string, p: { id: unknown; campaign_id: unknown; post_id?: unknown }, source: string): Promise<void> {
+  const rows: unknown[][] = [[objectId, 'organic_of', 'published_post', String(p.id), source]];
+  if (p.post_id && (await db.query('SELECT 1 FROM media_items WHERE id = $1', [p.post_id])).rows.length) {
+    rows.push([objectId, 'organic_of', 'objective', String(p.campaign_id), source], [objectId, 'organic_of', 'item', String(p.post_id), source]);
+  }
+  await insertMany(db, 'meas_link', ['object_id', 'link_type', 'target_kind', 'target_id', 'source'], rows);
+}
+
+/** Repairs the objective and item links of objects made before they existed. Idempotent. Returns rows added. */
+export async function linkItems(db: Db): Promise<number> {
+  let n = 0;
+  for (const [kind, col] of [['objective', 'p.campaign_id'], ['item', 'p.post_id']] as const) {
+    const r = await db.query(
+      `INSERT INTO meas_link (object_id, link_type, target_kind, target_id, source)
+       SELECT o.id, 'organic_of', '${kind}', ${col}::text, 'publisher'
+         FROM published_posts p
+         JOIN media_items i ON i.id = p.post_id
+         JOIN meas_object o ON o.platform = p.channel AND o.platform_object_id = p.channel_post_id
+        WHERE p.status = 'published' AND p.channel_post_id IS NOT NULL
+       ON CONFLICT DO NOTHING`
+    );
+    n += r.rowCount ?? 0;
+  }
+  return n;
+}
+
 export async function discoverPublished(db: Db, now: Date): Promise<number> {
   const accounts = await db.query(`SELECT id, platform FROM meas_account WHERE platform IN ('facebook','instagram') AND status <> 'disabled'`);
   // shortcut: one account per platform (our Page and our Instagram account). Pick by account when a second one exists.
   const accountOf = new Map<string, string>(accounts.rows.map((a) => [a.platform, a.id]));
   const posts = await db.query(
-    `SELECT p.id, p.channel, p.channel_post_id, p.campaign_id, p.permalink,
+    `SELECT p.id, p.channel, p.channel_post_id, p.campaign_id, p.post_id, p.permalink,
             COALESCE(p.published_at, p.created_at) AS published_at,
-            EXISTS (SELECT 1 FROM campaign_reels r WHERE r.campaign_id = p.campaign_id) AS is_reel
+            EXISTS (SELECT 1 FROM media_items i WHERE i.id = p.post_id AND i.kind = 'reel') AS is_reel
      FROM published_posts p
      WHERE p.status = 'published' AND p.channel_post_id IS NOT NULL AND p.created_at > $1
        AND NOT EXISTS (SELECT 1 FROM meas_object o WHERE o.platform = p.channel AND o.platform_object_id = p.channel_post_id)
@@ -51,13 +82,11 @@ export async function discoverPublished(db: Db, now: Date): Promise<number> {
     );
     const id = ins.rows[0]?.id;
     if (!id) continue;
-    await insertMany(db, 'meas_link', ['object_id', 'link_type', 'target_kind', 'target_id', 'source'], [
-      [id, 'organic_of', 'campaign', String(p.campaign_id), 'publisher'],
-      [id, 'organic_of', 'published_post', String(p.id), 'publisher'],
-    ]);
+    await linkPublished(db, id, p, 'publisher');
     made++;
   }
   await linkPostIds(db); // also repairs objects made before this link existed
+  await linkItems(db);
   return made;
 }
 
@@ -128,17 +157,14 @@ export async function discoverPlatforms(d: PlatformDiscoverDeps, now: Date, scop
           await d.db.query(`UPDATE meas_object SET permalink = $3, updated_at = $4 WHERE platform = $1 AND platform_object_id = $2 AND permalink IS NULL`, [acc.platform, o.platformObjectId, o.permalink, now]);
         }
         const mine = await d.db.query(
-          `SELECT id, campaign_id FROM published_posts WHERE channel = $1 AND channel_post_id = $2 AND status = 'published' LIMIT 1`,
+          `SELECT id, campaign_id, post_id FROM published_posts WHERE channel = $1 AND channel_post_id = $2 AND status = 'published' LIMIT 1`,
           [acc.platform, o.platformObjectId]
         );
         const post = mine.rows[0];
         if (!post) continue;
         const objectId = ins.rows[0]?.id ?? (await d.db.query('SELECT id FROM meas_object WHERE platform = $1 AND platform_object_id = $2', [acc.platform, o.platformObjectId])).rows[0]?.id;
         if (!objectId) continue;
-        await insertMany(d.db, 'meas_link', ['object_id', 'link_type', 'target_kind', 'target_id', 'source'], [
-          [objectId, 'organic_of', 'campaign', String(post.campaign_id), 'adapter'],
-          [objectId, 'organic_of', 'published_post', String(post.id), 'adapter'],
-        ]);
+        await linkPublished(d.db, objectId, post, 'adapter');
         res.linked++;
       }
     } catch (err) {
@@ -162,5 +188,6 @@ export async function discoverPlatforms(d: PlatformDiscoverDeps, now: Date, scop
     );
   }
   await linkPostIds(d.db);
+  await linkItems(d.db);
   return result;
 }
