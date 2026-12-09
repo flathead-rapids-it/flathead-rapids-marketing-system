@@ -149,6 +149,18 @@ describe('dual write of the legacy post (id = campaign id)', () => {
     process.env.POSTS_READ_V2 = 'true';
     expect((await call('get', `/${id}/posts/${id}`)).body.caption).toBe('stale copy');
   });
+
+  it('photos of the legacy post have the same fields with the flag off and on (F1)', async () => {
+    const id = await mk();
+    await call('post', `/${id}/assets`, { asset_variant_id: VARIANT, caption: 'a' });
+    const off = (await call('get', `/${id}/posts`)).body.data[0].assets;
+    process.env.POSTS_READ_V2 = 'true';
+    const on = (await call('get', `/${id}/posts`)).body.data[0].assets;
+    expect(off).toHaveLength(1);
+    expect(Object.keys(on[0]).sort()).toEqual(Object.keys(off[0]).sort());
+    expect(on[0]).not.toHaveProperty('overlay');
+    expect(on[0]).not.toHaveProperty('position');
+  });
 });
 
 describe('extra posts', () => {
