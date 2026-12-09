@@ -8,7 +8,7 @@ describe('toQuery', () => {
   });
 
   it('uses the API names for type, tags and dates', () => {
-    expect(q({ mediaType: 'video', tags: 'Soccer, goal  goal', from: '2026-11-01', to: '2026-11-30' })).toEqual({
+    expect(q({ mediaType: 'video', tags: 'Soccer, goal,  Goal', from: '2026-11-01', to: '2026-11-30' })).toEqual({
       media_type: 'video',
       date_by: 'taken',
       tags: 'soccer,goal',
@@ -32,7 +32,7 @@ describe('toQuery', () => {
   });
 });
 
-it('parses tags case-free, without duplicates', () => expect(parseTags(' Team,team  field ')).toEqual(['team', 'field']));
+it('parses tags case-free, without duplicates', () => expect(parseTags(' Team,team , Spring   2026 ')).toEqual(['team', 'spring 2026']));
 
 it.each([
   [0, '—'],

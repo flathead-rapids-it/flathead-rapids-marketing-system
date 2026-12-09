@@ -58,7 +58,64 @@ export type Asset = {
   poster_url?: string | null;
   /** Videos only. True when view_url is the playback copy (index at the start). */
   playback_ready?: boolean;
+  /** 0 to 5. Null on rows the backfill has not reached. */
+  rating?: number | null;
+  /** pick or reject, null when not flagged. */
+  flag?: 'pick' | 'reject' | null;
+  updated_at?: string;
 };
+
+// ---- Library DAM (services/05-media-catalog: /library, /tags, /collections, /views, /assets/bulk) ----
+
+/** GET /catalog/v1/library/facets. tags is null whenever a filter is set. */
+export type LibraryFacets = {
+  total: number;
+  by_type: Record<string, number>;
+  by_rating: Record<string, number>;
+  by_flag: Record<string, number>;
+  tags: { name: string; label: string; count: number }[] | null;
+  /** The name and rating sorts need a value on every photo. False until the backfill is done. */
+  sorts_ready: { name: boolean; rating: boolean };
+};
+
+export type LibraryTag = { id: string; name: string; label: string; kind: string; count?: number };
+
+export type Collection = {
+  id: string;
+  name: string;
+  description: string;
+  cover_asset_id: string | null;
+  created_by_oid: string | null;
+  created_by_name: string | null;
+  created_at: string;
+  updated_at: string;
+  count: number;
+};
+
+export type SavedView = {
+  id: string;
+  name: string;
+  /** The Library address-bar query string, without the ?. */
+  query: string;
+  owner_oid: string;
+  owner_name: string | null;
+  shared: boolean;
+  /** True for your own views. */
+  mine: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type BulkAction = 'add_tags' | 'remove_tags' | 'set_rating' | 'set_flag' | 'hide';
+export type BulkRequest = { action: BulkAction; ids: string[]; tags?: string[]; rating?: number; flag?: 'pick' | 'reject' | null };
+/** Per-photo answer of POST /assets/bulk. undo holds ready-made requests that put the old values back. */
+export type BulkResult = { ok: string[]; failed: { id: string; code: string }[]; undo?: BulkRequest[] };
+
+/** Answer of the collection add and remove calls. */
+export type CollectionAssetResult = { ok: string[]; failed: { id: string; code: string }[] };
+
+/** PATCH /catalog/v1/assets/:id. Only the fields you send change. */
+export type AssetPatch = { title?: string; description?: string; tags?: string[]; rating?: number; flag?: 'pick' | 'reject' | null };
 
 /** GET /catalog/v1/assets/stats. `hidden` comes back for admins only. */
 export type LibraryStats = {
@@ -432,6 +489,31 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
       call<{ data: ScheduleRow[] }>('DELETE', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/schedule${channel ? `?channel=${channel}` : ''}`),
 
     // Reels
+    // Library DAM. U1 types every call once; U2 to U4 only use them.
+    /** Search and sort. A 404 means the API is older than the portal: fall back to assets(). */
+    librarySearch: (query: string) => call<CursorPage<Asset>>('GET', `/catalog/v1/library/search${query ? `?${query}` : ''}`),
+    libraryFacets: (query: string) => call<LibraryFacets>('GET', `/catalog/v1/library/facets${query ? `?${query}` : ''}`),
+    tags: (prefix = '', limit = 200) =>
+      call<{ data: LibraryTag[] }>('GET', `/catalog/v1/tags?${new URLSearchParams({ ...(prefix ? { q: prefix } : {}), limit: String(limit) })}`),
+    createTag: (name: string, kind?: string) => call<LibraryTag>('POST', '/catalog/v1/tags', { name, ...(kind ? { kind } : {}) }),
+    /** Edit title, description, tags (the whole list), rating or flag. Returns the photo. */
+    patchAsset: (id: string, patch: AssetPatch) => call<Asset>('PATCH', `/catalog/v1/assets/${encodeURIComponent(id)}`, patch),
+    /** One change on up to 100 photos. Each photo succeeds or fails on its own. */
+    bulk: (body: BulkRequest) => call<BulkResult>('POST', '/catalog/v1/assets/bulk', body),
+    collections: () => call<{ data: Collection[] }>('GET', '/catalog/v1/collections'),
+    collection: (id: string) => call<Collection>('GET', `/catalog/v1/collections/${encodeURIComponent(id)}`),
+    createCollection: (name: string, description = '') => call<Collection>('POST', '/catalog/v1/collections', { name, description }),
+    patchCollection: (id: string, patch: { name?: string; description?: string; cover_asset_id?: string | null }) =>
+      call<Collection>('PATCH', `/catalog/v1/collections/${encodeURIComponent(id)}`, patch),
+    deleteCollection: (id: string) => call<unknown>('DELETE', `/catalog/v1/collections/${encodeURIComponent(id)}`),
+    addToCollection: (id: string, assetIds: string[]) =>
+      call<CollectionAssetResult>('POST', `/catalog/v1/collections/${encodeURIComponent(id)}/assets`, { asset_ids: assetIds }),
+    removeFromCollection: (id: string, assetIds: string[]) =>
+      call<CollectionAssetResult>('POST', `/catalog/v1/collections/${encodeURIComponent(id)}/assets/remove`, { asset_ids: assetIds }),
+    views: () => call<{ data: SavedView[] }>('GET', '/catalog/v1/views'),
+    createView: (name: string, query: string, shared = false) => call<SavedView>('POST', '/catalog/v1/views', { name, query, shared }),
+    patchView: (id: string, patch: { name?: string; query?: string; shared?: boolean }) => call<SavedView>('PATCH', `/catalog/v1/views/${encodeURIComponent(id)}`, patch),
+    deleteView: (id: string) => call<unknown>('DELETE', `/catalog/v1/views/${encodeURIComponent(id)}`),
     /** One Library item (photo or video), with a fresh view link. */
     asset: (id: string) => call<Asset>('GET', `/catalog/v1/assets/${encodeURIComponent(id)}`),
     /** Music search. An empty q gives the trending list. Meta may refuse (502) or be off (503). */
