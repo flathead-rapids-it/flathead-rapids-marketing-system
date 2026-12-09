@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import AddToCollection from './AddToCollection';
 import BulkConfirm from './BulkConfirm';
 import { useLibraryContext, useShortcuts } from './LibraryContext';
 import type { Asset, BulkRequest, createApi } from '../lib/api';
@@ -17,7 +18,7 @@ const btn = 'min-h-11 shrink-0 rounded-lg border border-neutral-300 px-4 font-me
  * Undo button for 10 s. Delete asks first (BulkConfirm). More than 100 photos go in chunks of 100 with a
  * progress line and a Stop button. The server answers per photo, so a failure never hides which ones.
  */
-export default function BulkBar({ assets, api, canHide, hiddenView, onChanged }: { assets: Asset[]; api: Api; canHide: boolean; hiddenView: boolean; onChanged: () => void }) {
+export default function BulkBar({ assets, api, canHide, hiddenView, collection = '', onChanged }: { assets: Asset[]; api: Api; canHide: boolean; hiddenView: boolean; collection?: string; onChanged: () => void }) {
   const { selecting, selected, setSelecting, toggle, clear } = useLibraryContext();
   const [panel, setPanel] = useState<Panel>(null);
   const [typed, setTyped] = useState('');
@@ -164,6 +165,7 @@ export default function BulkBar({ assets, api, canHide, hiddenView, onChanged }:
             <button type="button" disabled={busy || !count} onClick={() => setPanel(panel === 'flag' ? null : 'flag')} className={btn}>
               Flag
             </button>
+            <AddToCollection ids={ids} collection={collection} api={api} disabled={busy || !count} onMessage={(t) => (setMessage(t), setUndo(null))} onChanged={onChanged} />
             {canHide && (
               <button type="button" disabled={busy || !count} onClick={() => setConfirm(true)} className={`${btn} border-red-700 text-red-700 dark:border-red-300 dark:text-red-300`}>
                 Delete

@@ -284,8 +284,8 @@ function LibraryPage() {
             ))}
           </ul>
         )}
-        <LibraryCollections collection={filters.collection} onPick={(id) => patch({ collection: id ?? '' })} />
-        <LibraryViews query={viewQuery} onLoad={(query) => apply({ ...filtersFromSearch(`?${query}`, admin) })} />
+        <LibraryCollections collection={filters.collection} onPick={(id) => patch({ collection: id ?? '' })} refreshKey={version} />
+        <LibraryViews query={viewQuery} admin={admin} onLoad={(query) => apply({ ...filtersFromSearch(`?${query}`, admin) })} />
         {assetId && missing && <div className="mb-4"><NotFound what="asset" id={assetId} kind={missing} backHref="/library/" backLabel="Back to Library" /></div>}
         <LibraryStatsBar admin={admin} refreshKey={version} />
         <p aria-live="polite" className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
@@ -322,6 +322,7 @@ function LibraryPage() {
         assets={assets}
         canHide={canHide}
         hiddenView={filters.hidden}
+        collection={filters.collection}
         onChanged={() => {
           setVersion((v) => v + 1);
           void load();
