@@ -114,6 +114,9 @@ export function makeQuery(s: FakeState) {
       s.events.push(...params.map((p) => JSON.parse(p)));
       return { rows: [] };
     }
+    if (q.startsWith("SELECT diff FROM asset_activity WHERE asset_id = $1 AND action = 'tag_removed'")) {
+      return { rows: s.activity.filter((a) => a.asset_id === params[0] && a.action === 'tag_removed').map((a) => ({ diff: a.diff })) };
+    }
     if (q.startsWith('INSERT INTO asset_activity')) {
       if (s.failActivity) throw new Error('activity table missing');
       for (let i = 0; i < params.length; i += 5) s.activity.push({ asset_id: params[i], actor_oid: params[i + 1], actor_name: params[i + 2], action: params[i + 3], diff: JSON.parse(params[i + 4]) });

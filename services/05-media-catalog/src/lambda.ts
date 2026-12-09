@@ -12,11 +12,13 @@ import {
 import {
   RekognitionClient,
   DetectLabelsCommand,
+  DetectFacesCommand,
 } from '@aws-sdk/client-rekognition';
 import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
 import { createDb } from '@frys/db';
 import { readCaptureTime } from '@frys/media-meta';
 import { addAutoTags } from './tags.js';
+import { deriveClubTags } from './clubTags.js';
 import type {
   MediaGuardApprovedEvent,
   MediaUploadedAuthenticatedEvent,
@@ -45,16 +47,20 @@ export function isThrottle(err: unknown): boolean {
   return name === 'ThrottlingException' || name === 'ProvisionedThroughputExceededException';
 }
 
+/** Club tags (portrait, group shot, smiling, soccer...) from Rekognition labels and face details. See clubTags.ts. */
 async function detectTags(bucket: string, key: string): Promise<string[]> {
   try {
-    const result = await rekognition.send(
-      new DetectLabelsCommand({
-        Image: { S3Object: { Bucket: bucket, Name: key } },
-        MaxLabels: 20,
-        MinConfidence: 70,
-      })
-    );
-    return (result.Labels ?? []).map(l => (l.Name ?? '').toLowerCase()).filter(Boolean);
+    const Image = { S3Object: { Bucket: bucket, Name: key } };
+    const labels = await rekognition.send(new DetectLabelsCommand({ Image, MaxLabels: 40, MinConfidence: 55 }));
+    // Faces are optional: a failure other than a throttle still gives the label-based tags.
+    let faces: Parameters<typeof deriveClubTags>[1] = [];
+    try {
+      faces = (await rekognition.send(new DetectFacesCommand({ Image, Attributes: ['ALL'] }))).FaceDetails ?? [];
+    } catch (err) {
+      if (isThrottle(err)) throw err;
+      console.error('detectFaces failed', { bucket, key, err: String(err) });
+    }
+    return deriveClubTags(labels.Labels ?? [], faces ?? []);
   } catch (err) {
     // A busy Rekognition must not look like "no tags". Rethrow so EventBridge retries the event.
     if (isThrottle(err)) throw err;

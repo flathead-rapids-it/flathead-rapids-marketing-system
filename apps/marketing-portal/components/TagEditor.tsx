@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ApiError, type Asset, type LibraryTag, type createApi } from '../lib/api';
+import { quickAdd } from '../lib/tagGroups';
 import { addTag, removeTag, splitTyped, suggest } from '../lib/tags';
 
 type Api = ReturnType<typeof createApi>;
@@ -123,6 +124,23 @@ export default function TagEditor({ asset, api, onSaved }: { asset: Asset; api: 
           </li>
         ))}
       </ul>
+      <details className="grid gap-2">
+        <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium">Club tags</summary>
+        {quickAdd(tags).map((g) => (
+          <div key={g.id}>
+            <p className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{g.title}</p>
+            <ul aria-label={`${g.title} quick add`} className="flex flex-wrap gap-2">
+              {g.names.map((n) => (
+                <li key={n}>
+                  <button type="button" disabled={busy} onClick={() => commit(n)} className="min-h-11 rounded-full border border-neutral-300 px-3 text-sm dark:border-neutral-700">
+                    {n}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </details>
       {busy && <p className="text-sm text-neutral-600 dark:text-neutral-400">Saving…</p>}
       {error && (
         <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">

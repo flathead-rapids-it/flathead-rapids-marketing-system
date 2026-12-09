@@ -74,7 +74,7 @@ data "aws_iam_policy_document" "catalog_lambda" {
     resources = ["${aws_s3_bucket.this["library"].arn}/*"]
   }
   statement {
-    actions   = ["rekognition:DetectLabels"]
+    actions   = ["rekognition:DetectLabels", "rekognition:DetectFaces"]
     resources = ["*"]
   }
   statement {
