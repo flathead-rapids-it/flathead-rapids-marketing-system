@@ -88,7 +88,7 @@ export default function PostLog({ usage, state, onRetry }: { usage: ReelUsage | 
               {c.name} ({c.status})
             </span>
           ))}
-          . <a href="/campaigns/" className="hit underline">Open Campaigns</a>
+          . <a href="/objectives/" className="hit underline">Open Objectives</a>
         </p>
       )}
     </section>

@@ -66,7 +66,7 @@ export default function Overview() {
             )}
             {o.empty && (
               <Empty title="No numbers yet">
-                The first ones appear about an hour after a post goes live. <Link href="/campaigns/" className="underline">Go to Campaigns</Link>
+                The first ones appear about an hour after a post goes live. <Link href="/objectives/" className="underline">Go to Objectives</Link>
               </Empty>
             )}
             {o.objects.settling > 0 && <Banners items={[{ tone: 'info', text: `Numbers still settling for ${o.objects.settling} ${o.objects.settling === 1 ? 'post' : 'posts'}. Meta can take up to 48 hours to finish counting.` }]} />}
