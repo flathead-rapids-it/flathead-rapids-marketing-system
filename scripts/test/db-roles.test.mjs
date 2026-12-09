@@ -40,9 +40,11 @@ test('nobody may change or delete the consent audit log', () => {
 test('only the publisher role may read the history; studio cannot write media_assets', () => {
   assert.ok(sqls().includes('GRANT SELECT ON media_assets TO frys_studio'));
   assert.ok(sqls().every((s) => !/published_posts|publish_attempts/.test(s) || s.endsWith('TO frys_publisher') || s === 'GRANT SELECT ON published_posts TO frys_studio' || s === 'GRANT SELECT ON published_posts TO frys_analytics'));
-  // Catalog may only read campaigns, to refuse deleting a photo a live campaign uses.
-  assert.ok(sqls().every((s) => !/campaigns|campaign_assets|campaign_approvals|campaign_schedules|campaign_events/.test(s) || s.endsWith('TO frys_planner') || (s.startsWith('GRANT SELECT ON') && (s.endsWith('TO frys_catalog') || s.endsWith('TO frys_studio') || s.endsWith('TO frys_analytics')))));
-  assert.ok(sqls().includes('GRANT SELECT ON campaigns TO frys_catalog'));
+  // The old campaign tables are dropped: no grant may name them any more.
+  assert.ok(sqls().every((s) => !/ON campaign/.test(s)));
+  // Catalog may only read posts of objectives, to refuse deleting a photo a waiting or approved post uses.
+  assert.ok(sqls().includes('GRANT SELECT ON media_items TO frys_catalog'));
+  assert.ok(sqls().includes('GRANT SELECT ON media_item_assets TO frys_catalog'));
 });
 
 test('no service is granted the migrations bookkeeping table', () => {
@@ -88,9 +90,9 @@ test('studio owns reel_renders and no other role touches it', () => {
   assert.deepEqual(sqls().filter((s) => s.includes(' ON reel_renders ') && !s.endsWith('TO frys_studio')), ['GRANT SELECT ON reel_renders TO frys_analytics']);
 });
 
-test('studio may only read campaigns and campaign_reels (to refuse deleting a Reel in use)', () => {
-  assert.ok(sqls().includes('GRANT SELECT ON campaign_reels TO frys_studio'));
-  assert.ok(sqls().includes('GRANT SELECT ON campaigns TO frys_studio'));
+test('studio may only read media_item_reels, media_items and objectives (to refuse deleting a Reel in use)', () => {
+  assert.ok(sqls().includes('GRANT SELECT ON media_item_reels TO frys_studio'));
+  assert.ok(sqls().includes('GRANT SELECT ON media_items TO frys_studio'));
   // published_posts: read-only, for the Reel post summary and usage.
   assert.ok(sqls().includes('GRANT SELECT ON published_posts TO frys_studio'));
 });

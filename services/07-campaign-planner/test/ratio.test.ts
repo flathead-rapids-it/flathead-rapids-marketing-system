@@ -1,4 +1,4 @@
-import { instagramRatioProblem } from '../src/routes/campaigns';
+import { instagramRatioProblem } from '../src/objectives/common';
 
 describe('instagramRatioProblem (Instagram feed photos)', () => {
   it('refuses a 1080x1920 Story-shaped image and says it is for feed photos', () => {

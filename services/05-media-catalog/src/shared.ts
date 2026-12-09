@@ -86,24 +86,16 @@ export async function publishEvent(
 export const isAdmin = (req: any) => (req.user?.roles ?? []).includes('admin');
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// A campaign that is waiting, approved or scheduled will post this photo. Draft and rejected ones
+// A post of an objective that is waiting for approval or approved will post this photo. Draft and rejected ones
 // do not post, and posted ones are already published, so they do not block.
 // shortcut: check-then-act, not one transaction. A campaign approved in the same second can slip
 // through. Post now still refuses a variant that is gone (409), so nothing posts a missing photo.
-const BLOCKING = "('pending_approval', 'approved', 'scheduled')";
 // A media item of an objective (planner migration 007) blocks while it waits for approval or is approved (a scheduled item is approved).
-// The old campaign tables are read too until they are dropped; both parts are one UNION statement.
 const ITEM_BLOCKING = "('pending_approval', 'approved')";
 
 export async function blockingCampaigns(assetId: string): Promise<{ id: string; name: string; status: string }[]> {
   const { rows } = await db.query(
-    `SELECT DISTINCT c.id, c.name, c.status
-       FROM campaigns c
-       JOIN campaign_assets ca ON ca.campaign_id = c.id
-       JOIN asset_variants v ON v.id = ca.asset_variant_id
-      WHERE v.asset_id = $1 AND c.status IN ${BLOCKING}
-     UNION
-     SELECT DISTINCT o.id, o.name, i.state AS status
+    `SELECT DISTINCT o.id, o.name, i.state AS status
        FROM media_items i
        JOIN objectives o ON o.id = i.objective_id
        JOIN media_item_assets ia ON ia.item_id = i.id
@@ -114,17 +106,11 @@ export async function blockingCampaigns(assetId: string): Promise<{ id: string; 
   return rows;
 }
 
-/** Of these photos, the ids that a waiting, approved or scheduled campaign uses (one query, for bulk hide). */
+/** Of these photos, the ids that a waiting or approved post of an objective uses (one query, for bulk hide). */
 export async function blockedAssetIds(assetIds: string[]): Promise<Set<string>> {
   if (!assetIds.length) return new Set();
   const { rows } = await db.query(
     `SELECT DISTINCT v.asset_id
-       FROM campaigns c
-       JOIN campaign_assets ca ON ca.campaign_id = c.id
-       JOIN asset_variants v ON v.id = ca.asset_variant_id
-      WHERE v.asset_id IN (${assetIds.map((_, i) => `$${i + 1}`).join(', ')}) AND c.status IN ${BLOCKING}
-     UNION
-     SELECT DISTINCT v.asset_id
        FROM media_items i
        JOIN media_item_assets ia ON ia.item_id = i.id
        JOIN asset_variants v ON v.id = ia.asset_variant_id
@@ -137,7 +123,7 @@ export async function blockedAssetIds(assetIds: string[]): Promise<Set<string>> 
 export const inUse = (res: any, rows: { name: string; status: string }[], verb: string) =>
   res.status(409).json({
     code: 'ASSET_IN_USE',
-    message: `Cannot ${verb}: this photo is in a campaign that is waiting, approved or scheduled (${rows.map((r) => `${r.name}: ${r.status}`).join(', ')}). Remove it from the campaign first.`,
+    message: `Cannot ${verb}: this photo is in a post that is waiting for approval or approved (${rows.map((r) => `${r.name}: ${r.status}`).join(', ')}). Remove it from the post first.`,
   });
 
 export const audit = (type: string, assetId: string, by: string) =>

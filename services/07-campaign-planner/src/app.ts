@@ -2,9 +2,7 @@
 import express from 'express';
 import { db } from './db/client.js';
 import { publisherClient, studioClient } from './clients.js';
-import { createCampaignsRouter } from './routes/campaigns.js';
 import { awsScheduler, schedulerConfigFromEnv } from './scheduler.js';
-import { fireScheduledPost } from './fire.js';
 import { createInternalRouter } from './routes/internal.js';
 import { createObjectivesRouter } from './objectives/router.js';
 import { fireItem } from './objectives/item-fire.js';
@@ -18,17 +16,6 @@ app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'campaign-pl
 const studio = studioClient(process.env.STUDIO_API_URL);
 const publisher = publisherClient(process.env.PUBLISHER_API_URL);
 const schedulerConfig = schedulerConfigFromEnv();
-
-app.use(
-  '/campaigns',
-  createCampaignsRouter({
-    db,
-    studio,
-    publisher,
-    authConfig: { tenantId: process.env.ENTRA_TENANT_ID!, clientId: process.env.ENTRA_CLIENT_ID! },
-    scheduler: schedulerConfig ? awsScheduler(schedulerConfig) : undefined,
-  })
-);
 
 app.use(
   '/objectives',
@@ -46,10 +33,10 @@ app.use(
 app.use('/internal', createInternalRouter({ db }));
 
 /** Called by api.ts when EventBridge Scheduler fires. Reads the key at fire time, after secrets are loaded. */
-export const fire = (event: { campaign_id?: unknown; channel?: unknown; post_id?: unknown; item_id?: unknown }, remainingMs?: () => number) => {
+export const fire = (event: { campaign_id?: unknown; channel?: unknown; item_id?: unknown }, remainingMs?: () => number) => {
   const deps = { db, studio, publisher, serviceKey: process.env.SCHEDULER_SERVICE_KEY ?? '', scheduler: schedulerConfig ? awsScheduler(schedulerConfig) : undefined, remainingMs };
-  // item_id: a media item of an objective. Otherwise the old campaign post, until the old routes are removed.
-  return event.item_id !== undefined ? fireItem(deps, event) : fireScheduledPost(deps, event);
+  // Only a media item of an objective can fire. A timer left over from the old campaigns (no item_id) does nothing.
+  return event.item_id !== undefined ? fireItem(deps, event) : Promise.resolve('skipped:not_scheduled' as const);
 };
 
 export default app;

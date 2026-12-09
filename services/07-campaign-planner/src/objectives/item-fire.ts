@@ -7,7 +7,6 @@ import { mintServiceToken } from '@frys/auth-middleware';
 import type { PublisherClient, ReelPayload, StudioClient } from '../clients.js';
 import type { SchedulerPort } from '../scheduler.js';
 import { ITEM_REEL_COLS } from './item-store.js';
-import type { FireResult } from '../fire.js';
 
 export interface ItemFireDeps {
   db: Pick<Db, 'query'>;
@@ -19,6 +18,17 @@ export interface ItemFireDeps {
   /** A person pressed Post now: use their own token instead of minting one. */
   authorization?: string;
 }
+
+export type FireResult =
+  | 'posted'
+  | 'dry_run_done'
+  | 'processing' // a Reel: the Publisher is making it and settles the row later
+  | 'failed'
+  | 'unknown'
+  | 'skipped:not_scheduled' // cancelled, already fired, or no such schedule: a repeat fire lands here
+  | 'skipped:not_approved'
+  | 'skipped:too_early' // an old timer firing after the time was changed
+  | 'skipped:error';
 
 const MIN_TIME_LEFT_MS = 8000;
 const EARLY_GRACE_SECONDS = 120;
