@@ -56,10 +56,10 @@ export default function KpiEditor({ objective, editable, onChanged }: { objectiv
   }
 
   return (
-    <section aria-label="KPIs" className="grid gap-2">
+    <section aria-label="KPIs" className="grid grid-cols-[minmax(0,1fr)] gap-2">
       <h3 className="font-semibold">KPIs <span className="text-sm font-normal text-neutral-600 dark:text-neutral-400">what we measure</span></h3>
       {kpis.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">No KPIs yet. Add one to see progress on the Results tab.</p>}
-      <ul className="grid gap-2">
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
         {kpis.map((k) => (
           <li key={k.id} className="grid gap-2 rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-800">
             <div className="flex flex-wrap items-center gap-2">
@@ -88,17 +88,17 @@ export default function KpiEditor({ objective, editable, onChanged }: { objectiv
       </ul>
       {editable && !adding && free.length > 0 && <button type="button" onClick={() => setAdding(true)} className={`${secondary} self-start`}>Add a KPI</button>}
       {adding && (
-        <form onSubmit={add} aria-label="Add a KPI" className="grid gap-3 rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-800">
+        <form onSubmit={add} aria-label="Add a KPI" className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-800">
           <label className="grid gap-1">What to measure
-            <select value={metric} onChange={(e) => setMetric(e.target.value)} className={input} required>
+            <select value={metric} onChange={(e) => setMetric(e.target.value)} className={`${input} w-full`} required>
               <option value="">Choose…</option>
               {free.map(([m, l]) => <option key={m} value={m}>{l}</option>)}
             </select>
           </label>
-          <label className="grid gap-1">Target (optional)<input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} className={input} /></label>
-          <label className="grid gap-1">By (optional)<input type="date" value={by} onChange={(e) => setBy(e.target.value)} className={input} /></label>
+          <label className="grid gap-1">Target (optional)<input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} className={`${input} w-full`} /></label>
+          <label className="grid gap-1">By (optional)<input type="date" value={by} onChange={(e) => setBy(e.target.value)} className={`${input} w-full`} /></label>
           <label className="grid gap-1">Counted over
-            <select value={period} onChange={(e) => setPeriod(e.target.value as Kpi['period'])} className={input}>
+            <select value={period} onChange={(e) => setPeriod(e.target.value as Kpi['period'])} className={`${input} w-full`}>
               {(Object.keys(PERIOD_LABEL) as Kpi['period'][]).map((p) => <option key={p} value={p}>{PERIOD_LABEL[p]}</option>)}
             </select>
           </label>

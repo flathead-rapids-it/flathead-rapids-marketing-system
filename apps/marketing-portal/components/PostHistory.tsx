@@ -146,7 +146,7 @@ function Detail({ id, onClose, onDeleted }: { id: string; onClose: () => void; o
               {isReelPost(post) && (<><dt className="text-neutral-500">Kind</dt><dd>Reel</dd></>)}
               <dt className="text-neutral-500">Campaign</dt>
               <dd className="break-words [overflow-wrap:anywhere]">
-                <a href={`/campaigns/?id=${encodeURIComponent(post.campaign_id)}`} className="inline-flex min-h-11 items-center font-medium text-brand underline dark:text-sky-400">Open campaign</a>
+                <a href={`/objectives/?id=${encodeURIComponent(post.campaign_id)}${post.post_id && post.post_id !== post.campaign_id ? `&tab=posts&item=${encodeURIComponent(post.post_id)}` : ""}`} className="inline-flex min-h-11 items-center font-medium text-brand underline dark:text-sky-400">Open objective</a>
               </dd>
               <dt className="text-neutral-500">Caption</dt><dd className="whitespace-pre-wrap break-words">{post.caption || '—'}</dd>
             </dl>

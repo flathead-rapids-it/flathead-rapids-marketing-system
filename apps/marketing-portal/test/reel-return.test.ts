@@ -15,6 +15,14 @@ describe('the way back from the Reel maker to a campaign post', () => {
     expect(parseReturn('')).toBeNull();
   });
 
+  it('reads the objective and item pair first, and still reads the old campaign pair', () => {
+    expect(parseReturn(`?objective=${C}&item=${P}`)).toEqual({ campaign: C, post: P, objective: true });
+    expect(parseReturn(`?objective=${C}&item=nope`)).toBeNull();
+    expect(parseReturn(`?objective=${C}&item=${P}&campaign=${P}&post=${C}`)).toEqual({ campaign: C, post: P, objective: true });
+    expect(returnQuery({ campaign: C, post: P, objective: true })).toBe(`&objective=${C}&item=${P}`);
+    expect(returnHref({ campaign: C, post: P, objective: true })).toBe(`/objectives/?id=${C}&tab=posts&item=${P}`);
+  });
+
   it('carries the pair to the next address, or adds nothing', () => {
     expect(returnQuery({ campaign: C, post: P })).toBe(`&campaign=${C}&post=${P}`);
     expect(returnQuery(null)).toBe('');
@@ -36,10 +44,14 @@ describe('the screens', () => {
     expect(t).toContain('api.setPostReel(to.campaign, to.post, input)');
     expect(t).toContain('api.setCampaignReel(to.campaign, input)');
     expect(t).toContain('router.push(returnHref(to))');
-    expect(t).toContain("Add to the campaign post");
+    expect(t).toContain('objectivesApi(api).setReel(to.campaign, to.post, reelId)');
+    expect(t).toContain("Add to the post");
   });
-  it('without a pair, Post this Reel still opens a new campaign as before', () => {
-    expect(src('ReelDetail.tsx')).toContain('router.push(`/campaigns/?reel=${encodeURIComponent(reelId)}`)');
+  it('without a pair, Post this Reel asks which objective gets it', () => {
+    const t = src('ReelDetail.tsx');
+    expect(t).toContain('setChoosing(true)');
+    expect(t).toContain('<ReelToObjective');
+    expect(t).not.toContain('/campaigns/?reel=');
   });
   it('a Reel post offers to make a Reel for itself', () => {
     expect(src('PostList.tsx')).toContain('/reels/new/?campaign=${campaign.id}&post=${post.id}');

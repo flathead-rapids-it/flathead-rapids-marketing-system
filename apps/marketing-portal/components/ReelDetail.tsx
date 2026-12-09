@@ -14,6 +14,8 @@ import { ApiError, type AudioTrack, type ReelRender, type ReelUsage, type ReelVi
 import { alreadyPosted, clock, deleteSheetText, reelLink, repostWarning, reelMusic, reelTitle, shortId } from '../lib/reel-library';
 import { buildReelInput } from '../lib/campaigns';
 import { parseReturn, returnHref, type ReelReturn } from '../lib/reel-draft';
+import { objectivesApi } from '../lib/objectives';
+import ReelToObjective from './objective/ReelToObjective';
 import { audioTimeFor, driftMs, reelLength, renderDone, renderText, resyncTarget, trackLabel } from '../lib/reels';
 
 type Sheet = 'post' | 'delete' | null;
@@ -48,6 +50,8 @@ export default function ReelDetail() {
   const [viewTry, setViewTry] = useState(0);
   const [viewError, setViewError] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
+  /** Without a way back, "Post this Reel" asks which Objective gets it. */
+  const [choosing, setChoosing] = useState(false);
 
   /** Opened from a campaign post (?campaign=&post=): "Post this Reel" attaches it there instead of starting a new campaign. */
   const [ret, setRet] = useState<ReelReturn | null>(null);
@@ -154,8 +158,9 @@ export default function ReelDetail() {
     setSheet(null);
     try {
       const input = buildReelInput(reelId);
-      // Post id = campaign id is the campaign's own post, which has its own call.
-      await (to.post === to.campaign ? api.setCampaignReel(to.campaign, input) : api.setPostReel(to.campaign, to.post, input));
+      // A media item of an Objective, or (old links) a campaign post. Post id = campaign id is the campaign's own post.
+      if (to.objective) await objectivesApi(api).setReel(to.campaign, to.post, reelId);
+      else await (to.post === to.campaign ? api.setCampaignReel(to.campaign, input) : api.setPostReel(to.campaign, to.post, input));
       router.push(returnHref(to));
     } catch (e) {
       setError(msg(e, 'Could not add the Reel to the post.'));
@@ -166,9 +171,7 @@ export default function ReelDetail() {
 
   function openPost(reelId: string) {
     if (ret) return void attach(reelId, ret);
-    setBusy(true);
-    setWorking('Opening the post page');
-    router.push(`/campaigns/?reel=${encodeURIComponent(reelId)}`);
+    setChoosing(true);
   }
 
   async function rename() {
@@ -284,7 +287,7 @@ export default function ReelDetail() {
                 {render.photo_count ? (<><dt className="text-neutral-600 dark:text-neutral-400">Photos</dt><dd>{render.photo_count}</dd></>) : null}
               </dl>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={primary} disabled={!complete || busy} onClick={() => (warning ? setSheet('post') : openPost(render.id))}>{ret ? 'Add to the campaign post' : 'Post this Reel'}</button>
+                <button type="button" className={primary} disabled={!complete || busy} onClick={() => (warning ? setSheet('post') : openPost(render.id))}>{ret ? 'Add to the post' : 'Post this Reel'}</button>
                 <Link href={`/reels/new/?from=${encodeURIComponent(render.id)}`} className={`${secondary} grid place-items-center`}>Duplicate</Link>
                 <button type="button" className={secondary} disabled={busy || usageState === 'loading'} onClick={() => setSheet('delete')}>{posted ? 'Hide from library' : 'Delete'}</button>
               </div>
@@ -296,13 +299,14 @@ export default function ReelDetail() {
                   <ul className="list-disc pl-5">
                     {alreadyPosted(usage).map((d) => d.link && <li key={d.channel}><a className="hit underline" href={d.link} target="_blank" rel="noreferrer">Open the earlier {d.channel === 'instagram' ? 'Instagram' : 'Facebook'} post</a></li>)}
                   </ul>
-                  <p className="text-xs">A new campaign starts as a dry run and needs approval, as always.</p>
+                  <p className="text-xs">A new post starts as a practice run and needs an admin to approve it, as always.</p>
                   <div className="flex flex-wrap gap-2">
                     <button type="button" className={primary} onClick={() => openPost(render.id)}>Yes, post it again</button>
                     <button type="button" className={secondary} onClick={() => setSheet(null)}>Cancel</button>
                   </div>
                 </BottomSheet>
               )}
+              {choosing && render && <ReelToObjective reelId={render.id} onClose={() => setChoosing(false)} onDone={(href) => router.push(href)} />}
               {sheet === 'delete' && (
                 <BottomSheet label={posted ? 'Hide this Reel' : 'Delete this Reel'} onClose={() => setSheet(null)}>
                   <p>{deleteSheetText(title, posted, usage?.campaigns.length ?? 0)}</p>

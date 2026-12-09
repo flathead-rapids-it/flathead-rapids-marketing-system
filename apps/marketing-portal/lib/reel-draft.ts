@@ -10,22 +10,33 @@ export const STEP_ORDER: Step[] = ['music', 'media', 'timing', 'render'];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Where to bring a finished Reel: a campaign and one of its posts. Post id = campaign id is the campaign's own post. */
-export type ReelReturn = { campaign: string; post: string };
+/**
+ * Where to bring a finished Reel. For a media item of an Objective: `objective` is true, `campaign` holds the objective id
+ * and `post` the item id (the same two fields keep the maker's code unchanged). For the old campaign posts `objective` is absent.
+ */
+export type ReelReturn = { campaign: string; post: string; objective?: boolean };
 
-/** `?campaign=<id>&post=<id>` on the maker or the Reel page. Both must be ids, else null (no return trip). */
+/**
+ * `?objective=<id>&item=<id>` (an Objective's post) or the old `?campaign=<id>&post=<id>` on the maker or the Reel page.
+ * Both ids must be UUIDs, else null (no return trip). The old pair is still read for one release so shared links keep working.
+ */
 export function parseReturn(search: string): ReelReturn | null {
   const p = new URLSearchParams(search);
+  const objective = p.get('objective');
+  const item = p.get('item');
+  if (objective && item && UUID.test(objective) && UUID.test(item)) return { campaign: objective.toLowerCase(), post: item.toLowerCase(), objective: true };
   const campaign = p.get('campaign');
   const post = p.get('post');
   return campaign && post && UUID.test(campaign) && UUID.test(post) ? { campaign: campaign.toLowerCase(), post: post.toLowerCase() } : null;
 }
 
 /** The return params to add to the next address, with a leading &. Empty when there is no return trip. */
-export const returnQuery = (ret: ReelReturn | null): string => (ret ? `&campaign=${ret.campaign}&post=${ret.post}` : '');
+export const returnQuery = (ret: ReelReturn | null): string =>
+  ret ? (ret.objective ? `&objective=${ret.campaign}&item=${ret.post}` : `&campaign=${ret.campaign}&post=${ret.post}`) : '';
 
-/** The campaign screen to land on after the Reel is attached. */
-export const returnHref = (ret: ReelReturn): string => `/campaigns/?id=${ret.campaign}${ret.post === ret.campaign ? '' : `&post=${ret.post}`}`;
+/** The screen to land on after the Reel is attached: the post of the Objective, or the old campaign screen. */
+export const returnHref = (ret: ReelReturn): string =>
+  ret.objective ? `/objectives/?id=${ret.campaign}&tab=posts&item=${ret.post}` : `/campaigns/?id=${ret.campaign}${ret.post === ret.campaign ? '' : `&post=${ret.post}`}`;
 
 /** The step named in `?step=`, or null when absent or unknown. */
 export function parseStep(v: string | null | undefined): Step | null {

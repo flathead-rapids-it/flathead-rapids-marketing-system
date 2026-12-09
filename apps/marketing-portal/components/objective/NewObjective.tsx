@@ -55,9 +55,9 @@ export default function NewObjective({ onCreated, onCancel }: { onCreated: (o: O
   }
 
   return (
-    <form onSubmit={save} aria-label="New objective" className="grid max-w-3xl gap-4">
+    <form onSubmit={save} aria-label="New objective" className="grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-4">
       <h2 className="text-lg font-semibold">New objective</h2>
-      <fieldset className="grid gap-2">
+      <fieldset className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <legend className="mb-1 text-sm">What do you want to do?</legend>
         {templates === null && <p aria-live="polite" className="text-sm">Loading…</p>}
         <ul className="grid gap-2 sm:grid-cols-2">
@@ -81,20 +81,20 @@ export default function NewObjective({ onCreated, onCancel }: { onCreated: (o: O
         <>
           <label className="grid gap-1 text-sm">
             Name
-            <input value={name} onChange={(e) => setName(e.target.value)} className={input} maxLength={200} required />
+            <input value={name} onChange={(e) => setName(e.target.value)} className={`${input} w-full`} maxLength={200} required />
           </label>
           <label className="grid gap-1 text-sm">
             What do you want to reach?
-            <textarea value={goal} onChange={(e) => setGoal(e.target.value)} rows={2} maxLength={500} placeholder={tpl.hint} className={`${input} py-2`} required />
+            <textarea value={goal} onChange={(e) => setGoal(e.target.value)} rows={2} maxLength={500} placeholder={tpl.hint} className={`${input} w-full py-2`} required />
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1 text-sm">
               Starts
-              <input type="date" value={start} onChange={(e) => setStart(e.target.value)} className={input} required />
+              <input type="date" value={start} onChange={(e) => setStart(e.target.value)} className={`${input} w-full`} required />
             </label>
             <label className="grid gap-1 text-sm">
               Ends
-              <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} disabled={ongoing} className={input} />
+              <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} disabled={ongoing} className={`${input} w-full`} />
             </label>
           </div>
           <label className="flex min-h-11 items-center gap-2 text-sm">
@@ -102,14 +102,14 @@ export default function NewObjective({ onCreated, onCancel }: { onCreated: (o: O
             No end date (keeps going)
           </label>
 
-          <fieldset className="grid gap-2">
+          <fieldset className="grid grid-cols-[minmax(0,1fr)] gap-2">
             <legend className="mb-1 text-sm">KPIs: what we measure. A target is optional.</legend>
             {rows.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">No KPIs yet. You can add them after you save.</p>}
             {rows.map((r, i) => (
               <div key={r.metric} className="grid grid-cols-[1fr_auto] items-end gap-2">
                 <label className="grid gap-1 text-sm">
                   <span className="break-words">{r.label}{i === 0 ? ' (main KPI)' : ''}</span>
-                  <input inputMode="decimal" value={r.target} onChange={(e) => setRows((l) => l.map((x, j) => (j === i ? { ...x, target: e.target.value } : x)))} placeholder="Target (optional)" className={input} />
+                  <input inputMode="decimal" value={r.target} onChange={(e) => setRows((l) => l.map((x, j) => (j === i ? { ...x, target: e.target.value } : x)))} placeholder="Target (optional)" className={`${input} w-full`} />
                 </label>
                 <button type="button" onClick={() => setRows((l) => l.filter((_, j) => j !== i))} className="min-h-11 px-3 font-medium underline" aria-label={`Remove ${r.label}`}>Remove</button>
               </div>
