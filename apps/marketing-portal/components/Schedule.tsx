@@ -11,7 +11,7 @@ import {
 } from '../lib/schedule';
 
 /** Schedule an approved campaign: one time for both channels, or one time each. Times are Denver time. */
-export default function Schedule({ campaign, onChanged }: { campaign: Campaign; onChanged: () => void }) {
+export default function Schedule({ campaign, onChanged, postId }: { campaign: Campaign; onChanged: () => void; /** An extra post of the campaign. Absent: the campaign's own post. */ postId?: string }) {
   const api = useApi();
   const channels: Channel[] = campaign.targets ?? [];
   const [rows, setRows] = useState<ScheduleRow[]>([]);
@@ -27,13 +27,13 @@ export default function Schedule({ campaign, onChanged }: { campaign: Campaign; 
 
   const load = useCallback(async () => {
     try {
-      setRows((await api.schedule(campaign.id)).data);
+      setRows((await (postId ? api.postSchedule(campaign.id, postId) : api.schedule(campaign.id))).data);
     } catch (e) {
       setError(msg(e, 'Could not load the schedule.'));
     } finally {
       setLoading(false);
     }
-  }, [api, campaign.id]);
+  }, [api, campaign.id, postId]);
   useEffect(() => void load(), [load]);
 
   // A Reel row stays "firing" while Meta makes the video. Ask again until it settles.
@@ -79,7 +79,7 @@ export default function Schedule({ campaign, onChanged }: { campaign: Campaign; 
     setBusy(true);
     setError(null);
     try {
-      setRows((await api.setSchedule(campaign.id, t, dryRun)).data);
+      setRows((await (postId ? api.setPostSchedule(campaign.id, postId, t, dryRun) : api.setSchedule(campaign.id, t, dryRun))).data);
       setEditing(false);
       onChanged();
     } catch (e) {
@@ -93,7 +93,7 @@ export default function Schedule({ campaign, onChanged }: { campaign: Campaign; 
     setBusy(true);
     setError(null);
     try {
-      setRows((await api.cancelSchedule(campaign.id, channel)).data);
+      setRows((await (postId ? api.cancelPostSchedule(campaign.id, postId, channel) : api.cancelSchedule(campaign.id, channel))).data);
       onChanged();
     } catch (e) {
       setError(msg(e, 'Could not cancel.'));

@@ -3,26 +3,43 @@
 import { useState } from 'react';
 import { useApi } from './Shell';
 import { Alert, msg, primary, secondary } from './ui';
-import type { Campaign, PostNowResult } from '../lib/api';
+import type { Campaign, PostNowResult, PostPostNowResult } from '../lib/api';
 import { DEFAULT_DRY_RUN, REAL_POST_WARNING, isReelCampaign } from '../lib/campaigns';
 
+/** The Planner's word for how one channel of an extra post went, in plain words. */
+const OUTCOME_TEXT: Record<string, string> = {
+  posted: 'posted',
+  dry_run_done: 'practice run done',
+  processing: 'Meta is making the Reel',
+  failed: 'failed, nothing was posted',
+  unknown: 'not known if it went out. Check the page before trying again',
+};
+
 /** Post an approved campaign. Dry run is on by default; a real post needs a confirmation. */
-export default function PostNow({ campaign, onDone }: { campaign: Campaign; onDone: (c: Campaign | undefined) => void }) {
+export default function PostNow({ campaign, onDone, postId }: { campaign: Campaign; onDone: (c: Campaign | undefined) => void; /** An extra post of the campaign. Absent: the campaign's own post. */ postId?: string }) {
   const api = useApi();
   const [dryRun, setDryRun] = useState(DEFAULT_DRY_RUN);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ r: PostNowResult; dry: boolean } | null>(null);
+  /** Extra post: the outcome per channel, as the API words it. */
+  const [byChannel, setByChannel] = useState<PostPostNowResult['results'] | null>(null);
 
   async function run() {
     setConfirming(false);
     setBusy(true);
     setError(null);
     try {
-      const r = await api.postNow(campaign.id, dryRun);
-      setResult({ r, dry: dryRun });
-      onDone(r.campaign);
+      if (postId) {
+        setByChannel((await api.postPostNow(campaign.id, postId, dryRun)).results);
+        setResult({ r: {} as PostNowResult, dry: dryRun });
+        onDone(undefined);
+      } else {
+        const r = await api.postNow(campaign.id, dryRun);
+        setResult({ r, dry: dryRun });
+        onDone(r.campaign);
+      }
     } catch (e) {
       setError(msg(e, 'Could not post.'));
     } finally {
@@ -53,12 +70,19 @@ export default function PostNow({ campaign, onDone }: { campaign: Campaign; onDo
       {error && <Alert>{error}</Alert>}
       {result && (
         <div aria-live="polite" className="rounded-md bg-neutral-50 p-3 text-sm dark:bg-neutral-900">
-          {result.dry ? (
+          {postId && byChannel ? (
+            <>
+              <p>{result.dry ? 'Practice run done. Nothing was posted.' : 'Sent. See Post history for the result.'}</p>
+              <ul className="mt-1 list-disc pl-5">
+                {Object.entries(byChannel).map(([channel, outcome]) => <li key={channel}>{channel}: {OUTCOME_TEXT[outcome] ?? outcome}</li>)}
+              </ul>
+            </>
+          ) : result.dry ? (
             <p>Practice run done. Nothing was posted. {planned} request{planned === 1 ? '' : 's'} would be sent to Meta.</p>
           ) : (
             <p>{reel ? 'Sent. Meta is processing the Reel. This can take a few minutes. See Post history for the result.' : 'Sent. See Post history for the result.'}</p>
           )}
-          {posts.length > 0 && (
+          {!postId && posts.length > 0 && (
             <ul className="mt-1 list-disc pl-5">
               {posts.map((p) => (
                 <li key={p.id}>{p.channel}: {p.status}{p.error ? ` (${p.error})` : ''}</li>

@@ -11,6 +11,8 @@ export type ScheduleState = 'scheduled' | 'firing' | 'done' | 'failed' | 'unknow
 
 export type ScheduleRow = {
   campaign_id: string;
+  /** Set for a row of an extra post. */
+  post_id?: string;
   channel: Channel;
   scheduled_at: string;
   state: ScheduleState;

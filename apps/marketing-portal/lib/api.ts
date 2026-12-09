@@ -282,6 +282,36 @@ export type ReelInput = {
 };
 export type CampaignReel = ReelInput & { campaign_id: string };
 
+// ---- Posts inside a campaign (Planner posts API) ----
+export type PostKind = 'image' | 'reel';
+export type PostState = 'draft' | 'ready' | 'posted';
+
+export type CampaignPostAsset = { post_id: string; asset_variant_id: string; caption: string | null; position: number };
+
+export type CampaignPost = {
+  id: string;
+  campaign_id: string;
+  /** True for the post that is the campaign itself (post id = campaign id). The campaign's own screens change it. */
+  legacy: boolean;
+  kind: PostKind;
+  channels: Channel[];
+  caption: string;
+  paid: boolean;
+  paid_budget: number | null;
+  position: number;
+  state: PostState;
+  composed_by: 'human' | 'ai' | null;
+  created_at: string;
+  assets: CampaignPostAsset[];
+  reel: (ReelInput & { post_id: string }) | null;
+};
+
+export type CampaignPostInput = { kind: PostKind; channels?: Channel[]; caption?: string; paid?: boolean; paid_budget?: number | null };
+export type CampaignPostPatch = Partial<Omit<CampaignPostInput, 'kind'>>;
+
+/** Answer of Post now for an extra post: the outcome per channel and the schedule rows. */
+export type PostPostNowResult = { results: Record<string, string>; data: ScheduleRow[] };
+
 /** One line of a campaign's history. actor is an object id, not a name. */
 export type HistoryEntry = { action: string; actor: string | null; reason: string | null; created_at: string };
 
@@ -467,6 +497,30 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     /** Dry run is ON unless the caller passes false: nothing is posted publicly by accident. */
     postNow: (id: string, dryRun = true) =>
       call<PostNowResult>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/post-now`, { dry_run: dryRun }),
+
+    // Posts of a campaign. The campaign's own post (id = campaign id) is changed with the campaign calls above.
+    campaignPosts: (id: string) => call<{ data: CampaignPost[] }>('GET', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/posts`),
+    createPost: (id: string, input: CampaignPostInput) => call<CampaignPost>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/posts`, input),
+    updatePost: (id: string, postId: string, patch: CampaignPostPatch) =>
+      call<CampaignPost>('PATCH', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/posts/${encodeURIComponent(postId)}`, patch),
+    /** Draft only. Answers 204. */
+    deleteCampaignPost: (id: string, postId: string) =>
+      call<unknown>('DELETE', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/posts/${encodeURIComponent(postId)}`),
+    setPostAsset: (id: string, postId: string, variantId: string) =>
+      call<CampaignPostAsset>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/posts/${encodeURIComponent(postId)}/assets`, { asset_variant_id: variantId }),
+    removePostAsset: (id: string, postId: string, variantId: string) =>
+      call<unknown>('DELETE', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/posts/${encodeURIComponent(postId)}/assets/${encodeURIComponent(variantId)}`),
+    setPostReel: (id: string, postId: string, reel: ReelInput) =>
+      call<CampaignReel>('PUT', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/posts/${encodeURIComponent(postId)}/reel`, reel),
+    postSchedule: (id: string, postId: string) =>
+      call<{ data: ScheduleRow[] }>('GET', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/posts/${encodeURIComponent(postId)}/schedule`),
+    setPostSchedule: (id: string, postId: string, times: Record<string, string>, dryRun: boolean) =>
+      call<{ data: ScheduleRow[] }>('PUT', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/posts/${encodeURIComponent(postId)}/schedule`, { times, dry_run: dryRun }),
+    cancelPostSchedule: (id: string, postId: string, channel?: Channel) =>
+      call<{ data: ScheduleRow[] }>('DELETE', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/posts/${encodeURIComponent(postId)}/schedule${channel ? `?channel=${channel}` : ''}`),
+    /** Dry run is ON unless the caller passes false. */
+    postPostNow: (id: string, postId: string, dryRun = true) =>
+      call<PostPostNowResult>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/posts/${encodeURIComponent(postId)}/post-now`, { dry_run: dryRun }),
 
     // Reel campaigns (PR #80 planner, Asset Studio reels)
     campaignReel: (id: string) => call<CampaignReel>('GET', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/reel`),
