@@ -21,6 +21,12 @@ export type LibraryFilters = {
   hidden: boolean;
   /** Part of the uploader's name or email. */
   uploader: string;
+  /**
+   * Exact uploader, picked from the list. null = not filtered, '' = none on file (before tracking).
+   * Name and email are separate, so "all from this email" sets only the email.
+   */
+  uploaderName: string | null;
+  uploaderContact: string | null;
   /** Text in title, file name, description, uploader or a tag name. */
   q: string;
   /** '' follows the dates choice (taken or added). */
@@ -52,6 +58,8 @@ export const NO_FILTERS: LibraryFilters = {
   to: '',
   hidden: false,
   uploader: '',
+  uploaderName: null,
+  uploaderContact: null,
   q: '',
   sort: '',
   dir: 'desc',
@@ -102,6 +110,8 @@ export function toSearchQuery(f: LibraryFilters, cursor?: string | null): string
   if (f.ratingMin > 0) q.set('rating_min', String(f.ratingMin));
   if (f.flag) q.set('flag', f.flag);
   if (f.uploader.trim()) q.set('uploader', f.uploader.trim());
+  if (f.uploaderName !== null) q.set('uploader_name', f.uploaderName);
+  if (f.uploaderContact !== null) q.set('uploader_contact', f.uploaderContact);
   if (UUID.test(f.collection)) q.set('collection', f.collection);
   if (isDay(f.from)) q.set('date_from', f.from);
   if (isDay(f.to)) q.set('date_to', nextDay(f.to));
@@ -202,10 +212,49 @@ export const gridUrl = (a: { thumb_url?: string | null; view_url: string | null 
  */
 export const videoPreload = (playbackReady?: boolean): 'metadata' | 'none' => (playbackReady ? 'metadata' : 'none');
 
+// An empty value would be dropped from the address, so "none on file" is written as this word.
+const NONE = '(none)';
+const fromParam = (v: string | null): string | null => (v === null || !v.trim() ? null : v === NONE ? '' : v);
+
+/** An uploader the picker can offer. name and contact are '' on photos from before tracking. */
+export type UploaderOption = { name: string; contact: string; count: number };
+
+/** Words for a picked uploader, for the chip and the closed picker. */
+export function pickedUploaderLabel(name: string | null, contact: string | null): string {
+  if (name === '' && contact === '') return UNKNOWN_UPLOADER;
+  if (name === null) return `All from ${contact}`;
+  if (contact === null) return `All named ${name}`;
+  return uploaderLabel({ uploader_name: name, uploader_contact: contact });
+}
+
+/**
+ * The picker's rows for what was typed: name OR email contains it, any case. Each (name, contact) pair stays its own row.
+ * When one email has several names, an "All from this email" row is added after them.
+ */
+export type UploaderRow = { key: string; name: string | null; contact: string | null; count: number; primary: string; secondary: string };
+export function uploaderRows(all: UploaderOption[], typed: string): UploaderRow[] {
+  const t = typed.trim().toLowerCase();
+  const hit = all.filter((u) => !t || u.name.toLowerCase().includes(t) || u.contact.toLowerCase().includes(t) || (!u.name && !u.contact && 'unknown before tracking'.includes(t)));
+  const rows: UploaderRow[] = [];
+  const emailsShown = new Set<string>();
+  for (const u of hit) {
+    const unknown = !u.name && !u.contact;
+    rows.push({ key: `p:${u.name}\u0000${u.contact}`, name: u.name, contact: u.contact, count: u.count, primary: unknown ? UNKNOWN_UPLOADER : u.name || u.contact, secondary: unknown || !u.name ? '' : u.contact });
+    if (u.contact) emailsShown.add(u.contact);
+  }
+  for (const c of emailsShown) {
+    const named = all.filter((u) => u.contact === c);
+    if (named.length < 2) continue;
+    const at = rows.reduce((last, r, i) => (r.contact === c ? i : last), -1);
+    rows.splice(at + 1, 0, { key: `e:${c}`, name: null, contact: c, count: named.reduce((n, u) => n + u.count, 0), primary: `All uploads from ${c}`, secondary: `${named.length} names` });
+  }
+  return rows;
+}
+
 // ---- Filters in the address bar (/library/?type=photo&tags=goal&asset=<id>) ----
 
 /** Param names, shared with the other pages' pattern. `asset` is the open item and is not a filter. */
-export const FILTER_PARAMS = ['type', 'tags', 'by', 'from', 'to', 'hidden', 'dates', 'q', 'sort', 'dir', 'tagmode', 'not', 'notags', 'rating', 'flag', 'collection'] as const;
+export const FILTER_PARAMS = ['type', 'tags', 'by', 'by_name', 'by_contact', 'from', 'to', 'hidden', 'dates', 'q', 'sort', 'dir', 'tagmode', 'not', 'notags', 'rating', 'flag', 'collection'] as const;
 
 /** Filters as query params. Defaults are left out, so a clean Library has a clean URL. */
 export function filtersToParams(f: LibraryFilters): Record<(typeof FILTER_PARAMS)[number], string | null> {
@@ -213,6 +262,8 @@ export function filtersToParams(f: LibraryFilters): Record<(typeof FILTER_PARAMS
     type: f.mediaType || null,
     tags: f.tags.trim() || null,
     by: f.uploader.trim() || null,
+    by_name: f.uploaderName === null ? null : f.uploaderName || NONE,
+    by_contact: f.uploaderContact === null ? null : f.uploaderContact || NONE,
     from: isDay(f.from) ? f.from : null,
     to: isDay(f.to) ? f.to : null,
     hidden: f.hidden ? '1' : null,
@@ -245,6 +296,8 @@ export function filtersFromSearch(search: string, admin = true): LibraryFilters 
     to: isDay(to) ? to : '',
     hidden: admin && q.get('hidden') === '1',
     uploader: q.get('by') ?? '',
+    uploaderName: fromParam(q.get('by_name')),
+    uploaderContact: fromParam(q.get('by_contact')),
     q: (q.get('q') ?? '').slice(0, 100),
     sort: (SORT_CHOICES as readonly string[]).includes(q.get('sort') ?? '') ? ((q.get('sort') ?? '') as SortChoice) : '',
     dir: q.get('dir') === 'asc' ? 'asc' : 'desc',
@@ -265,6 +318,7 @@ export function filterChips(f: LibraryFilters): FilterChip[] {
   if (f.mediaType) chips.push({ key: 'mediaType', label: { photo: 'Photos', video: 'Videos', document: 'Documents' }[f.mediaType] });
   if (parseTags(f.tags).length) chips.push({ key: 'tags', label: `Tags: ${parseTags(f.tags).join(', ')}` });
   if (f.uploader.trim()) chips.push({ key: 'uploader', label: `By ${f.uploader.trim()}` });
+  if (f.uploaderName !== null || f.uploaderContact !== null) chips.push({ key: 'uploaderName', label: `By ${pickedUploaderLabel(f.uploaderName, f.uploaderContact)}` });
   if (isDay(f.from)) chips.push({ key: 'from', label: `From ${f.from}` });
   if (isDay(f.to)) chips.push({ key: 'to', label: `To ${f.to}` });
   if (f.hidden) chips.push({ key: 'hidden', label: 'Hidden' });
@@ -278,4 +332,5 @@ export function filterChips(f: LibraryFilters): FilterChip[] {
 }
 
 /** The filters with one chip's filter put back to its default. */
-export const withoutFilter = (f: LibraryFilters, key: keyof LibraryFilters): LibraryFilters => ({ ...f, [key]: NO_FILTERS[key] });
+export const withoutFilter = (f: LibraryFilters, key: keyof LibraryFilters): LibraryFilters =>
+  key === 'uploaderName' ? { ...f, uploaderName: null, uploaderContact: null } : { ...f, [key]: NO_FILTERS[key] };

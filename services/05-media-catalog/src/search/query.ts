@@ -18,6 +18,9 @@ export interface Filters {
   rating_min?: number;
   flag?: 'pick' | 'reject' | 'none';
   uploader?: string;
+  /** Exact match. undefined = not filtered, '' = the photo has none (before tracking). */
+  uploader_name?: string;
+  uploader_contact?: string;
   collection?: string;
   from?: string;
   to?: string;
@@ -31,6 +34,8 @@ export interface Filters {
 export type Parsed = { ok: true; filters: Filters } | { ok: false; message: string };
 
 const one = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+// Present but empty means "none" (a photo from before tracking), so it is kept as ''.
+const exact = (v: unknown): string | undefined => (typeof v === 'string' ? v.trim() : undefined);
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 // Tags are separated by commas only, so a tag such as "spring 2026" stays one tag.
@@ -92,6 +97,8 @@ export function parseSearch(query: Record<string, unknown>): Parsed {
       rating_min,
       flag,
       uploader: one(query.uploader),
+      uploader_name: exact(query.uploader_name),
+      uploader_contact: exact(query.uploader_contact),
       collection,
       from,
       to,
@@ -133,6 +140,11 @@ export async function buildWhere(f: Filters, opts: { skipTags?: boolean } = {}):
   if (f.uploader) {
     const p = add(`%${escapeLike(f.uploader)}%`);
     conditions.push(`(uploader_name ILIKE ${p} OR uploader_contact ILIKE ${p})`);
+  }
+  // Exact pair: the same email with two names, or the same name with two emails, are different uploaders.
+  for (const [col, v] of [['uploader_name', f.uploader_name], ['uploader_contact', f.uploader_contact]] as const) {
+    if (v === undefined) continue;
+    conditions.push(v === '' ? `COALESCE(${col}, '') = ''` : `${col} = ${add(v)}`);
   }
   if (f.collection) conditions.push(`id IN (SELECT asset_id FROM collection_assets WHERE collection_id = ${add(f.collection)})`);
   const dateCol = f.date_by === 'taken' ? 'captured_at' : 'created_at';

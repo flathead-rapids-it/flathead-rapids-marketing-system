@@ -557,6 +557,8 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
     /** Search and sort. A 404 means the API is older than the portal: fall back to assets(). */
     librarySearch: (query: string) => call<CursorPage<Asset>>('GET', `/catalog/v1/library/search${query ? `?${query}` : ''}`),
     libraryFacets: (query: string) => call<LibraryFacets>('GET', `/catalog/v1/library/facets${query ? `?${query}` : ''}`),
+    /** Everyone who sent photos: one row per (name, contact) pair. '' = none on file. A 404 means the API is older. */
+    libraryUploaders: () => call<{ data: { name: string; contact: string; kind: string | null; count: number }[] }>('GET', '/catalog/v1/library/uploaders'),
     tags: (prefix = '', limit = 200) =>
       call<{ data: LibraryTag[] }>('GET', `/catalog/v1/tags?${new URLSearchParams({ ...(prefix ? { q: prefix } : {}), limit: String(limit) })}`),
     createTag: (name: string, kind?: string) => call<LibraryTag>('POST', '/catalog/v1/tags', { name, ...(kind ? { kind } : {}) }),
