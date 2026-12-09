@@ -72,7 +72,7 @@ export default function SignupsTab({ objective, onChanged }: { objective: Object
   const itemLabel = (i: Item, n: number) => `${KIND_LABEL[i.kind]} ${n + 1}: ${(i.caption || 'No caption').slice(0, 40)}`;
 
   return (
-    <section aria-label="Signups" className="grid gap-4">
+    <section aria-label="Signups" className="grid grid-cols-[minmax(0,1fr)] gap-4">
       {error && <Wait active={false} message="" error={error} onRetry={() => void load()} scroll={false} />}
       {!view && !error && <p aria-busy="true" role="status" className="text-sm">Loading…</p>}
       {view && (
@@ -84,13 +84,13 @@ export default function SignupsTab({ objective, onChanged }: { objective: Object
       )}
 
       {canWrite && (
-        <form onSubmit={add} aria-label="Add signups" className="grid gap-3 rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-800">
+        <form onSubmit={add} aria-label="Add signups" className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-800">
           <h3 className="font-semibold">Add signups</h3>
           <p className="text-neutral-600 dark:text-neutral-400">Type how many people signed up. Do not type names, emails or ages. Those stay in the registration system.</p>
-          <label className="grid gap-1">How many<input inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} className={input} required /></label>
-          <label className="grid gap-1">On which day<input type="date" value={day} max={todayISO()} onChange={(e) => setDay(e.target.value)} className={input} required /></label>
+          <label className="grid gap-1">How many<input inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} className={`${input} w-full`} required /></label>
+          <label className="grid gap-1">On which day<input type="date" value={day} max={todayISO()} onChange={(e) => setDay(e.target.value)} className={`${input} w-full`} required /></label>
           <label className="grid gap-1">Which post brought them (optional)
-            <select value={itemId} onChange={(e) => setItemId(e.target.value)} className={input}>
+            <select value={itemId} onChange={(e) => setItemId(e.target.value)} className={`${input} w-full`}>
               <option value="">Not known</option>
               {items.map((i, n) => <option key={i.id} value={i.id}>{itemLabel(i, n)}</option>)}
             </select>
@@ -102,9 +102,9 @@ export default function SignupsTab({ objective, onChanged }: { objective: Object
       )}
 
       {view && view.recent.length > 0 && (
-        <section aria-label="Recent entries" className="grid gap-2">
+        <section aria-label="Recent entries" className="grid grid-cols-[minmax(0,1fr)] gap-2">
           <h3 className="font-semibold">Recent entries</h3>
-          <ul className="grid gap-2">
+          <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
             {view.recent.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-neutral-200 p-3 text-sm dark:border-neutral-800">
                 <span><strong className="tabular-nums">{valueText(r.quantity)}</strong> on {r.occurred_on} · {r.source}</span>

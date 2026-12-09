@@ -54,7 +54,7 @@ export default function PhotoPicker({ channels, onPick, onCancel }: { channels: 
   }
 
   return (
-    <section aria-label="Choose a photo" className="grid gap-3 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+    <section aria-label="Choose a photo" className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
       <h4 className="font-semibold">Choose a photo</h4>
       {!asset ? (
         <>
@@ -76,7 +76,7 @@ export default function PhotoPicker({ channels, onPick, onCancel }: { channels: 
           </ul>
         </>
       ) : (
-        <div className="grid gap-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
           <button type="button" onClick={() => { setAsset(null); setError(null); }} className="min-h-11 self-start font-medium underline">← Other photos</button>
           {variants === null && <p aria-live="polite" className="text-sm">Loading…</p>}
           {variants?.length === 0 && (

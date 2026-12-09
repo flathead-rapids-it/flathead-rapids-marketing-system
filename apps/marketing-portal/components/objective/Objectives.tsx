@@ -82,7 +82,7 @@ export default function Objectives() {
             <Wait active={loading && slow} message="Loading objectives" usually="This is taking longer than usual." scroll={false} className="mb-2" />
           </>
         )}
-        <ul className="grid gap-2">
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
           {list.map((o) => (
             <li key={o.id}>
               <button type="button" onClick={() => setParams({ id: o.id, new: null, tab: null, item: null }, 'push')} aria-current={selected === o.id ? 'true' : undefined}

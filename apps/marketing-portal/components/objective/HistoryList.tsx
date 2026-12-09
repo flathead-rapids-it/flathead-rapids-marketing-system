@@ -34,12 +34,12 @@ export default function HistoryList({ id, itemId, refresh }: { id: string; itemI
   }, [api, id, itemId, refresh, attempt]);
 
   return (
-    <section aria-label="History" className="grid gap-2">
+    <section aria-label="History" className="grid grid-cols-[minmax(0,1fr)] gap-2">
       <h3 className="font-semibold">History</h3>
       {error && <Wait active={false} message="" error={error} onRetry={() => { setError(null); setTry((n) => n + 1); }} scroll={false} />}
       {!rows && !error && <p className="text-sm text-neutral-500">Loading…</p>}
       {rows?.length === 0 && <p className="text-sm text-neutral-500">Nothing has happened yet.</p>}
-      <ol className="grid gap-2">
+      <ol className="grid grid-cols-[minmax(0,1fr)] gap-2">
         {rows?.map((r, i) => (
           <li key={`${r.created_at}-${i}`} className="rounded-md border border-neutral-200 p-3 text-sm dark:border-neutral-800">
             <p><strong>{actionLabel(r.action)}</strong> by {whoText(r.actor, me)}</p>
