@@ -1,10 +1,12 @@
 import AuthProvider from '../components/AuthProvider';
 import AccountBar from '../components/AccountBar';
 import Uploader from '../components/Uploader';
+import MaintenanceGate from '@frys/web-auth/maintenance';
 
 export default function Home() {
   return (
     <AuthProvider>
+      <MaintenanceGate>
       <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-6 px-4 py-6 md:py-12">
         <Uploader
           intro={
@@ -26,6 +28,7 @@ export default function Home() {
           </p>
         </footer>
       </main>
+      </MaintenanceGate>
     </AuthProvider>
   );
 }

@@ -1,0 +1,50 @@
+name: Maintenance mode
+# Turns the "under construction" page on or off for a site. No code deploy.
+# Admins who are signed in still see the site, with a banner.
+on:
+  workflow_dispatch:
+    inputs:
+      portal:
+        description: Which site
+        required: true
+        type: choice
+        options: [upload, marketing, both]
+      state:
+        required: true
+        type: choice
+        options: ['off', 'on']
+      message:
+        description: Text shown to visitors (optional)
+        required: false
+        type: string
+      eta:
+        description: 'Optional, for example: Back around 3:30 PM Mountain'
+        required: false
+        type: string
+permissions:
+  id-token: write
+  contents: read
+concurrency:
+  group: deploy-portal
+  cancel-in-progress: false
+jobs:
+  flip:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-2
+      - name: Flip the switch
+        env:
+          PORTAL_BUCKET: ${{ vars.PORTAL_BUCKET }}
+          PORTAL_DISTRIBUTION_ID: ${{ vars.PORTAL_DISTRIBUTION_ID }}
+          MARKETING_PORTAL_BUCKET: ${{ vars.MARKETING_PORTAL_BUCKET }}
+          MARKETING_PORTAL_DISTRIBUTION_ID: ${{ vars.MARKETING_PORTAL_DISTRIBUTION_ID }}
+          PORTAL: ${{ inputs.portal }}
+          STATE: ${{ inputs.state }}
+          MESSAGE: ${{ inputs.message }}
+          ETA: ${{ inputs.eta }}
+        run: bash scripts/maintenance.sh "$PORTAL" "$STATE" "$MESSAGE" "$ETA"

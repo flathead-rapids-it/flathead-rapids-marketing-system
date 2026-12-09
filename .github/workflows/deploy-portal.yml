@@ -16,6 +16,11 @@ on:
         required: true
         type: choice
         options: [staging]
+      maintenance:
+        description: Show the under-construction page while this deploy uploads, then turn it off
+        required: false
+        type: boolean
+        default: false
 permissions:
   id-token: write
   contents: read
@@ -84,7 +89,24 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-2
+      - name: Maintenance mode on
+        if: inputs.maintenance
+        env:
+          PORTAL_BUCKET: ${{ vars.PORTAL_BUCKET }}
+          PORTAL_DISTRIBUTION_ID: ${{ vars.PORTAL_DISTRIBUTION_ID }}
+          MARKETING_PORTAL_BUCKET: ${{ vars.MARKETING_PORTAL_BUCKET }}
+          MARKETING_PORTAL_DISTRIBUTION_ID: ${{ vars.MARKETING_PORTAL_DISTRIBUTION_ID }}
+        run: bash scripts/maintenance.sh "${{ matrix.portal }}" on "We are updating the site. It will be back in a few minutes."
       - name: Upload to S3
-        run: aws s3 sync "$APP_DIR/out" "s3://$BUCKET" --delete
+        # maintenance.json is the on/off switch. A deploy must never delete or reset it.
+        run: aws s3 sync "$APP_DIR/out" "s3://$BUCKET" --delete --exclude maintenance.json
       - name: Clear the CloudFront cache
         run: aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/*"
+      - name: Maintenance mode off
+        if: always() && inputs.maintenance
+        env:
+          PORTAL_BUCKET: ${{ vars.PORTAL_BUCKET }}
+          PORTAL_DISTRIBUTION_ID: ${{ vars.PORTAL_DISTRIBUTION_ID }}
+          MARKETING_PORTAL_BUCKET: ${{ vars.MARKETING_PORTAL_BUCKET }}
+          MARKETING_PORTAL_DISTRIBUTION_ID: ${{ vars.MARKETING_PORTAL_DISTRIBUTION_ID }}
+        run: bash scripts/maintenance.sh "${{ matrix.portal }}" off
