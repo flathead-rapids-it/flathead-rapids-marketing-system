@@ -301,12 +301,13 @@ export default function Campaigns() {
 
   const showRight = creating || selected;
 
+  // Two panes only from lg: at md the side menu leaves the detail pane under 200px wide.
   return (
-    <main className="flex min-h-0 flex-1 flex-col md:flex-row">
-      <section aria-label="Campaigns" className={`shrink-0 border-neutral-200 p-4 md:w-80 md:border-r dark:border-neutral-800 ${showRight ? 'hidden md:block' : ''}`}>
-        <div className="mb-3 flex items-center justify-between">
+    <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
+      <section aria-label="Campaigns" className={`shrink-0 border-neutral-200 p-4 lg:w-80 lg:border-r dark:border-neutral-800 ${showRight ? 'hidden lg:block' : ''}`}>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-xl font-semibold">Campaigns</h1>
-          {canCreate && <button type="button" onClick={() => setParams({ view: 'new', id: null, reel: null }, 'push')} className={primary}>New campaign</button>}
+          {canCreate && <button type="button" onClick={() => setParams({ view: 'new', id: null, reel: null }, 'push')} className={`${primary} whitespace-nowrap`}>New campaign</button>}
         </div>
         {error ? (
           <Wait active={false} message="" error={error} onRetry={() => void load()} scroll={false} className="mb-2" />
@@ -335,7 +336,7 @@ export default function Campaigns() {
 
       {showRight && (
         <section aria-label={creating ? 'New campaign' : 'Campaign'} className="min-w-0 flex-1 overflow-y-auto p-4">
-          <button type="button" onClick={openList} className="mb-3 min-h-11 font-medium underline md:hidden">← All campaigns</button>
+          <button type="button" onClick={openList} className="mb-3 min-h-11 font-medium underline lg:hidden">← All campaigns</button>
           {creating ? (
             <NewCampaign
               initialReelId={reelParam}
