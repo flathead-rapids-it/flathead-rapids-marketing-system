@@ -1,31 +1,114 @@
 'use client';
 
+import { useRef } from 'react';
 import Media from './Media';
+import { useLibraryContext } from './LibraryContext';
 import { gridUrl } from '../lib/library';
+import { addable, rangeIds } from '../lib/selection';
 import type { Asset } from '../lib/api';
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
+/** A press that lasts this long on a phone starts selecting. */
+const LONG_PRESS_MS = 500;
+/** Moving more than this many pixels while pressing is a scroll, not a press. */
+const MOVE_PX = 10;
+
 /**
  * The photo grid: two columns on a phone, up to five on a wide screen. A tap opens the photo.
- * PR U3 adds the selection checkboxes here (selection state is in LibraryContext).
+ * "Select" turns on selection mode: a tap picks a photo, shift-click picks a range, a long press on a phone starts it.
+ * The selection lives in LibraryContext. The bar that acts on it is BulkBar.
  */
-export default function LibraryGrid({ assets, dateBy, onOpen }: { assets: Asset[]; dateBy: 'taken' | 'added'; onOpen: (a: Asset, opener: HTMLElement) => void }) {
+export default function LibraryGrid({ assets, dateBy, hiddenView, onOpen }: { assets: Asset[]; dateBy: 'taken' | 'added'; hiddenView: boolean; onOpen: (a: Asset, opener: HTMLElement) => void }) {
+  const { selecting, selected, setSelecting, toggle } = useLibraryContext();
+  const last = useRef<string | null>(null);
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  const swallow = useRef(false);
+
+  const cancelPress = () => {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+  };
+
+  function pick(a: Asset, shift: boolean) {
+    if (shift && last.current) {
+      const { add } = addable(selected, rangeIds(assets.map((x) => x.id), last.current, a.id));
+      add.forEach(toggle);
+    } else {
+      toggle(a.id);
+    }
+    last.current = a.id;
+  }
+
   return (
-    <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-5">
-      {assets.map((a) => (
-        <li key={a.id} className="min-w-0">
-          <button type="button" onClick={(e) => onOpen(a, e.currentTarget)} className="block w-full overflow-hidden rounded-lg border border-neutral-200 text-left dark:border-neutral-800">
-            <Media url={gridUrl(a)} mime={a.mime_type} alt={a.title ?? a.original_name} thumb className="aspect-[4/3] w-full" />
-            <span className="block p-2 text-sm">
-              <span className="block truncate">{a.title ?? a.original_name}</span>
-              <span className="block truncate text-xs text-neutral-500">
-                {dateBy === 'taken' ? `Taken ${a.captured_at ? day(a.captured_at) : 'unknown'}` : `Uploaded ${day(a.created_at)}`} · {a.tags.slice(0, 3).join(', ')}
-              </span>
-            </span>
+    <>
+      {!hiddenView && assets.length > 0 && (
+        <div className="mb-2 flex justify-end">
+          <button type="button" aria-pressed={selecting} onClick={() => setSelecting(!selecting)} className="min-h-11 rounded-lg border border-neutral-300 px-4 font-medium dark:border-neutral-700">
+            {selecting ? 'Done selecting' : 'Select'}
           </button>
-        </li>
-      ))}
-    </ul>
+        </div>
+      )}
+      <ul className={`grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-5 ${selecting ? 'pb-40' : ''}`}>
+        {assets.map((a) => {
+          const on = selected.has(a.id);
+          return (
+            <li key={a.id} className="relative min-w-0">
+              <button
+                type="button"
+                aria-pressed={selecting ? on : undefined}
+                onClick={(e) => {
+                  if (swallow.current) {
+                    swallow.current = false;
+                    return;
+                  }
+                  if (selecting) pick(a, e.shiftKey);
+                  else onOpen(a, e.currentTarget);
+                }}
+                onPointerDown={(e) => {
+                  if (hiddenView || selecting || e.pointerType === 'mouse') return;
+                  cancelPress();
+                  press.current = {
+                    x: e.clientX,
+                    y: e.clientY,
+                    timer: setTimeout(() => {
+                      press.current = null;
+                      swallow.current = true;
+                      setSelecting(true);
+                      pick(a, false);
+                    }, LONG_PRESS_MS),
+                  };
+                }}
+                onPointerMove={(e) => {
+                  const p = press.current;
+                  if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > MOVE_PX) cancelPress();
+                }}
+                onPointerUp={() => {
+                  cancelPress();
+                  // The click that follows a long press is swallowed. If none follows, do not swallow the next tap.
+                  if (swallow.current) setTimeout(() => (swallow.current = false), 400);
+                }}
+                onPointerCancel={cancelPress}
+                onContextMenu={(e) => (selecting || swallow.current) && e.preventDefault()}
+                className={`block w-full select-none overflow-hidden rounded-lg border text-left [-webkit-touch-callout:none] ${on ? 'border-brand ring-4 ring-brand' : 'border-neutral-200 dark:border-neutral-800'}`}
+              >
+                <Media url={gridUrl(a)} mime={a.mime_type} alt={a.title ?? a.original_name} thumb className="aspect-[4/3] w-full" />
+                <span className="block p-2 text-sm">
+                  <span className="block truncate">{a.title ?? a.original_name}</span>
+                  <span className="block truncate text-xs text-neutral-500">
+                    {dateBy === 'taken' ? `Taken ${a.captured_at ? day(a.captured_at) : 'unknown'}` : `Uploaded ${day(a.created_at)}`} · {a.tags.slice(0, 3).join(', ')}
+                  </span>
+                </span>
+                {selecting && (
+                  <span aria-hidden="true" className={`absolute left-2 top-2 flex size-8 items-center justify-center rounded-full border-2 text-lg font-bold ${on ? 'border-brand bg-brand text-white' : 'border-white bg-black/40 text-transparent'}`}>
+                    ✓
+                  </span>
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }
