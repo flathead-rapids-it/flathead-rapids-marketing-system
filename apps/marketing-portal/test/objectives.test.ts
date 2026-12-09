@@ -90,3 +90,12 @@ describe('api paths', () => {
     ]);
   });
 });
+
+describe('help for the signups KPI', () => {
+  it('has the three parts, so its info icon shows', () => {
+    const { helpFor } = require('../lib/metricHelp');
+    const h = helpFor('signups');
+    expect(h).not.toBeNull();
+    for (const k of ['means', 'matters', 'influence']) expect(h[k].length).toBeGreaterThan(20);
+  });
+});

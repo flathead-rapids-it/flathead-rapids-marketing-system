@@ -29,6 +29,12 @@ export const METRIC_HELP: Record<string, MetricHelp> = {
     influence: 'Get people to share and save the post, use Reels, tag partners and the club page, and post when followers are online.',
     note: 'Reach from different posts cannot be added up, because the same person may have seen both. Totals over many posts are therefore not shown. Facebook does not report reach for Reels in this connection.',
   },
+  signups: {
+    means: 'How many people signed up. It is a count that staff type in, with where it came from (by hand for now).',
+    matters: 'It is the result the club wants from a signup objective. Reach and likes only matter if they lead to signups.',
+    influence: 'Put a clear link in the post and the bio, use the tracked link on each post, remind people before the deadline, and enter the count every few days.',
+    note: 'Only counts are kept. No names, emails or ages are stored here.',
+  },
   frequency: {
     means: 'On average, how many times each person saw it. It is impressions divided by reach.',
     matters: 'A low number means few repeat looks. A very high number in paid ads means people may be tired of seeing it.',
