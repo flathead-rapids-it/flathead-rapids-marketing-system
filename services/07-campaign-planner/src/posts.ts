@@ -118,7 +118,8 @@ const shape = (p: any, campaignStatus: string, assets: any[], reel: any | null):
     created_by: p.created_by,
     created_at: p.created_at,
     updated_at: p.updated_at,
-    assets,
+    // The legacy post has no per-photo overlay or position, so v2 reads must not add them (same shape as v1).
+    assets: legacy ? assets.map(({ overlay: _o, position: _p, ...rest }) => rest) : assets,
     reel,
   };
 };
