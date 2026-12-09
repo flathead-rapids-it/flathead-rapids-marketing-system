@@ -69,6 +69,14 @@ data "aws_iam_policy_document" "catalog_lambda" {
       "${aws_s3_bucket.this["staging"].arn}/*",
     ]
   }
+  # Without ListBucket, S3 answers 403 (not NoSuchKey) for a file already moved, so a retry cannot skip the copy.
+  statement {
+    actions = ["s3:ListBucket"]
+    resources = [
+      aws_s3_bucket.this["quarantine"].arn,
+      aws_s3_bucket.this["staging"].arn,
+    ]
+  }
   statement {
     actions   = ["s3:PutObject", "s3:GetObject"]
     resources = ["${aws_s3_bucket.this["library"].arn}/*"]
