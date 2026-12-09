@@ -86,6 +86,10 @@ export async function requireReelApproval(
 ): Promise<void> {
   const base = await checkCampaign(f, plannerUrl, authorization, req, 'reel');
   const r = await get(f, `${base}/reel`, authorization!);
+  compareReel(r, req);
+}
+
+function compareReel(r: any, req: ReelApproval): void {
   if (!r || typeof r !== 'object') throw new PolicyError(502, 'PLANNER_ERROR', 'Planner sent an unexpected answer. Nothing was posted.');
   const mismatch = (what: string): never => { throw new PolicyError(422, 'MISMATCH', `${what} does not match the approved campaign`); };
   if (String(r.render_id ?? '').toLowerCase() !== req.renderId.toLowerCase()) mismatch('The Reel video');
@@ -94,5 +98,49 @@ export async function requireReelApproval(
   if (req.audio) {
     if (Number(r.audio_volume) !== req.audio.audioVolume || Number(r.video_volume) !== req.audio.videoVolume) mismatch('The volumes');
     if (Number(r.audio_offset_ms ?? 0) !== req.audio.offsetMs) mismatch('The audio offset');
+  }
+}
+
+export interface PostApproval {
+  campaignId: string;
+  postId: string;
+  kind: 'image' | 'reel';
+  caption: string;
+  targets: string[];
+  variantIds: string[];
+  reel?: Pick<ReelApproval, 'renderId' | 'audio'>;
+}
+
+/**
+ * Same promise as requireApproval / requireReelApproval, for an EXTRA post (post id is not the campaign id): the campaign is
+ * approved, and the Planner's saved post (GET /campaigns/:id/posts/:postId) equals the request in kind, caption, channels
+ * and content. Approval stays on the campaign, so a campaign that is not approved posts nothing. Any doubt refuses.
+ */
+export async function requirePostApproval(
+  f: FetchFn,
+  plannerUrl: string | undefined,
+  authorization: string | undefined,
+  req: PostApproval
+): Promise<void> {
+  if (!plannerUrl) throw new PolicyError(503, 'NOT_CONFIGURED', 'Approval check is not configured (PLANNER_API_URL). Real posts are refused.');
+  if (!authorization) throw new PolicyError(401, 'UNAUTHORIZED', 'Missing token');
+  const base = `${plannerUrl.replace(/\/+$/, '')}/campaigns/${encodeURIComponent(req.campaignId)}`;
+  const c = await get(f, base, authorization);
+  if (!c || c.id !== req.campaignId) throw new PolicyError(502, 'PLANNER_ERROR', 'Planner sent an unexpected answer. Nothing was posted.');
+  if (c.status !== 'approved') throw new PolicyError(409, 'NOT_APPROVED', `Campaign is ${String(c.status)}; only an approved campaign can be posted`);
+  const p = await get(f, `${base}/posts/${encodeURIComponent(req.postId)}`, authorization);
+  if (!p || String(p.id).toLowerCase() !== req.postId.toLowerCase() || String(p.campaign_id).toLowerCase() !== req.campaignId.toLowerCase() || p.legacy !== false) {
+    throw new PolicyError(502, 'PLANNER_ERROR', 'Planner sent an unexpected answer. Nothing was posted.');
+  }
+  const mismatch = (what: string): never => { throw new PolicyError(422, 'MISMATCH', `${what} does not match the approved post`); };
+  if (p.kind !== req.kind) mismatch('The post kind');
+  if (p.caption !== req.caption) mismatch('The caption');
+  if (!Array.isArray(p.channels) || !req.targets.every((t) => p.channels.includes(t))) mismatch('The channels');
+  if (req.kind === 'image') {
+    const approved: string[] = Array.isArray(p.assets) ? p.assets.map((r: any) => String(r.asset_variant_id).toLowerCase()) : [];
+    const asked = req.variantIds.map((v) => v.toLowerCase());
+    if (!approved.length || approved.length !== asked.length || !asked.every((v) => approved.includes(v))) mismatch('The images');
+  } else {
+    compareReel(p.reel, { campaignId: req.campaignId, caption: req.caption, targets: req.targets, renderId: req.reel!.renderId, audio: req.reel!.audio });
   }
 }

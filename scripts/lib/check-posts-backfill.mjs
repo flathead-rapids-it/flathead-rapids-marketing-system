@@ -23,7 +23,10 @@ export const PAIRS = [
     next: `SELECT post_id::text AS k, ${row(['post_id', 'render_id', 'audio_id', 'audio_title', 'audio_artist', 'audio_duration_ms', 'audio_volume', 'video_volume', 'share_to_feed', 'cover_ms', 'is_ai_generated', 'added_by'])} AS h FROM campaign_post_reels WHERE post_id IN (SELECT id FROM campaigns)`,
   },
   {
+    // The campaign's own schedule stays in campaign_schedules (that is the table that fires). The copy made by
+    // migration 006 is a snapshot and is not kept in sync, so it is reported but never fails the check.
     name: 'schedules',
+    informational: true,
     legacy: `SELECT campaign_id::text || '/' || channel AS k, ${row(['campaign_id', 'channel', 'scheduled_at', 'state', 'dry_run', 'scheduled_by', 'attempts', 'reuse_key'])} AS h FROM campaign_schedules`,
     next: `SELECT post_id::text || '/' || channel AS k, ${row(['campaign_id', 'channel', 'scheduled_at', 'state', 'dry_run', 'scheduled_by', 'attempts', 'reuse_key'])} AS h FROM campaign_post_schedules WHERE post_id IN (SELECT id FROM campaigns)`,
   },
@@ -49,7 +52,8 @@ export async function checkPostsBackfill({ db, exampleLimit = 10 }) {
       differ: differ.length,
       examples: [...missing.map((k) => `missing ${k}`), ...differ.map((k) => `differ ${k}`)].slice(0, exampleLimit),
     };
-    if (missing.length || differ.length) ok = false;
+    if (p.informational) tables[p.name].informational = true;
+    else if (missing.length || differ.length) ok = false;
   }
   return { ok, tables };
 }

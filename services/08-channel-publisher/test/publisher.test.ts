@@ -63,9 +63,12 @@ let redirects: unknown[];
 let campaign: any;
 let assets: string[];
 let plannerStatus: number | null;
+const EXTRA = '6f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
+let postDoc: any;
 const plannerAnswer = (path: string): unknown => {
   if (plannerStatus) return plannerStatus;
   if (path === `/campaigns/${CAMPAIGN}`) return campaign;
+  if (path === `/campaigns/${CAMPAIGN}/posts/${EXTRA}`) return postDoc;
   if (path === `/campaigns/${CAMPAIGN}/assets`) return { data: assets.map((a) => ({ asset_variant_id: a })) };
   return 404;
 };
@@ -111,6 +114,7 @@ beforeEach(async () => {
   plannerStatus = null;
   campaign = { id: CAMPAIGN, status: 'approved', caption: 'Go Rapids!', targets: ['facebook', 'instagram'] };
   assets = [VARIANT];
+  postDoc = { id: EXTRA, campaign_id: CAMPAIGN, legacy: false, kind: 'image', caption: 'Go Rapids!', channels: ['facebook', 'instagram'], assets: [{ asset_variant_id: VARIANT }], reel: null };
   logged = '';
   for (const k of ['log', 'info', 'warn', 'error'] as const) {
     jest.spyOn(console, k).mockImplementation((...a: unknown[]) => { logged += a.map(String).join(' ') + '\n'; });
@@ -583,12 +587,36 @@ describe('P2: post_id', () => {
     expect((await request(app).get('/posts').query({ post_id: OTHER })).body.total).toBe(2);
   });
 
-  it('a real post for another post id is refused before Meta or the Planner is called', async () => {
-    const res = await post(body({ post_id: OTHER }));
-    expect(res.status).toBe(422);
-    expect(res.body.code).toBe('POST_NOT_SUPPORTED');
+  it('a real post for an extra post is checked against the Planner post, then posts and stores post_id', async () => {
+    const res = await post(body({ post_id: EXTRA }));
+    expect(res.status).toBe(201);
+    expect(res.body.posts.map((p: any) => [p.campaign_id, p.post_id])).toEqual([[CAMPAIGN, EXTRA], [CAMPAIGN, EXTRA]]);
+    expect(planner.map((p) => new URL(p.url).pathname.replace('/campaigns/v1', ''))).toEqual([`/campaigns/${CAMPAIGN}`, `/campaigns/${CAMPAIGN}/posts/${EXTRA}`]);
+    expect((await request(app).get('/posts').query({ post_id: EXTRA })).body.total).toBe(2);
+  });
+
+  it.each([
+    ['a different caption', (d: any) => { d.caption = 'Changed'; }, 422],
+    ['a channel it does not have', (d: any) => { d.channels = ['facebook']; }, 422],
+    ['other images', (d: any) => { d.assets = [{ asset_variant_id: '9f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f' }]; }, 422],
+    ['no images', (d: any) => { d.assets = []; }, 422],
+    ['another kind', (d: any) => { d.kind = 'reel'; }, 422],
+    ['the campaign own post (legacy true)', (d: any) => { d.legacy = true; }, 502],
+    ['another campaign', (d: any) => { d.campaign_id = '8f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f'; }, 502],
+  ])('refuses an extra post with %s and posts nothing', async (_n, mutate, status) => {
+    mutate(postDoc);
+    const res = await post(body({ post_id: EXTRA }));
+    expect(res.status).toBe(status);
     expect(metaCalls()).toHaveLength(0);
-    expect(planner).toHaveLength(0);
+  });
+
+  it('an extra post of a campaign that is not approved posts nothing, and a missing post is refused', async () => {
+    campaign.status = 'draft';
+    expect((await post(body({ post_id: EXTRA }))).status).toBe(409);
+    campaign.status = 'approved';
+    postDoc = 404;
+    expect((await post(body({ post_id: EXTRA }))).status).toBe(404);
+    expect(metaCalls()).toHaveLength(0);
   });
 
   it('a real post that names its own campaign id as post_id works like a legacy post', async () => {

@@ -31,7 +31,7 @@ app.use(
 app.use('/internal', createInternalRouter({ db }));
 
 /** Called by api.ts when EventBridge Scheduler fires. Reads the key at fire time, after secrets are loaded. */
-export const fire = (event: { campaign_id?: unknown; channel?: unknown }, remainingMs?: () => number) =>
+export const fire = (event: { campaign_id?: unknown; channel?: unknown; post_id?: unknown }, remainingMs?: () => number) =>
   fireScheduledPost(
     { db, studio, publisher, serviceKey: process.env.SCHEDULER_SERVICE_KEY ?? '', scheduler: schedulerConfig ? awsScheduler(schedulerConfig) : undefined, remainingMs },
     event

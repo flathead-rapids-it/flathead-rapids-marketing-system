@@ -1,7 +1,7 @@
 // The publish flow. Order matters: validate, write 'pending' rows, call Meta, record the result.
 import { randomUUID } from 'node:crypto';
 import { GraphError, planFor, type Graph, type PlannedRequest, type FetchFn } from './graph.js';
-import { PolicyError, requireApproval } from './campaign.js';
+import { requireApproval, requirePostApproval } from './campaign.js';
 import { parseReel, ReelError, type ReelInput } from './reel.js';
 import { publishReel, type PollQueue } from './reel-publish.js';
 import { checkInstagramRatio, ImageError, inspectImage } from './image.js';
@@ -102,11 +102,6 @@ export type PublishOutcome =
 
 export async function publish(deps: PublishDeps, input: PublishInput, userOid: string, authorization?: string): Promise<PublishOutcome> {
   const { db } = deps;
-  // shortcut: the Planner cannot yet vouch for a post that is not the legacy post (post id = campaign id).
-  // Until the per-post approval check ships (P5), a real post for any other post id is refused. Dry runs are fine.
-  if (!input.dryRun && input.postId.toLowerCase() !== input.campaignId.toLowerCase()) {
-    throw new PolicyError(422, 'POST_NOT_SUPPORTED', 'Only the campaign\'s own post can be posted for now. Nothing was posted.');
-  }
   if (input.kind === 'reel') {
     try {
       return await publishReel(deps, input, userOid, authorization);
@@ -119,12 +114,13 @@ export async function publish(deps: PublishDeps, input: PublishInput, userOid: s
 
   // 0. A real post needs an approved campaign that matches the request. Dry runs may skip this.
   if (!input.dryRun) {
-    await requireApproval(deps.fetch, deps.plannerUrl, authorization, {
-      campaignId: input.campaignId,
-      caption: input.caption,
-      variantIds: input.variants.map((v) => v.variantId),
-      targets: input.targets,
-    });
+    const variantIds = input.variants.map((v) => v.variantId);
+    if (input.postId.toLowerCase() === input.campaignId.toLowerCase()) {
+      await requireApproval(deps.fetch, deps.plannerUrl, authorization, { campaignId: input.campaignId, caption: input.caption, variantIds, targets: input.targets });
+    } else {
+      // An extra post: the Planner's saved post must equal the request.
+      await requirePostApproval(deps.fetch, deps.plannerUrl, authorization, { campaignId: input.campaignId, postId: input.postId, kind: 'image', caption: input.caption, variantIds, targets: input.targets });
+    }
   }
 
   // 1. Reject bad images before anything is stored or sent. Every image is checked, not just the first.

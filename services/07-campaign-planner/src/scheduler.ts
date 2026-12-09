@@ -15,13 +15,15 @@ export interface FireEvent {
   source: typeof FIRE_SOURCE;
   campaign_id: string;
   channel: string;
+  /** Only for an extra post. Absent means the campaign's own post (id = campaign id), as in every timer made before posts existed. */
+  post_id?: string;
 }
 
 export interface SchedulerPort {
   /** Creates the timer, or moves it if it already exists. */
-  set(campaignId: string, channel: string, at: Date): Promise<void>;
+  set(campaignId: string, channel: string, at: Date, postId?: string): Promise<void>;
   /** Deletes the timer. A timer that is already gone is fine. */
-  remove(campaignId: string, channel: string): Promise<void>;
+  remove(campaignId: string, channel: string, postId?: string): Promise<void>;
 }
 
 export interface SchedulerConfig {
@@ -36,16 +38,18 @@ export function schedulerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Sc
   return group && roleArn && targetArn && key ? { group, roleArn, targetArn } : undefined;
 }
 
-// Names are at most 64 characters: "post-" + 36 + "-" + up to 9 = 51.
-export const scheduleName = (campaignId: string, channel: string) => `post-${campaignId}-${channel}`;
+// Names are at most 64 characters: "post-" + 36 + "-" + up to 9 = 51. The name uses the POST id, which equals the
+// campaign id for the campaign's own post, so a timer made before posts existed keeps its name.
+export const scheduleName = (postId: string, channel: string) => `post-${postId}-${channel}`;
 
 const isNamed = (err: unknown, name: string) => (err as { name?: string })?.name === name;
 
 export function awsScheduler(cfg: SchedulerConfig, client: Pick<SchedulerClient, 'send'> = new SchedulerClient({})): SchedulerPort {
   return {
-    async set(campaignId, channel, at) {
+    async set(campaignId, channel, at, postId) {
+      const extra = postId && postId !== campaignId ? postId : undefined;
       const input: CreateScheduleCommandInput = {
-        Name: scheduleName(campaignId, channel),
+        Name: scheduleName(extra ?? campaignId, channel),
         GroupName: cfg.group,
         ScheduleExpression: atExpression(at),
         ScheduleExpressionTimezone: 'UTC',
@@ -54,7 +58,7 @@ export function awsScheduler(cfg: SchedulerConfig, client: Pick<SchedulerClient,
         Target: {
           Arn: cfg.targetArn,
           RoleArn: cfg.roleArn,
-          Input: JSON.stringify({ source: FIRE_SOURCE, campaign_id: campaignId, channel } satisfies FireEvent),
+          Input: JSON.stringify({ source: FIRE_SOURCE, campaign_id: campaignId, channel, ...(extra ? { post_id: extra } : {}) } satisfies FireEvent),
           // No retries: a second fire could only be a duplicate. The fire handler is also idempotent.
           RetryPolicy: { MaximumRetryAttempts: 0 },
         },
@@ -66,9 +70,9 @@ export function awsScheduler(cfg: SchedulerConfig, client: Pick<SchedulerClient,
         await client.send(new UpdateScheduleCommand(input));
       }
     },
-    async remove(campaignId, channel) {
+    async remove(campaignId, channel, postId) {
       try {
-        await client.send(new DeleteScheduleCommand({ Name: scheduleName(campaignId, channel), GroupName: cfg.group }));
+        await client.send(new DeleteScheduleCommand({ Name: scheduleName(postId && postId !== campaignId ? postId : campaignId, channel), GroupName: cfg.group }));
       } catch (err) {
         if (!isNamed(err, 'ResourceNotFoundException')) throw err;
       }

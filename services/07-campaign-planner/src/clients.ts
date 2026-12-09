@@ -31,6 +31,8 @@ export interface ReelPayload {
 
 export interface PublishRequest {
   campaign_id: string;
+  /** Only for an extra post. Absent: the campaign's own post (post id = campaign id). */
+  post_id?: string;
   caption: string;
   /** Empty for a reel. */
   variants: { variant_id: string; image_url: string; storage_key: string }[];
