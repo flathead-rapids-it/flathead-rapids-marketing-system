@@ -139,6 +139,8 @@ export function verifyServiceToken(
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const VIEW_URL = new RegExp(`/(?:variants|reels)/${ID}/view-url$`, 'i'); // Studio (photo variants and Reels)
 const CAMPAIGN_READ = new RegExp(`/campaigns/(${ID})(?:/assets|/reel)?$`, 'i'); // Planner, called back by the Publisher
+// The same for an objective: the objective and one of its media items (the token names the OBJECTIVE).
+const OBJECTIVE_READ = new RegExp(`/objectives/(${ID})(?:/items/${ID})?$`, 'i');
 
 /**
  * The only requests a scheduler token may make: Studio view-url, Publisher publish for ITS campaign,
@@ -149,7 +151,7 @@ export function serviceRouteAllowed(user: AuthUser, method: string, path: string
   const p = path.split('?')[0];
   if (method === 'GET' && VIEW_URL.test(p)) return true;
   if (method === 'POST' && /\/publish$/.test(p)) return typeof body?.campaign_id === 'string' && body.campaign_id.toLowerCase() === user.campaignId;
-  if (method === 'GET') return CAMPAIGN_READ.exec(p)?.[1]?.toLowerCase() === user.campaignId;
+  if (method === 'GET') return (CAMPAIGN_READ.exec(p) ?? OBJECTIVE_READ.exec(p))?.[1]?.toLowerCase() === user.campaignId;
   return false;
 }
 

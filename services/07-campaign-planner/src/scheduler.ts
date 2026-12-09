@@ -17,11 +17,13 @@ export interface FireEvent {
   channel: string;
   /** Only for an extra post. Absent means the campaign's own post (id = campaign id), as in every timer made before posts existed. */
   post_id?: string;
+  /** Only for a media item of an objective (campaign_id is then the objective id). */
+  item_id?: string;
 }
 
 export interface SchedulerPort {
   /** Creates the timer, or moves it if it already exists. */
-  set(campaignId: string, channel: string, at: Date, postId?: string): Promise<void>;
+  set(campaignId: string, channel: string, at: Date, postId?: string, item?: boolean): Promise<void>;
   /** Deletes the timer. A timer that is already gone is fine. */
   remove(campaignId: string, channel: string, postId?: string): Promise<void>;
 }
@@ -46,7 +48,7 @@ const isNamed = (err: unknown, name: string) => (err as { name?: string })?.name
 
 export function awsScheduler(cfg: SchedulerConfig, client: Pick<SchedulerClient, 'send'> = new SchedulerClient({})): SchedulerPort {
   return {
-    async set(campaignId, channel, at, postId) {
+    async set(campaignId, channel, at, postId, item) {
       const extra = postId && postId !== campaignId ? postId : undefined;
       const input: CreateScheduleCommandInput = {
         Name: scheduleName(extra ?? campaignId, channel),
@@ -58,7 +60,7 @@ export function awsScheduler(cfg: SchedulerConfig, client: Pick<SchedulerClient,
         Target: {
           Arn: cfg.targetArn,
           RoleArn: cfg.roleArn,
-          Input: JSON.stringify({ source: FIRE_SOURCE, campaign_id: campaignId, channel, ...(extra ? { post_id: extra } : {}) } satisfies FireEvent),
+          Input: JSON.stringify({ source: FIRE_SOURCE, campaign_id: campaignId, channel, ...(extra ? (item ? { item_id: extra } : { post_id: extra }) : {}) } satisfies FireEvent),
           // No retries: a second fire could only be a duplicate. The fire handler is also idempotent.
           RetryPolicy: { MaximumRetryAttempts: 0 },
         },

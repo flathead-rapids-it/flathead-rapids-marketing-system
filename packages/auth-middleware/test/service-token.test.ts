@@ -55,6 +55,14 @@ describe('route allow list', () => {
     expect(serviceRouteAllowed(u, 'GET', `/campaigns/v1/campaigns/${C1}/assets?x=1`, {})).toBe(true);
     expect(serviceRouteAllowed(u, 'GET', `/campaigns/v1/campaigns/${C1}/reel`, {})).toBe(true);
   });
+  it('allows the Planner reads of its own objective and one item, and nothing else on /objectives', () => {
+    expect(serviceRouteAllowed(u, 'GET', `/campaigns/v1/objectives/${C1}`, {})).toBe(true);
+    expect(serviceRouteAllowed(u, 'GET', `/campaigns/v1/objectives/${C1}/items/${V}`, {})).toBe(true);
+    expect(serviceRouteAllowed(u, 'GET', `/campaigns/v1/objectives/${C2}/items/${V}`, {})).toBe(false);
+    expect(serviceRouteAllowed(u, 'GET', `/campaigns/v1/objectives/${C1}/items`, {})).toBe(false);
+    expect(serviceRouteAllowed(u, 'POST', `/campaigns/v1/objectives/${C1}/items/${V}/approve`, {})).toBe(false);
+    expect(serviceRouteAllowed(u, 'PUT', `/campaigns/v1/objectives/${C1}/items/${V}/schedule`, {})).toBe(false);
+  });
   it('allows only the GET of a Reel view-url, nothing else on /reels', () => {
     expect(serviceRouteAllowed(u, 'GET', `/studio/v1/reels/${V}/view-url`, {})).toBe(true);
     expect(serviceRouteAllowed(u, 'GET', `/studio/v1/reels/${V}/view-url?x=1`, {})).toBe(true);

@@ -6,6 +6,8 @@ import { createCampaignsRouter } from './routes/campaigns.js';
 import { awsScheduler, schedulerConfigFromEnv } from './scheduler.js';
 import { fireScheduledPost } from './fire.js';
 import { createInternalRouter } from './routes/internal.js';
+import { createObjectivesRouter } from './objectives/router.js';
+import { fireItem } from './objectives/item-fire.js';
 
 const app = express();
 app.use(express.json());
@@ -27,14 +29,25 @@ app.use(
   })
 );
 
+app.use(
+  '/objectives',
+  createObjectivesRouter({
+    db,
+    studio,
+    publisher,
+    authConfig: { tenantId: process.env.ENTRA_TENANT_ID!, clientId: process.env.ENTRA_CLIENT_ID! },
+    scheduler: schedulerConfig ? awsScheduler(schedulerConfig) : undefined,
+  })
+);
+
 // The Publisher reports how a Reel ended. Auth is a scheduler service token, checked inside the router.
 app.use('/internal', createInternalRouter({ db }));
 
 /** Called by api.ts when EventBridge Scheduler fires. Reads the key at fire time, after secrets are loaded. */
-export const fire = (event: { campaign_id?: unknown; channel?: unknown; post_id?: unknown }, remainingMs?: () => number) =>
-  fireScheduledPost(
-    { db, studio, publisher, serviceKey: process.env.SCHEDULER_SERVICE_KEY ?? '', scheduler: schedulerConfig ? awsScheduler(schedulerConfig) : undefined, remainingMs },
-    event
-  );
+export const fire = (event: { campaign_id?: unknown; channel?: unknown; post_id?: unknown; item_id?: unknown }, remainingMs?: () => number) => {
+  const deps = { db, studio, publisher, serviceKey: process.env.SCHEDULER_SERVICE_KEY ?? '', scheduler: schedulerConfig ? awsScheduler(schedulerConfig) : undefined, remainingMs };
+  // item_id: a media item of an objective. Otherwise the old campaign post, until the old routes are removed.
+  return event.item_id !== undefined ? fireItem(deps, event) : fireScheduledPost(deps, event);
+};
 
 export default app;
