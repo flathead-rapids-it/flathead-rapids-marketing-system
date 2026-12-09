@@ -8,6 +8,22 @@ import { insertMany } from './db.js';
 
 const FIRST_FETCH_AFTER_H = 1;
 
+/**
+ * Links every measured object of ours to its campaign post: organic_of -> 'post' (campaign_posts.id). A row with no
+ * post_id (older than publisher migration 006) uses the campaign id, because a legacy post id equals its campaign id.
+ * The old 'campaign' and 'published_post' links stay. Idempotent: the link key ignores repeats. Returns rows added.
+ */
+export async function linkPostIds(db: Db): Promise<number> {
+  const r = await db.query(
+    `INSERT INTO meas_link (object_id, link_type, target_kind, target_id, source)
+     SELECT o.id, 'organic_of', 'post', COALESCE(p.post_id, p.campaign_id)::text, 'publisher'
+       FROM published_posts p JOIN meas_object o ON o.platform = p.channel AND o.platform_object_id = p.channel_post_id
+      WHERE p.status = 'published' AND p.channel_post_id IS NOT NULL
+     ON CONFLICT DO NOTHING`
+  );
+  return r.rowCount ?? 0;
+}
+
 export async function discoverPublished(db: Db, now: Date): Promise<number> {
   const accounts = await db.query(`SELECT id, platform FROM meas_account WHERE platform IN ('facebook','instagram') AND status <> 'disabled'`);
   // shortcut: one account per platform (our Page and our Instagram account). Pick by account when a second one exists.
@@ -41,6 +57,7 @@ export async function discoverPublished(db: Db, now: Date): Promise<number> {
     ]);
     made++;
   }
+  await linkPostIds(db); // also repairs objects made before this link existed
   return made;
 }
 
@@ -144,5 +161,6 @@ export async function discoverPlatforms(d: PlatformDiscoverDeps, now: Date, scop
       [now, g.calls, res.created, res.error ? 1 : 0, `${acc.platform}${stories ? ' stories' : ''}: found ${res.found}, new ${res.created}, linked ${res.linked}, window ${days} d, usage app ${g.appCallPct}% buc ${g.bucCallPct}%${res.error ? `, error: ${res.error}` : ''}`.slice(0, 500)]
     );
   }
+  await linkPostIds(d.db);
   return result;
 }
