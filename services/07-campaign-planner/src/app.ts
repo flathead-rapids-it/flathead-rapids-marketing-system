@@ -8,6 +8,7 @@ import { fireScheduledPost } from './fire.js';
 import { createInternalRouter } from './routes/internal.js';
 import { createObjectivesRouter } from './objectives/router.js';
 import { fireItem } from './objectives/item-fire.js';
+import { analyticsClient } from './objectives/analytics-client.js';
 
 const app = express();
 app.use(express.json());
@@ -37,6 +38,7 @@ app.use(
     publisher,
     authConfig: { tenantId: process.env.ENTRA_TENANT_ID!, clientId: process.env.ENTRA_CLIENT_ID! },
     scheduler: schedulerConfig ? awsScheduler(schedulerConfig) : undefined,
+    analytics: analyticsClient(process.env.ANALYTICS_API_URL),
   })
 );
 
