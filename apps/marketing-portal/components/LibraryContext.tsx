@@ -32,9 +32,10 @@ export function useShortcuts(handlers: ShortcutHandlers) {
   useEffect(() => register(handlers), [register, handlers]);
 }
 
-export function LibraryProvider({ children }: { children: ReactNode }) {
-  const [selecting, setSelectingState] = useState(false);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+/** `initialSelected` starts in selection mode with those photos picked (tests render the bar this way). */
+export function LibraryProvider({ children, initialSelected }: { children: ReactNode; initialSelected?: string[] }) {
+  const [selecting, setSelectingState] = useState(!!initialSelected);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(initialSelected));
   const layers = useRef<ShortcutHandlers[]>([]);
 
   const clear = useCallback(() => setSelected(new Set()), []);

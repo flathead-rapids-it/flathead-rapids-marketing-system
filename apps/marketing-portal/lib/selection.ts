@@ -110,3 +110,11 @@ export function outcomeText(verb: string, o: BulkOutcome): string {
 /** The count the person must type before a bulk hide turns on. */
 export const hideWord = (n: number) => String(n);
 export const hideAllowed = (typed: string, n: number) => typed.trim() === hideWord(n);
+
+/** Why some bulk-bar actions are off, in plain words, or null when all are on. The bar shows it instead of hiding buttons. */
+export function whyDisabled({ busy, count, canHide }: { busy: boolean; count: number; canHide: boolean }): string | null {
+  if (busy) return 'Working… the buttons come back when this is done.';
+  if (!count) return 'Tap photos to pick them. The actions turn on when one or more are picked.';
+  if (!canHide) return 'Delete needs the Marketing Manager role.';
+  return null;
+}
