@@ -32,6 +32,21 @@ export function splitNav(items: NavItem[]): { tabs: NavItem[]; more: NavItem[] }
   return more.length === 0 ? { tabs: items, more } : { tabs: items.filter((n) => n.primary), more };
 }
 
+/** The page whose menu item shows how many things wait. */
+export const MODERATION_HREF = '/moderation/';
+
+/** Badge text: nothing for 0, unknown (null) or bad numbers; "99+" above 99. */
+export function badgeText(count: number | null | undefined): string | null {
+  if (typeof count !== 'number' || !Number.isFinite(count) || count < 1) return null;
+  return count > 99 ? '99+' : String(Math.floor(count));
+}
+
+/** Link label for screen readers, e.g. "Moderation, 5 waiting". Undefined when there is no badge. */
+export function badgeLabel(label: string, count: number | null | undefined): string | undefined {
+  const t = badgeText(count);
+  return t ? `${label}, ${t === '99+' ? 'more than 99' : t} waiting` : undefined;
+}
+
 /** True on the item's own page and on pages under it (/reels/new/ counts for Reels). */
 export function isActive(path: string | null, href: string): boolean {
   if (!path) return false;

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useApi } from './Shell';
+import { useApi, useSetWaiting } from './Shell';
 import Media from './Media';
 import ScoreBars, { ScoreBadge } from './ScoreBars';
 import IdChip from './IdChip';
@@ -23,6 +23,7 @@ const side = 'max-md:landscape:col-start-2';
 
 export default function ModerationQueue() {
   const api = useApi();
+  const setWaiting = useSetWaiting();
   const [items, setItems] = useState<ModerationItem[]>([]);
   const [itemParam, setItemParam, ready] = useQueryParam('item');
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -48,14 +49,16 @@ export default function ModerationQueue() {
     try {
       const { data } = await api.moderationQueue();
       setItems(data);
+      setWaiting(data.length);
       setLoadError(null);
       setSelected((s) => new Set([...s].filter((id) => data.some((i) => i.id === id))));
     } catch (e) {
+      setWaiting(null);
       setLoadError(e instanceof ApiError ? e.message : 'Could not load the queue.');
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, setWaiting]);
 
   useEffect(() => {
     void load();
@@ -86,6 +89,7 @@ export default function ModerationQueue() {
       }
       const next = afterRemoval(items, done, current?.id);
       setItems(next.items);
+      setWaiting(next.items.length);
       // Keep the link in step with the open item, once a link exists.
       if (itemParam || next.items.length === 0) setItemParam(next.items[next.index]?.id ?? null);
       setSelected((s) => new Set([...s].filter((id) => !done.has(id))));
@@ -93,7 +97,7 @@ export default function ModerationQueue() {
       if (failure) setError(failure);
       setBusy(false);
     },
-    [api, items, current, itemParam, setItemParam]
+    [api, items, current, itemParam, setItemParam, setWaiting]
   );
 
   const startReject = useCallback(() => {
