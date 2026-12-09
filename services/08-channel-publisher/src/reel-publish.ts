@@ -51,7 +51,7 @@ export async function publishReel(deps: PublishDeps, input: PublishInput, userOi
     throw err;
   }
 
-  const base = { campaignId: input.campaignId, variantIds: [] as string[], caption: input.caption, attemptedBy: userOid };
+  const base = { campaignId: input.campaignId, postId: input.postId, variantIds: [] as string[], caption: input.caption, attemptedBy: userOid };
 
   // 2. Plain dry run: no Meta call at all.
   if (input.dryRun && !input.containerMode) {

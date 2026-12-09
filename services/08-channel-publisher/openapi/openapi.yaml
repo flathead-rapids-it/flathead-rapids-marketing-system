@@ -140,6 +140,11 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: post_id
+          in: query
+          schema:
+            type: string
+            format: uuid
         - name: channel
           in: query
           schema:
@@ -626,6 +631,10 @@ components:
         campaign_id:
           type: string
           format: uuid
+        post_id:
+          type: string
+          format: uuid
+          description: The campaign post. Defaults to campaign_id (a legacy campaign is one post with the same id). A real post for any other id is refused (422 POST_NOT_SUPPORTED) until per-post approval ships.
         caption:
           type: string
           maxLength: 2200
@@ -736,6 +745,10 @@ components:
         campaign_id:
           type: string
           format: uuid
+        post_id:
+          type: [string, 'null']
+          format: uuid
+          description: The campaign post. NULL only on rows older than migration 006 that were not backfilled.
         channel:
           $ref: '#/components/schemas/Channel'
         channel_post_id:

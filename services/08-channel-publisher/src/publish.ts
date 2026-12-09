@@ -1,7 +1,7 @@
 // The publish flow. Order matters: validate, write 'pending' rows, call Meta, record the result.
 import { randomUUID } from 'node:crypto';
 import { GraphError, planFor, type Graph, type PlannedRequest, type FetchFn } from './graph.js';
-import { requireApproval } from './campaign.js';
+import { PolicyError, requireApproval } from './campaign.js';
 import { parseReel, ReelError, type ReelInput } from './reel.js';
 import { publishReel, type PollQueue } from './reel-publish.js';
 import { checkInstagramRatio, ImageError, inspectImage } from './image.js';
@@ -14,6 +14,8 @@ export type Channel = 'facebook' | 'instagram';
 
 export interface PublishInput {
   campaignId: string;
+  /** The campaign post. Defaults to the campaign id: a legacy campaign is one post with the same id. */
+  postId: string;
   caption: string;
   kind: 'image' | 'reel';
   variants: { variantId: string; imageUrl: string; storageKey: string }[]; // empty for a reel
@@ -35,6 +37,7 @@ export function parseInput(body: any): PublishInput {
   const bad = (m: string): never => { throw new ValidationError(m); };
   if (!body || typeof body !== 'object') bad('Body must be a JSON object');
   if (typeof body.campaign_id !== 'string' || !UUID.test(body.campaign_id)) bad('campaign_id must be a UUID');
+  if (body.post_id !== undefined && (typeof body.post_id !== 'string' || !UUID.test(body.post_id))) bad('post_id must be a UUID');
   if (typeof body.caption !== 'string' || !body.caption.trim()) bad('caption is required');
   if (body.caption.length > 2200) bad('caption is longer than 2200 characters');
   if (body.kind !== undefined && body.kind !== 'image' && body.kind !== 'reel') bad('kind must be image or reel');
@@ -64,6 +67,7 @@ export function parseInput(body: any): PublishInput {
   if (!dryRun && !key) bad('idempotency_key is required for a real post');
   return {
     campaignId: body.campaign_id,
+    postId: body.post_id ?? body.campaign_id,
     caption: body.caption,
     kind,
     reel,
@@ -98,6 +102,11 @@ export type PublishOutcome =
 
 export async function publish(deps: PublishDeps, input: PublishInput, userOid: string, authorization?: string): Promise<PublishOutcome> {
   const { db } = deps;
+  // shortcut: the Planner cannot yet vouch for a post that is not the legacy post (post id = campaign id).
+  // Until the per-post approval check ships (P5), a real post for any other post id is refused. Dry runs are fine.
+  if (!input.dryRun && input.postId.toLowerCase() !== input.campaignId.toLowerCase()) {
+    throw new PolicyError(422, 'POST_NOT_SUPPORTED', 'Only the campaign\'s own post can be posted for now. Nothing was posted.');
+  }
   if (input.kind === 'reel') {
     try {
       return await publishReel(deps, input, userOid, authorization);
@@ -133,7 +142,7 @@ export async function publish(deps: PublishDeps, input: PublishInput, userOid: s
   }
 
   const variantIds = input.variants.map((v) => v.variantId);
-  const base = { campaignId: input.campaignId, variantIds, caption: input.caption, attemptedBy: userOid };
+  const base = { campaignId: input.campaignId, postId: input.postId, variantIds, caption: input.caption, attemptedBy: userOid };
 
   // 2. Dry run: no Meta call at all. Show the requests and keep a history row.
   if (input.dryRun) {
