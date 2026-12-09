@@ -5,6 +5,7 @@ import { Alert, input, primary } from '../ui';
 import { newObjectiveProblem, objErrorText, parseTarget, todayISO, type Objective, type Template } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
 import { MetricLabel } from '../InfoIcon';
+import TargetHelp from './TargetHelp';
 
 type Row = { metric: string; label: string; target: string };
 
@@ -43,7 +44,8 @@ export default function NewObjective({ onCreated, onCancel }: { onCreated: (o: O
     for (const [i, r] of rows.entries()) {
       const target = parseTarget(r.target);
       if (target === undefined) return setError(`The target for ${r.label} must be a number, or empty.`);
-      kpis.push({ metric: r.metric, label: r.label, target_value: target, is_primary: i === 0 });
+      // An objective with no end date never finishes, so a target there is per week (last 7 days).
+      kpis.push({ metric: r.metric, label: r.label, target_value: target, is_primary: i === 0, ...(ongoing && target !== null ? { period: 'week' } : {}) });
     }
     setBusy(true);
     setError(null);
@@ -104,15 +106,16 @@ export default function NewObjective({ onCreated, onCancel }: { onCreated: (o: O
           </label>
 
           <fieldset className="grid grid-cols-[minmax(0,1fr)] gap-2">
-            <legend className="mb-1 text-sm">KPIs: what we measure. A target is optional.</legend>
+            <legend className="mb-1 text-sm">KPIs: what we measure. A target is optional.{ongoing ? ' With no end date, a target counts per week (last 7 days).' : ''}</legend>
             {rows.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">No KPIs yet. You can add them after you save.</p>}
             {rows.map((r, i) => (
-              <div key={r.metric} className="grid grid-cols-[1fr_auto] items-end gap-2">
+              <div key={r.metric} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
                 <label className="grid gap-1 text-sm">
                   <span className="inline-flex items-center gap-1 break-words"><MetricLabel metric={r.metric} label={r.label} />{i === 0 ? ' (main KPI)' : ''}</span>
                   <input inputMode="decimal" value={r.target} onChange={(e) => setRows((l) => l.map((x, j) => (j === i ? { ...x, target: e.target.value } : x)))} placeholder="Target (optional)" className={`${input} w-full`} />
                 </label>
                 <button type="button" onClick={() => setRows((l) => l.filter((_, j) => j !== i))} className="min-h-11 px-3 font-medium underline" aria-label={`Remove ${r.label}`}>Remove</button>
+                <div className="col-span-2"><TargetHelp metric={r.metric} period={ongoing ? 'week' : 'objective'} templateKey={tpl?.key} plan={{ start_date: start, end_date: ongoing || !end ? null : end, items: [] }} onUse={(n) => setRows((l) => l.map((x, j) => (j === i ? { ...x, target: String(n) } : x)))} /></div>
               </div>
             ))}
           </fieldset>

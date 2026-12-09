@@ -218,6 +218,18 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /baselines:
+    get:
+      tags: [reports]
+      summary: What past organic posts achieved (p25, median, p75 per post and per week), for suggesting KPI targets
+      description: Read only. Posts younger than 7 days are left out. per_post is grouped by platform and kind (photo, reel); per_week is the sum for weeks with at least one post.
+      security:
+        - BearerAuth: []
+      responses:
+        '200': { $ref: '#/components/responses/Report' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /freshness:
     get:
       tags: [reports]
