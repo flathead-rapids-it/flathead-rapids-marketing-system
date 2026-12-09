@@ -109,7 +109,7 @@ variable "posts_read_v2" {
 variable "db_service_roles" {
   description = "Each service signs in to the database with its own limited role instead of admin. Run scripts/db-roles.mjs first."
   type        = bool
-  default     = false
+  default     = true
 }
 
 # --- Meta (Phase 2: Channel Publisher) ---
