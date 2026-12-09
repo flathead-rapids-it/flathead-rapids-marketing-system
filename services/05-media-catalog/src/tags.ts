@@ -167,3 +167,40 @@ export async function addAutoTags(assetId: string, names: string[]): Promise<voi
     console.error('auto tag links failed', { assetId, err: String(err) });
   }
 }
+
+/**
+ * Club tags for one photo (src/clubTags.ts). Writes through changeAssetTags, so the JSON copy stays equal to the links.
+ * - Adds the derived club tags as auto, except any a person removed from this photo (asset_activity tag_removed).
+ * - Retires auto links that are raw Rekognition labels or club tags no longer derived. A manual link is never touched.
+ * - dryRun returns the change and writes nothing.
+ * shortcut: one photo per call (3 reads, up to 2 writes). Fine for hundreds of photos; batch it for tens of thousands.
+ */
+export async function syncClubTags(
+  assetId: string,
+  derived: string[],
+  opts: { jsonTags?: unknown; dryRun?: boolean; retire?: boolean } = {}
+): Promise<{ add: string[]; retire: string[]; skipped_removed: string[] }> {
+  const { rows: links } = await db.query(
+    'SELECT a.tag_id, a.source, t.name FROM asset_tags a JOIN tags t ON t.id = a.tag_id WHERE a.asset_id = $1',
+    [assetId]
+  );
+  const { rows: gone } = await db.query("SELECT diff FROM asset_activity WHERE asset_id = $1 AND action = 'tag_removed'", [assetId]);
+  const removedByPerson = new Set<string>(gone.flatMap((r) => (Array.isArray(r.diff?.tags) ? r.diff.tags.map((n: unknown) => String(n).toLowerCase()) : [])));
+
+  const have = new Set<string>(links.map((l) => l.name));
+  const wanted = new Set(derived);
+  const skipped_removed = derived.filter((n) => removedByPerson.has(n));
+  const add = derived.filter((n) => !removedByPerson.has(n) && !have.has(n));
+  // Only source 'auto' is retired. A club tag stays when it is still derived.
+  const retireLinks = opts.retire === false ? [] : links.filter((l) => l.source === 'auto' && !wanted.has(l.name));
+  const result = { add, retire: retireLinks.map((l) => l.name), skipped_removed };
+  if (opts.dryRun || (!add.length && !retireLinks.length)) return result;
+
+  const addTags = await resolveTags(normalizeTagList(add));
+  await changeAssetTags(
+    assetId,
+    { add: addTags, remove: retireLinks.map((l) => ({ id: l.tag_id, name: l.name, label: l.name })) },
+    { source: 'auto', jsonTags: opts.jsonTags }
+  );
+  return result;
+}

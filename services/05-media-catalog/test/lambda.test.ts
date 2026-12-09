@@ -8,6 +8,7 @@ const rekSend = jest.fn();
 jest.mock('@aws-sdk/client-rekognition', () => ({
   RekognitionClient: jest.fn(() => ({ send: rekSend })),
   DetectLabelsCommand: jest.fn((input) => ({ kind: 'labels', input })),
+  DetectFacesCommand: jest.fn((input) => ({ kind: 'faces', input })),
 }));
 const ebSend = jest.fn();
 jest.mock('@aws-sdk/client-eventbridge', () => ({
@@ -66,6 +67,25 @@ describe('guard approval (anonymous upload)', () => {
     await handler(event);
     const detail = JSON.parse(ebSend.mock.calls[0][0].input.Entries[0].Detail);
     expect(detail.media_type).toBe('video');
+  });
+
+  it('stores club tags from labels and faces, not the raw labels', async () => {
+    rekSend.mockImplementation(async (cmd: { kind: string }) =>
+      cmd.kind === 'faces' ? { FaceDetails: [] } : { Labels: [{ Name: 'Soccer', Confidence: 99 }, { Name: 'Clothing', Confidence: 99 }] }
+    );
+    await handler(event);
+    expect(rekSend.mock.calls.map((c) => c[0].kind)).toEqual(['labels', 'faces']);
+    expect(JSON.parse(ebSend.mock.calls[0][0].input.Entries[0].Detail).tags).toEqual(['soccer']);
+  });
+
+  it('keeps the label tags when face details fail', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    rekSend.mockImplementation(async (cmd: { kind: string }) => {
+      if (cmd.kind === 'faces') throw new Error('AccessDenied');
+      return { Labels: [{ Name: 'Soccer', Confidence: 99 }] };
+    });
+    await handler(event);
+    expect(JSON.parse(ebSend.mock.calls[0][0].input.Entries[0].Detail).tags).toEqual(['soccer']);
   });
 
   it('asks Rekognition to read the file from the library bucket', async () => {

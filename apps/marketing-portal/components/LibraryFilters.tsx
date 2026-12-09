@@ -1,5 +1,6 @@
 'use client';
 
+import { groupTags } from '../lib/tagGroups';
 import { NO_FILTERS, parseTags, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
 import type { LibraryFacets } from '../lib/api';
 
@@ -30,7 +31,7 @@ export default function LibraryFilterForm({
 }) {
   const set = (patch: Partial<LibraryFilters>) => setDraft({ ...draft, ...patch });
   const picked = parseTags(draft.tags);
-  const suggestions = (facets?.tags ?? []).filter((t) => !picked.includes(t.name)).slice(0, 12);
+  const suggestions = (facets?.tags ?? []).filter((t) => !picked.includes(t.name)).slice(0, 20);
 
   return (
     <form
@@ -74,19 +75,26 @@ export default function LibraryFilterForm({
         </label>
       )}
       {suggestions.length > 0 && (
-        <ul aria-label="Popular tags" className="flex flex-wrap gap-2">
-          {suggestions.map((t) => (
-            <li key={t.name}>
-              <button type="button" onClick={() => set({ tags: [...picked, t.name].join(', '), noTags: false })} className="min-h-11 rounded-full bg-neutral-100 px-3 text-sm dark:bg-neutral-900">
-                {t.label} ({t.count})
-              </button>
-            </li>
+        <div className="grid gap-2">
+          {groupTags(suggestions).map((g) => (
+            <div key={g.id}>
+              <p className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{g.title}</p>
+              <ul aria-label={`${g.title} tags`} className="flex flex-wrap gap-2">
+                {g.items.map((t) => (
+                  <li key={t.name}>
+                    <button type="button" onClick={() => set({ tags: [...picked, t.name].join(', '), noTags: false })} className="min-h-11 rounded-full bg-neutral-100 px-3 text-sm dark:bg-neutral-900">
+                      {t.label} ({t.count})
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
       <label className="grid gap-1 text-sm">
         Without these tags
-        <input value={draft.notTags} onChange={(e) => set({ notTags: e.target.value })} placeholder="person" className={input} />
+        <input value={draft.notTags} onChange={(e) => set({ notTags: e.target.value })} placeholder="wide shot" className={input} />
       </label>
       <label className="flex min-h-11 items-center gap-2 text-sm">
         <input type="checkbox" checked={draft.noTags} onChange={(e) => set({ noTags: e.target.checked, tags: e.target.checked ? '' : draft.tags })} className="size-5" />
