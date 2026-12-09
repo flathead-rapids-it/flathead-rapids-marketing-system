@@ -203,7 +203,26 @@ CampaignReel                 (one per reel campaign; migration 004)
   share_to_feed   bool; cover_ms int | null; is_ai_generated bool
   added_by        UUID
   added_at        timestamp
+
+CampaignPost                 (migration 005; nothing reads it until flag POSTS_READ_V2 is on)
+  id              UUID PK    (legacy rule: a campaign that existed before migration 006 has post id = campaign id)
+  campaign_id     UUID
+  kind            image | carousel | reel | story   (validated in code, no CHECK)
+  channels        JSON list of facebook | instagram
+  caption         string
+  paid            bool; paid_budget decimal | null   (a plan only. Nothing spends money.)
+  position        int
+  state           draft | ready | posted             (approval stays on the campaign)
+  composed_by     human | ai | null
+  created_by, created_at, updated_at
+
+CampaignPostAsset  (post_id, asset_variant_id) PK; caption, channels, position, overlay JSON, added_by, added_at
+CampaignPostReel   post_id PK; same columns as CampaignReel
+CampaignPostSchedule  (post_id, channel) PK; campaign_id + the columns of campaign_schedules
 ```
+
+Migration 006 copies the legacy rows with INSERT ... ON CONFLICT DO NOTHING. Old tables are never changed or dropped.
+Check it, read only: `node scripts/check-posts-backfill.mjs --dsql <endpoint>`.
 
 ---
 
