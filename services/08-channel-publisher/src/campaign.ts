@@ -144,3 +144,51 @@ export async function requirePostApproval(
     compareReel(p.reel, { campaignId: req.campaignId, caption: req.caption, targets: req.targets, renderId: req.reel!.renderId, audio: req.reel!.audio });
   }
 }
+
+export interface ItemApproval {
+  /** The objective id. Stored as published_posts.campaign_id. */
+  objectiveId: string;
+  /** The media item id. Stored as published_posts.post_id. */
+  itemId: string;
+  kind: 'image' | 'reel';
+  caption: string;
+  targets: string[];
+  variantIds: string[];
+  reel?: Pick<ReelApproval, 'renderId' | 'audio'>;
+}
+
+/** An objective in one of these states may post. A paused, ended or archived objective posts nothing. */
+const POSTABLE_OBJECTIVE = ['draft', 'active'];
+
+/**
+ * The gate for a media item of an objective: ONE read of the Planner item (GET /objectives/:id/items/:itemId, with the
+ * caller's own token). The item must be approved by an admin (state 'approved'), belong to this objective, sit in an
+ * objective that may post, and equal the request in kind, caption, channels and content. Any doubt refuses (fail closed).
+ */
+export async function requireItemApproval(
+  f: FetchFn,
+  plannerUrl: string | undefined,
+  authorization: string | undefined,
+  req: ItemApproval
+): Promise<void> {
+  if (!plannerUrl) throw new PolicyError(503, 'NOT_CONFIGURED', 'Approval check is not configured (PLANNER_API_URL). Real posts are refused.');
+  if (!authorization) throw new PolicyError(401, 'UNAUTHORIZED', 'Missing token');
+  const url = `${plannerUrl.replace(/\/+$/, '')}/objectives/${encodeURIComponent(req.objectiveId)}/items/${encodeURIComponent(req.itemId)}`;
+  const p = await get(f, url, authorization);
+  if (!p || String(p.id).toLowerCase() !== req.itemId.toLowerCase() || String(p.objective_id).toLowerCase() !== req.objectiveId.toLowerCase()) {
+    throw new PolicyError(502, 'PLANNER_ERROR', 'Planner sent an unexpected answer. Nothing was posted.');
+  }
+  if (p.state !== 'approved') throw new PolicyError(409, 'NOT_APPROVED', `Post is ${String(p.state)}; only an approved post can be posted`);
+  if (!POSTABLE_OBJECTIVE.includes(p.objective_status)) throw new PolicyError(409, 'NOT_APPROVED', `Objective is ${String(p.objective_status)}; nothing can be posted`);
+  const mismatch = (what: string): never => { throw new PolicyError(422, 'MISMATCH', `${what} does not match the approved post`); };
+  if (p.kind !== req.kind) mismatch('The post kind');
+  if (p.caption !== req.caption) mismatch('The caption');
+  if (!Array.isArray(p.channels) || !req.targets.every((t) => p.channels.includes(t))) mismatch('The channels');
+  if (req.kind === 'image') {
+    const approved: string[] = Array.isArray(p.assets) ? p.assets.map((r: any) => String(r.asset_variant_id).toLowerCase()) : [];
+    const asked = req.variantIds.map((v) => v.toLowerCase());
+    if (!approved.length || approved.length !== asked.length || !asked.every((v) => approved.includes(v))) mismatch('The images');
+  } else {
+    compareReel(p.reel, { campaignId: req.objectiveId, caption: req.caption, targets: req.targets, renderId: req.reel!.renderId, audio: req.reel!.audio });
+  }
+}
