@@ -101,7 +101,7 @@ test('analytics owns the meas_* tables in migration 001 and only reads the table
   assert.deepEqual([...MEAS_TABLES].sort(), created);
   const grants = SERVICE_GRANTS.analytics.tables;
   for (const t of created) assert.ok(grants[t], `no grant for ${t}`);
-  for (const [t, p] of Object.entries(grants)) if (!t.startsWith('meas_')) assert.deepEqual(p, ['SELECT'], t);
+  for (const [t, p] of Object.entries(grants)) if (!t.startsWith('meas_') && t !== 'signup_events') assert.deepEqual(p, ['SELECT'], t);
   assert.ok(sqls().some((s) => s.startsWith('AWS IAM GRANT frys_analytics TO') && s.endsWith('-analytics-api\'')));
   // No other service touches meas_ tables.
   assert.ok(sqls().every((s) => !/ ON meas_/.test(s) || s.endsWith('TO frys_analytics')));
@@ -112,6 +112,18 @@ test('catalog owns tags, asset_tags and asset_activity; asset_activity can only 
   assert.ok(sqls().includes('GRANT SELECT, INSERT, UPDATE, DELETE ON asset_tags TO frys_catalog'));
   assert.ok(sqls().includes('GRANT SELECT, INSERT ON asset_activity TO frys_catalog'));
   for (const t of ['tags', 'asset_tags', 'asset_activity']) assert.equal(sqls().filter((s) => s.includes(` ON ${t} `)).length, 1);
+});
+
+test('the objective tables: only the planner writes them; others read; media_item_events only grows', () => {
+  const migration = readFileSync(new URL('../../services/07-campaign-planner/src/db/migrations/007_objective_model.sql', import.meta.url), 'utf8');
+  const created = [...migration.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
+  for (const t of created) assert.ok(SERVICE_GRANTS.planner.tables[t], `planner has no grant for ${t}`);
+  assert.deepEqual(SERVICE_GRANTS.planner.tables.media_item_events, ['SELECT', 'INSERT']);
+  for (const t of created) {
+    for (const s of sqls().filter((x) => x.includes(` ON ${t} `) && !x.endsWith('TO frys_planner'))) assert.ok(s.startsWith('GRANT SELECT ON '), s);
+  }
+  // No grant may be written for signup_events except to analytics.
+  assert.ok(sqls().filter((s) => s.includes(' ON signup_events ')).every((s) => s.endsWith('TO frys_analytics')));
 });
 
 test('catalog owns collections, collection_assets and saved_views, and may delete from them', () => {

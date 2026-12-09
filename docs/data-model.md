@@ -278,3 +278,25 @@ CampaignGoalProgress
   actual_value    decimal
   pct_complete    decimal
 ```
+
+---
+
+## Objectives (planner migration 007, analytics migration 002)
+
+An Objective is what the club wants to reach. It holds KPIs and many media items (a Post, a Reel, later an Ad).
+The old `campaigns` and `campaign_*` tables stay until the contract step, then they are dropped.
+
+```
+objectives        id, name, objective_type (awareness|signups|engagement|event|custom), goal_statement,
+                  start_date, end_date (NULL = ongoing), status (draft|active|paused|ended|archived), created_by
+objective_kpis    objective_id, metric, label, source (meta_insights|signup_events), target_value (NULL = track only),
+                  target_by, period (objective|week|month), is_primary, position
+media_items       id, objective_id, kind (image|reel), channels, caption, link_url,
+                  state (draft|pending_approval|approved|rejected|posted), approved_by (an admin)
+media_item_assets / media_item_reels / media_item_schedules (item_id, channel) / media_item_events (append-only)
+signup_events     (Analytics) objective_id, item_id, source, quantity, occurred_on, external_ref, utm. Counts only, no personal data.
+```
+
+Rules: every media item needs approval by an admin. Published posts keep `published_posts.post_id` = the item id and
+`campaign_id` = the objective id. Reach of an objective is the sum of per item reach and may count a person twice.
+Grants for these tables are in `scripts/lib/db-roles.mjs`; check the state with `scripts/check-objective-model.mjs`.
