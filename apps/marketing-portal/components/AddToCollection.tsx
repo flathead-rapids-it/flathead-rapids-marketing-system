@@ -98,7 +98,7 @@ export default function AddToCollection({
         </button>
       )}
       {sheet && (
-        <div role="dialog" aria-modal="true" aria-label="Add to collection" className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 md:items-center" onClick={busy ? undefined : () => setSheet(false)}>
+        <div role="dialog" aria-modal="true" aria-label="Add to collection" className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 md:items-center" onClick={busy ? undefined : () => setSheet(false)}>
           <div className="grid max-h-[85dvh] w-full max-w-md gap-3 overflow-y-auto rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:rounded-2xl dark:bg-neutral-950" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold">

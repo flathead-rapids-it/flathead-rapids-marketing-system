@@ -13,7 +13,7 @@ import { hideAllowed } from '../lib/selection';
 export default function BulkConfirm({ count, preview, busy, onCancel, onConfirm }: { count: number; preview: Asset[]; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
   const [typed, setTyped] = useState('');
   return (
-    <div role="dialog" aria-modal="true" aria-label="Confirm delete" className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 md:items-center" onClick={busy ? undefined : onCancel}>
+    <div role="dialog" aria-modal="true" aria-label="Confirm delete" className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 md:items-center" onClick={busy ? undefined : onCancel}>
       <div className="grid w-full max-w-md gap-3 rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:rounded-2xl dark:bg-neutral-950" onClick={(e) => e.stopPropagation()}>
         <h2 className="text-lg font-semibold">
           Delete {count} photo{count === 1 ? '' : 's'}?

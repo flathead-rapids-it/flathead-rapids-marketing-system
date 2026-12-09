@@ -49,7 +49,7 @@ export default function LibraryGrid({ assets, dateBy, hiddenView, onOpen }: { as
           </button>
         </div>
       )}
-      <ul className={`grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-5 ${selecting ? 'pb-40' : ''}`}>
+      <ul className={`grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-5 ${selecting ? 'pb-72 md:pb-44' : ''}`}>
         {assets.map((a) => {
           const on = selected.has(a.id);
           return (

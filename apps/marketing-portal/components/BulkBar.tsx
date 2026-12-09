@@ -6,7 +6,7 @@ import BulkConfirm from './BulkConfirm';
 import { useLibraryContext, useShortcuts } from './LibraryContext';
 import type { Asset, BulkRequest, createApi } from '../lib/api';
 import type { ShortcutHandlers } from '../lib/shortcuts';
-import { UNDO_MS, addable, bulkTags, outcomeText, runChunks } from '../lib/selection';
+import { UNDO_MS, addable, bulkTags, outcomeText, runChunks, whyDisabled } from '../lib/selection';
 
 type Api = ReturnType<typeof createApi>;
 type Panel = null | 'add_tags' | 'remove_tags' | 'rating' | 'flag';
@@ -101,25 +101,30 @@ export default function BulkBar({ assets, api, canHide, hiddenView, collection =
   if (hiddenView || (!selecting && !message)) return null;
 
   const count = ids.length;
-  return (
-    <>
-      {message && (
-        <div role="status" className="fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+9.5rem)] z-30 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-lg bg-neutral-900 p-3 text-sm text-white md:bottom-28">
-          <span className="min-w-0 [overflow-wrap:anywhere]">{message}</span>
+  const off = busy || !count;
+  const why = whyDisabled({ busy, count, canHide });
+  const toast = message && (
+    <div role="status" className={`flex items-center justify-between gap-3 rounded-lg bg-neutral-900 p-3 text-sm text-white ${selecting ? '' : 'fixed inset-x-2 bottom-[calc(var(--tabbar-h)+0.5rem)] z-30 mx-auto max-w-xl md:bottom-4'}`}>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{message}</span>
           <span className="flex shrink-0 items-center gap-1">
             {undo && (
               <button type="button" onClick={() => void runUndo()} className="min-h-11 rounded-md bg-white px-3 font-semibold text-neutral-900">
                 Undo
               </button>
             )}
-            <button type="button" onClick={() => (setMessage(null), setUndo(null))} aria-label="Dismiss" className="min-h-11 min-w-11">
-              <span aria-hidden="true">×</span>
-            </button>
-          </span>
-        </div>
-      )}
+        <button type="button" onClick={() => (setMessage(null), setUndo(null))} aria-label="Dismiss" className="min-h-11 min-w-11">
+          <span aria-hidden="true">×</span>
+        </button>
+      </span>
+    </div>
+  );
+  return (
+    <>
+      {!selecting && toast}
       {selecting && (
-        <div role="region" aria-label="Selected photos" className="fixed inset-x-0 bottom-0 z-20 grid gap-2 border-t border-neutral-300 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-neutral-700 dark:bg-neutral-950">
+        // Phone: sits on top of the tab bar (MobileNav, z-50), which already pads the home bar. Desktop: right of the side menu.
+        <div role="region" aria-label="Selected photos" className="fixed inset-x-0 bottom-[var(--tabbar-h)] z-30 grid max-h-[60dvh] gap-2 overflow-y-auto border-t border-neutral-300 bg-white p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] md:bottom-0 md:left-56 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-neutral-700 dark:bg-neutral-950">
+          {toast}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p aria-live="polite" className="text-sm font-medium">
               {count} selected
@@ -152,26 +157,30 @@ export default function BulkBar({ assets, api, canHide, hiddenView, collection =
               </button>
             </div>
           </div>
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            <button type="button" disabled={busy || !count} onClick={() => (setTyped(''), setPanel(panel === 'add_tags' ? null : 'add_tags'))} className={btn}>
+          {/* Wraps instead of scrolling sideways, so every action is in view. Disabled ones say why below. */}
+          <div role="group" aria-label="Actions for the selected photos" aria-describedby={why ? 'bulk-why' : undefined} className="flex flex-wrap gap-2">
+            <button type="button" disabled={off} aria-expanded={panel === 'add_tags'} onClick={() => (setTyped(''), setPanel(panel === 'add_tags' ? null : 'add_tags'))} className={btn}>
               Add tags
             </button>
-            <button type="button" disabled={busy || !count} onClick={() => (setTyped(''), setPanel(panel === 'remove_tags' ? null : 'remove_tags'))} className={btn}>
+            <button type="button" disabled={off} aria-expanded={panel === 'remove_tags'} onClick={() => (setTyped(''), setPanel(panel === 'remove_tags' ? null : 'remove_tags'))} className={btn}>
               Remove tags
             </button>
-            <button type="button" disabled={busy || !count} onClick={() => setPanel(panel === 'rating' ? null : 'rating')} className={btn}>
+            <button type="button" disabled={off} aria-expanded={panel === 'rating'} onClick={() => setPanel(panel === 'rating' ? null : 'rating')} className={btn}>
               Rating
             </button>
-            <button type="button" disabled={busy || !count} onClick={() => setPanel(panel === 'flag' ? null : 'flag')} className={btn}>
+            <button type="button" disabled={off} aria-expanded={panel === 'flag'} onClick={() => setPanel(panel === 'flag' ? null : 'flag')} className={btn}>
               Flag
             </button>
-            <AddToCollection ids={ids} collection={collection} api={api} disabled={busy || !count} onMessage={(t) => (setMessage(t), setUndo(null))} onChanged={onChanged} />
-            {canHide && (
-              <button type="button" disabled={busy || !count} onClick={() => setConfirm(true)} className={`${btn} border-red-700 text-red-700 dark:border-red-300 dark:text-red-300`}>
-                Delete
-              </button>
-            )}
+            <AddToCollection ids={ids} collection={collection} api={api} disabled={off} onMessage={(t) => (setMessage(t), setUndo(null))} onChanged={onChanged} />
+            <button type="button" disabled={off || !canHide} onClick={() => setConfirm(true)} className={`${btn} border-red-700 text-red-700 dark:border-red-300 dark:text-red-300`}>
+              Delete
+            </button>
           </div>
+          {why && (
+            <p id="bulk-why" className="text-sm text-neutral-600 dark:text-neutral-400">
+              {why}
+            </p>
+          )}
           {(panel === 'add_tags' || panel === 'remove_tags') && (
             <form
               className="flex gap-2"
