@@ -3,7 +3,7 @@
 // The reel-poller Lambda finishes the job. A container is not a post, so a failure here is always 'failed', never 'unknown'.
 import { randomUUID } from 'node:crypto';
 import { GraphError, planForReel, type Graph, type PlannedRequest, type ReelRequest } from './graph.js';
-import { PolicyError, requirePostApproval, requireReelApproval } from './campaign.js';
+import { PolicyError, requireItemApproval, requirePostApproval, requireReelApproval } from './campaign.js';
 import { inspectReel, ReelError } from './reel.js';
 import { finishJob, insertJob } from './reel-store.js';
 import { log, scrub } from './redact.js';
@@ -32,7 +32,12 @@ export async function publishReel(deps: PublishDeps, input: PublishInput, userOi
 
   // 0. A real post needs an approved Reel campaign that matches the request exactly.
   if (!input.dryRun) {
-    if (input.postId.toLowerCase() === input.campaignId.toLowerCase()) {
+    if (input.itemId) {
+      await requireItemApproval(deps.fetch, deps.plannerUrl, authorization, {
+        objectiveId: input.campaignId, itemId: input.itemId, kind: 'reel', caption: input.caption, targets: input.targets, variantIds: [],
+        reel: { renderId: reel.renderId, audio: reel.audio },
+      });
+    } else if (input.postId.toLowerCase() === input.campaignId.toLowerCase()) {
       await requireReelApproval(deps.fetch, deps.plannerUrl, authorization, {
         campaignId: input.campaignId,
         caption: input.caption,

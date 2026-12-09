@@ -65,10 +65,12 @@ let assets: string[];
 let plannerStatus: number | null;
 const EXTRA = '6f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
 let postDoc: any;
+let itemDoc: any;
 const plannerAnswer = (path: string): unknown => {
   if (plannerStatus) return plannerStatus;
   if (path === `/campaigns/${CAMPAIGN}`) return campaign;
   if (path === `/campaigns/${CAMPAIGN}/posts/${EXTRA}`) return postDoc;
+  if (path === `/objectives/${CAMPAIGN}/items/${EXTRA}`) return itemDoc;
   if (path === `/campaigns/${CAMPAIGN}/assets`) return { data: assets.map((a) => ({ asset_variant_id: a })) };
   return 404;
 };
@@ -115,6 +117,7 @@ beforeEach(async () => {
   campaign = { id: CAMPAIGN, status: 'approved', caption: 'Go Rapids!', targets: ['facebook', 'instagram'] };
   assets = [VARIANT];
   postDoc = { id: EXTRA, campaign_id: CAMPAIGN, legacy: false, kind: 'image', caption: 'Go Rapids!', channels: ['facebook', 'instagram'], assets: [{ asset_variant_id: VARIANT }], reel: null };
+  itemDoc = { id: EXTRA, objective_id: CAMPAIGN, objective_status: 'active', state: 'approved', kind: 'image', caption: 'Go Rapids!', channels: ['facebook', 'instagram'], assets: [{ asset_variant_id: VARIANT }], reel: null };
   logged = '';
   for (const k of ['log', 'info', 'warn', 'error'] as const) {
     jest.spyOn(console, k).mockImplementation((...a: unknown[]) => { logged += a.map(String).join(' ') + '\n'; });
@@ -636,5 +639,53 @@ describe('P2: post_id', () => {
     await db.exec(sql);
     const { rows } = await db.query<{ post_id: string }>(`SELECT post_id FROM published_posts WHERE caption = 'old'`);
     expect(rows[0].post_id).toBe(CAMPAIGN);
+  });
+});
+
+describe('O4: media item of an objective (item_id)', () => {
+  it('a real post for an item reads ONE Planner item, posts, and stores the item id as post_id and the objective id as campaign_id', async () => {
+    const res = await post(body({ item_id: EXTRA }));
+    expect(res.status).toBe(201);
+    expect(res.body.posts.map((p: any) => [p.campaign_id, p.post_id])).toEqual([[CAMPAIGN, EXTRA], [CAMPAIGN, EXTRA]]);
+    expect(planner.map((p) => new URL(p.url).pathname.replace('/campaigns/v1', ''))).toEqual([`/objectives/${CAMPAIGN}/items/${EXTRA}`]);
+    expect((await request(app).get('/posts').query({ item_id: EXTRA })).body.total).toBe(2);
+  });
+
+  it.each([
+    ['an item that is not approved', (d: any) => { d.state = 'pending_approval'; }, 409],
+    ['a rejected item', (d: any) => { d.state = 'rejected'; }, 409],
+    ['a paused objective', (d: any) => { d.objective_status = 'paused'; }, 409],
+    ['an ended objective', (d: any) => { d.objective_status = 'ended'; }, 409],
+    ['a different caption', (d: any) => { d.caption = 'Changed'; }, 422],
+    ['a channel it does not have', (d: any) => { d.channels = ['facebook']; }, 422],
+    ['other images', (d: any) => { d.assets = [{ asset_variant_id: '9f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f' }]; }, 422],
+    ['another kind', (d: any) => { d.kind = 'reel'; }, 422],
+    ['an item of another objective', (d: any) => { d.objective_id = '8f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f'; }, 502],
+    ['another item id', (d: any) => { d.id = '8f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f'; }, 502],
+  ])('refuses %s and posts nothing', async (_n, mutate, status) => {
+    mutate(itemDoc);
+    const res = await post(body({ item_id: EXTRA }));
+    expect(res.status).toBe(status);
+    expect(metaCalls()).toHaveLength(0);
+  });
+
+  it('a missing item, an unreachable Planner and a missing token post nothing', async () => {
+    itemDoc = 404;
+    expect((await post(body({ item_id: EXTRA }))).status).toBe(404);
+    plannerStatus = 500;
+    itemDoc = { id: EXTRA };
+    expect((await post(body({ item_id: EXTRA }))).status).toBe(502);
+    plannerStatus = null;
+    expect((await request(app).post('/publish').send(body({ item_id: EXTRA }) as object)).status).toBe(401);
+    expect(metaCalls()).toHaveLength(0);
+  });
+
+  it('a dry run needs no Planner check; item_id and post_id together are refused; ids must be UUIDs', async () => {
+    const dry = await post(body({ item_id: EXTRA, dry_run: true, idempotency_key: undefined }));
+    expect(dry.status).toBe(200);
+    expect(planner).toHaveLength(0);
+    expect((await post(body({ item_id: EXTRA, post_id: EXTRA }))).status).toBe(400);
+    expect((await post(body({ item_id: 'nope' }))).status).toBe(400);
+    expect((await request(app).get('/posts').query({ item_id: 'nope' })).status).toBe(400);
   });
 });

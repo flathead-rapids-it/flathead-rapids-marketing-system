@@ -1,7 +1,7 @@
 // The publish flow. Order matters: validate, write 'pending' rows, call Meta, record the result.
 import { randomUUID } from 'node:crypto';
 import { GraphError, planFor, type Graph, type PlannedRequest, type FetchFn } from './graph.js';
-import { requireApproval, requirePostApproval } from './campaign.js';
+import { requireApproval, requireItemApproval, requirePostApproval } from './campaign.js';
 import { parseReel, ReelError, type ReelInput } from './reel.js';
 import { publishReel, type PollQueue } from './reel-publish.js';
 import { checkInstagramRatio, ImageError, inspectImage } from './image.js';
@@ -16,6 +16,8 @@ export interface PublishInput {
   campaignId: string;
   /** The campaign post. Defaults to the campaign id: a legacy campaign is one post with the same id. */
   postId: string;
+  /** Set for a media item of an objective (campaignId is then the objective id). The approval gate reads the item. */
+  itemId?: string;
   caption: string;
   kind: 'image' | 'reel';
   variants: { variantId: string; imageUrl: string; storageKey: string }[]; // empty for a reel
@@ -38,6 +40,8 @@ export function parseInput(body: any): PublishInput {
   if (!body || typeof body !== 'object') bad('Body must be a JSON object');
   if (typeof body.campaign_id !== 'string' || !UUID.test(body.campaign_id)) bad('campaign_id must be a UUID');
   if (body.post_id !== undefined && (typeof body.post_id !== 'string' || !UUID.test(body.post_id))) bad('post_id must be a UUID');
+  if (body.item_id !== undefined && (typeof body.item_id !== 'string' || !UUID.test(body.item_id))) bad('item_id must be a UUID');
+  if (body.item_id !== undefined && body.post_id !== undefined) bad('Send item_id or post_id, not both');
   if (typeof body.caption !== 'string' || !body.caption.trim()) bad('caption is required');
   if (body.caption.length > 2200) bad('caption is longer than 2200 characters');
   if (body.kind !== undefined && body.kind !== 'image' && body.kind !== 'reel') bad('kind must be image or reel');
@@ -67,7 +71,8 @@ export function parseInput(body: any): PublishInput {
   if (!dryRun && !key) bad('idempotency_key is required for a real post');
   return {
     campaignId: body.campaign_id,
-    postId: body.post_id ?? body.campaign_id,
+    postId: body.item_id ?? body.post_id ?? body.campaign_id,
+    itemId: body.item_id,
     caption: body.caption,
     kind,
     reel,
@@ -115,7 +120,9 @@ export async function publish(deps: PublishDeps, input: PublishInput, userOid: s
   // 0. A real post needs an approved campaign that matches the request. Dry runs may skip this.
   if (!input.dryRun) {
     const variantIds = input.variants.map((v) => v.variantId);
-    if (input.postId.toLowerCase() === input.campaignId.toLowerCase()) {
+    if (input.itemId) {
+      await requireItemApproval(deps.fetch, deps.plannerUrl, authorization, { objectiveId: input.campaignId, itemId: input.itemId, kind: 'image', caption: input.caption, variantIds, targets: input.targets });
+    } else if (input.postId.toLowerCase() === input.campaignId.toLowerCase()) {
       await requireApproval(deps.fetch, deps.plannerUrl, authorization, { campaignId: input.campaignId, caption: input.caption, variantIds, targets: input.targets });
     } else {
       // An extra post: the Planner's saved post must equal the request.

@@ -97,12 +97,13 @@ export function createApp(deps: AppDeps) {
   app.get('/posts', team, ah(async (req, res) => {
     const q = req.query as Record<string, string>;
     if (q.campaign_id && !UUID.test(q.campaign_id)) return res.status(400).json({ code: 'BAD_REQUEST', message: 'campaign_id must be a UUID' });
+    if (q.item_id && !UUID.test(q.item_id)) return res.status(400).json({ code: 'BAD_REQUEST', message: 'item_id must be a UUID' });
     if (q.post_id && !UUID.test(q.post_id)) return res.status(400).json({ code: 'BAD_REQUEST', message: 'post_id must be a UUID' });
     if (q.channel && q.channel !== 'facebook' && q.channel !== 'instagram') return res.status(400).json({ code: 'BAD_REQUEST', message: 'Unknown channel' });
     res.json(
       await store.listPosts(deps.db, {
         campaignId: q.campaign_id,
-        postId: q.post_id,
+        postId: q.item_id ?? q.post_id, // an item id is stored as post_id
         channel: q.channel,
         status: q.status,
         limit: Math.min(Math.max(parseInt(q.limit, 10) || 50, 1), MAX_LIMIT),
