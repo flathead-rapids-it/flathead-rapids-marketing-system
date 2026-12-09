@@ -19,7 +19,7 @@ import {
 // minmax(0,1fr) lets the column shrink below its content, and overflow-wrap:anywhere lets a long title, id or URL break: no sideways scroll at 320 px.
 export { Sparkline, TrendChart };
 export type { Line } from './TrendChart';
-export const PAGE = 'mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] content-start gap-6 p-4 [overflow-wrap:anywhere]';
+export { PAGE_SHELL as PAGE } from '../PageShell';
 export const CARD = 'rounded-lg border border-neutral-200 p-3 dark:border-neutral-800';
 
 /** Query-string values of the page, read after mount (the pages are static files). null until then. */

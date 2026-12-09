@@ -5,6 +5,7 @@ import { rolesOf } from '@frys/web-auth';
 import { useAuth } from './AuthProvider';
 import { useApi } from './Shell';
 import Wait from './Wait';
+import { PAGE_SHELL } from './PageShell';
 import { Alert, msg, primary, secondary } from './ui';
 import type { VerificationSetting } from '../lib/api';
 import { OFF_WARNING, SES_NOTE, SWITCH_LABEL, changedText, stateText } from '../lib/uploadSwitch';
@@ -49,8 +50,8 @@ export default function UploadSwitch() {
   };
 
   return (
-    <main className="mx-auto w-full max-w-2xl p-4 md:p-6">
-      <h1 className="mb-4 text-2xl font-semibold">Settings</h1>
+    <main className={PAGE_SHELL}>
+      <h1 className="text-xl font-semibold">Settings</h1>
       {!admin ? (
         <p role="alert" className="rounded-md bg-amber-100 p-3 text-amber-950">Only an admin can change settings.</p>
       ) : (

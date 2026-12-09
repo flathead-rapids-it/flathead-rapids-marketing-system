@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import MusicPicker from './MusicPicker';
 import Wait from './Wait';
+import { PAGE_SHELL, PAGE_SHELL_BASE } from './PageShell';
 import ReelMediaPicker from './ReelMediaPicker';
 import ReelTrim, { type TrimResult } from './ReelTrim';
 import VideoBeatPlan from './beat/VideoBeatPlan';
@@ -433,7 +434,7 @@ export default function ReelBuilder() {
 
   if (notFound) {
     return (
-      <main className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 content-start gap-4 p-4">
+      <main className={PAGE_SHELL}>
         <h1 className="text-xl font-semibold">Make a Reel</h1>
         <NotFound what={notFound.what} id={notFound.id} backHref={notFound.back} backLabel={notFound.backLabel} />
         {notFound.note && <p className="mx-auto max-w-md text-sm text-neutral-700 dark:text-neutral-300">{notFound.note}</p>}
@@ -445,7 +446,7 @@ export default function ReelBuilder() {
   const nextDisabled = !!prep || opening || (step === 'timing' && !timingOk);
 
   return (
-    <main className={`mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 content-start ${editor ? 'gap-2 px-4 pb-2' : 'gap-4 p-4'}`}>
+    <main className={editor ? `${PAGE_SHELL_BASE} gap-2 px-4 pb-2` : PAGE_SHELL}>
       {editor ? (
         // Phone editor: one top bar instead of the title, the step list, the Back/Next row and the tab bar.
         <div className="sticky top-0 z-20 -mx-4 flex min-h-14 items-center justify-between gap-2 border-b border-neutral-200 bg-white px-2 pt-[env(safe-area-inset-top)] dark:border-neutral-800 dark:bg-neutral-950">

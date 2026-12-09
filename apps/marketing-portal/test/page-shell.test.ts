@@ -1,0 +1,32 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import PageShell, { PAGE_SHELL, PAGE_SHELL_BASE } from '../components/PageShell';
+import { PAGE } from '../components/measure/parts';
+
+describe('PageShell', () => {
+  it('is one centered, shrinkable, wrapping column', () => {
+    for (const c of ['mx-auto', 'w-full', 'min-w-0', 'max-w-5xl', 'grid-cols-[minmax(0,1fr)]', '[overflow-wrap:anywhere]', 'p-4']) {
+      expect(PAGE_SHELL).toContain(c);
+    }
+    expect(PAGE_SHELL.startsWith(PAGE_SHELL_BASE)).toBe(true);
+  });
+  it('renders a main with the shell classes and merges extra ones', () => {
+    const html = renderToStaticMarkup(createElement(PageShell, { className: 'extra', 'aria-busy': true }, 'hi'));
+    expect(html).toMatch(/^<main /);
+    expect(html).toContain(PAGE_SHELL);
+    expect(html).toContain('extra');
+  });
+  it('is the Measure page box too', () => {
+    expect(PAGE).toBe(PAGE_SHELL);
+  });
+  it('is used by every single-column page', () => {
+    const files = ['ReelLibrary', 'ReelDetail', 'ReelBuilder', 'PostHistory', 'UploadSwitch', 'PageLoading'];
+    for (const f of files) {
+      const src = readFileSync(join(__dirname, '..', 'components', `${f}.tsx`), 'utf8');
+      expect(src).toContain('PAGE_SHELL');
+      expect(src).not.toMatch(/max-w-(3xl|2xl|5xl)/);
+    }
+  });
+});

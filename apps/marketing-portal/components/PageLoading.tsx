@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Wait from './Wait';
+import { PAGE_SHELL } from './PageShell';
 import { WAIT_NOTICE_MS } from '../lib/pageError';
 
 /**
@@ -15,7 +16,7 @@ export default function PageLoading({ message = 'Loading the page' }: { message?
     return () => clearTimeout(t);
   }, []);
   return (
-    <main aria-busy="true" className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 content-start gap-4 p-4">
+    <main aria-busy="true" className={PAGE_SHELL}>
       <div aria-hidden className="h-7 w-1/2 rounded bg-neutral-200 dark:bg-neutral-800" />
       <div aria-hidden className="h-24 rounded-lg bg-neutral-200 dark:bg-neutral-800" />
       <div aria-hidden className="h-24 rounded-lg bg-neutral-200 dark:bg-neutral-800" />

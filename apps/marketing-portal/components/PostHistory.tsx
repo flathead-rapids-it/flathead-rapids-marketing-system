@@ -14,6 +14,7 @@ import { POST_STATUS_LABEL } from '../lib/campaigns';
 import { canDeletePost, deleteConfirmText, isReelPost, pageIndex, pageParamValue, postLink, reelPostLabel, reelPostsBusy, statusParam } from '../lib/posts';
 import { POST_POLL_MS } from '../lib/campaigns';
 import { setParams } from '../lib/deeplink';
+import { PAGE_SHELL } from './PageShell';
 import { formatWhen } from '../lib/library';
 
 const LIMIT = 50;
@@ -219,7 +220,7 @@ export default function PostHistory() {
   }, [setOpen, load]);
 
   return (
-    <main className="min-w-0 flex-1 p-4">
+    <main className={PAGE_SHELL}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">Post history</h1>
         <label className="flex items-center gap-2 text-sm">

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import Wait from './Wait';
+import { PAGE_SHELL } from './PageShell';
 import { msg, primary, secondary } from './ui';
 import type { ReelRenderSummary } from '../lib/api';
 import { FILTERS, badgesFor, reelMusic, reelTitle, reelsRedirect, visibleReels, type LibraryFilter } from '../lib/reel-library';
@@ -82,12 +83,12 @@ export default function ReelLibrary() {
     }
   }
 
-  if (moving) return <main className="mx-auto w-full max-w-5xl p-4"><Wait active message="Opening" /></main>;
+  if (moving) return <main className={PAGE_SHELL}><Wait active message="Opening" /></main>;
   const shown = visibleReels(rows ?? [], filter);
   const noPostData = !!rows?.length && rows.every((r) => !r.posts);
 
   return (
-    <main className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 content-start gap-4 p-4">
+    <main className={PAGE_SHELL}>
       <header className="flex items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">Reels</h1>
         <Link href="/reels/new/" className={`${primary} grid place-items-center`}>+ New Reel</Link>

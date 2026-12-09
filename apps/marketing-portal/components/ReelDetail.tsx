@@ -7,6 +7,7 @@ import { useApi } from './Shell';
 import PostLog from './PostLog';
 import CopyButton from './CopyButton';
 import Wait from './Wait';
+import { PAGE_SHELL } from './PageShell';
 import { DriftBadge } from './beat/Transport';
 import { Alert, input, msg, primary, secondary } from './ui';
 import { findPreview } from '../lib/reelPreview';
@@ -135,10 +136,10 @@ export default function ReelDetail() {
     api.audioOffset().then((r) => setOffsetMs(r.offset_ms)).catch(() => setOffsetMs(0));
   }, [api]);
 
-  if (id === undefined) return <main className="mx-auto w-full max-w-5xl p-4"><Wait active message="Opening the Reel" /></main>;
+  if (id === undefined) return <main className={PAGE_SHELL}><Wait active message="Opening the Reel" /></main>;
   if (id === null) {
     return (
-      <main className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 gap-3 p-4">
+      <main className={PAGE_SHELL}>
         <Alert>No Reel was chosen.</Alert>
         <Link href="/reels/" className={secondary}>Back to Reels</Link>
       </main>
@@ -227,7 +228,7 @@ export default function ReelDetail() {
   }
 
   return (
-    <main className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 content-start gap-4 p-4">
+    <main className={PAGE_SHELL}>
       <Link href="/reels/" className="hit text-sm underline">‹ Reels</Link>
       {!render && !error && <Wait active message="Opening the Reel" usually="This takes a few seconds." />}
       {error && !render && <Wait active={false} message="" error={error} onRetry={error.includes('could not be found') ? undefined : () => setReload((n) => n + 1)} />}
