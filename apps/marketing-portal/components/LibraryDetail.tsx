@@ -4,6 +4,10 @@ import Link from 'next/link';
 import { useState } from 'react';
 import Media from './Media';
 import PostImages from './PostImages';
+import TagEditor from './TagEditor';
+import RatingFlag from './RatingFlag';
+import ActivityList from './ActivityList';
+import ConsentCard from './ConsentCard';
 import IdChip from './IdChip';
 import CopyLink from './CopyLink';
 import { ApiError, type Asset, type createApi } from '../lib/api';
@@ -26,6 +30,7 @@ export default function LibraryDetail({
   api,
   onClose,
   onDone,
+  onUpdated,
 }: {
   asset: Asset;
   hiddenView: boolean;
@@ -34,10 +39,18 @@ export default function LibraryDetail({
   api: Api;
   onClose: () => void;
   onDone: () => Promise<void> | void;
+  /** A tag, rating or flag was saved: the page puts the new values in the grid. */
+  onUpdated: (id: string, patch: Partial<Asset>) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
+  // Counts saves, so the History list reloads and shows the new row.
+  const [saves, setSaves] = useState(0);
+  const saved = (patch: Partial<Asset>) => {
+    onUpdated(asset.id, patch);
+    setSaves((n) => n + 1);
+  };
   const name = asset.title ?? asset.original_name;
 
   /** Runs one delete/restore call, then lets the page close the panel and reload. Errors (such as 409 "in a campaign") show here. */
@@ -82,7 +95,7 @@ export default function LibraryDetail({
           </dd>
           <dt className="text-neutral-500">File name</dt>
           <dd className="[overflow-wrap:anywhere]">{asset.original_name}</dd>
-          {asset.tags.length > 0 && (
+          {hiddenView && asset.tags.length > 0 && (
             <>
               <dt className="text-neutral-500">Tags</dt>
               <dd className="flex flex-wrap gap-1">
@@ -95,6 +108,12 @@ export default function LibraryDetail({
             </>
           )}
         </dl>
+        {!hiddenView && (
+          <>
+            <RatingFlag key={`r-${asset.id}`} asset={asset} api={api} onSaved={saved} />
+            <TagEditor key={`t-${asset.id}`} asset={asset} api={api} onSaved={saved} />
+          </>
+        )}
         {!hiddenView && (asset.media_type === 'photo' || asset.media_type === 'video') && (
           <Link href={`/reels/?${asset.media_type}=${encodeURIComponent(asset.id)}`} className="inline-flex min-h-11 items-center self-start rounded-lg border border-neutral-300 px-4 font-medium dark:border-neutral-700">
             Make a Reel
@@ -137,6 +156,8 @@ export default function LibraryDetail({
           </div>
         )}
         {!hiddenView && <PostImages key={asset.id} asset={asset} />}
+        <ConsentCard assetId={asset.id} api={api} />
+        <ActivityList assetId={asset.id} api={api} refreshKey={saves} />
       </div>
     </div>
   );
