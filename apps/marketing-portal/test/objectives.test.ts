@@ -99,3 +99,14 @@ describe('help for the signups KPI', () => {
     for (const k of ['means', 'matters', 'influence']) expect(h[k].length).toBeGreaterThan(20);
   });
 });
+
+describe('signup form', () => {
+  const { signupProblem } = require('../lib/signups');
+  it('accepts a whole count and a day', () => {
+    expect(signupProblem('12', '2026-12-02', '2026-12-09')).toEqual({ error: '', quantity: 12 });
+    expect(signupProblem('1,200', '2026-12-02', '2026-12-09')).toEqual({ error: '', quantity: 1200 });
+  });
+  it.each([['', '2026-12-02'], ['0', '2026-12-02'], ['1.5', '2026-12-02'], ['-2', '2026-12-02'], ['x', '2026-12-02'], ['100001', '2026-12-02'], ['3', ''], ['3', '2027-01-01']])('refuses %j on %j', (q, d) => {
+    expect(signupProblem(q, d, '2026-12-09').error).not.toBe('');
+  });
+});
