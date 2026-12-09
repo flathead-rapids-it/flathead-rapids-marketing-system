@@ -19,7 +19,7 @@ import Schedule from './Schedule';
 import VariantThumb from './VariantThumb';
 import { Alert, StatusBadge, input, msg, primary, secondary } from './ui';
 import { ApiError, type Campaign, type CampaignReel } from '../lib/api';
-import { actionsFor, canCreateCampaign, isReelCampaign, isRenderId, canDecide, editErrorText, lifecycleErrorText, loadErrorKind } from '../lib/campaigns';
+import { actionsFor, canCreateCampaign, isReelCampaign, isRenderId, canDecide, editErrorText, lifecycleErrorText, loadErrorKind, campaignListOf, campaignCountText } from '../lib/campaigns';
 import { setParams } from '../lib/deeplink';
 import { WAIT_NOTICE_MS } from '../lib/pageError';
 import { formatWhen } from '../lib/library';
@@ -286,7 +286,7 @@ export default function Campaigns() {
     setLoading(true);
     setError(null);
     try {
-      setList((await api.campaigns('limit=50')).data);
+      setList(campaignListOf<Campaign>(await api.campaigns('limit=50')));
     } catch (e) {
       setError(msg(e, 'Could not load campaigns.'));
     } finally {
@@ -313,7 +313,7 @@ export default function Campaigns() {
           <Wait active={false} message="" error={error} onRetry={() => void load()} scroll={false} className="mb-2" />
         ) : (
           <>
-            <p aria-live="polite" className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">{loading ? 'Loading…' : `${list.length} campaign${list.length === 1 ? '' : 's'}`}</p>
+            <p aria-live="polite" className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">{campaignCountText(loading, list.length)}</p>
             <Wait active={loading && slow} message="Loading campaigns" usually="This is taking longer than usual." scroll={false} className="mb-2" />
           </>
         )}
