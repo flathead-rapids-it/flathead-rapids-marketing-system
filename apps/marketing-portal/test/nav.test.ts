@@ -12,7 +12,7 @@ const labels = (items: { label: string }[]) => items.map((n) => n.label);
 
 describe('navFor (who sees what)', () => {
   it('shows a marketing manager six pages, without Settings', () => {
-    expect(labels(navFor(['marketing_manager']))).toEqual(['Moderation', 'Library', 'Reels', 'Campaigns', 'Posts', 'Measure']);
+    expect(labels(navFor(['marketing_manager']))).toEqual(['Moderation', 'Library', 'Reels', 'Objectives', 'Posts', 'Measure']);
   });
   it('shows an admin Settings as well', () => {
     expect(labels(navFor(['admin']))).toContain('Settings');
@@ -26,7 +26,7 @@ describe('navFor (who sees what)', () => {
 describe('splitNav (phone tabs)', () => {
   it('puts 4 pages in the bar and the rest under More', () => {
     const { tabs, more } = splitNav(navFor(['admin']));
-    expect(labels(tabs)).toEqual(['Moderation', 'Library', 'Reels', 'Campaigns']);
+    expect(labels(tabs)).toEqual(['Moderation', 'Library', 'Reels', 'Objectives']);
     expect(labels(more)).toEqual(['Posts', 'Measure', 'Settings']);
   });
   it('keeps a manager under More to Posts and Measure', () => {

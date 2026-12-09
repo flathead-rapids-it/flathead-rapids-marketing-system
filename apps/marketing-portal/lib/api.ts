@@ -449,6 +449,8 @@ export function createApi(base: string, getToken: () => Promise<string | undefin
   }
 
   return {
+    /** The shared call (token, errors) for the screens that keep their own API list, such as lib/objectives.ts. */
+    request: call,
     moderationQueue: () => call<Page<ModerationItem>>('GET', '/guard/v1/moderation/queue'),
     approve: (id: string, note?: string) =>
       call<ModerationItem>('POST', `/guard/v1/moderation/queue/${encodeURIComponent(id)}/approve`, note ? { note } : {}),
