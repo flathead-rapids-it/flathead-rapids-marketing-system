@@ -27,6 +27,16 @@ describe('migration 001', () => {
     expect(rows[0].n).toBe(1);
   });
 
+  it('migration 002: an import with the same source and ref counts once; manual rows never dedupe', async () => {
+    const ins = `INSERT INTO signup_events (objective_id, source, quantity, occurred_on, external_ref) VALUES ($1, $2, 3, '2026-12-09', $3) ON CONFLICT DO NOTHING`;
+    await db.query(ins, [OBJ, 'csv', 'row-1']);
+    await db.query(ins, [OBJ, 'csv', 'row-1']);
+    await db.query(ins, [OBJ, 'manual', null]);
+    await db.query(ins, [OBJ, 'manual', null]);
+    const { rows } = await db.query<{ source: string; n: number }>(`SELECT source, count(*)::int AS n FROM signup_events GROUP BY source ORDER BY source`);
+    expect(rows).toEqual([{ source: 'csv', n: 1 }, { source: 'manual', n: 2 }]);
+  });
+
   it('a different slot is a new snapshot', async () => {
     await db.query(
       `INSERT INTO meas_obs (object_id, metric, dim_key, period, period_start, slot, fetched_at, value, availability)
