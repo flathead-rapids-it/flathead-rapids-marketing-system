@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { InfoButton } from '../measure/parts';
+import { InfoIcon, MetricLabel } from '../InfoIcon';
 import Wait from '../Wait';
 import { setParams } from '../../lib/deeplink';
 import {
@@ -23,7 +23,7 @@ function Card({ c }: { c: ScoreCard }) {
     <li className="grid gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
       <p className="flex items-start justify-between gap-2 text-sm text-neutral-600 dark:text-neutral-400">
         <span className="min-w-0 break-words">{c.label}{c.is_primary ? ' (main KPI)' : ''}</span>
-        <InfoButton metric={c.metric} label={c.label} />
+        <InfoIcon metric={c.metric} label={c.label} />
       </p>
       <p className="text-3xl font-semibold tabular-nums" aria-label={`${c.label}: ${valueText(c.value)}`}>{c.error ? 'Could not load' : valueText(c.value)}</p>
       {bar !== null && (
@@ -94,7 +94,7 @@ export default function ResultsTab({ objective }: { objective: Objective }) {
                   <span className="text-sm text-neutral-500">{i.state === 'posted' ? 'Numbers appear about an hour after it goes live.' : 'Not posted yet.'}</span>
                 ) : (
                   <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm sm:grid-cols-4">
-                    {SHOWN.map(([m, l]) => (<div key={m}><dt className="text-xs text-neutral-500">{l}</dt><dd className="tabular-nums">{valueText(i.metrics[m]?.value ?? null)}</dd></div>))}
+                    {SHOWN.map(([m, l]) => (<div key={m}><dt className="text-xs text-neutral-500"><MetricLabel metric={m} label={l} /></dt><dd className="tabular-nums">{valueText(i.metrics[m]?.value ?? null)}</dd></div>))}
                   </dl>
                 )}
               </button>

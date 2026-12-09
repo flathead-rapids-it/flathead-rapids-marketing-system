@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApi } from '../Shell';
 import PostLog from '../PostLog';
 import Wait from '../Wait';
-import { Banners, CARD, Chips, Crumbs, Empty, H2, InfoButton, Load, notFoundFor, PAGE, QualityChip, useParams, Value } from './parts';
+import { Banners, CARD, Chips, Crumbs, Empty, H2, InfoIcon, Load, notFoundFor, PAGE, QualityChip, useParams, Value } from './parts';
 import OpenOnPlatform from './OpenOnPlatform';
 import IdChip from '../IdChip';
 import CopyLink from '../CopyLink';
@@ -82,7 +82,7 @@ function Body({ o, keep, params }: { o: ObjectView; keep: Record<string, string 
         <>
           <section aria-label="Numbers" className="grid gap-4">
             <div className={`${CARD} grid gap-1`}>
-              <p className="flex items-center gap-1 text-sm text-neutral-600 dark:text-neutral-400">Engagement rate <InfoButton metric="engagement_rate" label="Engagement rate" /></p>
+              <p className="flex items-center gap-1 text-sm text-neutral-600 dark:text-neutral-400">Engagement rate <InfoIcon metric="engagement_rate" label="Engagement rate" /></p>
               <Value s={shown(o.derived.engagement_rate.value === null ? null : o.derived.engagement_rate.value, 'percent', o.derived.engagement_rate.availability === 'ok' ? 'ok' : 'na', o.derived.engagement_rate.reason)} className="text-2xl font-semibold" showNote />
               {o.derived.engagement_rate.basis && <p className="text-xs text-neutral-500">by {o.derived.engagement_rate.basis}</p>}
             </div>
@@ -98,7 +98,7 @@ function Body({ o, keep, params }: { o: ObjectView; keep: Record<string, string 
                         <Value s={shown(m.value, m.metric === 'frequency' ? 'times' : m.unit, m.availability, m.reason, m.currency)} className="text-xl font-semibold" showNote />
                         <span className="block min-h-4 text-xs text-amber-800 dark:text-amber-300">{settling && m.availability === 'ok' ? 'settling' : ''}</span>
                       </Link>
-                      <span className="absolute right-3 top-3"><InfoButton metric={m.metric} label={m.label} /></span>
+                      <span className="absolute right-3 top-3"><InfoIcon metric={m.metric} label={m.label} /></span>
                     </div>
                   ))}
                 </div>

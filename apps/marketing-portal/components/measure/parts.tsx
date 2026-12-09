@@ -1,17 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
 import Wait from '../Wait';
 import NotFound from '../NotFound';
 import { Sparkline, TrendChart } from './TrendChart';
 import { useApi } from '../Shell';
 import { ApiError } from '../../lib/api';
-import { helpFor } from '../../lib/metricHelp';
+import { InfoIcon, MetricLabel } from '../InfoIcon';
 import { setParams as setUrlParams, URL_EVENT } from '../../lib/deeplink';
 import {
-  barPct, deltaChip, loadPhase, previousRange, qs, shownScope, SLOW_MS, QUALITY, trapFocusIndex,
+  barPct, deltaChip, loadPhase, previousRange, qs, shownScope, SLOW_MS, QUALITY,
   type Banner, type Card, type Crumb, type Range, type Scope, type Shown, type Trend, type Unit,
 } from '../../lib/measure';
 
@@ -156,7 +156,7 @@ export function KpiCard({ card, basis, settling = false }: { card: Card; basis?:
   return (
     <div className={`${CARD} grid min-h-40 content-between gap-1`}>
       <div>
-        <p className="flex items-start justify-between gap-1 text-sm text-neutral-600 dark:text-neutral-400"><span>{card.label}</span><InfoButton metric={card.metric} label={card.label} /></p>
+        <p className="flex items-start justify-between gap-1 text-sm text-neutral-600 dark:text-neutral-400"><span>{card.label}</span><InfoIcon metric={card.metric} label={card.label} /></p>
         <Value s={v} className="text-2xl font-semibold" />
         {v.na && v.note && <p className="text-xs text-neutral-600 dark:text-neutral-400">{v.note}</p>}
         {/* one reserved line, so "settling" appearing does not move anything */}
@@ -216,7 +216,7 @@ export function TrendSection({ metrics, metric, onMetric, range, platform, campa
   const label = metrics.find((m) => m.value === metric)?.label ?? metric;
   return (
     <section aria-label="Trend">
-      <H2>{title ?? 'Trend'} <InfoButton metric={metric} label={label} />{info}</H2>
+      <H2>{title ?? 'Trend'} <InfoIcon metric={metric} label={label} />{info}</H2>
       <Chips label="Metric" value={metric} options={metrics} onPick={onMetric} />
       <label className="flex min-h-11 items-center gap-2 text-sm">
         <input type="checkbox" checked={compare} onChange={(e) => onCompare(e.target.checked)} className="size-5" />
@@ -288,62 +288,4 @@ export function notFoundFor(what: string, id: string, e: { status: number }): Re
 
 export const H2 = ({ children }: { children: React.ReactNode }) => <h2 className="mb-2 text-base font-semibold">{children}</h2>;
 
-/** The "i" button for a metric: opens a sheet with what it means, why it matters and how to influence it. Nothing shows for an unknown metric. */
-export function InfoButton({ metric, label }: { metric: string; label: string }) {
-  const help = helpFor(metric);
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  const btn = useRef<HTMLButtonElement>(null);
-  const close = useCallback(() => { setOpen(false); btn.current?.focus(); }, []);
-  if (!help) return null;
-  return (
-    <>
-      <button
-        ref={btn} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`About ${label}`} onClick={() => setOpen(true)}
-        className="relative inline-grid size-5 shrink-0 place-items-center rounded-full border border-neutral-400 text-xs font-semibold leading-none text-neutral-700 before:absolute before:-inset-3 before:content-[''] dark:border-neutral-500 dark:text-neutral-300"
-      >
-        <span aria-hidden>i</span>
-      </button>
-      {open && typeof document !== 'undefined' && createPortal(<InfoSheet id={id} label={label} help={help} onClose={close} />, document.body)}
-    </>
-  );
-}
-
-function InfoSheet({ id, label, help, onClose }: { id: string; label: string; help: NonNullable<ReturnType<typeof helpFor>>; onClose: () => void }) {
-  const closeBtn = useRef<HTMLButtonElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    closeBtn.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
-      if (e.key !== 'Tab') return;
-      // Keep Tab inside the sheet: it wraps from the last control to the first and back.
-      const items = [...(box.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])') ?? [])];
-      e.preventDefault();
-      items[trapFocusIndex(items.length, items.indexOf(document.activeElement as HTMLElement), e.shiftKey)]?.focus();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  const parts: [string, string][] = [['What it means', help.means], ['Why it matters', help.matters], ['How to influence it', help.influence]];
-  if (help.note) parts.push(['Differences between platforms', help.note]);
-  return (
-    <div className="fixed inset-0 z-50 grid items-end sm:place-items-center" role="presentation">
-      <button type="button" tabIndex={-1} aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/40" />
-      <div ref={box} role="dialog" aria-modal="true" aria-labelledby={`${id}-t`} className="relative max-h-[85vh] w-full overflow-y-auto rounded-t-xl bg-white p-4 text-neutral-900 shadow-xl [overflow-wrap:anywhere] sm:max-w-md sm:rounded-xl dark:bg-neutral-900 dark:text-neutral-100">
-        <div className="mb-2 flex items-start justify-between gap-2">
-          <h2 id={`${id}-t`} className="text-base font-semibold">{label}</h2>
-          <button ref={closeBtn} type="button" onClick={onClose} className="min-h-11 shrink-0 rounded-lg border border-neutral-300 px-4 text-sm dark:border-neutral-700">Close</button>
-        </div>
-        <dl className="grid gap-3 text-sm">
-          {parts.map(([k, v]) => <div key={k}><dt className="font-medium">{k}</dt><dd className="text-neutral-700 dark:text-neutral-300">{v}</dd></div>)}
-        </dl>
-      </div>
-    </div>
-  );
-}
-
-/** A metric name with its info icon, for column headers and tile titles. */
-export function MetricLabel({ metric, label }: { metric: string; label: string }) {
-  return <span className="inline-flex items-center gap-1">{label}<InfoButton metric={metric} label={label} /></span>;
-}
+export { InfoIcon, MetricLabel };

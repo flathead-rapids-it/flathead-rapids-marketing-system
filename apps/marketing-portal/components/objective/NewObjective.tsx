@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Alert, input, primary } from '../ui';
 import { newObjectiveProblem, objErrorText, parseTarget, todayISO, type Objective, type Template } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
+import { MetricLabel } from '../InfoIcon';
 
 type Row = { metric: string; label: string; target: string };
 
@@ -108,7 +109,7 @@ export default function NewObjective({ onCreated, onCancel }: { onCreated: (o: O
             {rows.map((r, i) => (
               <div key={r.metric} className="grid grid-cols-[1fr_auto] items-end gap-2">
                 <label className="grid gap-1 text-sm">
-                  <span className="break-words">{r.label}{i === 0 ? ' (main KPI)' : ''}</span>
+                  <span className="inline-flex items-center gap-1 break-words"><MetricLabel metric={r.metric} label={r.label} />{i === 0 ? ' (main KPI)' : ''}</span>
                   <input inputMode="decimal" value={r.target} onChange={(e) => setRows((l) => l.map((x, j) => (j === i ? { ...x, target: e.target.value } : x)))} placeholder="Target (optional)" className={`${input} w-full`} />
                 </label>
                 <button type="button" onClick={() => setRows((l) => l.filter((_, j) => j !== i))} className="min-h-11 px-3 font-medium underline" aria-label={`Remove ${r.label}`}>Remove</button>
