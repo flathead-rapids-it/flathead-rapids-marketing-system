@@ -89,7 +89,7 @@ function Body({ o, keep, params }: { o: ObjectView; keep: Record<string, string 
             {groupReadings(o.metrics).map((g) => (
               <div key={g.label}>
                 <H2>{g.label}</H2>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
                   {g.items.map((m) => (
                     <div key={m.metric} className="relative min-w-0">
                       {/* the info button is a sibling of the link: a button inside a link is not valid and not reachable by keyboard */}

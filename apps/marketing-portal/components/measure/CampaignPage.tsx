@@ -54,7 +54,7 @@ function Body({ c, keep, params, set }: { c: CampaignView; keep: Record<string, 
       <p className="text-sm text-neutral-600 dark:text-neutral-400">{c.range.from} to {c.range.to}</p>
       {c.objects_summary.settling > 0 && <Banners items={[{ tone: 'info', text: `Numbers still settling for ${c.objects_summary.settling} ${c.objects_summary.settling === 1 ? 'post' : 'posts'}. Meta can take up to 48 hours to finish counting.` }]} />}
       {c.empty && <Empty title="No numbers yet">The first ones appear about an hour after a post goes live.</Empty>}
-      <div className="grid grid-cols-2 gap-3">{c.cards.map((k) => <KpiCard key={k.metric} card={k} settling={rangeSettling(c.range.to)} />)}</div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">{c.cards.map((k) => <KpiCard key={k.metric} card={k} settling={rangeSettling(c.range.to)} />)}</div>
       {platforms.length > 0 && <Chips label="Platform" value={tab} options={[{ value: '', label: 'All' }, ...platforms.map((p) => ({ value: p, label: platformName(p) }))]} onPick={setTab} />}
       <TrendSection
         metrics={TREND_METRICS} metric={params.get('trend') || 'views'} onMetric={(v) => set('trend', v === 'views' ? null : v)} range={c.range} platform={tab} campaignId={c.campaign.id}

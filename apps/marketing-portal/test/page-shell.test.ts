@@ -6,10 +6,11 @@ import PageShell, { PAGE_SHELL, PAGE_SHELL_BASE } from '../components/PageShell'
 import { PAGE } from '../components/measure/parts';
 
 describe('PageShell', () => {
-  it('is one centered, shrinkable, wrapping column', () => {
-    for (const c of ['mx-auto', 'w-full', 'min-w-0', 'max-w-5xl', 'grid-cols-[minmax(0,1fr)]', '[overflow-wrap:anywhere]', 'p-4']) {
+  it('is one full-width, shrinkable, wrapping column with no max width', () => {
+    for (const c of ['w-full', 'min-w-0', 'grid-cols-[minmax(0,1fr)]', '[overflow-wrap:anywhere]', 'p-4']) {
       expect(PAGE_SHELL).toContain(c);
     }
+    expect(PAGE_SHELL).not.toMatch(/max-w-|mx-auto/);
     expect(PAGE_SHELL.startsWith(PAGE_SHELL_BASE)).toBe(true);
   });
   it('renders a main with the shell classes and merges extra ones', () => {
