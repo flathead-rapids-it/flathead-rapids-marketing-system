@@ -100,6 +100,12 @@ variable "backup_retention_days" {
   default     = 35
 }
 
+variable "posts_read_v2" {
+  description = "Planner reads each campaign's own post from the posts tables instead of the old campaign tables. Keep false until the owner decides."
+  type        = bool
+  default     = false
+}
+
 variable "db_service_roles" {
   description = "Each service signs in to the database with its own limited role instead of admin. Run scripts/db-roles.mjs first."
   type        = bool

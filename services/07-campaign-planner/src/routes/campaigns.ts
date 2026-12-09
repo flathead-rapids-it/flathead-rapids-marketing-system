@@ -7,6 +7,8 @@ import { registerPostNow } from './post-now.js';
 import { registerSchedule } from './schedule.js';
 import { registerLifecycle } from './lifecycle.js';
 import { registerReel } from './reel.js';
+import { registerPosts } from './posts.js';
+import { dropPostsOf, incompleteReasons, mirrorLegacyPost, readPosts } from '../posts.js';
 import { hasContent, isReel, reelFields } from '../reel.js';
 import type { SchedulerPort } from '../scheduler.js';
 
@@ -58,6 +60,9 @@ export const wrongState = (res: Response, status: string, what: string) =>
 export function createCampaignsRouter(deps: Deps): Router {
   const { db, studio, authConfig } = deps;
   const router = Router();
+
+  // A browser preflight carries no sign-in. API Gateway adds the CORS headers; this only has to answer 2xx before auth.
+  router.use((req, res, next) => (req.method === 'OPTIONS' ? res.sendStatus(204) : next()));
 
   // Volunteers may read. Campaigns are made and changed by marketing_manager or admin only: Asset Studio
   // is manager-only too, so a volunteer could never attach an image. A guest (no known role) may not read.
@@ -120,6 +125,7 @@ export function createCampaignsRouter(deps: Deps): Router {
        RETURNING ${COLS}`,
       [...Object.values(v), req.user.oid]
     );
+    await mirrorLegacyPost(db, rows[0].id);
     return res.status(201).json(rows[0]);
   }));
 
@@ -195,6 +201,7 @@ export function createCampaignsRouter(deps: Deps): Router {
       params
     );
     if (!rows[0]) return whyNot(res, req.params.id, req.user, 'only a draft can be changed');
+    await mirrorLegacyPost(db, rows[0].id);
     return res.json(rows[0]);
   }));
 
@@ -208,6 +215,7 @@ export function createCampaignsRouter(deps: Deps): Router {
     if (!rows[0]) return whyNot(res, req.params.id, req.user, 'only a draft can be deleted');
     await db.query('DELETE FROM campaign_assets WHERE campaign_id = $1', [req.params.id]);
     await db.query('DELETE FROM campaign_reels WHERE campaign_id = $1', [req.params.id]);
+    await dropPostsOf(db, req.params.id);
     return res.status(204).end();
   }));
 
@@ -256,6 +264,7 @@ export function createCampaignsRouter(deps: Deps): Router {
       [req.params.id, variantId, caption ?? null, JSON.stringify(channels ?? []), req.user.oid]
     );
     if (!rows[0]) return whyNot(res, req.params.id, req.user, 'assets can only change on a draft');
+    await mirrorLegacyPost(db, req.params.id);
     return res.status(201).json(rows[0]);
   }));
 
@@ -269,7 +278,9 @@ export function createCampaignsRouter(deps: Deps): Router {
       'DELETE FROM campaign_assets WHERE campaign_id = $1 AND asset_variant_id = $2 RETURNING asset_variant_id',
       [req.params.id, req.params.variantId]
     );
-    return rows[0] ? res.status(204).end() : missing();
+    if (!rows[0]) return missing();
+    await mirrorLegacyPost(db, req.params.id);
+    return res.status(204).end();
   }));
 
   // ---- approval ---------------------------------------------------------------------------
@@ -287,6 +298,12 @@ export function createCampaignsRouter(deps: Deps): Router {
     } else if (!(await hasContent(db, c))) missing.push('at least one asset');
     if (!c.caption?.trim()) missing.push('a caption');
     if (!c.targets?.length) missing.push('at least one target channel');
+    // Extra posts (not the campaign's own) must be complete too. Approval covers every post.
+    for (const p of await readPosts(db, c)) {
+      if (p.legacy) continue;
+      const lacks = incompleteReasons(p);
+      if (lacks.length) missing.push(`post ${p.id} to have ${lacks.join(', ')}`);
+    }
     if (missing.length) return res.status(409).json({ code: 'INCOMPLETE', message: `Campaign needs ${missing.join(', ')} before it can be submitted` });
 
     const { rows } = await db.query(
@@ -332,6 +349,7 @@ export function createCampaignsRouter(deps: Deps): Router {
   }));
 
   registerReel(router, asTeam, asManager, { deps, load });
+  registerPosts(router, asTeam, asManager, { deps, load });
   registerPostNow(router, asManager, { deps, load, audit });
   registerSchedule(router, asTeam, asManager, { deps, load });
   registerLifecycle(router, asTeam, asManager, { deps, load, whyNot });

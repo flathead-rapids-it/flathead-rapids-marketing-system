@@ -224,6 +224,8 @@ CampaignPostSchedule  (post_id, channel) PK; campaign_id + the columns of campai
 Migration 006 copies the legacy rows with INSERT ... ON CONFLICT DO NOTHING. Old tables are never changed or dropped.
 Check it, read only: `node scripts/check-posts-backfill.mjs --dsql <endpoint>`.
 
+Planner (P4): every legacy write (campaign create/patch/delete, photos, reel) is mirrored into the posts tables (dual write, best effort, logged on failure; the old tables stay the truth). `GET /campaigns/:id/posts` reads the campaign's own post from the old tables when `POSTS_READ_V2` is not `true`, from the posts tables when it is. Extra posts exist only in the posts tables. Terraform variable `posts_read_v2` (default false) sets the env var.
+
 ---
 
 ## Channel Publisher

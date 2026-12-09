@@ -41,6 +41,7 @@ locals {
       # The planner calls these with the caller's own token.
       STUDIO_API_URL    = "${aws_apigatewayv2_api.main.api_endpoint}/studio/v1"
       PUBLISHER_API_URL = "${aws_apigatewayv2_api.main.api_endpoint}/publisher/v1"
+      POSTS_READ_V2     = var.posts_read_v2 ? "true" : "false" # where the legacy post is read from (see docs/data-model.md)
     }
     analytics = {} # The web API needs nothing. The collector Lambda has its own settings (analytics-collector.tf).
     publisher = {
