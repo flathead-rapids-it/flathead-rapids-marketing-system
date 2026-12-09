@@ -6,6 +6,7 @@ import { Alert, input, primary } from '../ui';
 import { KIND_LABEL, objErrorText, todayISO, valueText, type Item, type Objective, type SignupsView } from '../../lib/objectives';
 import { signupProblem } from '../../lib/signups';
 import { useObjApi, useRoles } from './useObjApi';
+import { MetricLabel } from '../InfoIcon';
 
 /** Signups as counts only: type how many signed up on a day, optionally for one post. No names, emails or ages. */
 export default function SignupsTab({ objective, onChanged }: { objective: Objective; onChanged?: () => void }) {
@@ -77,7 +78,7 @@ export default function SignupsTab({ objective, onChanged }: { objective: Object
       {!view && !error && <p aria-busy="true" role="status" className="text-sm">Loading…</p>}
       {view && (
         <div className="grid gap-1 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">Signups from {view.range.from} to {view.range.to}</p>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400"><MetricLabel metric="signups" label="Signups" /> from {view.range.from} to {view.range.to}</p>
           <p className="text-3xl font-semibold tabular-nums">{valueText(view.total)}</p>
           {Object.keys(view.by_source).length > 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">{Object.entries(view.by_source).map(([s, n]) => `${valueText(n)} ${s}`).join(', ')}</p>}
         </div>

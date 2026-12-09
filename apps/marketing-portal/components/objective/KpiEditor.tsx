@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Alert, input, primary, secondary } from '../ui';
 import { objErrorText, parseTarget, valueText, type Kpi, type Objective } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
+import { InfoIcon, MetricLabel } from '../InfoIcon';
 
 const METRICS: [string, string][] = [
   ['reach', 'Reach'], ['views', 'Views'], ['likes', 'Likes'], ['comments', 'Comments'], ['shares', 'Shares'], ['saves', 'Saves'], ['link_clicks', 'Link clicks'], ['signups', 'Signups'],
@@ -63,7 +64,7 @@ export default function KpiEditor({ objective, editable, onChanged }: { objectiv
         {kpis.map((k) => (
           <li key={k.id} className="grid gap-2 rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-800">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="min-w-0 break-words font-medium">{k.label}</span>
+              <span className="min-w-0 break-words font-medium"><MetricLabel metric={k.metric} label={k.label} /></span>
               {k.is_primary && <span className="rounded bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900 dark:bg-sky-900 dark:text-sky-100">Main KPI</span>}
             </div>
             <p className="break-words text-neutral-600 dark:text-neutral-400">
@@ -89,7 +90,8 @@ export default function KpiEditor({ objective, editable, onChanged }: { objectiv
       {editable && !adding && free.length > 0 && <button type="button" onClick={() => setAdding(true)} className={`${secondary} self-start`}>Add a KPI</button>}
       {adding && (
         <form onSubmit={add} aria-label="Add a KPI" className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-800">
-          <label className="grid gap-1">What to measure
+          <span className="flex items-center gap-1">What to measure{metric && <InfoIcon metric={metric} label={METRICS.find(([m]) => m === metric)![1]} />}</span>
+          <label className="grid gap-1"><span className="sr-only">What to measure</span>
             <select value={metric} onChange={(e) => setMetric(e.target.value)} className={`${input} w-full`} required>
               <option value="">Choose…</option>
               {free.map(([m, l]) => <option key={m} value={m}>{l}</option>)}

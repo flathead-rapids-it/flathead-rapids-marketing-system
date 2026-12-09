@@ -4,12 +4,12 @@
 
 export type MetricHelp = { means: string; matters: string; influence: string; note?: string };
 
-export const METRIC_HELP: Record<string, MetricHelp> = {
+const BASE: Record<string, MetricHelp> = {
   impressions: {
     means: 'How many times your post appeared on a screen. If one person sees it three times, that counts three.',
     matters: 'It shows how much room your post took up in people\'s feeds. It is the base for rates like click-through.',
     influence: 'Post when your followers are online, post more often, use Reels, and promote the post later with paid ads.',
-    note: 'Facebook and Instagram now report "views" instead of impressions for most posts. Impressions mostly appear for paid ads and LinkedIn or X. Impressions count every showing; reach counts each person once.',
+    note: 'Meta stopped reporting impressions: Instagram for posts made after 2 July 2024, Facebook Page and post impressions from 15 November 2025. Both now report "views". Impressions count every showing; reach counts each person once.',
   },
   views: {
     means: 'How many times your post or video was played or shown. Repeat views by the same person count.',
@@ -27,7 +27,7 @@ export const METRIC_HELP: Record<string, MetricHelp> = {
     means: 'How many different people saw your post. One person counts once, however often they saw it.',
     matters: 'It is your real audience size for a post. Reach tells you how many families you touched.',
     influence: 'Get people to share and save the post, use Reels, tag partners and the club page, and post when followers are online.',
-    note: 'Reach from different posts cannot be added up, because the same person may have seen both. Totals over many posts are therefore not shown. Facebook does not report reach for Reels in this connection.',
+    note: 'Reach from different posts cannot be added up, because the same person may have seen both. Totals over many posts are therefore not shown. Meta marks reach as an estimate.',
   },
   signups: {
     means: 'How many people signed up. It is a count that staff type in, with where it came from (by hand for now).',
@@ -61,7 +61,7 @@ export const METRIC_HELP: Record<string, MetricHelp> = {
     means: 'How many times people sent your post to someone else or posted it themselves.',
     matters: 'Shares carry your post to people who do not follow you yet. This is how a club reaches new families.',
     influence: 'Post things parents want to pass on: schedules, tryout dates, team wins, useful tips. Say "share with a friend" when it fits.',
-    note: 'On Facebook a share puts the post on the sharer\'s own page. On Instagram a share usually means sent in a message.',
+    note: 'Each platform decides what counts as a share, so compare shares within one platform.',
   },
   reposts: {
     means: 'How many times people re-posted your post to their own followers.',
@@ -246,5 +246,81 @@ export const METRIC_HELP: Record<string, MetricHelp> = {
   },
 };
 
-/** Help for a metric id, or null when there is none (the info icon then stays hidden). */
-export const helpFor = (metric: string): MetricHelp | null => METRIC_HELP[metric] ?? null;
+
+// Two more terms staff see by these names.
+BASE.plays = {
+  means: 'How many times a video or Reel started playing. Replays count again.',
+  matters: 'It tells you how many times the video was picked up. Compare it with watch time to see whether people stayed.',
+  influence: 'Open with action or a face, keep it short, add captions, and post when families are online.',
+  note: 'Instagram and Facebook call this "views". Use Views when you compare with other numbers.',
+};
+BASE.watch_time = {
+  means: 'The total time people spent watching a video, added up over everyone.',
+  matters: 'Platforms favor videos people keep watching. Long total watch time usually means the video works.',
+  influence: 'Tell a clear story, keep a steady pace, cut the dull parts and add captions so it works without sound.',
+};
+
+const IG = 'https://developers.facebook.com/docs/instagram-platform/reference/instagram-media/insights';
+const FB_CHANGELOG = 'https://developers.facebook.com/documentation/pages-api/changelog';
+const FB_BLOG = 'https://developers.facebook.com/blog/post/2025/08/15/page-insights-api-updates/';
+const FB_DEPRECATED = 'https://developers.facebook.com/docs/platforminsights/page/deprecated-metrics/';
+
+/**
+ * How well a term was checked against Meta's current documentation (2026-12-09).
+ * verified: Meta's page defines the metric. partly: Meta defines it for one platform only. not verified: no Meta page found, or the term
+ * is not a Meta metric (YouTube, email, ads, our own numbers). Never read "not verified" as "wrong".
+ */
+export type Check = 'verified' | 'partly verified' | 'not verified';
+export type Term = MetricHelp & { label: string; platforms: string; source: string[]; check: Check; checkNote: string };
+
+const META: Record<string, { label: string; platforms: string; source: string[]; check: Check; checkNote: string }> = {
+  impressions: { label: 'Impressions', platforms: 'Facebook, Instagram (old posts), paid ads', source: [IG, FB_CHANGELOG, FB_BLOG], check: 'verified', checkNote: 'Meta: Instagram impressions ended for posts after 2 July 2024; Facebook Page and post impressions ended 15 November 2025 and "views" replaces them.' },
+  views: { label: 'Views', platforms: 'Instagram, Facebook', source: [IG, FB_BLOG, FB_DEPRECATED], check: 'verified', checkNote: 'Instagram: times the media was played. Facebook: post_media_view replaces post_impressions. The Instagram page marks views as "in development".' },
+  video_views: { label: 'Video views', platforms: 'YouTube, Facebook (older)', source: [], check: 'not verified', checkNote: 'No current Meta page found for the threshold version.' },
+  plays: { label: 'Plays', platforms: 'Instagram, Facebook, YouTube, TikTok', source: [IG], check: 'partly verified', checkNote: 'Instagram defines views as plays. Other platforms were not checked.' },
+  reach: { label: 'Reach', platforms: 'Instagram, Facebook', source: [IG, FB_DEPRECATED], check: 'verified', checkNote: 'Instagram: unique accounts that saw it at least once, an estimate. Facebook: post_total_media_view_unique replaces post_impressions_unique.' },
+  frequency: { label: 'Frequency', platforms: 'Paid ads', source: [], check: 'not verified', checkNote: 'Our own ratio (impressions divided by reach). Meta no longer reports impressions for organic posts.' },
+  likes: { label: 'Likes', platforms: 'Instagram, Facebook', source: [IG], check: 'partly verified', checkNote: 'Instagram defines likes. The Facebook reaction total is our own sum of reaction types.' },
+  dislikes: { label: 'Dislikes', platforms: 'YouTube', source: [], check: 'not verified', checkNote: 'Not a Meta metric.' },
+  comments: { label: 'Comments', platforms: 'Instagram, Facebook', source: [IG], check: 'partly verified', checkNote: 'Instagram defines comments. Facebook was not checked.' },
+  shares: { label: 'Shares', platforms: 'Instagram, Facebook', source: [IG], check: 'partly verified', checkNote: 'Instagram says only "number of shares". Facebook was not checked.' },
+  reposts: { label: 'Reposts', platforms: 'Instagram, X, Threads', source: [IG], check: 'verified', checkNote: 'Instagram: reposts minus deleted reposts.' },
+  quotes: { label: 'Quotes', platforms: 'X, Threads', source: [], check: 'not verified', checkNote: 'Not a Meta metric we use.' },
+  saves: { label: 'Saves', platforms: 'Instagram', source: [IG], check: 'verified', checkNote: 'Instagram metric "saved": times the media was saved.' },
+  clicks: { label: 'Clicks', platforms: 'Facebook', source: [], check: 'not verified', checkNote: 'Our sum of Facebook click types. Not checked against a Meta page.' },
+  link_clicks: { label: 'Link clicks', platforms: 'Instagram stories, email, tracked links', source: [IG], check: 'partly verified', checkNote: 'Meta defines link_clicks for stories only. Feed posts and Reels have none, so use a tracked link.' },
+  profile_visits: { label: 'Profile visits', platforms: 'Instagram', source: [IG], check: 'verified', checkNote: 'Instagram: times the profile was visited.' },
+  engaged_accounts: { label: 'Engaged accounts', platforms: 'Instagram', source: [], check: 'not verified', checkNote: 'Not found on the Instagram media insights page.' },
+  follows: { label: 'Follows', platforms: 'Instagram, Facebook, YouTube', source: [IG], check: 'partly verified', checkNote: 'Instagram lists follows for posts and stories. Per-post attribution is not explained, so treat it as a hint.' },
+  unfollows: { label: 'Unfollows', platforms: 'Instagram, YouTube', source: [], check: 'not verified', checkNote: 'Not checked.' },
+  followers: { label: 'Followers', platforms: 'Instagram, Facebook, YouTube', source: [FB_CHANGELOG], check: 'not verified', checkNote: 'Meta ended Facebook page_fans on 15 November 2025 (page_follows replaces it). Followers here are a snapshot we read ourselves.' },
+  watch_time_s: { label: 'Watch time', platforms: 'Instagram Reels, Facebook Reels, YouTube', source: [IG], check: 'partly verified', checkNote: 'Instagram: ig_reels_video_view_total_time, marked in development. Unit (ms) not yet confirmed on a live Reel.' },
+  watch_time: { label: 'Watch time', platforms: 'Instagram Reels, Facebook Reels, YouTube', source: [IG], check: 'partly verified', checkNote: 'Same as the Watch time number: Instagram marks it in development.' },
+  avg_watch_time_s: { label: 'Average watch time', platforms: 'Instagram Reels, Facebook, YouTube', source: [IG], check: 'verified', checkNote: 'Instagram: ig_reels_avg_watch_time, the average time spent playing the reel.' },
+  avg_watch_pct: { label: 'Average % watched', platforms: 'YouTube', source: [], check: 'not verified', checkNote: 'Not a Meta metric.' },
+  completions: { label: 'Completions', platforms: 'YouTube, Facebook', source: [], check: 'not verified', checkNote: 'Not checked.' },
+  skip_rate: { label: 'Skip rate', platforms: 'Instagram Reels', source: [IG], check: 'verified', checkNote: 'Instagram: share of views that skipped in the first 3 seconds, an estimate, in development.' },
+  interactions_std: { label: 'Interactions', platforms: 'All, our own total', source: [IG], check: 'partly verified', checkNote: 'Instagram total_interactions is likes, saves, comments and shares. Ours also adds reposts and quotes where a platform has them.' },
+  sends: { label: 'Sends', platforms: 'Email, SMS', source: [], check: 'not verified', checkNote: 'Not a Meta metric.' },
+  delivered: { label: 'Delivered', platforms: 'Email, SMS', source: [], check: 'not verified', checkNote: 'Not a Meta metric.' },
+  bounces: { label: 'Bounces', platforms: 'Email, SMS', source: [], check: 'not verified', checkNote: 'Not a Meta metric.' },
+  opens: { label: 'Opens', platforms: 'Email', source: [], check: 'not verified', checkNote: 'Not a Meta metric.' },
+  unique_opens: { label: 'Unique opens', platforms: 'Email', source: [], check: 'not verified', checkNote: 'Not a Meta metric.' },
+  unique_clicks: { label: 'Unique clicks', platforms: 'Email', source: [], check: 'not verified', checkNote: 'Not a Meta metric.' },
+  complaints: { label: 'Complaints', platforms: 'Email', source: [], check: 'not verified', checkNote: 'Not a Meta metric.' },
+  spend: { label: 'Spend', platforms: 'Paid ads', source: [], check: 'not verified', checkNote: 'Paid ads are not built yet.' },
+  conversions: { label: 'Conversions', platforms: 'Paid ads, tracked links', source: [], check: 'not verified', checkNote: 'Paid ads are not built yet.' },
+  conversion_value: { label: 'Conversion value', platforms: 'Paid ads', source: [], check: 'not verified', checkNote: 'Paid ads are not built yet.' },
+  budget: { label: 'Budget', platforms: 'Paid ads', source: [], check: 'not verified', checkNote: 'Paid ads are not built yet.' },
+  viewable_impressions: { label: 'Viewable impressions', platforms: 'Paid display and video ads', source: [], check: 'not verified', checkNote: 'Paid ads are not built yet.' },
+  measurable_impressions: { label: 'Measurable impressions', platforms: 'Paid display and video ads', source: [], check: 'not verified', checkNote: 'Paid ads are not built yet.' },
+  signups: { label: 'Signups', platforms: 'Typed in by staff', source: [], check: 'not verified', checkNote: 'Our own count. No platform reports it.' },
+  engagement_rate: { label: 'Engagement rate', platforms: 'All, our own ratio', source: [], check: 'not verified', checkNote: 'Our own ratio: interactions divided by reach (or by views).' },
+  net_follows: { label: 'Net follows', platforms: 'All, our own number', source: [], check: 'not verified', checkNote: 'Our own: follows minus unfollows.' },
+};
+
+/** The one glossary: every metric term the portal shows, with meaning, why it matters, how to move it, the platform and the source. */
+export const GLOSSARY: Record<string, Term> = Object.fromEntries(Object.entries(BASE).map(([id, h]) => [id, { ...h, ...META[id] }]));
+
+/** The entry for a metric id, or null when there is none (the info icon then stays hidden). */
+export const helpFor = (metric: string): Term | null => GLOSSARY[metric] ?? null;

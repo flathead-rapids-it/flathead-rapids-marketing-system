@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useApi } from '../Shell';
 import {
-  BarRows, Banners, Chips, Crumbs, CARD, Empty, H2, InfoButton, KpiCard, Load, MetricLabel, PAGE, RangeControls, TrendSection, useParams, Value,
+  BarRows, Banners, Chips, Crumbs, CARD, Empty, H2, InfoIcon, KpiCard, Load, MetricLabel, PAGE, RangeControls, TrendSection, useParams, Value,
 } from './parts';
 import OpenOnPlatform from './OpenOnPlatform';
 import {
@@ -141,8 +141,8 @@ export default function Overview() {
                     <span className="font-medium">{objectTypeName(r.key)}</span>
                     <dl className="grid grid-cols-3 gap-2 text-sm">
                       <div className="min-w-0"><dt className="text-xs text-neutral-600 dark:text-neutral-400">Posts</dt><dd className="font-semibold">{r.n_objects}</dd></div>
-                      <div className="min-w-0"><dt className="text-xs text-neutral-600 dark:text-neutral-400">Views</dt><dd className="font-semibold"><Value s={shownScope(r.metrics.views, 'count')} /></dd></div>
-                      <div className="min-w-0"><dt className="text-xs text-neutral-600 dark:text-neutral-400">Actions</dt><dd className="font-semibold"><Value s={shownScope(r.metrics.interactions_std, 'count')} /></dd></div>
+                      <div className="min-w-0"><dt className="text-xs text-neutral-600 dark:text-neutral-400"><MetricLabel metric="views" label="Views" /></dt><dd className="font-semibold"><Value s={shownScope(r.metrics.views, 'count')} /></dd></div>
+                      <div className="min-w-0"><dt className="text-xs text-neutral-600 dark:text-neutral-400"><MetricLabel metric="interactions_std" label="Actions" /></dt><dd className="font-semibold"><Value s={shownScope(r.metrics.interactions_std, 'count')} /></dd></div>
                     </dl>
                   </li>
                 ))}
@@ -167,7 +167,7 @@ export default function Overview() {
       </section>
 
       <section aria-label="Top posts">
-        <H2>{worst ? 'Bottom posts' : 'Top posts'} <InfoButton metric={top} label={TOP_METRICS.find((m) => m.value === top)?.label ?? top} /></H2>
+        <H2>{worst ? 'Bottom posts' : 'Top posts'} <InfoIcon metric={top} label={TOP_METRICS.find((m) => m.value === top)?.label ?? top} /></H2>
         <div className="grid gap-2">
           <Chips label="Show" value={worst ? 'worst' : 'best'} options={[{ value: 'best', label: 'Top' }, { value: 'worst', label: 'Bottom' }]} onPick={(v) => set('order', v === 'worst' ? 'worst' : null)} />
           <Chips label="Rank by" value={top} options={TOP_METRICS} onPick={(v) => set('top', v === 'views' ? null : v)} />

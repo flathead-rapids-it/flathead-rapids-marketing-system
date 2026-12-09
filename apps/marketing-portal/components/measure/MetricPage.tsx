@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useApi } from '../Shell';
-import { Crumbs, Empty, InfoButton, Load, notFoundFor, PAGE, TrendChart, useParams, Value } from './parts';
+import { Crumbs, Empty, InfoIcon, Load, notFoundFor, PAGE, TrendChart, useParams, Value } from './parts';
 import { ageText, breadcrumb, measureHref, shown, type Series } from '../../lib/measure';
 
 /** Points for the timeline: the daily rows when there are any, else the snapshots by age. */
@@ -49,7 +49,7 @@ export default function MetricPage() {
   return (
     <main className={PAGE}>
       <Crumbs items={[...breadcrumb({}, keep), { label: 'Post', href: measureHref('object', { id, ...keep }) }, { label: metric.replace(/_/g, ' ') }]} />
-      <h1 className="flex items-center gap-2 break-words text-xl font-semibold">{metric.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())} <InfoButton metric={metric} label={metric.replace(/_/g, ' ')} /></h1>
+      <h1 className="flex items-center gap-2 break-words text-xl font-semibold">{metric.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())} <InfoIcon metric={metric} label={metric.replace(/_/g, ' ')} /></h1>
       <MetricTimeline id={id} metric={metric} />
     </main>
   );
