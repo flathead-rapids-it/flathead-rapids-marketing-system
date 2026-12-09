@@ -788,6 +788,83 @@ paths:
         '409':
           description: Not a reel post, LEGACY_POST, or not a draft
 
+  /campaigns/{id}/posts/{postId}/schedule:
+    parameters:
+      - $ref: '#/components/parameters/CampaignId'
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [posts]
+      summary: Schedule rows of a post
+      description: For the campaign's own post (postId = campaign id) this reads the old schedule table, where that schedule is kept.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: One row per channel
+    put:
+      tags: [posts]
+      summary: Set the time per channel for an extra post of an approved campaign (manager)
+      description: |
+        Body `{ times: { <channel>: ISO time }, dry_run?: boolean }`, as for the campaign schedule. The timer carries the post id.
+        409 LEGACY_POST for the campaign's own post (use PUT /campaigns/{id}/schedule).
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: The schedule rows
+        '409':
+          description: LEGACY_POST, INVALID_STATE, INCOMPLETE, IN_PROGRESS, UNKNOWN_OUTCOME or ALREADY_POSTED
+    delete:
+      tags: [posts]
+      summary: Cancel the schedule of an extra post, or one channel with ?channel= (manager)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: The schedule rows
+        '404':
+          description: Nothing is scheduled
+
+  /campaigns/{id}/posts/{postId}/post-now:
+    post:
+      tags: [posts]
+      summary: Post an extra post now (manager). A dry run unless dry_run is exactly false.
+      description: |
+        Writes a schedule row for this moment and fires it through the same claim and idempotency key as a timer, so Post now
+        and a timer cannot both post a channel. 409 SCHEDULED when the post has a schedule or an unknown result, ALREADY_POSTED after a real post.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: postId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dry_run:
+                  type: boolean
+      responses:
+        '200':
+          description: "{ results: { <channel>: outcome }, data: schedule rows }"
+
   /campaigns/{id}/assets:
     get:
       tags: [assets]

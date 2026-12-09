@@ -74,6 +74,15 @@ test('the check reports a missing copy and a changed copy', async () => {
   assert.equal(r.tables.posts.differ, 1);
 });
 
+test('the schedule copy is a snapshot: a difference is reported but does not fail the check', async () => {
+  const { pg, db } = await setup();
+  await pg.query(`UPDATE campaign_post_schedules SET state = 'done' WHERE post_id = $1`, [C1]);
+  const r = await checkPostsBackfill({ db });
+  assert.equal(r.ok, true);
+  assert.equal(r.tables.schedules.differ, 1);
+  assert.equal(r.tables.schedules.informational, true);
+});
+
 test('a post added after the backfill is not an error', async () => {
   const { pg, db } = await setup();
   await pg.query(`INSERT INTO campaign_posts (id, campaign_id, kind, created_by) VALUES ('55555555-5555-5555-5555-555555555555', $1, 'reel', $2)`, [C1, U]);

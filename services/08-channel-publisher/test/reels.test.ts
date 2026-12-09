@@ -53,6 +53,8 @@ let invokeError: Error | null;
 let igStatus: string;
 let igCopyright: { status: string; matches_found: boolean };
 let fbStatus: { video_status: string; upload_status: string };
+const EXTRA_POST = '6f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
+let extraPost: any;
 
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
 const metaCalls = () => calls.filter((c) => c.url.includes('graph.facebook.com') || c.url.includes('rupload.facebook.com'));
@@ -65,6 +67,7 @@ const fakeFetch = (async (url: string, init: any = {}) => {
   if (url.startsWith('https://api.test/')) {
     const p = new URL(url).pathname.replace('/campaigns/v1', '');
     if (p === `/campaigns/${CAMPAIGN}`) return json(campaign);
+    if (p === `/campaigns/${CAMPAIGN}/posts/${EXTRA_POST}`) return extraPost === null ? new Response('', { status: 404 }) : json(extraPost);
     if (p === `/campaigns/${CAMPAIGN}/reel`) return reelRow ? json(reelRow) : new Response('', { status: 404 });
     return new Response('', { status: 404 });
   }
@@ -110,6 +113,7 @@ beforeEach(async () => {
   igStatus = 'FINISHED'; igCopyright = { status: 'completed', matches_found: false }; fbStatus = { video_status: 'ready', upload_status: 'complete' };
   campaign = { id: CAMPAIGN, status: 'approved', caption: 'Go Rapids!', targets: ['facebook', 'instagram'], post_kind: 'reel' };
   reelRow = { render_id: RENDER, audio_id: '555', audio_volume: 60, video_volume: 40, audio_offset_ms: 0 };
+  extraPost = { id: EXTRA_POST, campaign_id: CAMPAIGN, legacy: false, kind: 'reel', caption: 'Go Rapids!', channels: ['facebook', 'instagram'], assets: [], reel: { ...reelRow } };
   video = { status: 206, type: 'video/mp4', total: 5_000_000, data: MP4_HEAD };
   for (const k of ['log', 'info', 'warn', 'error'] as const) jest.spyOn(console, k).mockImplementation((...a: unknown[]) => { logged += a.map(String).join(' ') + '\n'; });
   handlers = {
@@ -226,6 +230,27 @@ describe('approval', () => {
     campaign = { ...campaign, post_kind: 'reel' };
     reelRow = null;
     expect((await send(reelBody())).status).toBe(404);
+  });
+
+  it('an extra Reel post is checked against the Planner post, not the campaign reel', async () => {
+    campaign = { ...campaign, post_kind: undefined, caption: 'The campaign caption' }; // the campaign's own post is something else
+    reelRow = null;
+    const r = await send({ ...reelBody(), post_id: EXTRA_POST });
+    expect(r.status).toBe(202);
+    expect(r.body.posts.map((p: any) => p.post_id)).toEqual([EXTRA_POST]);
+  });
+
+  it.each([
+    ['another render', (d: any) => { d.reel.render_id = CAMPAIGN; }, 422],
+    ['another track', (d: any) => { d.reel.audio_id = '999'; }, 422],
+    ['no reel saved', (d: any) => { d.reel = null; }, 502],
+    ['an image post', (d: any) => { d.kind = 'image'; }, 422],
+  ])('refuses an extra Reel post with %s', async (_n, mutate, status) => {
+    mutate(extraPost);
+    const r = await send({ ...reelBody(), post_id: EXTRA_POST });
+    expect(r.status).toBe(status);
+    expect(metaWrites()).toHaveLength(0);
+    expect(queued).toHaveLength(0);
   });
 
   it('refuses a Reel when the queue is not configured', async () => {

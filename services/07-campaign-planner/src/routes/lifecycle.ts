@@ -22,18 +22,35 @@ export function registerLifecycle(router: Router, team: RequestHandler[], manage
     db.query('INSERT INTO campaign_events (campaign_id, action, actor, reason) VALUES ($1, $2, $3, $4)', [campaignId, action, actor, reason ?? null]);
 
   // A schedule whose fire was cut off stays 'firing'. After 5 minutes (30 for a Reel job) it is 'unknown' (same rule as schedule.ts).
-  const settle = (id: string) =>
-    db.query(
+  const settle = async (id: string) => {
+    await db.query(
       `UPDATE campaign_schedules SET state = 'unknown', reuse_key = TRUE, updated_at = NOW()
        WHERE campaign_id = $1 AND ${STALE_FIRING_SQL}`,
       [id]
     );
+    // Extra posts (campaign_post_schedules): the same rule.
+    await db.query(
+      `UPDATE campaign_post_schedules SET state = 'unknown', reuse_key = TRUE, updated_at = NOW()
+       WHERE campaign_id = $1 AND post_id <> campaign_id AND ${STALE_FIRING_SQL}`,
+      [id]
+    );
+  };
   const unsettled = async (id: string) =>
-    (await db.query(`SELECT channel, state FROM campaign_schedules WHERE campaign_id = $1 AND state IN ('firing', 'unknown')`, [id])).rows;
+    (await db.query(
+      `SELECT channel, state FROM campaign_schedules WHERE campaign_id = $1 AND state IN ('firing', 'unknown')
+       UNION ALL
+       SELECT channel, state FROM campaign_post_schedules WHERE campaign_id = $1 AND post_id <> campaign_id AND state IN ('firing', 'unknown')`,
+      [id]
+    )).rows;
 
   const LIVE_MSG = 'A channel has already been posted for real, so this campaign cannot be revised. Create a new campaign for the changes';
   const liveDone = async (id: string) =>
-    (await db.query(`SELECT 1 FROM campaign_schedules WHERE campaign_id = $1 AND state = 'done' AND dry_run = FALSE`, [id])).rows.length > 0;
+    (await db.query(
+      `SELECT 1 FROM campaign_schedules WHERE campaign_id = $1 AND state = 'done' AND dry_run = FALSE
+       UNION ALL
+       SELECT 1 FROM campaign_post_schedules WHERE campaign_id = $1 AND post_id <> campaign_id AND state = 'done' AND dry_run = FALSE`,
+      [id]
+    )).rows.length > 0;
 
   // Back to draft. From a rejection, or from an approval (then the content must be approved again).
   router.post('/:id/revise', ...managers, h(async (req, res) => {
@@ -64,8 +81,16 @@ export function registerLifecycle(router: Router, team: RequestHandler[], manage
       // A fire may have claimed a row just before the cancel. Look again before changing anything else.
       const raced = await unsettled(c.id);
       if (raced.length) return conflict(res, 'IN_PROGRESS', 'A scheduled post is posting now. Try again in a minute');
-      if (deps.scheduler) for (const r of cancelled.rows) await deps.scheduler.remove(c.id, r.channel);
-      else if (cancelled.rows.length) return res.status(503).json({ code: 'NOT_CONFIGURED', message: 'Scheduling is not set up; cannot remove the timers' });
+      // Extra posts: same order, database first.
+      const cancelledExtra = await db.query(
+        `UPDATE campaign_post_schedules SET state = 'cancelled', updated_at = NOW()
+         WHERE campaign_id = $1 AND post_id <> campaign_id AND state IN ('scheduled', 'failed') RETURNING post_id, channel`,
+        [c.id]
+      );
+      if (deps.scheduler) {
+        for (const r of cancelled.rows) await deps.scheduler.remove(c.id, r.channel);
+        for (const r of cancelledExtra.rows) await deps.scheduler.remove(c.id, r.channel, r.post_id);
+      } else if (cancelled.rows.length || cancelledExtra.rows.length) return res.status(503).json({ code: 'NOT_CONFIGURED', message: 'Scheduling is not set up; cannot remove the timers' });
     }
 
     // The WHERE repeats every rule, so a change since the read above is refused here.
@@ -74,6 +99,7 @@ export function registerLifecycle(router: Router, team: RequestHandler[], manage
        WHERE id = $1 AND status IN ('rejected', 'approved')
          AND COALESCE(publish_state, '') NOT IN ('in_flight', 'unknown')
          AND NOT EXISTS (SELECT 1 FROM campaign_schedules WHERE campaign_id = $1 AND state IN ('firing', 'unknown', 'scheduled') OR campaign_id = $1 AND state = 'done' AND dry_run = FALSE)
+         AND NOT EXISTS (SELECT 1 FROM campaign_post_schedules WHERE campaign_id = $1 AND post_id <> campaign_id AND (state IN ('firing', 'unknown', 'scheduled') OR state = 'done' AND dry_run = FALSE))
        RETURNING ${COLS}`,
       [c.id]
     );

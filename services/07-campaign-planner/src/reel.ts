@@ -85,9 +85,12 @@ export async function reelFields(
   db: Pick<Db, 'query'>,
   studio: StudioClient,
   campaignId: string,
-  authorization: string
+  authorization: string,
+  /** true: `campaignId` is the id of an extra post, and the reel is in campaign_post_reels. */
+  extraPost = false
 ): Promise<ReelFields> {
-  const row = (await db.query(`SELECT ${REEL_COLS} FROM campaign_reels WHERE campaign_id = $1`, [campaignId])).rows[0];
+  const sql = extraPost ? `SELECT ${REEL_COLS.replace('campaign_id', 'post_id')} FROM campaign_post_reels WHERE post_id = $1` : `SELECT ${REEL_COLS} FROM campaign_reels WHERE campaign_id = $1`;
+  const row = (await db.query(sql, [campaignId])).rows[0];
   if (!row) return { ok: false, status: 409, code: 'INCOMPLETE', message: 'Campaign has no reel' };
   const r = await studio.reelViewUrl(row.render_id, authorization);
   if (!r.ok) {

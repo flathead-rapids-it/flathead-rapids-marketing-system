@@ -74,6 +74,7 @@ export async function dropPostsOf(db: Q, campaignId: string): Promise<void> {
   try {
     await db.query('DELETE FROM campaign_post_assets WHERE post_id IN (SELECT id FROM campaign_posts WHERE campaign_id = $1)', [campaignId]);
     await db.query('DELETE FROM campaign_post_reels WHERE post_id IN (SELECT id FROM campaign_posts WHERE campaign_id = $1)', [campaignId]);
+    await db.query('DELETE FROM campaign_post_schedules WHERE campaign_id = $1', [campaignId]);
     await db.query('DELETE FROM campaign_posts WHERE campaign_id = $1', [campaignId]);
   } catch (err) {
     console.error('campaign-planner posts drop failed', { campaign: campaignId, err: String((err as Error)?.message ?? err) });

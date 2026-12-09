@@ -634,7 +634,7 @@ components:
         post_id:
           type: string
           format: uuid
-          description: The campaign post. Defaults to campaign_id (a legacy campaign is one post with the same id). A real post for any other id is refused (422 POST_NOT_SUPPORTED) until per-post approval ships.
+          description: The campaign post. Defaults to campaign_id (a legacy campaign is one post with the same id). For any other id (an extra post) a real post is checked against the Planner's saved post (GET /campaigns/{id}/posts/{postId}): approved campaign, same kind, caption, channels and content, else 422 MISMATCH.
         caption:
           type: string
           maxLength: 2200

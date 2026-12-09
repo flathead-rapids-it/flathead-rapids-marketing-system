@@ -8,6 +8,7 @@ import { registerSchedule } from './schedule.js';
 import { registerLifecycle } from './lifecycle.js';
 import { registerReel } from './reel.js';
 import { registerPosts } from './posts.js';
+import { registerPostSchedule } from './post-schedule.js';
 import { dropPostsOf, incompleteReasons, mirrorLegacyPost, readPosts } from '../posts.js';
 import { hasContent, isReel, reelFields } from '../reel.js';
 import type { SchedulerPort } from '../scheduler.js';
@@ -350,6 +351,7 @@ export function createCampaignsRouter(deps: Deps): Router {
 
   registerReel(router, asTeam, asManager, { deps, load });
   registerPosts(router, asTeam, asManager, { deps, load });
+  registerPostSchedule(router, asTeam, asManager, { deps, load });
   registerPostNow(router, asManager, { deps, load, audit });
   registerSchedule(router, asTeam, asManager, { deps, load });
   registerLifecycle(router, asTeam, asManager, { deps, load, whyNot });

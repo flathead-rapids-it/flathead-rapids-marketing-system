@@ -226,6 +226,8 @@ Check it, read only: `node scripts/check-posts-backfill.mjs --dsql <endpoint>`.
 
 Planner (P4): every legacy write (campaign create/patch/delete, photos, reel) is mirrored into the posts tables (dual write, best effort, logged on failure; the old tables stay the truth). `GET /campaigns/:id/posts` reads the campaign's own post from the old tables when `POSTS_READ_V2` is not `true`, from the posts tables when it is. Extra posts exist only in the posts tables. Terraform variable `posts_read_v2` (default false) sets the env var.
 
+Schedules (P5): the campaign's own post keeps its schedule in `campaign_schedules`, its timer name `post-<campaign id>-<channel>` and its Publisher key `<campaign id>:<channel>:<attempt>`, so a schedule made before posts existed fires exactly as before. A timer event without `post_id`, or with `post_id` = campaign id, is the own post. An extra post keeps its schedule in `campaign_post_schedules` (key post, channel), timer `post-<post id>-<channel>`, event `post_id`, Publisher key `<post id>:<channel>:<attempt>`. The copy of the own post's schedule made by planner migration 006 is a snapshot that never fires. The campaign becomes `posted` when the own post and every extra post are done. Post now on an extra post is a schedule row for this moment, fired the same way. Known limit: Post now on the campaign's own post (old route) marks the whole campaign `posted` on its first success, so extra posts of that campaign can no longer fire. Post the extra posts first, or schedule.
+
 ---
 
 ## Channel Publisher

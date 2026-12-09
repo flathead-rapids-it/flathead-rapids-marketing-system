@@ -50,11 +50,16 @@ export function createInternalRouter(deps: { db: Pick<Db, 'query'> }): Router {
         return res.json({ settled: rows.length > 0 });
       }
 
+      // body.post_id names an extra post (its row is in campaign_post_schedules). No post_id: the campaign's own post.
+      const postId = req.body?.post_id === undefined ? id : String(req.body.post_id).toLowerCase();
+      if (!UUID_RE.test(postId)) return res.status(400).json({ code: 'BAD_REQUEST', message: 'post_id must be a UUID' });
+      const extra = postId !== id;
       const { rows } = await db.query(
-        `UPDATE campaign_schedules SET state = $3, reuse_key = $4, result = $5::jsonb, updated_at = NOW()
-         WHERE campaign_id = $1 AND channel = $2 AND state IN ('firing', 'unknown') AND dry_run = FALSE AND result->>'reel_job' = 'true'
+        `UPDATE ${extra ? 'campaign_post_schedules' : 'campaign_schedules'} SET state = $3, reuse_key = $4, result = $5::jsonb, updated_at = NOW()
+         WHERE ${extra ? 'post_id' : 'campaign_id'} = $1 AND channel = $2 AND state IN ('firing', 'unknown') AND dry_run = FALSE AND result->>'reel_job' = 'true'
+         ${extra ? 'AND campaign_id = $6' : ''}
          RETURNING channel`,
-        [id, channel, state, state === 'unknown', stored]
+        extra ? [postId, channel, state, state === 'unknown', stored, id] : [id, channel, state, state === 'unknown', stored]
       );
       if (rows.length && state === 'done') {
         const c = (await db.query('SELECT targets FROM campaigns WHERE id = $1', [id])).rows[0];
