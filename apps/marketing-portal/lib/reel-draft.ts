@@ -8,6 +8,25 @@ import type { Crop, Motion, Photo } from './reels';
 export type Step = 'music' | 'media' | 'timing' | 'render';
 export const STEP_ORDER: Step[] = ['music', 'media', 'timing', 'render'];
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Where to bring a finished Reel: a campaign and one of its posts. Post id = campaign id is the campaign's own post. */
+export type ReelReturn = { campaign: string; post: string };
+
+/** `?campaign=<id>&post=<id>` on the maker or the Reel page. Both must be ids, else null (no return trip). */
+export function parseReturn(search: string): ReelReturn | null {
+  const p = new URLSearchParams(search);
+  const campaign = p.get('campaign');
+  const post = p.get('post');
+  return campaign && post && UUID.test(campaign) && UUID.test(post) ? { campaign: campaign.toLowerCase(), post: post.toLowerCase() } : null;
+}
+
+/** The return params to add to the next address, with a leading &. Empty when there is no return trip. */
+export const returnQuery = (ret: ReelReturn | null): string => (ret ? `&campaign=${ret.campaign}&post=${ret.post}` : '');
+
+/** The campaign screen to land on after the Reel is attached. */
+export const returnHref = (ret: ReelReturn): string => `/campaigns/?id=${ret.campaign}${ret.post === ret.campaign ? '' : `&post=${ret.post}`}`;
+
 /** The step named in `?step=`, or null when absent or unknown. */
 export function parseStep(v: string | null | undefined): Step | null {
   return STEP_ORDER.includes(v as Step) ? (v as Step) : null;

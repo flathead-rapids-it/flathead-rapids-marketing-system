@@ -12,6 +12,8 @@ import { Alert, input, msg, primary, secondary } from './ui';
 import { findPreview } from '../lib/reelPreview';
 import { ApiError, type AudioTrack, type ReelRender, type ReelUsage, type ReelViewUrl } from '../lib/api';
 import { alreadyPosted, clock, deleteSheetText, reelLink, repostWarning, reelMusic, reelTitle, shortId } from '../lib/reel-library';
+import { buildReelInput } from '../lib/campaigns';
+import { parseReturn, returnHref, type ReelReturn } from '../lib/reel-draft';
 import { audioTimeFor, driftMs, reelLength, renderDone, renderText, resyncTarget, trackLabel } from '../lib/reels';
 
 type Sheet = 'post' | 'delete' | null;
@@ -47,7 +49,12 @@ export default function ReelDetail() {
   const [viewError, setViewError] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
 
-  useEffect(() => setId(new URLSearchParams(window.location.search).get('id')), []);
+  /** Opened from a campaign post (?campaign=&post=): "Post this Reel" attaches it there instead of starting a new campaign. */
+  const [ret, setRet] = useState<ReelReturn | null>(null);
+  useEffect(() => {
+    setId(new URLSearchParams(window.location.search).get('id'));
+    setRet(parseReturn(window.location.search));
+  }, []);
 
   // The Reel itself. While it is still being made, ask again every 2 s.
   useEffect(() => {
@@ -140,7 +147,25 @@ export default function ReelDetail() {
   const warning = repostWarning(usage);
   const hidden = !!render?.archived_at;
 
+  async function attach(reelId: string, to: ReelReturn) {
+    setBusy(true);
+    setWorking('Adding the Reel to the post');
+    setError(null);
+    setSheet(null);
+    try {
+      const input = buildReelInput(reelId);
+      // Post id = campaign id is the campaign's own post, which has its own call.
+      await (to.post === to.campaign ? api.setCampaignReel(to.campaign, input) : api.setPostReel(to.campaign, to.post, input));
+      router.push(returnHref(to));
+    } catch (e) {
+      setError(msg(e, 'Could not add the Reel to the post.'));
+      setBusy(false);
+      setWorking(null);
+    }
+  }
+
   function openPost(reelId: string) {
+    if (ret) return void attach(reelId, ret);
     setBusy(true);
     setWorking('Opening the post page');
     router.push(`/campaigns/?reel=${encodeURIComponent(reelId)}`);
@@ -259,7 +284,7 @@ export default function ReelDetail() {
                 {render.photo_count ? (<><dt className="text-neutral-600 dark:text-neutral-400">Photos</dt><dd>{render.photo_count}</dd></>) : null}
               </dl>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={primary} disabled={!complete || busy} onClick={() => (warning ? setSheet('post') : openPost(render.id))}>Post this Reel</button>
+                <button type="button" className={primary} disabled={!complete || busy} onClick={() => (warning ? setSheet('post') : openPost(render.id))}>{ret ? 'Add to the campaign post' : 'Post this Reel'}</button>
                 <Link href={`/reels/new/?from=${encodeURIComponent(render.id)}`} className={`${secondary} grid place-items-center`}>Duplicate</Link>
                 <button type="button" className={secondary} disabled={busy || usageState === 'loading'} onClick={() => setSheet('delete')}>{posted ? 'Hide from library' : 'Delete'}</button>
               </div>
