@@ -297,6 +297,7 @@ function LibraryPage() {
         <LibraryGrid
           assets={assets}
           dateBy={filters.dateBy}
+          hiddenView={filters.hidden}
           onOpen={(a, el) => {
             opener.current = el;
             setOpen(a);
@@ -317,7 +318,15 @@ function LibraryPage() {
         </p>
       </section>
 
-      <LibraryBulkSlot onChanged={() => setVersion((v) => v + 1)} />
+      <LibraryBulkSlot
+        assets={assets}
+        canHide={canHide}
+        hiddenView={filters.hidden}
+        onChanged={() => {
+          setVersion((v) => v + 1);
+          void load();
+        }}
+      />
 
       {open && (
         <LibraryDetail
