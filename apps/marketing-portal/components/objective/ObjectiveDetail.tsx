@@ -11,6 +11,7 @@ import { setParams } from '../../lib/deeplink';
 import { loadErrorKind } from '../../lib/campaigns';
 import { objErrorText, statusActions, type Objective, type ObjectiveStatus } from '../../lib/objectives';
 import HistoryList from './HistoryList';
+import ItemsTab from './ItemsTab';
 import KpiEditor from './KpiEditor';
 import { StatusPill } from './Objectives';
 import { useObjApi, useRoles } from './useObjApi';
@@ -18,6 +19,7 @@ import { useObjApi, useRoles } from './useObjApi';
 /** The tabs of one objective, in the order shown. ?tab= keeps the choice in the address. */
 export const TABS = [
   { key: 'goals', label: 'Goals' },
+  { key: 'posts', label: 'Posts' },
   { key: 'history', label: 'History' },
 ] as const;
 export type TabKey = (typeof TABS)[number]['key'];
@@ -97,7 +99,7 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
 
       <div role="tablist" aria-label="Objective" className="flex gap-1 overflow-x-auto border-b border-neutral-200 dark:border-neutral-800">
         {TABS.map((t) => (
-          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setParams({ tab: t.key === 'goals' ? null : t.key, item: null }, 'push')}
+          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setParams({ tab: t.key === 'goals' ? null : t.key, item: null, add: null }, 'push')}
             className={`min-h-11 shrink-0 border-b-2 px-4 font-medium ${tab === t.key ? 'border-brand text-brand dark:text-sky-400' : 'border-transparent'}`}>{t.label}</button>
         ))}
       </div>
@@ -126,6 +128,7 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
           )}
         </div>
       )}
+      {tab === 'posts' && <ItemsTab objective={o} onChanged={refresh} />}
       {tab === 'history' && <HistoryList id={o.id} refresh={o.status} />}
       {actionError && <Alert>{actionError}</Alert>}
     </article>

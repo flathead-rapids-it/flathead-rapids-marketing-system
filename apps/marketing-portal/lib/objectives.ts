@@ -58,7 +58,7 @@ export interface Item {
   reel: ItemReel | null;
 }
 
-export interface ScheduleRow { item_id: string; channel: Channel; scheduled_at: string; state: string; dry_run: boolean; result?: { message?: string } | null }
+export interface ScheduleRow { item_id: string; objective_id: string; channel: Channel; scheduled_at: string; state: string; dry_run: boolean; result?: { message?: string } | null }
 export interface HistoryRow { item_id: string | null; action: string; actor: string; reason: string | null; created_at: string }
 export interface Template { key: string; label: string; objective_type: string; hint: string; ongoing: boolean; kpis: { metric: string; label: string; is_primary?: boolean }[] }
 
