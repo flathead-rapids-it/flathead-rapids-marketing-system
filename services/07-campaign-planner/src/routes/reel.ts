@@ -1,6 +1,7 @@
 import type { RequestHandler, Router } from 'express';
 import type { AuthUser } from '@frys/auth-middleware';
 import { bad, h, notFound, wrongState, type Deps } from './campaigns.js';
+import { mirrorLegacyPost } from '../posts.js';
 import { isReel, parseReelInput, REEL_COLS, REEL_HEIGHT, REEL_MAX_MS, REEL_MIN_MS, REEL_WIDTH } from '../reel.js';
 
 interface Helpers {
@@ -62,6 +63,7 @@ export function registerReel(router: Router, team: RequestHandler[], managers: R
       [c.id, v.render_id, v.audio_id, v.audio_title, v.audio_artist, v.audio_duration_ms, v.audio_volume, v.video_volume, v.share_to_feed, v.cover_ms, v.is_ai_generated, req.user.oid]
     );
     if (!rows[0]) return wrongState(res, (await load(c.id, req.user))?.status ?? c.status, 'the reel can only change on a draft');
+    await mirrorLegacyPost(db, c.id);
     return res.json(rows[0]);
   }));
 }

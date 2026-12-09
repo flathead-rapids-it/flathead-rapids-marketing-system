@@ -561,6 +561,233 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /campaigns/{id}/posts:
+    get:
+      tags: [posts]
+      summary: List the posts of a campaign
+      description: |
+        Every campaign has a post whose id equals the campaign id (`legacy: true`). It is changed with the campaign routes.
+        Other posts are changed here. With POSTS_READ_V2 off the legacy post is read from the old tables, on from the posts tables.
+        Browser preflight (OPTIONS) answers 204 before sign-in on every route here.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      responses:
+        '200':
+          description: The posts, in position order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CampaignPost'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: No such campaign
+    post:
+      tags: [posts]
+      summary: Add a post to a draft campaign (manager)
+      description: kind is image or reel. At most 10 posts per campaign (409 LIMIT). A draft campaign only (409 INVALID_STATE).
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              properties:
+                kind:
+                  type: string
+                  enum: [image, reel]
+                channels:
+                  type: array
+                  items:
+                    type: string
+                    enum: [facebook, instagram]
+                caption:
+                  type: string
+                  maxLength: 2200
+                paid:
+                  type: boolean
+                paid_budget:
+                  type: [number, 'null']
+                position:
+                  type: integer
+      responses:
+        '201':
+          description: The new post
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignPost'
+        '400':
+          description: Invalid body
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not a manager
+        '409':
+          description: Not a draft, or the post limit is reached
+
+  /campaigns/{id}/posts/{postId}:
+    parameters:
+      - $ref: '#/components/parameters/CampaignId'
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [posts]
+      summary: One post, with its photos or reel
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: The post
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignPost'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: No such campaign or post
+    patch:
+      tags: [posts]
+      summary: Change caption, channels, paid, paid_budget or position of an extra post (draft campaign, manager)
+      description: 409 LEGACY_POST for the post that is the campaign itself. 422 INSTAGRAM_RATIO when Instagram is added to a post whose photo does not fit.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: The changed post
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignPost'
+        '409':
+          description: LEGACY_POST, or not a draft
+    delete:
+      tags: [posts]
+      summary: Delete an extra post and its content (draft campaign, manager)
+      security:
+        - BearerAuth: []
+      responses:
+        '204':
+          description: Deleted
+        '409':
+          description: LEGACY_POST, or not a draft
+
+  /campaigns/{id}/posts/{postId}/assets:
+    post:
+      tags: [posts]
+      summary: Put the photo into an image post (one photo per image post)
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: postId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [asset_variant_id]
+              properties:
+                asset_variant_id:
+                  type: string
+                  format: uuid
+                caption:
+                  type: string
+      responses:
+        '201':
+          description: The post asset
+        '409':
+          description: Not an image post, already has another photo, LEGACY_POST, or not a draft
+        '422':
+          description: INSTAGRAM_RATIO
+
+  /campaigns/{id}/posts/{postId}/assets/{variantId}:
+    delete:
+      tags: [posts]
+      summary: Remove the photo from an extra post
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: postId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: variantId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Removed
+        '404':
+          description: Asset not in post
+
+  /campaigns/{id}/posts/{postId}/reel:
+    put:
+      tags: [posts]
+      summary: Save (replace) the reel of a reel post
+      description: Same body and checks as PUT /campaigns/{id}/reel.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CampaignId'
+        - name: postId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [render_id]
+              properties:
+                render_id:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: The saved reel
+        '409':
+          description: Not a reel post, LEGACY_POST, or not a draft
+
   /campaigns/{id}/assets:
     get:
       tags: [assets]
@@ -672,6 +899,53 @@ components:
         format: uuid
 
   schemas:
+    CampaignPost:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        campaign_id:
+          type: string
+          format: uuid
+        legacy:
+          type: boolean
+          description: True for the post whose id equals the campaign id.
+        kind:
+          type: string
+          enum: [image, reel]
+        channels:
+          type: array
+          items:
+            type: string
+        caption:
+          type: string
+        paid:
+          type: boolean
+        paid_budget:
+          type: [number, 'null']
+        position:
+          type: integer
+        state:
+          type: string
+          enum: [draft, ready, posted]
+        composed_by:
+          type: [string, 'null']
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        assets:
+          type: array
+          items:
+            type: object
+        reel:
+          type: [object, 'null']
     CampaignStatus:
       type: string
       enum: [draft, pending_approval, approved, rejected, posted, active, paused, complete]
