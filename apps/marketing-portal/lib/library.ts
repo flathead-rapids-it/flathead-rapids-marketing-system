@@ -21,9 +21,49 @@ export type LibraryFilters = {
   hidden: boolean;
   /** Part of the uploader's name or email. */
   uploader: string;
+  /** Text in title, file name, description, uploader or a tag name. */
+  q: string;
+  /** '' follows the dates choice (taken or added). */
+  sort: SortChoice;
+  dir: 'asc' | 'desc';
+  /** all: a photo needs every tag. any: one is enough. */
+  tagMode: 'all' | 'any';
+  /** Comma-separated tags a photo must not have. */
+  notTags: string;
+  /** Only photos with no tag at all. */
+  noTags: boolean;
+  /** 0 = off. Otherwise this many stars or more. */
+  ratingMin: number;
+  flag: '' | 'pick' | 'reject' | 'none';
+  /** A collection id, or ''. */
+  collection: string;
 };
 
-export const NO_FILTERS: LibraryFilters = { mediaType: '', dateBy: 'taken', tags: '', from: '', to: '', hidden: false, uploader: '' };
+export const SORT_CHOICES = ['', 'taken', 'added', 'edited', 'name', 'size', 'rating'] as const;
+export type SortChoice = (typeof SORT_CHOICES)[number];
+
+export const SORT_LABELS: Record<SortChoice, string> = { '': 'Date', taken: 'When taken', added: 'When uploaded', edited: 'Last edited', name: 'Name', size: 'File size', rating: 'Rating' };
+
+export const NO_FILTERS: LibraryFilters = {
+  mediaType: '',
+  dateBy: 'taken',
+  tags: '',
+  from: '',
+  to: '',
+  hidden: false,
+  uploader: '',
+  q: '',
+  sort: '',
+  dir: 'desc',
+  tagMode: 'all',
+  notTags: '',
+  noTags: false,
+  ratingMin: 0,
+  flag: '',
+  collection: '',
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const PAGE_SIZE = 48;
 
@@ -36,8 +76,40 @@ function nextDay(day: string): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** Commas separate tags, so a tag such as "spring 2026" stays one tag. */
 export function parseTags(raw: string): string[] {
-  return [...new Set(raw.split(/[\s,]+/).map((t) => t.trim().toLowerCase()).filter(Boolean))];
+  return [...new Set(raw.split(',').map((t) => t.replace(/\s+/g, ' ').trim().toLowerCase()).filter(Boolean))];
+}
+
+/** The sort the API gets: an empty choice follows the dates setting. */
+export const effectiveSort = (f: LibraryFilters): Exclude<SortChoice, ''> => f.sort || (f.dateBy === 'added' ? 'added' : 'taken');
+
+/** Query string for GET /catalog/v1/library/search. `cursor` is the next_cursor of the page before. */
+export function toSearchQuery(f: LibraryFilters, cursor?: string | null): string {
+  const q = new URLSearchParams();
+  if (f.q.trim()) q.set('q', f.q.trim());
+  if (f.mediaType) q.set('media_type', f.mediaType);
+  q.set('date_by', f.dateBy);
+  if (f.hidden) q.set('status', 'deleted');
+  const tags = parseTags(f.tags);
+  if (tags.length) {
+    q.set('tags', tags.join(','));
+    q.set('tag_mode', f.tagMode);
+  }
+  const not = parseTags(f.notTags);
+  if (not.length) q.set('not_tags', not.join(','));
+  if (f.noTags && !tags.length) q.set('no_tags', '1');
+  if (f.ratingMin > 0) q.set('rating_min', String(f.ratingMin));
+  if (f.flag) q.set('flag', f.flag);
+  if (f.uploader.trim()) q.set('uploader', f.uploader.trim());
+  if (UUID.test(f.collection)) q.set('collection', f.collection);
+  if (isDay(f.from)) q.set('date_from', f.from);
+  if (isDay(f.to)) q.set('date_to', nextDay(f.to));
+  q.set('sort', effectiveSort(f));
+  q.set('dir', f.dir);
+  q.set('limit', String(PAGE_SIZE));
+  if (cursor) q.set('cursor', cursor);
+  return q.toString();
 }
 
 /** `cursor` is the next_cursor of the page before; leave it out for the first page. */
@@ -133,7 +205,7 @@ export const videoPreload = (playbackReady?: boolean): 'metadata' | 'none' => (p
 // ---- Filters in the address bar (/library/?type=photo&tags=goal&asset=<id>) ----
 
 /** Param names, shared with the other pages' pattern. `asset` is the open item and is not a filter. */
-export const FILTER_PARAMS = ['type', 'tags', 'by', 'from', 'to', 'hidden', 'dates'] as const;
+export const FILTER_PARAMS = ['type', 'tags', 'by', 'from', 'to', 'hidden', 'dates', 'q', 'sort', 'dir', 'tagmode', 'not', 'notags', 'rating', 'flag', 'collection'] as const;
 
 /** Filters as query params. Defaults are left out, so a clean Library has a clean URL. */
 export function filtersToParams(f: LibraryFilters): Record<(typeof FILTER_PARAMS)[number], string | null> {
@@ -145,6 +217,15 @@ export function filtersToParams(f: LibraryFilters): Record<(typeof FILTER_PARAMS
     to: isDay(f.to) ? f.to : null,
     hidden: f.hidden ? '1' : null,
     dates: f.dateBy === 'added' ? 'added' : null,
+    q: f.q.trim() || null,
+    sort: f.sort || null,
+    dir: f.dir === 'asc' ? 'asc' : null,
+    tagmode: f.tagMode === 'any' ? 'any' : null,
+    not: f.notTags.trim() || null,
+    notags: f.noTags ? '1' : null,
+    rating: f.ratingMin > 0 ? String(f.ratingMin) : null,
+    flag: f.flag || null,
+    collection: UUID.test(f.collection) ? f.collection : null,
   };
 }
 
@@ -154,6 +235,8 @@ export function filtersFromSearch(search: string, admin = true): LibraryFilters 
   const type = q.get('type');
   const from = q.get('from') ?? '';
   const to = q.get('to') ?? '';
+  const ratingMin = Number(q.get('rating'));
+  const flag = q.get('flag');
   return {
     mediaType: type === 'photo' || type === 'video' || type === 'document' ? type : '',
     dateBy: q.get('dates') === 'added' ? 'added' : 'taken',
@@ -162,6 +245,15 @@ export function filtersFromSearch(search: string, admin = true): LibraryFilters 
     to: isDay(to) ? to : '',
     hidden: admin && q.get('hidden') === '1',
     uploader: q.get('by') ?? '',
+    q: (q.get('q') ?? '').slice(0, 100),
+    sort: (SORT_CHOICES as readonly string[]).includes(q.get('sort') ?? '') ? ((q.get('sort') ?? '') as SortChoice) : '',
+    dir: q.get('dir') === 'asc' ? 'asc' : 'desc',
+    tagMode: q.get('tagmode') === 'any' ? 'any' : 'all',
+    notTags: q.get('not') ?? '',
+    noTags: q.get('notags') === '1',
+    ratingMin: ratingMin >= 1 && ratingMin <= 5 ? ratingMin : 0,
+    flag: flag === 'pick' || flag === 'reject' || flag === 'none' ? flag : '',
+    collection: UUID.test(q.get('collection') ?? '') ? (q.get('collection') as string) : '',
   };
 }
 
@@ -176,6 +268,12 @@ export function filterChips(f: LibraryFilters): FilterChip[] {
   if (isDay(f.from)) chips.push({ key: 'from', label: `From ${f.from}` });
   if (isDay(f.to)) chips.push({ key: 'to', label: `To ${f.to}` });
   if (f.hidden) chips.push({ key: 'hidden', label: 'Hidden' });
+  if (f.q.trim()) chips.push({ key: 'q', label: `Search: ${f.q.trim()}` });
+  if (parseTags(f.notTags).length) chips.push({ key: 'notTags', label: `Without: ${parseTags(f.notTags).join(', ')}` });
+  if (f.noTags) chips.push({ key: 'noTags', label: 'No tags' });
+  if (f.ratingMin > 0) chips.push({ key: 'ratingMin', label: `${f.ratingMin}+ stars` });
+  if (f.flag) chips.push({ key: 'flag', label: { pick: 'Picked', reject: 'Rejected', none: 'Not flagged' }[f.flag] });
+  if (f.collection) chips.push({ key: 'collection', label: 'In a collection' });
   return chips;
 }
 
