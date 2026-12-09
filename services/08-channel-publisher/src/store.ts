@@ -6,11 +6,13 @@ export interface Queryable {
 export type PostStatus = 'pending' | 'published' | 'failed' | 'unknown' | 'dry_run' | 'deleted';
 
 const POST_COLS =
-  'id, campaign_id, channel, channel_post_id, asset_variant_ids, caption, status, attempted_by, published_at, created_at, error, permalink';
+  'id, campaign_id, post_id, channel, channel_post_id, asset_variant_ids, caption, status, attempted_by, published_at, created_at, error, permalink';
 
 export interface NewPost {
   attemptId: string | null;
   campaignId: string;
+  /** The campaign post. Equal to campaignId for a legacy (single-post) campaign. */
+  postId: string;
   channel: string;
   variantIds: string[];
   caption: string;
@@ -49,9 +51,9 @@ export async function postsForKey(db: Queryable, key: string) {
 
 export async function insertPost(db: Queryable, p: NewPost) {
   const { rows } = await db.query(
-    `INSERT INTO published_posts (attempt_id, campaign_id, channel, asset_variant_ids, caption, status, attempted_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${POST_COLS}`,
-    [p.attemptId, p.campaignId, p.channel, JSON.stringify(p.variantIds), p.caption, p.status, p.attemptedBy]
+    `INSERT INTO published_posts (attempt_id, campaign_id, post_id, channel, asset_variant_ids, caption, status, attempted_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${POST_COLS}`,
+    [p.attemptId, p.campaignId, p.postId, p.channel, JSON.stringify(p.variantIds), p.caption, p.status, p.attemptedBy]
   );
   return rows[0];
 }
@@ -79,11 +81,11 @@ export async function getPost(db: Queryable, id: string) {
 
 export async function listPosts(
   db: Queryable,
-  f: { campaignId?: string; channel?: string; status?: string; limit: number; offset: number }
+  f: { campaignId?: string; postId?: string; channel?: string; status?: string; limit: number; offset: number }
 ) {
   const where: string[] = [];
   const params: unknown[] = [];
-  for (const [col, v] of [['campaign_id', f.campaignId], ['channel', f.channel], ['status', f.status]] as const) {
+  for (const [col, v] of [['campaign_id', f.campaignId], ['post_id', f.postId], ['channel', f.channel], ['status', f.status]] as const) {
     if (v) {
       params.push(v);
       where.push(`${col} = $${params.length}`);

@@ -564,3 +564,49 @@ describe('D4: dry runs leave an attempt row', () => {
     expect(metaWrites().length).toBeGreaterThan(0);
   });
 });
+
+describe('P2: post_id', () => {
+  const OTHER = '6f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
+
+  it('a legacy real post (no post_id) stores post_id = campaign_id and still passes the approval check', async () => {
+    const res = await post(body());
+    expect(res.status).toBe(201);
+    expect(res.body.posts.map((p: any) => p.post_id)).toEqual([CAMPAIGN, CAMPAIGN]);
+    const hist = await request(app).get('/posts').query({ post_id: CAMPAIGN });
+    expect(hist.body.total).toBe(2);
+  });
+
+  it('a dry run keeps the post_id it was given', async () => {
+    const res = await post(body({ dry_run: true, idempotency_key: undefined, post_id: OTHER }));
+    expect(res.status).toBe(200);
+    expect(res.body.posts.map((p: any) => [p.campaign_id, p.post_id])).toEqual([[CAMPAIGN, OTHER], [CAMPAIGN, OTHER]]);
+    expect((await request(app).get('/posts').query({ post_id: OTHER })).body.total).toBe(2);
+  });
+
+  it('a real post for another post id is refused before Meta or the Planner is called', async () => {
+    const res = await post(body({ post_id: OTHER }));
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('POST_NOT_SUPPORTED');
+    expect(metaCalls()).toHaveLength(0);
+    expect(planner).toHaveLength(0);
+  });
+
+  it('a real post that names its own campaign id as post_id works like a legacy post', async () => {
+    const res = await post(body({ post_id: CAMPAIGN }));
+    expect(res.status).toBe(201);
+  });
+
+  it('refuses a post_id that is not a UUID, in the body and in the list filter', async () => {
+    expect((await post(body({ dry_run: true, idempotency_key: undefined, post_id: 'nope' }))).status).toBe(400);
+    expect((await request(app).get('/posts').query({ post_id: 'nope' })).status).toBe(400);
+  });
+
+  it('migration 006 fills post_id on old rows and is safe to run twice', async () => {
+    await db.query(`INSERT INTO published_posts (campaign_id, channel, caption, status, attempted_by) VALUES ($1, 'facebook', 'old', 'published', 'x')`, [CAMPAIGN]);
+    const sql = fs.readFileSync(path.join(__dirname, '../src/db/migrations/006_add_post_id.sql'), 'utf8').replace(/INDEX\s+ASYNC/gi, 'INDEX');
+    await db.exec(sql);
+    await db.exec(sql);
+    const { rows } = await db.query<{ post_id: string }>(`SELECT post_id FROM published_posts WHERE caption = 'old'`);
+    expect(rows[0].post_id).toBe(CAMPAIGN);
+  });
+});
