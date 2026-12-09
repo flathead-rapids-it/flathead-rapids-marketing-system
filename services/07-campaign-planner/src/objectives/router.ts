@@ -8,6 +8,7 @@ import { TEMPLATES, type KpiDraft } from './templates.js';
 import { registerItems } from './items.js';
 import { registerApproval } from './approval.js';
 import { registerItemSchedule } from './item-schedule.js';
+import { registerScorecard } from './scorecard.js';
 
 export const OBJ_COLS = `id, name, objective_type, goal_statement, start_date::text AS start_date, end_date::text AS end_date,
   status, budget_total::float8 AS budget_total, created_by, created_at, updated_at`;
@@ -237,6 +238,7 @@ export function createObjectivesRouter(deps: ObjDeps): Router {
     return res.json({ data: rows });
   }));
 
+  registerScorecard(router, ctx);
   registerItems(router, ctx);
   registerApproval(router, ctx);
   registerItemSchedule(router, ctx);

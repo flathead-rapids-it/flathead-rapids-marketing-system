@@ -12,6 +12,8 @@ export interface ObjDeps {
   authConfig: { tenantId: string; clientId: string };
   /** The timer service. Unset: schedule routes answer 503. */
   scheduler?: SchedulerPort;
+  /** Asks Analytics for the numbers of a scorecard. Unset: the scorecard says Analytics is not set up. */
+  analytics?: import('./analytics-client.js').AnalyticsClient;
 }
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
