@@ -91,6 +91,9 @@ export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 // shortcut: check-then-act, not one transaction. A campaign approved in the same second can slip
 // through. Post now still refuses a variant that is gone (409), so nothing posts a missing photo.
 const BLOCKING = "('pending_approval', 'approved', 'scheduled')";
+// A media item of an objective (planner migration 007) blocks while it waits for approval or is approved (a scheduled item is approved).
+// The old campaign tables are read too until they are dropped; both parts are one UNION statement.
+const ITEM_BLOCKING = "('pending_approval', 'approved')";
 
 export async function blockingCampaigns(assetId: string): Promise<{ id: string; name: string; status: string }[]> {
   const { rows } = await db.query(
@@ -98,7 +101,14 @@ export async function blockingCampaigns(assetId: string): Promise<{ id: string; 
        FROM campaigns c
        JOIN campaign_assets ca ON ca.campaign_id = c.id
        JOIN asset_variants v ON v.id = ca.asset_variant_id
-      WHERE v.asset_id = $1 AND c.status IN ${BLOCKING}`,
+      WHERE v.asset_id = $1 AND c.status IN ${BLOCKING}
+     UNION
+     SELECT DISTINCT o.id, o.name, i.state AS status
+       FROM media_items i
+       JOIN objectives o ON o.id = i.objective_id
+       JOIN media_item_assets ia ON ia.item_id = i.id
+       JOIN asset_variants v ON v.id = ia.asset_variant_id
+      WHERE v.asset_id = $1 AND i.state IN ${ITEM_BLOCKING}`,
     [assetId]
   );
   return rows;
@@ -112,7 +122,13 @@ export async function blockedAssetIds(assetIds: string[]): Promise<Set<string>> 
        FROM campaigns c
        JOIN campaign_assets ca ON ca.campaign_id = c.id
        JOIN asset_variants v ON v.id = ca.asset_variant_id
-      WHERE v.asset_id IN (${assetIds.map((_, i) => `$${i + 1}`).join(', ')}) AND c.status IN ${BLOCKING}`,
+      WHERE v.asset_id IN (${assetIds.map((_, i) => `$${i + 1}`).join(', ')}) AND c.status IN ${BLOCKING}
+     UNION
+     SELECT DISTINCT v.asset_id
+       FROM media_items i
+       JOIN media_item_assets ia ON ia.item_id = i.id
+       JOIN asset_variants v ON v.id = ia.asset_variant_id
+      WHERE v.asset_id IN (${assetIds.map((_, i) => `$${i + 1}`).join(', ')}) AND i.state IN ${ITEM_BLOCKING}`,
     assetIds
   );
   return new Set(rows.map((r) => String(r.asset_id)));

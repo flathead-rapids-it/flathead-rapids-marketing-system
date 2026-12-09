@@ -32,7 +32,7 @@ export function objectRoutes(deps: AppDeps): express.Router {
     const o = await loadObject(db, id);
     if (!o) throw notFound();
     const [obs, links] = await Promise.all([loadObs(db, id), loadObjectLinks(db, id)]);
-    const names = await loadCampaignNames(db, links.filter((l) => l.target_kind === 'campaign').map((l) => l.target_id));
+    const names = await loadCampaignNames(db, links.filter((l) => l.target_kind === 'objective').map((l) => l.target_id));
     const latest = latestByMetric(obs);
     const metrics = METRICS.filter((m) => latest.has(m.metric)).map((m) => {
       const x = latest.get(m.metric)!;
@@ -56,7 +56,7 @@ export function objectRoutes(deps: AppDeps): express.Router {
       metrics,
       derived: { engagement_rate: { value: er.value, availability: er.status, reason: er.reason ?? null, basis: er.basis ?? null } },
       metrics_with_breakdown: [...dims.keys()].filter((m) => DEFS.has(m)),
-      links: links.map((l) => ({ ...l, name: l.target_kind === 'campaign' ? names.get(l.target_id) ?? null : null })),
+      links: links.map((l) => ({ ...l, name: l.target_kind === 'objective' ? names.get(l.target_id) ?? null : null })),
     });
   }));
 
@@ -99,11 +99,12 @@ export function objectRoutes(deps: AppDeps): express.Router {
   }));
 
   r.post('/link', ah(async (req, res) => {
-    const { object_id, campaign_id } = req.body ?? {};
+    const { object_id } = req.body ?? {};
+    const campaign_id = req.body?.objective_id ?? req.body?.campaign_id; // the objective id; campaign_id is the old name
     if (!isUuid(object_id) || !isUuid(campaign_id)) throw bad('object_id and campaign_id must be UUIDs');
     const o = await loadObject(db, object_id.toLowerCase());
     if (!o) throw notFound();
-    if (!(await loadCampaign(db, campaign_id.toLowerCase()))) throw new HttpError(404, 'NOT_FOUND', 'Campaign not found');
+    if (!(await loadCampaign(db, campaign_id.toLowerCase()))) throw new HttpError(404, 'NOT_FOUND', 'Objective not found');
     await insertLink(db, o.id, campaign_id.toLowerCase(), o.side === 'paid' ? 'paid_for' : 'organic_of');
     res.set('Cache-Control', 'no-store');
     res.status(201).json({ status: 'linked' });

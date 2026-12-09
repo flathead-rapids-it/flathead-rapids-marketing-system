@@ -38,6 +38,7 @@ describe('analytics API skeleton', () => {
     roles = [];
     expect((await request(app).options('/overview')).status).toBe(204);
     expect((await request(app).options('/objects/x/series')).status).toBe(204);
+    for (const p of ['/objectives/x', '/objectives/x/items', '/objectives/x/signups', '/objectives/x/signups/y']) expect((await request(app).options(p)).status).toBe(204);
     expect((await request(app).get('/overview')).status).toBe(401);
   });
 

@@ -44,6 +44,8 @@ export interface Scope {
   n_pending: number;
   /** no_data, settling, not_available, partial, not_additive, mixed_currency, not_rollable, or a derive reason. */
   reason?: string;
+  /** Set by sumOfItemsScope: the number adds each item's own count, so one person seen in two items counts twice. */
+  may_double_count?: boolean;
   as_of?: string;
   currency?: string | null;
   basis?: string;
@@ -117,6 +119,25 @@ export function metricScope(def: MetricDef, objs: ObjScope[]): Scope {
     return withAsOf({ ...finish(r, r.value_sum), currency: [...cur][0] || null });
   }
   return withAsOf(finish(r, r.value_sum));
+}
+
+/**
+ * An explicit, labelled path for ONE unique metric (reach) over the items of an objective: each item's own value is added.
+ * It is not the unique count of people, so the answer says basis 'sum_of_items' and may_double_count. Only the
+ * objective routes call it. metricScope (overview, trend, breakdown) still refuses to add reach across objects.
+ */
+export function sumOfItemsScope(def: MetricDef, objs: ObjScope[]): Scope {
+  const items = objs.filter((o) => o.objectType !== 'account' && o.readings[def.metric]);
+  const r = rollup(items.map((o) => o.readings[def.metric]));
+  const asOf = items.map((o) => o.readings[def.metric]).filter((x) => x.availability === 'ok').map((x) => x.asOf ?? '').sort().pop() || undefined;
+  const s = finish(r, r.n_ok ? r.value_sum : null);
+  return { ...s, basis: 'sum_of_items', may_double_count: true, ...(asOf ? { as_of: asOf } : {}) };
+}
+
+/** metricScope, except a unique metric (reach) is the sum of the items. For the objective routes only. */
+export function scopeForObjective(metric: string, objs: ObjScope[]): Scope {
+  const def = DEFS.get(metric);
+  return def && def.dedup === 'unique' ? sumOfItemsScope(def, objs) : scopeFor(metric, objs);
 }
 
 const BASIS_ORDER = ['reach', 'impressions', 'views'];

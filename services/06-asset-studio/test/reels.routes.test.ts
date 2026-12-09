@@ -37,6 +37,7 @@ let s3Fail: string | null;
 let order: string[];
 let sumRows: any[];
 let sumCalls: any[];
+let seenSql: string[] = [];
 let usageCampaigns: any[];
 let usagePosts: any[];
 let patched: any[];
@@ -67,6 +68,7 @@ const app = () => {
       },
       db: {
         query: async (sql: string, params: any[] = []) => {
+          seenSql.push(sql);
           if (sql.startsWith('INSERT INTO reel_renders')) {
             inserts.push(params);
             return { rows: [{ id: ID, kind: params[0], spec: JSON.parse(params[1]), status: 'pending', created_by: params[2], storage_key: null, size_bytes: null, title: params[3], audio_id: params[4], audio_title: params[5], audio_artist: params[6], photo_count: params[7] }] };
@@ -101,7 +103,7 @@ beforeEach(() => {
   reel = { id: ID, kind: 'video', spec: {}, status: 'complete', storage_key: `reels/${ID}.mp4`, poster_key: `reels/${ID}.jpg`, width: 1080, height: 1920, duration_ms: 10000, size_bytes: '5000000' };
   present = new Set(); otherUses = false; publishOpts = [];
   listRows = null; listArgs = null; users = []; s3Calls = []; s3Fail = null; order = [];
-  sumRows = []; sumCalls = []; usageCampaigns = []; usagePosts = []; patched = []; patchRow = { ...reel };
+  seenSql = []; sumRows = []; sumCalls = []; usageCampaigns = []; usagePosts = []; patched = []; patchRow = { ...reel };
   inserts = []; updates = []; published = []; publishFails = false;
 });
 
@@ -253,6 +255,13 @@ describe('DELETE /reels/:id', () => {
     expect(res.body.code).toBe('REEL_IN_USE');
     expect(res.body.message).toContain('Summer Reel: scheduled');
     expect(order).toEqual([]);
+  });
+  it('the delete guard and the usage view also read Reels of media items of an objective', async () => {
+    users = [{ name: 'Spring signups', status: 'approved' }];
+    expect((await request(app()).delete(`/reels/${ID}`).set(MGR)).status).toBe(409);
+    expect(seenSql.some((q) => q.includes('FROM media_item_reels mr JOIN media_items i') && q.includes('JOIN objectives o'))).toBe(true);
+    await request(app()).get(`/reels/${ID}/usage`).set(MGR);
+    expect(seenSql.filter((q) => q.includes('FROM media_item_reels mr')).length).toBeGreaterThanOrEqual(2);
   });
   it('keeps the row when a file delete fails, so no row points at a missing file', async () => {
     s3Fail = '.jpg';

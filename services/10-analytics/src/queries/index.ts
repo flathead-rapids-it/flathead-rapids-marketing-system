@@ -11,6 +11,7 @@ export interface DailyFilter {
   platform?: string;
   side?: string;
   objectType?: string;
+  /** An objective id: only objects linked to it (link kind 'objective'). */
   campaignId?: string;
   objectId?: string;
 }
@@ -47,7 +48,7 @@ export async function loadDaily(db: Queryable, f: DailyFilter): Promise<DailyRow
   let join = '';
   if (f.campaignId) {
     p.push(f.campaignId);
-    join = `JOIN meas_link l ON l.object_id = d.object_id AND l.target_kind = 'campaign' AND l.target_id = $${p.length}`;
+    join = `JOIN meas_link l ON l.object_id = d.object_id AND l.target_kind = 'objective' AND l.target_id = $${p.length}`;
   }
   const { rows } = await db.query(
     `SELECT d.object_id, d.metric, to_char(d.day, 'YYYY-MM-DD') AS day, d.value, d.availability, d.currency,
@@ -79,10 +80,10 @@ export async function loadDaily(db: Queryable, f: DailyFilter): Promise<DailyRow
   }));
 }
 
-/** object id -> campaign id (first by id when an object is linked to several). Objects with no link are absent. */
+/** object id -> objective id (first by id when an object is linked to several). Objects with no link are absent. Old 'campaign' links are not read: the old campaigns are gone. */
 export async function loadCampaignLinks(db: Queryable, campaignId?: string): Promise<Map<string, string>> {
   const { rows } = await db.query(
-    `SELECT object_id, target_id FROM meas_link WHERE target_kind = 'campaign'${campaignId ? ' AND target_id = $1' : ''} ORDER BY target_id DESC`,
+    `SELECT object_id, target_id FROM meas_link WHERE target_kind = 'objective'${campaignId ? ' AND target_id = $1' : ''} ORDER BY target_id DESC`,
     campaignId ? [campaignId] : [],
   );
   return new Map(rows.map((r) => [String(r.object_id), String(r.target_id)])); // later rows win, so the smallest id stays
@@ -90,23 +91,26 @@ export async function loadCampaignLinks(db: Queryable, campaignId?: string): Pro
 
 export async function loadCampaignNames(db: Queryable, ids: string[]): Promise<Map<string, string>> {
   if (!ids.length) return new Map();
-  const { rows } = await db.query(`SELECT id, name FROM campaigns WHERE id IN (${ids.map((_, i) => `$${i + 1}`).join(', ')})`, ids);
+  const { rows } = await db.query(`SELECT id, name FROM objectives WHERE id IN (${ids.map((_, i) => `$${i + 1}`).join(', ')})`, ids);
   return new Map(rows.map((r) => [String(r.id), String(r.name)]));
 }
 
+/** The objective, in the shape the campaign page already reads (flight_*), plus its own words. An ongoing objective runs to today. */
 export async function loadCampaign(db: Queryable, id: string) {
   const { rows } = await db.query(
-    `SELECT id, name, objective, status, media_type, to_char(flight_start, 'YYYY-MM-DD') AS flight_start, to_char(flight_end, 'YYYY-MM-DD') AS flight_end FROM campaigns WHERE id = $1`,
+    `SELECT id, name, objective_type AS objective, status, 'free' AS media_type, goal_statement,
+            to_char(start_date, 'YYYY-MM-DD') AS flight_start, to_char(COALESCE(end_date, CURRENT_DATE), 'YYYY-MM-DD') AS flight_end,
+            to_char(end_date, 'YYYY-MM-DD') AS end_date FROM objectives WHERE id = $1`,
     [id],
   );
-  return rows[0] as { id: string; name: string; objective: string; status: string; media_type: string; flight_start: string; flight_end: string } | undefined;
+  return rows[0] as { id: string; name: string; objective: string; status: string; media_type: string; goal_statement: string; flight_start: string; flight_end: string; end_date: string | null } | undefined;
 }
 
 export async function countUnlinked(db: Queryable): Promise<number> {
   const { rows } = await db.query(
     `SELECT COUNT(*) AS n FROM meas_object o
       WHERE o.object_type <> 'account' AND o.status <> 'gone'
-        AND NOT EXISTS (SELECT 1 FROM meas_link l WHERE l.object_id = o.id AND l.target_kind = 'campaign')`,
+        AND NOT EXISTS (SELECT 1 FROM meas_link l WHERE l.object_id = o.id AND l.target_kind = 'objective')`,
   );
   return Number(rows[0]?.n ?? 0);
 }
@@ -200,7 +204,28 @@ export async function markRefresh(db: Queryable, id: string): Promise<'queued' |
 
 export async function insertLink(db: Queryable, objectId: string, campaignId: string, linkType: string) {
   await db.query(
-    `INSERT INTO meas_link (object_id, link_type, target_kind, target_id, source) VALUES ($1, $2, 'campaign', $3, 'manual') ON CONFLICT DO NOTHING`,
+    `INSERT INTO meas_link (object_id, link_type, target_kind, target_id, source) VALUES ($1, $2, 'objective', $3, 'manual') ON CONFLICT DO NOTHING`,
     [objectId, linkType, campaignId],
   );
+}
+
+/** object id -> item id, for the objects of one objective (link kind 'item'). */
+export async function loadItemLinks(db: Queryable, objectiveId: string): Promise<Map<string, string>> {
+  const { rows } = await db.query(
+    `SELECT i.object_id, i.target_id FROM meas_link i
+      WHERE i.target_kind = 'item' AND EXISTS (SELECT 1 FROM meas_link o WHERE o.object_id = i.object_id AND o.target_kind = 'objective' AND o.target_id = $1)`,
+    [objectiveId],
+  );
+  return new Map(rows.map((r) => [String(r.object_id), String(r.target_id)]));
+}
+
+/** Signups of an objective in a range: the total and the split by source. Counts only. */
+export async function loadSignupTotals(db: Queryable, objectiveId: string, range: { from: string; to: string }) {
+  const { rows } = await db.query(
+    `SELECT source, COALESCE(SUM(quantity), 0) AS n FROM signup_events
+      WHERE objective_id = $1 AND occurred_on >= $2 AND occurred_on <= $3 GROUP BY source ORDER BY source`,
+    [objectiveId, range.from, range.to],
+  );
+  const by_source = Object.fromEntries(rows.map((r) => [String(r.source), Number(r.n)]));
+  return { total: Object.values(by_source).reduce((a, b) => a + b, 0), by_source };
 }
