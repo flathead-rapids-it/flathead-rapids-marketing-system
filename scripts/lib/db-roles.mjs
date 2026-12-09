@@ -39,7 +39,7 @@ export const SERVICE_GRANTS = {
   // Studio reads campaigns and campaign_reels to refuse deleting a Reel that a campaign uses, and published_posts (SELECT only) for a Reel's post summary and usage.
   // Studio also owns asset_playback (video playback copies). Its separate playback Lambda signs in as frys_studio too.
   studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, asset_playback: RWD, reel_renders: RWD, media_assets: ['SELECT'], campaigns: ['SELECT'], campaign_reels: ['SELECT'], published_posts: ['SELECT'] }, extraRoles: ['playback-lambda', 'reel-render-lambda'] },
-  planner: { tables: { campaigns: RWD, campaign_assets: RWD, campaign_approvals: ['SELECT', 'INSERT'], campaign_schedules: RW, campaign_events: ['SELECT', 'INSERT'], campaign_reels: RWD } },
+  planner: { tables: { campaigns: RWD, campaign_assets: RWD, campaign_approvals: ['SELECT', 'INSERT'], campaign_schedules: RW, campaign_events: ['SELECT', 'INSERT'], campaign_reels: RWD, campaign_posts: RWD, campaign_post_assets: RWD, campaign_post_reels: RWD, campaign_post_schedules: RW } },
   // The Publisher also owns reel_jobs and audio_beat_grids (migrations 003 and 004). Its Reel poller Lambda signs in as frys_publisher.
   publisher: { tables: { published_posts: RW, publish_attempts: RW, reel_jobs: RW, audio_beat_grids: RW, audio_offset_calibrations: RW }, extraRoles: ['reel-poller-lambda'] },
   // Analytics owns the meas_* tables (migration 001) and only reads what it measures: our campaigns, Reels and posts.
