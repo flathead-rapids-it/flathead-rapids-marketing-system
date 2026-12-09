@@ -104,7 +104,7 @@ export default function ReelLibrary() {
       {noPostData && <p className="text-sm text-neutral-600 dark:text-neutral-400">Posted badges are not available yet, so every Reel shows as Not posted. Open a Reel to see its Post log.</p>}
       {!rows && !error && <Wait active message="Loading your Reels" usually="This takes a few seconds." scroll={false} />}
       {rows && shown.length === 0 && <p className="text-neutral-600 dark:text-neutral-400">{rows.length === 0 ? 'No Reels yet. Make the first one.' : 'No Reels match this filter.'}</p>}
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
         {shown.map((r) => {
           const music = reelMusic(r);
           return (

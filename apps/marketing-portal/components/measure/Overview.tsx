@@ -70,7 +70,7 @@ export default function Overview() {
               </Empty>
             )}
             {o.objects.settling > 0 && <Banners items={[{ tone: 'info', text: `Numbers still settling for ${o.objects.settling} ${o.objects.settling === 1 ? 'post' : 'posts'}. Meta can take up to 48 hours to finish counting.` }]} />}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
               {o.cards.map((c) => <KpiCard key={c.metric} card={c} settling={rangeSettling(o.range.to)} />)}
             </div>
             {o.unlinked_objects > 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">{o.unlinked_objects} other {o.unlinked_objects === 1 ? 'post was' : 'posts were'} not made in this system. They are listed under Other posts.</p>}
@@ -175,7 +175,7 @@ export default function Overview() {
         <div className="mt-3">
           <Load label="Loading top posts" deps={key + top + worst} minH="min-h-40" fn={() => api.measureTop(qs({ metric: top, from: range.from, to: range.to, platform, side, limit: 5, order: worst ? 'asc' : null }))}>
             {(t) => (t.items.length === 0 ? <Empty title="No posts with this number yet">{t.unavailable > 0 ? `${t.unavailable} ${t.unavailable === 1 ? 'post does' : 'posts do'} not report it.` : undefined}</Empty> : (
-              <ol className="grid grid-cols-[minmax(0,1fr)] gap-2">
+              <ol className="grid grid-cols-[minmax(0,1fr)] gap-2 xl:grid-cols-2">
                 {t.items.map((i) => (
                   <li key={i.object_id} className="min-w-0">
                     <Link href={measureHref('object', { id: i.object_id, ...keep })} className={`${CARD} flex min-h-16 items-center gap-3`}>
