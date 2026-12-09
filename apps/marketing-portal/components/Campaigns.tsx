@@ -335,7 +335,7 @@ export default function Campaigns() {
       </section>
 
       {showRight && (
-        <section aria-label={creating ? 'New campaign' : 'Campaign'} className="min-w-0 flex-1 overflow-y-auto p-4">
+        <section aria-label={creating ? 'New campaign' : 'Campaign'} className="min-w-0 flex-1 p-4">
           <button type="button" onClick={openList} className="mb-3 min-h-11 font-medium underline lg:hidden">← All campaigns</button>
           {creating ? (
             <NewCampaign

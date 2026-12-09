@@ -136,7 +136,7 @@ export default function EditCampaign({
               {photos?.map((a) => (
                 <li key={a.id}>
                   <button type="button" onClick={() => setAsset(a)} className="block min-h-11 w-full overflow-hidden rounded-md border border-neutral-200 dark:border-neutral-800">
-                    {a.view_url ? <img src={a.view_url} alt={a.title ?? a.original_name} loading="lazy" className="aspect-square w-full object-cover" /> : <span className="block p-4">No preview</span>}
+                    {a.view_url ? <img src={a.view_url} alt={a.title ?? a.original_name} loading="lazy" className="aspect-square w-full object-cover" /> : <span className="grid aspect-square place-items-center p-1 text-center text-xs">No preview</span>}
                   </button>
                 </li>
               ))}
