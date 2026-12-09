@@ -275,3 +275,20 @@ export function loadErrorKind(e: unknown): 'not_found' | 'forbidden' | null {
   if (e.status === 403) return 'forbidden';
   return null;
 }
+
+/**
+ * The campaigns of a GET /campaigns/v1/campaigns answer. An answer without a `data` list is an error,
+ * so the page shows it with Try again instead of crashing or looking like an empty list.
+ */
+export function campaignListOf<T>(body: unknown): T[] {
+  const data = (body as { data?: unknown } | null)?.data;
+  if (!Array.isArray(data)) throw new ApiError('The campaign list came back in a shape this page does not know. Try again.', 0, 'BAD_SHAPE');
+  return data as T[];
+}
+
+/** The line above the list: loading, a count, or a plain "none yet" so an empty list is never just blank. */
+export function campaignCountText(loading: boolean, count: number): string {
+  if (loading) return 'Loading…';
+  if (count === 0) return 'No campaigns yet.';
+  return `${count} campaign${count === 1 ? '' : 's'}`;
+}
