@@ -13,6 +13,7 @@ import Duplicate from './Duplicate';
 import EditCampaign from './EditCampaign';
 import History from './History';
 import NewCampaign from './NewCampaign';
+import PostList from './PostList';
 import PostNow from './PostNow';
 import Schedule from './Schedule';
 import VariantThumb from './VariantThumb';
@@ -166,6 +167,8 @@ function CampaignDetail({ id, notice, onChanged, onDeleted, onDuplicated }: { id
           {variantIds.length === 0 && <li className="col-span-full text-sm text-neutral-500">No post images.</li>}
         </ul>
       )}
+
+      <PostList campaign={campaign} decider={decider} onChanged={() => { void api.campaign(id).then(setCampaign).catch(() => undefined); onChanged(); }} />
 
       {error && <Alert>{error}</Alert>}
 

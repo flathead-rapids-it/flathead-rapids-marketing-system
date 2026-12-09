@@ -89,7 +89,7 @@ export function ReelCard({ renderId, targets, reel }: { renderId: string; target
 }
 
 /** Pick a finished Reel for a draft campaign. The id comes from the Reel builder. */
-export function AttachReel({ campaignId, keep, onAttached }: { campaignId: string; keep: CampaignReel | null; onAttached: (r: CampaignReel) => void }) {
+export function AttachReel({ campaignId, keep, onAttached, postId }: { campaignId: string; keep: CampaignReel | null; onAttached: (r: CampaignReel) => void; /** An extra Reel post of the campaign. Absent: the campaign's own Reel. */ postId?: string }) {
   const api = useApi();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -102,14 +102,14 @@ export function AttachReel({ campaignId, keep, onAttached }: { campaignId: strin
     setBusy(true);
     setError(null);
     try {
-      onAttached(await api.setCampaignReel(campaignId, buildReelInput(id, keep)));
+      onAttached(await (postId ? api.setPostReel(campaignId, postId, buildReelInput(id, keep)) : api.setCampaignReel(campaignId, buildReelInput(id, keep))));
       setText('');
     } catch (e) {
       setError(msg(e, 'Could not attach the Reel.'));
     } finally {
       setBusy(false);
     }
-  }, [api, campaignId, id, keep, onAttached]);
+  }, [api, campaignId, id, keep, onAttached, postId]);
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="grid max-w-sm gap-2 text-sm" aria-label="Attach a Reel">
