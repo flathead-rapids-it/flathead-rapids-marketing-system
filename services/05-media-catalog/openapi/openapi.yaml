@@ -784,6 +784,8 @@ paths:
         - { name: rating_min, in: query, schema: { type: integer, minimum: 0, maximum: 5 } }
         - { name: flag, in: query, schema: { type: string, enum: [pick, reject, none] } }
         - { name: uploader, in: query, schema: { type: string } }
+        - { name: uploader_name, in: query, description: 'Exact uploader name. Empty = none on file (before tracking).', schema: { type: string } }
+        - { name: uploader_contact, in: query, description: 'Exact uploader email or phone. Empty = none on file.', schema: { type: string } }
         - { name: date_from, in: query, schema: { type: string, format: date } }
         - { name: date_to, in: query, schema: { type: string, format: date } }
         - { name: date_by, in: query, schema: { type: string, enum: [added, taken], default: added } }
@@ -808,6 +810,36 @@ paths:
                     type: [string, 'null']
         '400':
           description: Bad filter, sort or cursor
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /library/uploaders:
+    get:
+      tags: [library]
+      summary: Everyone who sent live photos, one row per (name, contact) pair, for the Uploaded by picker
+      description: >
+        The same email with two names, or the same name with two emails, are separate rows.
+        name and contact are empty strings on photos from before tracking. At most 1000 rows.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Uploaders
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        contact: { type: string }
+                        kind: { type: [string, 'null'] }
+                        count: { type: integer }
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
