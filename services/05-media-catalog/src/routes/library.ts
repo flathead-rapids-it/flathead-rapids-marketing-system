@@ -49,6 +49,17 @@ libraryRouter.get('/search', requireAuth(authConfig, TEAM), async (req: any, res
   res.json({ data: await withThumbs(page.map(({ cursor_key, ...row }) => row)), next_cursor });
 });
 
+// The people who sent photos, for the Library's "Uploaded by" picker. One row per (name, contact) pair, so one email with two
+// names, or one name with two emails, are separate rows. name and contact are '' on photos from before tracking.
+// shortcut: counts are for live photos only, ignore the other filters, and the list stops at 1000 pairs.
+libraryRouter.get('/uploaders', requireAuth(authConfig, TEAM), async (_req: any, res) => {
+  const { rows } = await db.query(
+    `SELECT COALESCE(uploader_name, '') AS name, COALESCE(uploader_contact, '') AS contact, MAX(uploader_contact_kind) AS kind, COUNT(*) AS n
+       FROM media_assets WHERE status = 'active' GROUP BY 1, 2 ORDER BY LOWER(COALESCE(uploader_name, '')), 2 LIMIT 1000`
+  );
+  res.json({ data: rows.map((r) => ({ name: r.name, contact: r.contact, kind: r.kind ?? null, count: Number(r.n) })) });
+});
+
 // Facets cost a grouped pass over the filtered photos, so the portal asks only when the filter sheet is open.
 // shortcut: the cache is per Lambda instance and keyed by the filters, so it helps only repeat opens (30 s).
 const TTL_MS = 30_000;
@@ -69,7 +80,7 @@ libraryRouter.get('/facets', requireAuth(authConfig, TEAM), async (req: any, res
 
   const where = await buildWhere(f);
   const hasTagFilter = f.tags.length > 0 || f.not_tags.length > 0 || f.no_tags;
-  const noFilter = !hasTagFilter && !f.q && !f.media_type && !f.uploader && !f.collection && !f.from && !f.to && f.rating_min === undefined && !f.flag;
+  const noFilter = !hasTagFilter && !f.q && !f.media_type && !f.uploader && f.uploader_name === undefined && f.uploader_contact === undefined && !f.collection && !f.from && !f.to && f.rating_min === undefined && !f.flag;
 
   const counts = { total: 0, by_type: {} as Record<string, number>, by_rating: {} as Record<string, number>, by_flag: {} as Record<string, number> };
   if (!where.empty) {

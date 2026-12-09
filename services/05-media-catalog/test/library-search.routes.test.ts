@@ -212,3 +212,62 @@ describe('GET /library/facets', () => {
     expect((await request(app).get('/library/facets?status=deleted').set(mgr)).status).toBe(403);
   });
 });
+
+describe('Uploaded by picker', () => {
+  const P = 'Pat Smith';
+  const E = 'pat@example.com';
+
+  it('answers a preflight and needs the marketing team', async () => {
+    expect((await request(app).options('/library/uploaders')).status).toBe(204);
+    expect((await request(app).get('/library/uploaders').set('x-test-roles', 'volunteer')).status).toBe(403);
+  });
+
+  it('lists one row per (name, contact) pair, so a shared email or a shared name stays split', async () => {
+    mockQuery.mockResolvedValue({
+      rows: [
+        { name: 'Pat Smith', contact: E, kind: 'email', n: '3' },
+        { name: 'Patricia S', contact: E, kind: 'email', n: '2' },
+        { name: 'Sam Lee', contact: 'sam@a.com', kind: 'email', n: '1' },
+        { name: 'Sam Lee', contact: 'sam@b.com', kind: 'email', n: '4' },
+        { name: '', contact: '', kind: null, n: '9' },
+      ],
+    });
+    const res = await request(app).get('/library/uploaders').set(mgr);
+    expect(res.status).toBe(200);
+    expect(mockQuery.mock.calls[0][0]).toContain('GROUP BY 1, 2');
+    expect(res.body.data).toHaveLength(5);
+    expect(res.body.data[0]).toEqual({ name: P, contact: E, kind: 'email', count: 3 });
+    expect(res.body.data[4]).toEqual({ name: '', contact: '', kind: null, count: 9 });
+  });
+
+  it('filters by the exact pair: both columns, as parameters', async () => {
+    await request(app).get(`/library/search?uploader_name=${encodeURIComponent(P)}&uploader_contact=${encodeURIComponent(E)}`).set(mgr);
+    expect(searchSql()).toContain('uploader_name = $1');
+    expect(searchSql()).toContain('uploader_contact = $2');
+    expect(searchSql()).not.toContain('ILIKE');
+    expect(searchParams().slice(0, 2)).toEqual([P, E]);
+  });
+
+  it('with only the email, matches every name from that email', async () => {
+    await request(app).get(`/library/search?uploader_contact=${encodeURIComponent(E)}`).set(mgr);
+    expect(searchSql()).toContain('uploader_contact = $1');
+    expect(searchSql()).not.toContain('uploader_name =');
+  });
+
+  it('with only the name, matches that name from every email', async () => {
+    await request(app).get(`/library/search?uploader_name=${encodeURIComponent('Sam Lee')}`).set(mgr);
+    expect(searchSql()).toContain('uploader_name = $1');
+    expect(searchSql()).not.toContain('uploader_contact =');
+  });
+
+  it('empty name and contact mean photos from before tracking', async () => {
+    await request(app).get('/library/search?uploader_name=&uploader_contact=').set(mgr);
+    expect(searchSql()).toContain("COALESCE(uploader_name, '') = ''");
+    expect(searchSql()).toContain("COALESCE(uploader_contact, '') = ''");
+  });
+
+  it('counts the pair as a filter for facets (no top tags)', async () => {
+    const res = await request(app).get(`/library/facets?uploader_contact=${encodeURIComponent(E)}`).set(mgr);
+    expect(res.body.tags).toBeNull();
+  });
+});
