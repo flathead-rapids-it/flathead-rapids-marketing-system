@@ -73,19 +73,19 @@ export default function ResultsTab({ objective }: { objective: Objective }) {
   useEffect(() => void load(), [load]);
 
   return (
-    <section aria-label="Results" className="grid gap-4">
+    <section aria-label="Results" className="grid grid-cols-[minmax(0,1fr)] gap-4">
       {error && <Wait active={false} message="" error={error} onRetry={() => void load()} scroll={false} />}
       {!card && !error && <p aria-busy="true" role="status" className="text-sm">Loading the results…</p>}
       {card && !card.analytics_ok && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">The numbers could not be loaded right now. Everything else on this objective still works.</p>}
       {card && card.data.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">Add a KPI on the Goals tab to see progress here.</p>}
       {card && card.data.length > 0 && <ul className="grid gap-3 sm:grid-cols-2" aria-label="KPIs">{card.data.map((c) => <Card key={c.kpi_id} c={c} />)}</ul>}
 
-      <section aria-label="Posts" className="grid gap-2">
+      <section aria-label="Posts" className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <h3 className="font-semibold">Each post</h3>
         {!items && <p className="text-sm">Loading…</p>}
         {itemsError && <p className="text-sm text-neutral-600 dark:text-neutral-400">The numbers of each post could not be loaded.</p>}
         {items?.length === 0 && !itemsError && <p className="text-sm text-neutral-600 dark:text-neutral-400">No posts yet.</p>}
-        <ul className="grid gap-2">
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
           {items?.map((i) => (
             <li key={i.item_id}>
               <button type="button" onClick={() => setParams({ tab: 'posts', item: i.item_id }, 'push')} className="grid min-h-14 w-full gap-2 rounded-lg border border-neutral-200 p-3 text-left dark:border-neutral-800">

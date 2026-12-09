@@ -36,7 +36,7 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
   }
 
   return (
-    <section aria-label="Posts" className="grid gap-3">
+    <section aria-label="Posts" className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {canWrite && !closed && (
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setParams({ add: 'image' }, 'push')} className={primary}>Add post</button>
@@ -46,7 +46,7 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
       {error && <Wait active={false} message="" error={error} onRetry={() => void load()} scroll={false} />}
       {!items && !error && <p aria-live="polite" className="text-sm">Loading…</p>}
       {items?.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">{canWrite && !closed ? 'Add your first post.' : 'No posts yet.'}</p>}
-      <ul className="grid gap-2">
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
         {items?.map((i) => (
           <li key={i.id}>
             <button type="button" onClick={() => setParams({ item: i.id }, 'push')} className="grid min-h-14 w-full grid-cols-[3.5rem_1fr] gap-3 rounded-lg border border-neutral-200 p-3 text-left dark:border-neutral-800">
@@ -86,7 +86,7 @@ function AddItem({ objective, kind, onAdded, onCancel }: { objective: Objective;
   }
 
   return (
-    <form onSubmit={submit} aria-label={kind === 'reel' ? 'Add a Reel' : 'Add a post'} className="grid gap-3">
+    <form onSubmit={submit} aria-label={kind === 'reel' ? 'Add a Reel' : 'Add a post'} className="grid grid-cols-[minmax(0,1fr)] gap-3">
       <h3 className="text-lg font-semibold">{kind === 'reel' ? 'Add a Reel' : 'Add a post'}</h3>
       <fieldset className="grid gap-1 text-sm">
         <legend className="mb-1">Post to</legend>
@@ -95,10 +95,10 @@ function AddItem({ objective, kind, onAdded, onCancel }: { objective: Objective;
         ))}
       </fieldset>
       <label className="grid gap-1 text-sm">Caption
-        <textarea value={caption} onChange={(e) => setCaption(e.target.value)} rows={3} maxLength={CAPTION_MAX} className={`${input} py-2`} />
+        <textarea value={caption} onChange={(e) => setCaption(e.target.value)} rows={3} maxLength={CAPTION_MAX} className={`${input} w-full py-2`} />
       </label>
       <label className="grid gap-1 text-sm">Link people should open (optional)
-        <input type="url" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" className={input} />
+        <input type="url" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" className={`${input} w-full`} />
       </label>
       <p className="text-sm text-neutral-600 dark:text-neutral-400">{kind === 'reel' ? 'You attach the Reel on the next screen.' : 'You choose the photo on the next screen.'}</p>
       {error && <Alert>{error}</Alert>}

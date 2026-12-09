@@ -39,7 +39,7 @@ export default function ItemPostNow({ item, onDone }: { item: Item; onDone: () =
   }
 
   return (
-    <section aria-label="Post now" className="grid gap-3 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+    <section aria-label="Post now" className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
       <h3 className="font-semibold">Post now</h3>
       <label className="flex min-h-11 items-center gap-2 text-sm">
         <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} className="size-5" />

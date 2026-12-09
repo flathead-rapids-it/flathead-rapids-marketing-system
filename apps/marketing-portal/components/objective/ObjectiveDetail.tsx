@@ -87,8 +87,8 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
   }
 
   return (
-    <article className="grid max-w-3xl gap-4">
-      <header className="grid gap-2">
+    <article className="grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-4">
+      <header className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="min-w-0 break-words text-lg font-semibold">{o.name}</h2>
           <StatusPill status={o.status} />
@@ -109,7 +109,7 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
       </div>
 
       {tab === 'goals' && (
-        <div className="grid gap-4">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
           <KpiEditor objective={o} editable={canWrite && !closed} onChanged={refresh} />
           {canWrite && (
             <div className="flex flex-wrap gap-2">

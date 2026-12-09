@@ -104,11 +104,11 @@ export default function ItemSchedule({ item, onChanged }: { item: Item; onChange
   }
 
   const pick = (label: string, value: string, set: (v: string) => void) => (
-    <label className="grid gap-1 text-sm">{label}<input type="datetime-local" value={value} onChange={(e) => set(e.target.value)} className={input} required /></label>
+    <label className="grid gap-1 text-sm">{label}<input type="datetime-local" value={value} onChange={(e) => set(e.target.value)} className={`${input} w-full`} required /></label>
   );
 
   return (
-    <section aria-label="Schedule" className="grid gap-3 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+    <section aria-label="Schedule" className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
       <h3 className="font-semibold">Schedule</h3>
       {shown.length > 0 && (
         <ul className="grid gap-2" aria-label="Scheduled times">
@@ -127,7 +127,7 @@ export default function ItemSchedule({ item, onChanged }: { item: Item; onChange
         </div>
       )}
       {editing && (
-        <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="grid gap-3">
+        <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="grid grid-cols-[minmax(0,1fr)] gap-3">
           {channels.length > 1 && (
             <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={same} onChange={(e) => setSame(e.target.checked)} className="size-5" />Same time for Facebook and Instagram</label>
           )}

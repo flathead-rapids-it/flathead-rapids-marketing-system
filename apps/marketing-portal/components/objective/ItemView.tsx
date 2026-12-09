@@ -90,7 +90,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
   const step = (a: 'submit' | 'approve' | 'withdraw' | 'revise') => run(() => api.step(objective.id, item.id, a));
 
   return (
-    <article className="grid max-w-3xl gap-4">
+    <article className="grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-4">
       <button type="button" onClick={onClose} className="min-h-11 self-start font-medium underline">← All posts</button>
       <header className="flex flex-wrap items-center gap-2">
         <h3 className="text-lg font-semibold">{KIND_LABEL[item.kind]}</h3>
@@ -106,9 +106,9 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
       {item.state === 'pending_approval' && !isAdmin && <p className="text-sm text-neutral-600 dark:text-neutral-400">An admin has to approve this.</p>}
 
       {editable ? (
-        <div className="grid gap-3">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
           <label className="grid gap-1 text-sm">Caption
-            <textarea value={caption} onChange={(e) => { setCaption(e.target.value); setSaved(false); }} rows={4} maxLength={CAPTION_MAX} className={`${input} py-2`} />
+            <textarea value={caption} onChange={(e) => { setCaption(e.target.value); setSaved(false); }} rows={4} maxLength={CAPTION_MAX} className={`${input} w-full py-2`} />
             <span className="text-xs text-neutral-500">{caption.length} / {CAPTION_MAX}</span>
           </label>
           <fieldset className="grid gap-1 text-sm">
@@ -118,7 +118,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
             ))}
           </fieldset>
           <label className="grid gap-1 text-sm">Link people should open (optional)
-            <input type="url" inputMode="url" value={link} onChange={(e) => { setLink(e.target.value); setSaved(false); }} placeholder="https://" className={input} />
+            <input type="url" inputMode="url" value={link} onChange={(e) => { setLink(e.target.value); setSaved(false); }} placeholder="https://" className={`${input} w-full`} />
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" disabled={busy || !dirty} onClick={() => void save()} className={primary}>{busy ? 'Saving…' : 'Save changes'}</button>
@@ -134,7 +134,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
       )}
 
       {item.kind === 'image' ? (
-        <section aria-label="Photo" className="grid gap-2">
+        <section aria-label="Photo" className="grid grid-cols-[minmax(0,1fr)] gap-2">
           <h4 className="font-semibold">Photo</h4>
           {photo ? <VariantThumb variantId={photo} className="aspect-square w-full max-w-xs rounded-md" /> : <p className="text-sm text-neutral-500">No photo yet.</p>}
           {editable && !picking && (
@@ -149,7 +149,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
           )}
         </section>
       ) : (
-        <section aria-label="Reel" className="grid gap-2">
+        <section aria-label="Reel" className="grid grid-cols-[minmax(0,1fr)] gap-2">
           <h4 className="font-semibold">Reel</h4>
           {item.reel ? <ReelCard renderId={item.reel.render_id} targets={item.channels} reel={null} /> : <p className="text-sm text-neutral-500">No Reel attached yet.</p>}
           {editable && (
@@ -165,10 +165,10 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
       )}
 
       {item.link_url && item.channels.length > 0 && (
-        <section aria-label="Tracked links" className="grid gap-2">
+        <section aria-label="Tracked links" className="grid grid-cols-[minmax(0,1fr)] gap-2">
           <h4 className="font-semibold">Tracked links</h4>
           <p className="text-sm text-neutral-600 dark:text-neutral-400">Use this link for the signup page. It carries tags so signups can be tied to this post.</p>
-          <ul className="grid gap-2">
+          <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
             {item.channels.map((c) => {
               const url = trackedLink(item.link_url, objective, item.id, c);
               return url ? (
@@ -189,8 +189,8 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
         {canWrite && actions.includes('delete') && !deleting && <button type="button" disabled={busy} onClick={() => setDeleting(true)} className={secondary}>Delete…</button>}
       </div>
       {rejecting && (
-        <form onSubmit={(e) => { e.preventDefault(); void run(() => api.step(objective.id, item.id, 'reject', { reason: reason.trim() }), () => { setRejecting(false); setReason(''); }); }} className="grid gap-2">
-          <label className="grid gap-1 text-sm">Why is it rejected?<textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} className={`${input} py-2`} required autoFocus /></label>
+        <form onSubmit={(e) => { e.preventDefault(); void run(() => api.step(objective.id, item.id, 'reject', { reason: reason.trim() }), () => { setRejecting(false); setReason(''); }); }} className="grid grid-cols-[minmax(0,1fr)] gap-2">
+          <label className="grid gap-1 text-sm">Why is it rejected?<textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} className={`${input} w-full py-2`} required autoFocus /></label>
           <div className="flex gap-2"><button type="submit" disabled={busy || !reason.trim()} className={secondary}>Reject post</button><button type="button" onClick={() => setRejecting(false)} className="min-h-11 px-3 font-medium underline">Cancel</button></div>
         </form>
       )}
