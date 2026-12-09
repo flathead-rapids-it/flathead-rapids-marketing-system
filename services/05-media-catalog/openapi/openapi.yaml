@@ -459,6 +459,93 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /library/search:
+    get:
+      tags: [library]
+      summary: Search and sort the library (cursor paging)
+      description: >
+        Same photos as GET /assets, with tag all/any/not, rating and flag filters, and six sorts.
+        The cursor is its own (v2) and is refused by GET /assets, and the other way round.
+        A photo with no value for the chosen sort key is left out of that sort.
+      security:
+        - BearerAuth: []
+      parameters:
+        - { name: q, in: query, description: 'Text in title, file name, description, uploader, or a tag name prefix (max 100). Typed wildcards match literally.', schema: { type: string } }
+        - { name: media_type, in: query, schema: { type: string } }
+        - { name: tags, in: query, description: 'Comma-separated tag names (a tag may contain spaces)', schema: { type: string } }
+        - { name: tag_mode, in: query, schema: { type: string, enum: [all, any], default: all } }
+        - { name: not_tags, in: query, description: 'Comma-separated tags the photo must not have', schema: { type: string } }
+        - { name: no_tags, in: query, description: 'Set to 1 for photos with no tag', schema: { type: string } }
+        - { name: rating_min, in: query, schema: { type: integer, minimum: 0, maximum: 5 } }
+        - { name: flag, in: query, schema: { type: string, enum: [pick, reject, none] } }
+        - { name: uploader, in: query, schema: { type: string } }
+        - { name: date_from, in: query, schema: { type: string, format: date } }
+        - { name: date_to, in: query, schema: { type: string, format: date } }
+        - { name: date_by, in: query, schema: { type: string, enum: [added, taken], default: added } }
+        - { name: status, in: query, description: 'deleted lists hidden photos (admin only)', schema: { type: string, enum: [deleted] } }
+        - { name: sort, in: query, schema: { type: string, enum: [taken, added, edited, name, size, rating], default: added } }
+        - { name: dir, in: query, schema: { type: string, enum: [asc, desc], default: desc } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 100 } }
+        - { name: cursor, in: query, description: 'next_cursor of the previous page, same sort and dir', schema: { type: string } }
+      responses:
+        '200':
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MediaAsset'
+                  next_cursor:
+                    type: [string, 'null']
+        '400':
+          description: Bad filter, sort or cursor
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /library/facets:
+    get:
+      tags: [library]
+      summary: Counts for the current filters, and which sorts are ready
+      description: >
+        Takes the same filters as /library/search (sort, dir, limit and cursor are ignored).
+        tags is the top 30 tags, and only when no filter is set (otherwise null). Cached 30 seconds per instance.
+        sorts_ready tells the portal whether every photo has a name and a rating, so those sorts page correctly.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Facets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  by_type: { type: object, additionalProperties: { type: integer } }
+                  by_rating: { type: object, additionalProperties: { type: integer } }
+                  by_flag: { type: object, additionalProperties: { type: integer } }
+                  tags:
+                    type: [array, 'null']
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        label: { type: string }
+                        count: { type: integer }
+                  sorts_ready:
+                    type: object
+                    properties:
+                      name: { type: boolean }
+                      rating: { type: boolean }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /events:
     get:
       tags: [events]
