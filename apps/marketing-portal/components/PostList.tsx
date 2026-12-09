@@ -111,6 +111,11 @@ function PostPanel({ campaign, post, decider, onChanged, onClosed }: { campaign:
       ) : (
         <div className="grid gap-2">
           {post.reel ? <ReelCard renderId={post.reel.render_id} targets={post.channels} reel={post.reel} /> : <p className="text-sm text-neutral-500">No Reel attached yet.</p>}
+          {editable && (
+            <a href={`/reels/new/?campaign=${campaign.id}&post=${post.id}`} className={`${secondary} grid place-items-center self-start px-4`}>
+              Make a new Reel for this post
+            </a>
+          )}
           {editable && <AttachReel campaignId={campaign.id} postId={post.id} keep={post.reel ? { ...post.reel, campaign_id: campaign.id } : null} onAttached={() => onChanged()} />}
         </div>
       )}

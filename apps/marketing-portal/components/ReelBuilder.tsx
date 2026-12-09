@@ -16,7 +16,7 @@ import { ApiError, type Asset, type AudioTrack, type BeatBody, type BeatGridData
 import { gridSummary } from '../lib/beat-grid';
 import { readParam, setParams } from '../lib/deeplink';
 import { setEditorMode } from '../lib/nav';
-import { STEP_ORDER, draftHasPicks, listDrafts, loadDraft, newDraftId, parseStep, reachableStep, saveDraft, savedAgo, type ReelDraft, type Step } from '../lib/reel-draft';
+import { STEP_ORDER, draftHasPicks, listDrafts, loadDraft, newDraftId, parseReturn, parseStep, reachableStep, returnQuery, saveDraft, savedAgo, type ReelDraft, type Step } from '../lib/reel-draft';
 import { planMessages } from '../lib/beat-plan';
 import { assetIdFromKey, parseReopen } from '../lib/reel-reopen';
 import { gridUrl } from '../lib/library';
@@ -421,7 +421,7 @@ export default function ReelBuilder() {
       madeRef.current = made.id;
       if (kept && store && draftId) saveDraft(store, draftId, { ...kept, madeId: made.id });
       // The Reel's page shows the progress and the finished file.
-      router.push(`/reels/view/?id=${encodeURIComponent(made.id)}`);
+      router.push(`/reels/view/?id=${encodeURIComponent(made.id)}${returnQuery(parseReturn(window.location.search))}`); // keeps ?campaign=&post= when the maker was opened from a post
     } catch (e) {
       setError(errText(e, 'Could not start making the Reel.'));
     } finally {
