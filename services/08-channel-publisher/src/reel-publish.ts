@@ -102,7 +102,7 @@ export async function publishReel(deps: PublishDeps, input: PublishInput, userOi
   }
 
   // 4. Real post. The attempt row is the lock: a repeated key never reaches Meta.
-  if (!deps.queue) throw new PolicyError(503, 'NOT_CONFIGURED', 'The Reel queue is not configured (REEL_QUEUE_URL). Reels are refused.');
+  if (!deps.queue) throw new PolicyError(503, 'NOT_CONFIGURED', 'The Reel queue is not configured (REEL_POLL_QUEUE_URL). Reels are refused.');
   const attemptId = await store.createAttempt(db, { key: input.key!, campaignId: input.campaignId, attemptedBy: userOid, targets: input.targets });
   if (!attemptId) return { status: 409, body: { dry_run: false, posts: await store.postsForKey(db, input.key!) } };
   const rows = [];

@@ -14,7 +14,7 @@ function init(): Promise<PollerDeps> {
     const db = createDb({ ...process.env, DB_POOL_MAX: process.env.DB_POOL_MAX ?? '1' });
     return {
       db,
-      queue: sqsQueue(process.env.REEL_QUEUE_URL!),
+      queue: sqsQueue(process.env.REEL_POLL_QUEUE_URL!),
       graph: () => {
         const token = process.env.META_SYSTEM_USER_TOKEN;
         const pageId = process.env.META_PAGE_ID ?? '';
