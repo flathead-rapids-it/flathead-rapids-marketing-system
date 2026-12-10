@@ -250,6 +250,22 @@ describe('Post now, schedule, ended', () => {
     expect(first.body.results.facebook).toBe('unknown');
     expect((await call('post', `/${oid}/items/${id}/post-now`, { dry_run: false })).status).toBe(409);
   });
+  it('a 503 NOT_CONFIGURED from the Publisher is failed with "Nothing was posted"', async () => {
+    const oid = await mk();
+    const id = await approvedItem(oid);
+    publishAnswer = { status: 503, body: { code: 'NOT_CONFIGURED', message: 'The Reel queue is not configured.' } };
+    const first = await call('post', `/${oid}/items/${id}/post-now`, { dry_run: false });
+    expect(first.body.results.facebook).toBe('failed');
+    const row = (await pg.query(`SELECT state, result FROM media_item_schedules WHERE item_id = $1`, [id])).rows[0] as any;
+    expect(row.state).toBe('failed');
+    expect(row.result.message).toContain('Nothing was posted');
+  });
+  it('other 5xx answers and 503 with another code stay unknown', async () => {
+    const oid = await mk();
+    const id = await approvedItem(oid);
+    publishAnswer = { status: 503, body: { code: 'META_DOWN' } };
+    expect((await call('post', `/${oid}/items/${id}/post-now`, { dry_run: false })).body.results.facebook).toBe('unknown');
+  });
   it('schedule sets a timer for the item, cancel removes it, and ending the objective cancels what has not fired', async () => {
     const oid = await mk();
     const id = await approvedItem(oid);

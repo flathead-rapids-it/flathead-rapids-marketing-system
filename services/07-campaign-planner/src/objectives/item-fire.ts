@@ -198,8 +198,12 @@ export async function fireItem(deps: ItemFireDeps, event: { campaign_id?: unknow
       log('scheduled item published', tag);
       return 'posted';
     }
-    const definite = [400, 401, 403].includes(out.status) || (answered && posts.every((p) => p.status === 'failed'));
-    await settle(definite ? 'failed' : 'unknown', out.body);
+    // 503 NOT_CONFIGURED is thrown by the Publisher before it saves an attempt or calls Meta, so nothing was sent.
+    // shortcut: this is the only 5xx treated as definite; any other 5xx stays unknown until the Publisher says more.
+    const notSent = out.status === 503 && out.body?.code === 'NOT_CONFIGURED';
+    const definite = notSent || [400, 401, 403].includes(out.status) || (answered && posts.every((p) => p.status === 'failed'));
+    const result = notSent ? { ...out.body, message: `${out.body.message ?? 'The Publisher is not configured.'} Nothing was posted.` } : out.body;
+    await settle(definite ? 'failed' : 'unknown', result);
     log('scheduled item not completed', { ...tag, status: out.status, code: out.body?.code, error: out.body?.message });
     return definite ? 'failed' : 'unknown';
   } catch (err) {

@@ -75,7 +75,7 @@ paths:
         polls Meta, publishes when ready and records published, failed or unknown. A publish step with no
         answer is unknown and is never retried. Audio plays on Instagram only; with a facebook target
         it is accepted and ignored. Instagram's daily publishing limit is read first. A real Reel needs
-        REEL_QUEUE_URL (503 NOT_CONFIGURED otherwise).
+        REEL_POLL_QUEUE_URL (503 NOT_CONFIGURED otherwise).
 
         dry_run "container" (admin only, Reels, instagram target only) makes one Meta write: it creates the
         container, reads status_code and copyright_check_status and publishes nothing. The container expires
