@@ -12,8 +12,10 @@ export type NavItem = {
 
 export const TODAY_HREF = '/today/';
 export const APPROVALS_HREF = '/approvals/';
+/** Where "/" goes, and where the logo links: Today. */
+export const HOME_HREF = TODAY_HREF;
 
-// Today is first (UX plan Q4). The home redirect (app/page.tsx) still opens Moderation.
+// Today is first (UX plan Q4) and is the home page (app/page.tsx). Moderation stays a phone tab with its badge.
 // Phone bar: Today, Moderation, Library, Reels. Objectives moved under More to keep 4 tabs.
 export const NAV: NavItem[] = [
   { href: TODAY_HREF, label: 'Today', icon: '◉', primary: true },

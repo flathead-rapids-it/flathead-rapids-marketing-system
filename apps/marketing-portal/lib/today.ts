@@ -102,17 +102,23 @@ export function needsYou(view: TodayView): NeedsLine[] {
 export type Band = { mode: PostMode; live: number; practice: number; text: string };
 
 /** The band at the top. Counts the posts still to go out. Paused objectives show as PAUSED when nothing else is waiting. */
-export function bandOf(view: TodayView): Band {
+export function bandOf(view: TodayView): Band | null {
   const waiting = view.next_up.filter((r) => r.state === 'scheduled' || r.state === 'firing');
+  // Nothing waiting: no band. It used to say "PRACTICE: nothing is posted" on an empty page, which says nothing true.
+  if (!waiting.length) return null;
   const running = waiting.filter((r) => r.objective_status !== 'paused');
   const posts = groupPosts(running);
   const live = posts.filter((p) => p.rows.some((r) => !r.dry_run)).length;
   const practice = posts.length - live;
   const paused = running.length === 0 && waiting.length > 0;
   const mode = modeOf(posts.flatMap((p) => p.rows.map((r) => r.dry_run)), paused);
-  const text = mode === 'mixed' ? `${live} LIVE, ${practice} PRACTICE` : '';
+  const text = mode === 'mixed' ? `${live} LIVE, ${practice} PRACTICE` : mode === 'practice' ? PRACTICE_MEANING : mode === 'live' ? LIVE_MEANING : '';
   return { mode, live, practice, text };
 }
+
+/** What the band says under PRACTICE and LIVE. PRACTICE means a test run: it is never sent to Facebook or Instagram. */
+export const PRACTICE_MEANING = 'PRACTICE means a test run: it is never sent to Facebook or Instagram. To go LIVE, open the post and choose "Make this post LIVE", then type LIVE.';
+export const LIVE_MEANING = 'LIVE posts go out publicly at their time. Open a post to change it.';
 
 const clock = (ms: number) => new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
 /** "Today 6:00 PM", "Tomorrow 9:30 AM", "Thu, Dec 10, 6:00 PM", in Denver. */
