@@ -1,4 +1,4 @@
-import { checkFile, formatBytes, isPhoneUserAgent, resolveMimeType, MAX_FILES_PER_SESSION } from '../lib/files';
+import { checkFile, formatBytes, isPhoneUserAgent, describeFile, mayBeReducedCopy, resolveMimeType, MAX_FILES_PER_SESSION } from '../lib/files';
 
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
@@ -86,5 +86,30 @@ describe('isPhoneUserAgent', () => {
     ['', false],
   ])('%s -> %s', (ua, expected) => {
     expect(isPhoneUserAgent(ua)).toBe(expected);
+  });
+});
+
+describe('describeFile', () => {
+  it('shows type and size', () => {
+    expect(describeFile('image/jpeg', 3.2 * MB)).toBe('JPEG 3.2 MB');
+    expect(describeFile('video/quicktime', 1.5 * GB)).toBe('MOV 1.5 GB');
+  });
+  it('shows only the size for an unknown type', () => {
+    expect(describeFile('application/pdf', 2048)).toBe('2 KB');
+  });
+});
+
+describe('mayBeReducedCopy', () => {
+  it('flags a photo under 300 KB', () => {
+    expect(mayBeReducedCopy('a.jpg', 'image/jpeg', 299 * 1024)).toBe(true);
+  });
+  it('does not flag a larger photo', () => {
+    expect(mayBeReducedCopy('a.jpg', 'image/jpeg', 300 * 1024)).toBe(false);
+  });
+  it.each(['IMG-WA0012.jpg', 'WhatsApp Image 2026-12-01.jpeg', 'whatsapp image.jpg'])('flags the name %s', (name) => {
+    expect(mayBeReducedCopy(name, 'image/jpeg', 5 * MB)).toBe(true);
+  });
+  it('never flags a small video', () => {
+    expect(mayBeReducedCopy('IMG-WA1.mp4', 'video/mp4', 100 * 1024)).toBe(false);
   });
 });
