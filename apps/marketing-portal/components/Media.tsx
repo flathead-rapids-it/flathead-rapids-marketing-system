@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
 
 import { videoPreload } from '../lib/library';
+import LoadingImage from './LoadingImage';
 
 /**
  * Shows a photo or a video from a short-lived link. Videos load only when played.
@@ -64,5 +65,7 @@ export default function Media({
       <video src={url} controls preload={videoPreload(playbackReady)} poster={poster ?? undefined} className={className} aria-label={alt} />
     );
   }
+  // Grid tiles have a fixed box (an aspect ratio), so they get a spinner and a Retry while they load.
+  if (thumb) return <LoadingImage src={url} alt={alt} className={className} compact />;
   return <img src={url} alt={alt} loading="lazy" decoding="async" className={`${thumb ? 'object-cover' : 'object-contain'} ${className}`} />;
 }

@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi, useSetWaiting } from './Shell';
 import Media from './Media';
+import LoadingImage from './LoadingImage';
+import ModThumb from './ModThumb';
+import { cachedThumb, loadThumb, upcoming, type ThumbReply } from '../lib/thumbs';
 import ScoreBars, { ScoreBadge } from './ScoreBars';
 import IdChip from './IdChip';
 import CopyLink from './CopyLink';
@@ -10,7 +13,7 @@ import NotFound from './NotFound';
 import Wait from './Wait';
 import { useQueryParam } from './useQueryParam';
 import { ApiError, type ModerationItem } from '../lib/api';
-import { actionFor, afterRemoval, holdDecision, indexForItem, isHeld, move, prefetchUrl, restoreItems, scheduleDecision, withoutHeld } from '../lib/review';
+import { actionFor, afterRemoval, holdDecision, indexForItem, isHeld, move, restoreItems, scheduleDecision, withoutHeld } from '../lib/review';
 import { formatSize, formatWhen, uploaderLabel } from '../lib/library';
 
 // Preview links work for 5 minutes. Refresh the queue before they run out.
@@ -24,6 +27,7 @@ const side = 'max-md:landscape:col-start-2';
 export default function ModerationQueue() {
   const api = useApi();
   const setWaiting = useSetWaiting();
+  const fetchThumb = useCallback((id: string) => api.request<ThumbReply>('GET', `/guard/v1/moderation/queue/${encodeURIComponent(id)}/thumb`), [api]);
   const [items, setItems] = useState<ModerationItem[]>([]);
   const [itemParam, setItemParam, ready] = useQueryParam('item');
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -165,13 +169,18 @@ export default function ModerationQueue() {
     return () => window.removeEventListener('keydown', onKey);
   }, [rejecting, items.length, index, go, decide, targets, startReject, toggle, current]);
 
-  // Fetch the next photo while this one is on screen.
-  const nextUrl = prefetchUrl(items, index);
+  // While this photo is on screen: fetch the next 2 in full, and the next 6 as thumbnails (the list shows those).
+  const nextFull = upcoming(items, index, 2).map((i) => i.preview_url).filter(Boolean).join(' ');
   useEffect(() => {
-    if (nextUrl) new Image().src = nextUrl;
-  }, [nextUrl]);
+    for (const u of nextFull.split(' ')) if (u) new Image().src = u;
+  }, [nextFull]);
+  const nextThumbs = upcoming(items, index, 6).map((i) => i.id).join(' ');
+  useEffect(() => {
+    for (const id of nextThumbs.split(' ')) if (id) loadThumb(fetchThumb, id).catch(() => undefined);
+  }, [nextThumbs, fetchThumb]);
 
   const count = selected.size || (current ? 1 : 0);
+  const drawable = !!current?.preview_url && !!current.mime_type?.startsWith('image/') && !/hei[cf]|tiff/i.test(current.mime_type);
 
   return (
     <main className="flex min-h-0 flex-1 flex-col">
@@ -226,7 +235,7 @@ export default function ModerationQueue() {
                   className="size-5"
                 />
                 <button type="button" onClick={() => go(i)} aria-current={i === index ? 'true' : undefined} className="flex min-h-16 flex-1 items-center gap-3 text-left">
-                  <Media url={item.preview_url} mime={item.mime_type} alt="" thumb className="size-12 shrink-0 rounded" />
+                  <ModThumb id={item.id} mime={item.mime_type} className="size-12" />
                   <span className="flex min-w-0 flex-col">
                     <span className="truncate text-sm">Taken {formatWhen(item.captured_at)}</span>
                     <span className="truncate text-xs text-neutral-500">Uploaded {when(item.created_at)}</span>
@@ -239,12 +248,25 @@ export default function ModerationQueue() {
 
           {current && (
             <section aria-label="Open upload" className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4 max-md:landscape:grid max-md:landscape:grid-cols-2 max-md:landscape:content-start">
-              <Media
-                url={current.preview_url}
-                mime={current.mime_type}
-                alt={`Upload from ${when(current.created_at)}`}
-                className="max-h-[55dvh] w-full rounded-lg bg-neutral-100 object-contain max-md:landscape:col-start-1 max-md:landscape:row-span-4 max-md:landscape:row-start-1 max-md:landscape:max-h-[calc(100dvh-8rem)] dark:bg-neutral-900"
-              />
+              {drawable ? (
+                // A fixed-height box, so the page does not jump. The small copy shows blurred until the full photo is drawn.
+                <LoadingImage
+                  key={current.id}
+                  src={current.preview_url!}
+                  alt={`Upload from ${when(current.created_at)}`}
+                  fit="contain"
+                  eager
+                  placeholder={cachedThumb(current.id)}
+                  className="h-[55dvh] w-full rounded-lg max-md:landscape:col-start-1 max-md:landscape:row-span-4 max-md:landscape:row-start-1 max-md:landscape:h-[calc(100dvh-8rem)]"
+                />
+              ) : (
+                <Media
+                  url={current.preview_url}
+                  mime={current.mime_type}
+                  alt={`Upload from ${when(current.created_at)}`}
+                  className="max-h-[55dvh] w-full rounded-lg bg-neutral-100 object-contain max-md:landscape:col-start-1 max-md:landscape:row-span-4 max-md:landscape:row-start-1 max-md:landscape:max-h-[calc(100dvh-8rem)] dark:bg-neutral-900"
+                />
+              )}
               <div className={`flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-neutral-600 dark:text-neutral-400 ${side}`}>
                 <IdChip id={current.id} label="Upload ID" />
                 <CopyLink params={{ item: current.id }} />
