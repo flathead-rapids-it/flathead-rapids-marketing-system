@@ -6,7 +6,7 @@ import IdChip from '../IdChip';
 import { useObjApi } from '../objective/useObjApi';
 import { useLivePoll } from '../../lib/livePoll';
 import { cardsOf, kpiErrorText } from '../../lib/today';
-import { KIND_LABEL, KPI_STATUS_LABEL, targetText, valueText, type ItemNumbers, type Scorecard } from '../../lib/objectives';
+import { KIND_LABEL, kpiLine, valueText, type ItemNumbers, type Scorecard } from '../../lib/objectives';
 
 const SHOWN: [string, string][] = [['views', 'Views'], ['reach', 'Reach'], ['interactions_std', 'Interactions'], ['link_clicks', 'Link clicks']];
 const RESULTS_MS = 60_000;
@@ -41,7 +41,7 @@ export default function Results({ objectiveId, name }: { objectiveId: string; na
           {kpi.error ? (
             <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-800 dark:text-red-200">{kpiErrorText(kpi.error)}<button type="button" onClick={refresh} className="min-h-11 rounded-md border border-neutral-300 px-3 font-medium dark:border-neutral-700">Try again</button></p>
           ) : (
-            <p className="text-sm">{KPI_STATUS_LABEL[kpi.status]}. {targetText(kpi)}</p>
+            <p className="break-words text-sm">{kpiLine(kpi)}</p>
           )}
           {kpi.status === 'pending' && <p className="text-xs text-neutral-600 dark:text-neutral-400">Meta numbers take a few days to settle.</p>}
         </div>
