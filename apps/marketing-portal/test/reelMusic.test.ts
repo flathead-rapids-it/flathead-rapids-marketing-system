@@ -1,4 +1,4 @@
-import { PREVIEW_NOTE, checkText, clampVolume, reelMusicBody, reelVolumeBody, renderMusicDiffers, savedTrackLabel } from '../lib/reelMusic';
+import { IPHONE_NOTE, NO_MUSIC_LINE, NO_PREVIEW_LINE, checkText, isIPhone, playerNote, playerNotice, clampVolume, reelMusicBody, reelVolumeBody, renderMusicDiffers, savedTrackLabel } from '../lib/reelMusic';
 import { reelNotes } from '../lib/campaigns';
 import type { ItemReel } from '../lib/objectives';
 import type { AudioTrack } from '../lib/api';
@@ -43,9 +43,27 @@ describe('words', () => {
     expect(reelNotes(['instagram'], reel).join(' ')).toMatch(/music plays \(Go by Dhruv\)/);
     expect(reelNotes(['instagram'], null).join(' ')).toMatch(/No music chosen/);
   });
-  it('the check result and the preview label are plain', () => {
-    expect(PREVIEW_NOTE).toBe('Preview: Instagram adds the music when it posts.');
+  it('the check result is plain', () => {
     expect(checkText({ accepted: true, status_code: 'FINISHED', message: 'Music accepted by Instagram. Nothing was posted.', audio_configuration: { audio_id: '555', audio_volume: 60, video_volume: 40 } })).toMatch(/track 555, music 60%/);
     expect(checkText({ accepted: false, status_code: 'ERROR', message: 'Instagram did not accept this Reel (ERROR). Nothing was posted.', audio_configuration: null })).not.toMatch(/Sent/);
+  });
+});
+
+describe('one player: notes and notices', () => {
+  it('says once that Instagram adds the music, and Facebook only when it is a channel', () => {
+    expect(playerNote(['instagram'])).toBe('Instagram adds the music when it posts.');
+    expect(playerNote(['instagram', 'facebook'])).toMatch(/Facebook posts the video without it/);
+  });
+  it('no track: says the video plays with its own sound; track fine: no notice; gave up: one plain line', () => {
+    expect(playerNotice(null, false)).toBe(NO_MUSIC_LINE);
+    expect(playerNotice('555', false)).toBeNull();
+    expect(playerNotice('555', true)).toBe(NO_PREVIEW_LINE);
+  });
+  it('the iPhone note is only for iPhone and iPad', () => {
+    expect(isIPhone('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)')).toBe(true);
+    expect(isIPhone('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5)).toBe(true);
+    expect(isIPhone('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 0)).toBe(false);
+    expect(isIPhone('Mozilla/5.0 (Linux; Android 14)')).toBe(false);
+    expect(IPHONE_NOTE.length).toBeLessThan(90);
   });
 });
