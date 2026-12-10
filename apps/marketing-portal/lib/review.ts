@@ -94,12 +94,6 @@ export function indexForItem(items: { id: string }[], id: string | null): number
   return items.findIndex((i) => i.id === id);
 }
 
-/** The preview of the next item, when it is a photo a browser can draw. Loaded early so Next feels instant. */
-export function prefetchUrl(items: { preview_url: string | null; mime_type: string | null }[], index: number): string | null {
-  const next = items[index + 1];
-  if (!next?.preview_url || !next.mime_type?.startsWith('image/')) return null;
-  return next.preview_url;
-}
 
 // ---- Undo hold (UX PR-2) ----
 // Approve and Reject leave the screen at once, but the server call waits 8 s behind a toast with Undo.

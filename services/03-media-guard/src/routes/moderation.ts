@@ -3,6 +3,7 @@ import { requireAuth } from '@frys/auth-middleware';
 import { db } from '../db/client.js';
 import { publishApproved, discardFile } from '../publish.js';
 import { viewUrl } from '../view-url.js';
+import { thumbFor } from '../thumb.js';
 
 const withPreview = async <T extends { storage_key?: string | null }>(row: T) => ({
   ...row,
@@ -31,6 +32,26 @@ moderationRouter.get('/queue/:id', requireAuth(authConfig, 'marketing_manager'),
   const { rows } = await db.query('SELECT * FROM moderation_results WHERE id = $1', [req.params.id]);
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Moderation result not found' });
   res.json(await withPreview(rows[0]));
+});
+
+// GET /moderation/queue/:id/thumb — a small JPEG of the photo as JSON {content_type, data (base64)}.
+// A thumbnail is made from the original on request: a few tens of KB instead of the whole file.
+// shortcut: made on every request, not stored. Store it at ingest if the queue gets long enough to matter.
+moderationRouter.get('/queue/:id/thumb', requireAuth(authConfig, 'marketing_manager'), async (req, res) => {
+  const { rows } = await db.query('SELECT storage_key, mime_type FROM moderation_results WHERE id = $1', [req.params.id]);
+  const row = rows[0];
+  if (!row?.storage_key) return res.status(404).json({ code: 'NOT_FOUND', message: 'Moderation result not found' });
+  if (!String(row.mime_type ?? '').toLowerCase().startsWith('image/')) {
+    return res.status(415).json({ code: 'NO_THUMBNAIL', message: 'No thumbnail for this file type' });
+  }
+  try {
+    const jpeg = await thumbFor(row.storage_key);
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.json({ content_type: 'image/jpeg', data: jpeg.toString('base64') });
+  } catch (err) {
+    console.error('guard thumb failed', { id: req.params.id, err: String(err) });
+    res.status(415).json({ code: 'NO_THUMBNAIL', message: 'Could not make a thumbnail for this file' });
+  }
 });
 
 // POST /moderation/queue/:id/approve — approve a file in manual review

@@ -1,4 +1,5 @@
-import { isUnscreened, actionFor, afterRemoval, indexForItem, levelOf, move, prefetchUrl, scoresOf, topScore } from '../lib/review';
+import { isUnscreened, actionFor, afterRemoval, indexForItem, levelOf, move, scoresOf, topScore } from '../lib/review';
+import { upcoming } from '../lib/thumbs';
 
 describe('scores', () => {
   const item = { score_explicit: '12.50', score_violence: 61, score_hate: null };
@@ -81,10 +82,9 @@ describe('deep link and prefetch', () => {
     expect(indexForItem([], null)).toBe(-1);
     expect(indexForItem(items, 'zzz')).toBe(-1);
   });
-  it('prefetches only the next photo that has a link', () => {
-    expect(prefetchUrl(items, 0)).toBe('u-b');
-    expect(prefetchUrl(items, 1)).toBeNull(); // video
-    expect(prefetchUrl(items, 2)).toBeNull(); // no url
-    expect(prefetchUrl(items, 3)).toBeNull(); // last
+  it('prefetches only the next photos, not videos, and stops at the end', () => {
+    expect(upcoming(items, 0, 2).map((i) => i.id)).toEqual(['b']); // c is a video
+    expect(upcoming(items, 0, 3).map((i) => i.id)).toEqual(['b', 'd']);
+    expect(upcoming(items, 3, 2)).toEqual([]); // last
   });
 });

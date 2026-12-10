@@ -10,6 +10,7 @@ import { msg, primary, secondary } from './ui';
 import type { ReelRenderSummary } from '../lib/api';
 import { FILTERS, badgesFor, reelMusic, reelTitle, reelsRedirect, visibleReels, type LibraryFilter } from '../lib/reel-library';
 import { reelLength } from '../lib/reels';
+import LoadingImage from './LoadingImage';
 
 const PAGE = 20;
 const chip = 'rounded-full border px-2 py-0.5 text-xs';
@@ -112,8 +113,7 @@ export default function ReelLibrary() {
               <Link href={`/reels/view/?id=${encodeURIComponent(r.id)}`} className="grid gap-1 rounded-lg border border-neutral-200 p-2 text-sm hover:border-neutral-500 dark:border-neutral-800">
                 <span className="relative block aspect-[9/16] overflow-hidden rounded bg-neutral-200 dark:bg-neutral-800">
                   {r.poster_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={r.poster_url} alt="" className="size-full object-cover" loading="lazy" />
+                    <LoadingImage src={r.poster_url} alt="" className="size-full" compact />
                   ) : (
                     <span aria-hidden className="grid size-full place-items-center text-2xl">{r.kind === 'video' ? '▶' : '▤'}</span>
                   )}
