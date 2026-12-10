@@ -3,7 +3,23 @@
 import type { AudioTrack } from './api';
 import type { ItemReel } from './objectives';
 
-export const PREVIEW_NOTE = 'Preview: Instagram adds the music when it posts.';
+/** The one honest note beside the player. Facebook cannot take a track from here. */
+export function playerNote(channels: readonly string[]): string {
+  return `Instagram adds the music when it posts.${channels.includes('facebook') ? ' Facebook posts the video without it.' : ''}`;
+}
+
+export const NO_MUSIC_LINE = 'No music is saved. The video plays with its own sound.';
+export const NO_PREVIEW_LINE = 'The music preview is not available now, so you hear the video only. Instagram still adds the music when it posts.';
+export const IPHONE_NOTE = 'On an iPhone the music volume only changes the post, not this preview.';
+
+/** The one line under the player when the preview cannot use the music, else null. */
+export function playerNotice(audioId: string | null | undefined, gaveUp: boolean): string | null {
+  if (!audioId) return NO_MUSIC_LINE;
+  return gaveUp ? NO_PREVIEW_LINE : null;
+}
+
+/** iPhone and iPad ignore the audio volume of a web page. */
+export const isIPhone = (ua: string, touchPoints = 0): boolean => /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1);
 
 /** The PUT .../reel body that changes only the music. PUT replaces the whole row, so every other field is sent again. */
 export function reelMusicBody(reel: ItemReel, music: { track: AudioTrack; audio_volume: number; video_volume: number } | { renderTrack: true }): Record<string, unknown> {

@@ -367,11 +367,17 @@ function BottomSheet({ label, onClose, children }: { label: string; onClose: () 
 }
 
 /** The finished (silent) Reel with the song beside it. The video is the clock; the song follows it (same rules as the builder's preview). */
-export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume }: { view: ReelViewUrl; track: AudioTrack | null; offsetMs: number; lengthSec?: number | null; /** Music level 1 to 100. Absent: full. */ volume?: number }) {
+export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume, quiet, ownSound, onAudioFail }: {
+  view: ReelViewUrl; track: AudioTrack | null; offsetMs: number; lengthSec?: number | null; /** Music level 1 to 100. Absent: full. */ volume?: number;
+  /** The page says the notes itself: no note or failure line here. */ quiet?: boolean;
+  /** No track: play the video's own sound. */ ownSound?: boolean;
+  /** The song could not load or play. */ onAudioFail?: () => void;
+}) {
   const video = useRef<HTMLVideoElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [muted, setMuted] = useState(false);
   const [drift, setDrift] = useState<number | null>(null);
   const [songMs, setSongMs] = useState(offsetMs);
   const [now, setNow] = useState(0);
@@ -403,6 +409,8 @@ export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume }: { vie
     else v.webkitEnterFullscreen?.(); // iPhone Safari
   }
   const src = track?.preview_url ?? null;
+  useEffect(() => setFailed(false), [src]);
+  const fail = () => { setFailed(true); onAudioFail?.(); };
   const lastSeek = useRef(0);
   const shown = useRef(0);
 
@@ -443,7 +451,7 @@ export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume }: { vie
       }
       await v.play();
     } catch {
-      setFailed(true);
+      if (a && src) fail();
       void v.play().catch(() => undefined);
     }
   }
@@ -463,12 +471,13 @@ export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume }: { vie
   return (
     <div className="grid max-w-72 gap-2">
       <div className="aspect-[9/16] w-full overflow-hidden rounded-lg bg-black">
-        <video ref={video} src={view.url} poster={view.poster_url ?? undefined} muted playsInline onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => void startAt(0)} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onLoadedMetadata={(e) => setLength(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)} className="size-full object-cover" />
+        <video ref={video} src={view.url} poster={view.poster_url ?? undefined} muted={!ownSound} playsInline onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => void startAt(0)} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onLoadedMetadata={(e) => setLength(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)} className="size-full object-cover" />
       </div>
-      {src && <audio ref={audio} src={src} preload="auto" onError={() => setFailed(true)} />}
+      {src && <audio ref={audio} src={src} preload="auto" muted={muted} onError={fail} />}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => void toggle()} className={primary}>{playing ? 'Pause' : src ? 'Play with music' : 'Play'}</button>
         {drift != null && <DriftBadge ms={drift} />}
+        {src && !failed && <button type="button" onClick={() => setMuted((m) => !m)} aria-pressed={muted} className={secondary}>{muted ? 'Unmute' : 'Mute'}</button>}
         <button type="button" onClick={fullscreen} aria-label="Full screen" className={`${secondary} ml-auto`}>Full screen</button>
       </div>
       <div className="flex items-center gap-2 text-sm tabular-nums">
@@ -487,8 +496,8 @@ export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume }: { vie
         />
         <span aria-hidden>{clock(length)}</span>
       </div>
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">The file has no sound. The song plays beside it from the Meta preview. Instagram may start it elsewhere.</p>
-      {track && failed && <p role="status" className="text-sm text-amber-900 dark:text-amber-100">The song preview would not play, so you only see the video.</p>}
+      {!quiet && <p className="text-xs text-neutral-600 dark:text-neutral-400">The file has no sound. The song plays beside it from the Meta preview. Instagram may start it elsewhere.</p>}
+      {!quiet && track && failed && <p role="status" className="text-sm text-amber-900 dark:text-amber-100">The song preview would not play, so you only see the video.</p>}
     </div>
   );
 }
