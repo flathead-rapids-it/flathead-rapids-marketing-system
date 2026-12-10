@@ -95,6 +95,8 @@ export interface PublishDeps {
   plannerUrl?: string;
   /** Where the first Reel poll is queued. Unset: real Reels are refused. */
   queue?: PollQueue;
+  /** Called after a post goes live. Analytics then links it at once. */
+  onPublished?: (post: any) => Promise<void>;
   /** Timing of the container dry run's status reads (tests shorten it). */
   container?: { attempts?: number; intervalMs?: number; sleep?: (ms: number) => Promise<void> };
 }
@@ -196,7 +198,9 @@ async function postOne(deps: PublishDeps, row: any, caption: string, url: string
     if (!graph) throw new GraphError('Meta token is not configured', 'api');
     const id = row.channel === 'facebook' ? await graph.postFacebook(caption, url) : await graph.postInstagram(caption, url);
     const permalink = await graph.permalink(row.channel, id);
-    return await store.setPostResult(db, row.id, { status: 'published', channelPostId: id, permalink });
+    const done = await store.setPostResult(db, row.id, { status: 'published', channelPostId: id, permalink });
+    try { await deps.onPublished?.(done); } catch { /* the post is already live: a failure here must not change the answer */ }
+    return done;
   } catch (err) {
     // 'unknown' (no answer from Meta) is final. We never retry it: the post may exist.
     const status = err instanceof GraphError && err.kind === 'unknown' ? 'unknown' : 'failed';

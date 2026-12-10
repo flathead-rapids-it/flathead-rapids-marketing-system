@@ -188,6 +188,18 @@ describe('real post', () => {
     expect(status.body.channels.map((c: any) => [c.channel, c.published])).toEqual([['facebook', 1], ['instagram', 1]]);
   });
 
+  it('tells Analytics about each published post, and a failing hook never changes the answer', async () => {
+    const seen: string[] = [];
+    const hooked = createApp({
+      db, fetch: fakeFetch, graphOptions: { sleep: async () => {}, pollIntervalMs: 0 },
+      onPublished: async (p) => { seen.push(`${p.channel}:${p.status}`); throw new Error('Analytics is down'); },
+    });
+    const res = await request(hooked).post('/publish').set('authorization', 'Bearer jwt-1').send(body({ idempotency_key: 'key-hook-0001' }));
+    expect(res.status).toBe(201);
+    expect(res.body.posts.map((p: any) => p.status)).toEqual(['published', 'published']);
+    expect(seen).toEqual(['facebook:published', 'instagram:published']);
+  });
+
   it('records a Meta API error as failed and keeps going with the other channel', async () => {
     handlers['POST /111/photos'] = () => json({ error: { message: '(#200) Permission denied', code: 200 } }, 403);
     const res = await post(body());

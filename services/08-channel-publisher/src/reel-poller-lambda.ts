@@ -3,7 +3,8 @@
 import { createDb } from '@frys/db';
 import { loadSecrets } from '@frys/lambda-http';
 import { createGraph } from './graph.js';
-import { sqsQueue } from './aws.js';
+import { collectorInvoker, sqsQueue } from './aws.js';
+import { createLinkHook } from './link-published.js';
 import { createSettleHook } from './reel-settle.js';
 import { handleReelPoll, type PollerDeps } from './reel-poller.js';
 
@@ -24,7 +25,12 @@ function init(): Promise<PollerDeps> {
         return createGraph({ fetch: globalThis.fetch, systemToken: token, version: process.env.META_GRAPH_VERSION || 'v23.0', pageId, igUserId });
       },
       // Tells the Planner when a Reel ends. Needs PLANNER_API_URL and SCHEDULER_SERVICE_KEY (both already set by Terraform).
-      onSettled: createSettleHook(process.env),
+      // Each hook never throws. Analytics is told first: it is quick, and the Planner call can take up to 10 s.
+      onSettled: (() => {
+        const link = createLinkHook(process.env.ANALYTICS_COLLECTOR_FUNCTION_NAME ? collectorInvoker(process.env.ANALYTICS_COLLECTOR_FUNCTION_NAME) : undefined);
+        const settle = createSettleHook(process.env);
+        return async (post: any) => { await link(post); await settle(post); };
+      })(),
     };
   })();
   return deps;

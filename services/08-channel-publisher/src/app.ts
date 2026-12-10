@@ -22,6 +22,8 @@ export interface AppDeps {
   analyzer?: AnalyzerInvoker;
   /** Keeps our own copy of a track preview. Unset: POST /audio/:id/copy is refused. */
   tracks?: TrackStore;
+  /** Called after a post goes live. Unset: Analytics links it on its own 30-minute tick. */
+  onPublished?: (post: any) => Promise<void>;
 }
 
 const MAX_LIMIT = 100;
@@ -77,7 +79,7 @@ export function createApp(deps: AppDeps) {
       const out = await publish(
         {
           db: deps.db, fetch: deps.fetch, graph: input.dryRun && !input.containerMode ? null : graph(), graphConfig: graphConfig(),
-          imageBucket: process.env.AWS_S3_ASSETS_BUCKET, plannerUrl: process.env.PLANNER_API_URL, queue: deps.queue,
+          imageBucket: process.env.AWS_S3_ASSETS_BUCKET, plannerUrl: process.env.PLANNER_API_URL, queue: deps.queue, onPublished: deps.onPublished,
           container: { attempts: deps.graphOptions?.pollAttempts, intervalMs: deps.graphOptions?.pollIntervalMs, sleep: deps.graphOptions?.sleep },
         },
         input,

@@ -2,24 +2,38 @@
 import type { Db } from './db.js';
 import { backfillMonth, type BackfillEvent } from './backfill.js';
 import { buildDaily, REREAD_DAYS } from './daily.js';
-import { discoverPlatforms, discoverPublished } from './discover.js';
+import { discoverPlatforms, discoverPublished, registerPublishedPost } from './discover.js';
 import { remapPlatform } from './observations.js';
 import { syncRegistry } from './sync.js';
 import { runTick, type TickDeps } from './tick.js';
 
-export type CollectorEvent = { action?: 'tick' | 'account_daily' | 'discover' | 'remap' | 'daily' | 'backfill'; days?: number; platform?: string; scope?: 'all' | 'stories' | 'posts' } & BackfillEvent;
+export type CollectorEvent = { action?: 'tick' | 'account_daily' | 'discover' | 'remap' | 'daily' | 'backfill' | 'link_published'; post_id?: string; days?: number; platform?: string; scope?: 'all' | 'stories' | 'posts' } & BackfillEvent;
 
 /** The daily step never fails a tick or the daily run: its error is returned and the next run rebuilds the same rows. */
 async function dailySafe(db: Db, now: Date) {
   try { return await buildDaily(db, now); } catch (err) { return { error: String((err as Error)?.message ?? err).slice(0, 200) }; }
 }
 
+/** Own posts with no object yet get one (database only, no Meta call). It never fails a tick: the next tick repeats it. */
+async function publishedSafe(db: Db, now: Date) {
+  try { return await discoverPublished(db, now); } catch (err) { return { error: String((err as Error)?.message ?? err).slice(0, 200) }; }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function handleCollector(ev: CollectorEvent, d: TickDeps & { db: Db }): Promise<unknown> {
   const now = (d.now ?? (() => new Date()))();
   switch (ev.action ?? 'tick') {
     case 'tick': {
+      // Published posts are linked first, so a post that missed its own link_published call is still measured within 30 minutes.
+      const published = await publishedSafe(d.db, now);
       const tick = await runTick(d);
-      return { ...tick, daily: await dailySafe(d.db, now) };
+      return { ...tick, published, daily: await dailySafe(d.db, now) };
+    }
+    case 'link_published': {
+      // Sent by the Publisher the moment a post goes live. Database only. Idempotent: a repeat changes nothing.
+      if (typeof ev.post_id !== 'string' || !UUID.test(ev.post_id)) throw new Error('link_published needs post_id (a UUID)');
+      return { link_published: await registerPublishedPost(d.db, ev.post_id.toLowerCase(), now) };
     }
     case 'daily': {
       const days = ev.days ?? REREAD_DAYS;
