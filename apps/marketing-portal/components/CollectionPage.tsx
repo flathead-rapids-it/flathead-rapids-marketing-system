@@ -4,7 +4,7 @@ import { useState } from 'react';
 import IdChip from './IdChip';
 import CopyLink from './CopyLink';
 import { ApiError, type Collection, type createApi } from '../lib/api';
-import { cleanCollectionName, deleteCollectionText } from '../lib/collections';
+import { cleanCollectionName } from '../lib/collections';
 
 type Api = ReturnType<typeof createApi>;
 
@@ -15,7 +15,7 @@ const btn = 'min-h-11 rounded-lg border border-neutral-300 px-4 font-medium disa
  * photos, its ID and a link to copy. The photos below come from the normal list, so every filter and sort still works.
  * Rename and delete are for the person who made it, or an admin (the API refuses anyone else and the message shows here).
  */
-export default function CollectionPage({ collection, api, onChanged, onClose }: { collection: Collection; api: Api; onChanged: () => void; onClose: () => void }) {
+export default function CollectionPage({ collection, api, onChanged, onDelete, onClose }: { collection: Collection; api: Api; onChanged: () => void; onDelete: (c: Collection) => void; onClose: () => void }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(collection.name);
   const [description, setDescription] = useState(collection.description);
@@ -81,8 +81,7 @@ export default function CollectionPage({ collection, api, onChanged, onClose }: 
             </button>
             <button
               type="button"
-              disabled={busy}
-              onClick={() => window.confirm(deleteCollectionText(collection)) && void run(() => api.deleteCollection(collection.id), 'Could not delete the collection.', onClose)}
+              onClick={() => onDelete(collection)}
               className={`${btn} border-red-700 text-red-700 dark:border-red-300 dark:text-red-300`}
             >
               Delete collection

@@ -20,6 +20,7 @@ import Wait from './Wait';
 import { useQueryParam } from './useQueryParam';
 import { setParams } from '../lib/deeplink';
 import { useScrollLock } from './useScrollLock';
+import { useHeldAssets } from './useHeldAssets';
 import { SHORTCUT_HELP, type ShortcutHandlers } from '../lib/shortcuts';
 import { ApiError, type Asset, type LibraryFacets } from '../lib/api';
 import { NO_FILTERS, filterChips, filtersFromSearch, filtersToParams, withoutFilter, appendUnique, canHidePhoto, canManageHidden, toQuery, toSearchQuery, type LibraryFilters } from '../lib/library';
@@ -216,6 +217,17 @@ function LibraryPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [open, help, close]);
 
+  // Delete with Undo: the panel closes at once, the API call comes after the 8 s hold.
+  const closeForHold = useCallback(() => {
+    setAssetId(null, 'replace');
+    setOpen(null);
+  }, [setAssetId]);
+  const gone = useCallback((id: string) => {
+    setAssets((have) => have.filter((x) => x.id !== id));
+    setVersion((v) => v + 1);
+  }, []);
+  const { shown, hold } = useHeldAssets(api, assets, closeForHold, gone);
+
   const apply = useCallback((f: LibraryFilters) => {
     setDraft(f);
     setFilters(f);
@@ -237,7 +249,7 @@ function LibraryPage() {
   const handlers = useMemo<ShortcutHandlers>(() => {
     const step = (by: number) => {
       if (!open) return;
-      const next = assets[assets.findIndex((a) => a.id === open.id) + by];
+      const next = shown[shown.findIndex((a) => a.id === open.id) + by];
       if (next) {
         setOpen(next);
         setAssetId(next.id, 'replace');
@@ -249,7 +261,7 @@ function LibraryPage() {
       next: () => step(1),
       previous: () => step(-1),
     };
-  }, [open, assets, setAssetId]);
+  }, [open, shown, setAssetId]);
   useShortcuts(handlers);
 
   const chips = filterChips(filters);
@@ -261,7 +273,7 @@ function LibraryPage() {
 
       {sheet && <div aria-hidden="true" className="fixed inset-0 z-30 bg-black/50 md:hidden" onClick={() => setSheet(false)} />}
 
-      <section aria-label="Results" className="min-w-0 flex-1 overflow-y-auto p-4">
+      <section aria-label="Results" className="min-w-0 flex-1 scroll-pb-[calc(var(--tabbar-space)+4.5rem)] overflow-y-auto p-4">
         <div className="mb-3 md:hidden">
           <div className="flex items-center justify-between gap-2">
             <h1 className="text-xl font-semibold">Library</h1>
@@ -296,13 +308,13 @@ function LibraryPage() {
         {assetId && missing && <div className="mb-4"><NotFound what="asset" id={assetId} kind={missing} backHref="/library/" backLabel="Back to Library" /></div>}
         <LibraryStatsBar admin={admin} refreshKey={version} />
         <p aria-live="polite" className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
-          {loading ? 'Loading…' : `${assets.length} shown${nextCursor ? ', more below' : ''}`}
+          {loading ? 'Loading…' : `${shown.length} shown${nextCursor ? ', more below' : ''}`}
         </p>
         <Wait active={loading && slow && assets.length === 0} message="Loading the library" scroll={false} className="mb-3" />
         {error && <Wait active={false} message="" error={error} onRetry={() => void (assets.length && nextCursor ? loadMore() : load())} scroll={false} className="mb-3" />}
 
         <LibraryGrid
-          assets={assets}
+          assets={shown}
           dateBy={filters.dateBy}
           hiddenView={filters.hidden}
           onOpen={(a, el) => {
@@ -319,7 +331,7 @@ function LibraryPage() {
             </button>
           </div>
         )}
-        {!loading && !nextCursor && assets.length === 0 && !error && <LibraryEmpty kind={emptyKind(filters)} onClear={() => apply(NO_FILTERS)} />}
+        {!loading && !nextCursor && shown.length === 0 && !error && <LibraryEmpty kind={emptyKind(filters)} onClear={() => apply(NO_FILTERS)} />}
         <p className="mt-4 hidden text-xs text-neutral-500 md:block">
           Press <kbd>?</kbd> for keyboard shortcuts.
         </p>
@@ -331,7 +343,7 @@ function LibraryPage() {
       </section>
 
       <LibraryBulkSlot
-        assets={assets}
+        assets={shown}
         canHide={canHide}
         hiddenView={filters.hidden}
         collection={filters.collection}
@@ -351,6 +363,7 @@ function LibraryPage() {
           api={api}
           onClose={close}
           onUpdated={onUpdated}
+          onHold={hold}
           onDone={async () => {
             close();
             setVersion((v) => v + 1);

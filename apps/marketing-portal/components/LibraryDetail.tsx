@@ -11,7 +11,7 @@ import ConsentCard from './ConsentCard';
 import IdChip from './IdChip';
 import CopyLink from './CopyLink';
 import { ApiError, type Asset, type createApi } from '../lib/api';
-import { PURGE_WORD, formatSize, formatWhen, hideConfirmText, purgeAllowed, uploaderLabel } from '../lib/library';
+import { PURGE_WORD, formatSize, formatWhen, purgeAllowed, uploaderLabel } from '../lib/library';
 
 const input = 'min-h-11 min-w-0 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900';
 
@@ -30,6 +30,7 @@ export default function LibraryDetail({
   api,
   onClose,
   onDone,
+  onHold,
   onUpdated,
 }: {
   asset: Asset;
@@ -39,6 +40,8 @@ export default function LibraryDetail({
   api: Api;
   onClose: () => void;
   onDone: () => Promise<void> | void;
+  /** Delete: the page closes the panel and hides the photo for 8 s with Undo. The API call comes after the hold. */
+  onHold: (asset: Asset) => void;
   /** A tag, rating or flag was saved: the page puts the new values in the grid. */
   onUpdated: (id: string, patch: Partial<Asset>) => void;
 }) {
@@ -70,7 +73,7 @@ export default function LibraryDetail({
 
   return (
     <div role="dialog" aria-modal="true" aria-label={name} className="fixed inset-0 z-10 flex justify-end bg-black/50" onClick={onClose}>
-      <div className="flex h-full w-full max-w-2xl flex-col gap-4 overflow-y-auto overscroll-contain bg-white p-4 dark:bg-neutral-950" onClick={(e) => e.stopPropagation()}>
+      <div className="flex h-full w-full max-w-2xl scroll-pb-8 flex-col gap-4 overflow-y-auto overscroll-contain bg-white p-4 dark:bg-neutral-950" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h2 className="min-w-0 truncate text-lg font-semibold">{name}</h2>
           <button type="button" onClick={onClose} className="min-h-11 px-3 font-medium underline" autoFocus>
@@ -129,10 +132,10 @@ export default function LibraryDetail({
             <button
               type="button"
               disabled={busy}
-              onClick={() => window.confirm(hideConfirmText(name)) && act(() => api.deleteAsset(asset.id), 'Could not delete the photo.')}
+              onClick={() => onHold(asset)}
               className="min-h-11 self-start rounded-lg border border-red-700 px-4 font-semibold text-red-700 disabled:opacity-40 dark:border-red-300 dark:text-red-300"
             >
-              {busy ? 'Deleting…' : 'Delete'}
+              Delete
             </button>
           </div>
         )}
