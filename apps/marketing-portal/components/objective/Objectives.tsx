@@ -9,6 +9,7 @@ import { WAIT_NOTICE_MS } from '../../lib/pageError';
 import { formatWhen } from '../../lib/library';
 import { STATUS_LABEL, objErrorText, type Objective, type ObjectiveStatus } from '../../lib/objectives';
 import { STAGE_LABEL, listStage, needsWorkLine } from '../../lib/objectiveFlow';
+import DuplicateObjective from './DuplicateObjective';
 import NewObjective from './NewObjective';
 import ObjectiveDetail from './ObjectiveDetail';
 import { useObjApi, useRoles } from './useObjApi';
@@ -45,9 +46,12 @@ export default function Objectives() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [slow, setSlow] = useState(false);
+  const [dupParam] = useQueryParam('dup');
   const creating = newParam === '1' && canWrite && !selected;
+  const source = list.find((o) => o.id === selected);
+  const duplicating = dupParam === '1' && canWrite;
   const showRight = creating || !!selected;
-  const open = () => setParams({ id: null, new: null, tab: null, item: null }, 'push');
+  const open = () => setParams({ id: null, new: null, dup: null, tab: null, item: null }, 'push');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -91,7 +95,7 @@ export default function Objectives() {
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
           {list.map((o) => (
             <li key={o.id}>
-              <button type="button" onClick={() => setParams({ id: o.id, new: null, tab: null, item: null }, 'push')} aria-current={selected === o.id ? 'true' : undefined}
+              <button type="button" onClick={() => setParams({ id: o.id, new: null, dup: null, tab: null, item: null }, 'push')} aria-current={selected === o.id ? 'true' : undefined}
                 className={`grid min-h-14 w-full gap-1 rounded-lg border p-3 text-left ${selected === o.id ? 'border-brand' : 'border-neutral-200 dark:border-neutral-800'}`}>
                 <span className="break-words font-medium">{o.name}</span>
                 <span className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
@@ -112,7 +116,13 @@ export default function Objectives() {
           {creating ? (
             <NewObjective onCancel={open} onCreated={(o) => { setParams({ id: o.id, new: null, tab: null }, 'push'); void load(); }} />
           ) : (
-            selected && <ObjectiveDetail key={selected} id={selected} onChanged={() => void load()} onDeleted={() => { setParams({ id: null, tab: null, item: null }, 'replace'); void load(); }} />
+            duplicating && source ? (
+              <DuplicateObjective source={source} onCancel={() => setParams({ dup: null })}
+                onCreated={(o) => { setParams({ id: o.id, dup: null, tab: null, item: null }, 'push'); void load(); }} />
+            ) : selected && <>
+              {canWrite && source && <button type="button" onClick={() => setParams({ dup: '1' })} className="mb-3 min-h-11 rounded-lg border border-neutral-300 px-4 text-sm font-medium dark:border-neutral-700">Duplicate objective</button>}
+              <ObjectiveDetail key={selected} id={selected} onChanged={() => void load()} onDeleted={() => { setParams({ id: null, tab: null, item: null }, 'replace'); void load(); }} />
+            </>
           )}
         </section>
       )}
