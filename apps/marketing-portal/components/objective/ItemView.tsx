@@ -16,7 +16,7 @@ import { subscribeNetwork } from '../../lib/network';
 import {
   CAPTION_MAX, CHANNEL_LABEL, ITEM_STATE_LABEL, KIND_LABEL, itemActions, objErrorText, trackedLink, type Channel, type Item, type Objective,
 } from '../../lib/objectives';
-import HistoryList from './HistoryList';
+import Thread from './Thread';
 import ItemPostNow from './ItemPostNow';
 import ItemSchedule from './ItemSchedule';
 import PhotoPicker from './PhotoPicker';
@@ -305,7 +305,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
 
       {canWrite && actions.includes('schedule') && <ItemSchedule item={item} onChanged={refresh} />}
       {canWrite && actions.includes('post') && <ItemPostNow item={item} onDone={refresh} />}
-      <HistoryList id={objective.id} itemId={item.id} refresh={`${item.state}-${tick}`} />
+      <Thread id={objective.id} itemId={item.id} refresh={`${item.state}-${tick}`} />
     </article>
   );
 }
