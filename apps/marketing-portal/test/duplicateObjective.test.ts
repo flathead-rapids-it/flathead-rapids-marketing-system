@@ -22,7 +22,7 @@ describe('date maths', () => {
 
 describe('planDuplicate', () => {
   const plan = planDuplicate(source, [kpi('b', 1, { target_by: '2027-03-20' }), kpi('a', 0)],
-    [post('p1', 'posted'), post('p2', 'approved', { link_url: 'https://x.test' }), post('p3', 'rejected', { kind: 'reel', assets: [], reel: { item_id: 'p3', render_id: 'r1', audio_title: null, audio_artist: null } })], '2027-03-11');
+    [post('p1', 'posted'), post('p2', 'approved', { link_url: 'https://x.test' }), post('p3', 'rejected', { kind: 'reel', assets: [], reel: { item_id: 'p3', render_id: 'r1', audio_id: null, audio_title: null, audio_artist: null, audio_duration_ms: null, audio_volume: null, video_volume: null, share_to_feed: true, cover_ms: null, is_ai_generated: false } })], '2027-03-11');
 
   it('shifts the objective and KPI dates by the same days', () => {
     expect(plan.objective.start_date).toBe('2027-03-11');

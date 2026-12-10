@@ -3,7 +3,7 @@
 // timer can never both post a channel: the row is the lock. Real posting needs an explicit dry_run: false.
 import type { Response, Router } from 'express';
 import { bad, conflict, h, itemNotFound, objNotFound, UUID_RE } from './common.js';
-import { fireItem, POSTABLE, STALE_ITEM_FIRING_SQL } from './item-fire.js';
+import { fireItem, itemReelFields, POSTABLE, STALE_ITEM_FIRING_SQL } from './item-fire.js';
 import { parseSchedule } from '../schedule-rules.js';
 import type { Ctx } from './router.js';
 
@@ -102,6 +102,43 @@ export function registerItemSchedule(router: Router, { deps, asTeam, asManager, 
     for (const r of rows) await deps.scheduler.remove(t.o.id, r.channel, t.p.id);
     await event(t.o.id, t.p.id, 'schedule_cancelled', req.user.oid);
     return res.json({ data: await list(t.p.id) });
+  }));
+
+  // "Does Instagram accept the music?" One practice container at Meta (the Publisher's dry_run "container", admin only).
+  // It is never published: no media_publish, no schedule row, nothing is saved here. The container expires by itself.
+  router.post('/:id/items/:itemId/music-check', ...asManager, h(async (req, res) => {
+    const t = await target(req, res);
+    if (!t) return;
+    const { o, p } = t;
+    if (p.kind !== 'reel') return conflict(res, 'INVALID_STATE', 'Only a Reel has music');
+    if (!p.channels.includes('instagram')) return conflict(res, 'INVALID_STATE', 'Music is only used on Instagram. This Reel does not go to Instagram');
+    if (!p.caption?.trim()) return conflict(res, 'INCOMPLETE', 'The Reel needs a caption first');
+    const authorization = req.headers.authorization!;
+    const f = await itemReelFields(db, deps.studio, p.id, authorization);
+    if (!f.ok) return conflict(res, 'INCOMPLETE', f.message);
+    if (!f.reel.audio) return conflict(res, 'NO_MUSIC', 'No music is chosen for this Reel, so there is nothing to check');
+    let out;
+    try {
+      out = await deps.publisher.publish({ campaign_id: o.id, item_id: p.id, caption: p.caption, variants: [], targets: ['instagram'], kind: 'reel', reel: f.reel, dry_run: 'container' }, authorization);
+    } catch {
+      return res.status(502).json({ code: 'PUBLISHER_UNREACHABLE', message: 'The Publisher did not answer. Nothing was posted.' });
+    }
+    const c = out.body?.container;
+    if (out.status === 200 && c) {
+      const accepted = c.status_code === 'FINISHED';
+      const waiting = c.status_code === 'IN_PROGRESS';
+      return res.json({
+        accepted: waiting ? null : accepted,
+        status_code: c.status_code ?? null,
+        message: accepted ? 'Music accepted by Instagram. Nothing was posted.'
+          : waiting ? 'Instagram is still checking. Run the check again in a minute. Nothing was posted.'
+          : `Instagram did not accept this Reel (${c.status_code}${c.status ? `: ${c.status}` : ''}). Nothing was posted.`,
+        audio_configuration: c.audio_configuration ?? null,
+        copyright_check_status: c.copyright_check_status ?? null,
+      });
+    }
+    const message = typeof out.body?.message === 'string' ? out.body.message : `The Publisher answered ${out.status}`;
+    return res.status(out.status === 403 ? 403 : 502).json({ code: out.status === 403 ? 'FORBIDDEN' : 'MUSIC_REFUSED', message: `${message}${out.status === 403 ? '' : ' Nothing was posted.'}` });
   }));
 
   router.post('/:id/items/:itemId/post-now', ...asManager, h(async (req, res) => {

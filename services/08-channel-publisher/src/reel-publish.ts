@@ -2,7 +2,7 @@
 // it creates the Meta container (or Facebook video), stores a reel_jobs row and queues the first poll.
 // The reel-poller Lambda finishes the job. A container is not a post, so a failure here is always 'failed', never 'unknown'.
 import { randomUUID } from 'node:crypto';
-import { GraphError, planForReel, type Graph, type PlannedRequest, type ReelRequest } from './graph.js';
+import { audioConfiguration, GraphError, planForReel, type Graph, type PlannedRequest, type ReelRequest } from './graph.js';
 import { PolicyError, requireItemApproval, requirePostApproval, requireReelApproval } from './campaign.js';
 import { inspectReel, ReelError } from './reel.js';
 import { finishJob, insertJob } from './reel-store.js';
@@ -94,7 +94,7 @@ export async function publishReel(deps: PublishDeps, input: PublishInput, userOi
       }
       const copyright = s.status_code === 'FINISHED' ? await deps.graph.copyrightStatus(containerId) : null;
       // The container is left to expire (about 24 hours). Nothing is published.
-      return { status: 200, body: { dry_run: 'container', posts, container: { container_id: containerId, status_code: s.status_code, status: s.status, copyright_check_status: copyright } } };
+      return { status: 200, body: { dry_run: 'container', posts, container: { container_id: containerId, status_code: s.status_code, status: s.status, copyright_check_status: copyright, audio_configuration: rr.audio ? JSON.parse(audioConfiguration(rr.audio)) : null } } };
     } catch (err) {
       if (err instanceof GraphError) throw new PolicyError(502, 'META_ERROR', scrub(err.message));
       throw err;
@@ -128,7 +128,8 @@ export async function publishReel(deps: PublishDeps, input: PublishInput, userOi
       started++;
       posts.push(row);
     } catch (err) {
-      const message = scrub(err instanceof Error ? err.message : 'Unexpected error');
+      // Instagram refusing the container (a bad track included) fails the post. It is never retried without the music.
+      const message = scrub(`${err instanceof Error ? err.message : 'Unexpected error'}${row.channel === 'instagram' && rr.audio ? ' Instagram did not accept the Reel with its music. Nothing was posted.' : ''}`);
       log('reel start failed', { channel: row.channel, post: row.id, error: message });
       await finishJob(db, row.id, 'failed', message); // no-op when no job row was written
       posts.push(await store.setPostResult(db, row.id, { status: 'failed', error: message }));

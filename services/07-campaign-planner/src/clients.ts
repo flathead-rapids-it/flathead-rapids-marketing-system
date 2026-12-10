@@ -41,7 +41,8 @@ export interface PublishRequest {
   kind?: 'reel';
   reel?: ReelPayload;
   targets: string[];
-  dry_run: boolean;
+  /** true: plain practice run. 'container': one practice container at Meta, never published (admin only). */
+  dry_run: boolean | 'container';
   idempotency_key?: string;
 }
 

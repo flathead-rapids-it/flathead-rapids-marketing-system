@@ -729,7 +729,7 @@ components:
           description: Present on 202. The posts are pending until the poller finishes.
         container:
           type: object
-          description: Present for dry_run container. container_id, status_code, status and copyright_check_status.
+          description: Present for dry_run container. container_id, status_code, status and copyright_check_status and audio_configuration (the music sent, or null).
         posts:
           type: array
           items:

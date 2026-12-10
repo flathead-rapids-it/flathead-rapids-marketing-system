@@ -20,6 +20,7 @@ import Thread from './Thread';
 import ItemPostNow from './ItemPostNow';
 import ItemSchedule from './ItemSchedule';
 import PhotoPicker from './PhotoPicker';
+import ReelMusic from './ReelMusic';
 import SaveChip from './SaveChip';
 import { useObjApi, useRoles } from './useObjApi';
 
@@ -250,7 +251,8 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
       ) : (
         <section aria-label="Reel" className="grid grid-cols-[minmax(0,1fr)] gap-2">
           <h4 className="font-semibold">Reel</h4>
-          {item.reel ? <ReelCard renderId={item.reel.render_id} targets={item.channels} reel={null} /> : <p className="text-sm text-neutral-500">No Reel attached yet.</p>}
+          {item.reel ? <ReelCard renderId={item.reel.render_id} targets={item.channels} reel={item.reel} /> : <p className="text-sm text-neutral-500">No Reel attached yet.</p>}
+          {item.reel && <ReelMusic objectiveId={objective.id} item={item} editable={editable} isAdmin={isAdmin} onSaved={() => { void load(); onChanged(); }} />}
           {editable && (
             <div className="grid gap-2 text-sm">
               <a href={`/reels/new/?objective=${encodeURIComponent(objective.id)}&item=${encodeURIComponent(item.id)}`} className="inline-flex min-h-11 items-center self-start font-medium text-brand underline dark:text-sky-400">Make a new Reel</a>

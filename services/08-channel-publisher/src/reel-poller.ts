@@ -29,7 +29,7 @@ async function read(g: Graph, job: ReelJob): Promise<Reading> {
     const s = await g.instagramStatus(job.container_id!);
     if (s.status_code === 'FINISHED') return { kind: 'ready' };
     if (s.status_code === 'ERROR' || s.status_code === 'EXPIRED') {
-      return { kind: 'error', text: `Instagram could not process the Reel (${s.status_code}${s.status ? `: ${s.status}` : ''})` };
+      return { kind: 'error', text: `Instagram could not process the Reel (${s.status_code}${s.status ? `: ${s.status}` : ''}). Nothing was posted.` };
     }
     if (s.status_code === 'PUBLISHED') return { kind: 'odd', text: 'Instagram says this Reel is already published' };
     return { kind: 'working', text: s.status_code || 'IN_PROGRESS' };

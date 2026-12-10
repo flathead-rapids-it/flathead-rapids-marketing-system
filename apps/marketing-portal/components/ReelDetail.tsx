@@ -367,7 +367,7 @@ function BottomSheet({ label, onClose, children }: { label: string; onClose: () 
 }
 
 /** The finished (silent) Reel with the song beside it. The video is the clock; the song follows it (same rules as the builder's preview). */
-function SyncedPlayer({ view, track, offsetMs, lengthSec }: { view: ReelViewUrl; track: AudioTrack | null; offsetMs: number; lengthSec?: number | null }) {
+export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume }: { view: ReelViewUrl; track: AudioTrack | null; offsetMs: number; lengthSec?: number | null; /** Music level 1 to 100. Absent: full. */ volume?: number }) {
   const video = useRef<HTMLVideoElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -379,6 +379,10 @@ function SyncedPlayer({ view, track, offsetMs, lengthSec }: { view: ReelViewUrl;
   // The file's own length, else the length the render recorded.
   const length = fileLength > 0 ? fileLength : (lengthSec ?? 0);
   useEffect(() => setSongMs(offsetMs), [offsetMs]);
+  const src0 = track?.preview_url ?? null;
+  useEffect(() => {
+    if (audio.current) audio.current.volume = Math.min(1, Math.max(0, (volume ?? 100) / 100));
+  }, [volume, src0]);
 
   // Move to a second: the video, and the song with it when it is playing.
   function seek(sec: number) {
