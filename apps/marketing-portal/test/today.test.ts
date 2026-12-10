@@ -156,3 +156,18 @@ describe('H1: held post shows its original mode', () => {
     expect(needsYou(view({ needs_you: [held(true)] }))[0].title).toMatch(/Held \(PRACTICE\)/);
   });
 });
+
+import { cardsOf, kpiErrorText } from '../lib/today';
+
+describe('Results so far: a failed KPI', () => {
+  it('gives one plain line with the real reason', () => {
+    expect(kpiErrorText('Analytics answered 502')).toBe('Could not load this number. Analytics answered 502.');
+    expect(kpiErrorText('Analytics is not configured.')).toBe('Could not load this number. Analytics is not configured.');
+    expect(kpiErrorText(null)).toBe('Could not load this number.');
+  });
+  it('treats an answer without a data list as no cards, not a crash', () => {
+    expect(cardsOf({} as { data?: number[] })).toEqual([]);
+    expect(cardsOf(undefined)).toEqual([]);
+    expect(cardsOf({ data: [1] })).toEqual([1]);
+  });
+});

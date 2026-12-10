@@ -228,3 +228,12 @@ export function controlsFor(objectives: { id: string; name: string; status: stri
       return { id: o.id, name: o.name, status: o.status as 'active' | 'paused', mode: modeOf(rows.map((r) => r.dry_run), o.status === 'paused'), live, waiting: posts.length };
     });
 }
+
+/** The KPI cards of a scorecard answer. A 200 without a data list gives none, so the page never throws. */
+export const cardsOf = <T>(card: { data?: T[] } | null | undefined): T[] => (Array.isArray(card?.data) ? card!.data! : []);
+
+/** One plain line for why a KPI has no number. The planner's reason is plain text such as "Analytics answered 502". */
+export function kpiErrorText(error: string | null | undefined): string {
+  const why = (error ?? '').trim();
+  return why ? `Could not load this number. ${why.replace(/\.+$/, '')}.` : 'Could not load this number.';
+}
