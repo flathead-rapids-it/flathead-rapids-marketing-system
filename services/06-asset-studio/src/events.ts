@@ -5,6 +5,7 @@ import { autoCrop } from './auto.js';
 import { thumbKey } from './thumbs.js';
 import { playbackKey, posterKey } from './playback.js';
 import { purgeReelsFor } from './reel-render.js';
+import { removeAssetFaces, tryScanPhoto } from './faces.js';
 import type { Deps } from './routes/variants.js';
 
 export const SYSTEM_USER = 'system:auto-crop';
@@ -30,6 +31,9 @@ export async function handleCatalogCreated(d: Pick<Deps, 'db' | 's3' | 'rekognit
   const asset = rows[0];
   if (!asset || asset.media_type !== 'photo') return 'skipped';
 
+  // Face IDs. Own try/catch inside: a face failure never stops the post images below. Once per photo (face_scans).
+  await tryScanPhoto(d, asset);
+
   // A repeat of the same event finds every post image already there and does nothing.
   const { rows: have } = await d.db.query('SELECT preset FROM asset_variants WHERE asset_id = $1', [assetId]);
   if (PRESETS.every((p) => have.some((v) => v.preset === p.name))) return 'skipped';
@@ -50,7 +54,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * Safe to repeat. It acts only when the catalog row is hidden AND marked purged, so a stray
  * event cannot wipe the crops of a live photo. A throw means "retry".
  */
-export async function handleCatalogPurged(d: Pick<Deps, 'db' | 's3' | 'bucket'>, event: CatalogEvent): Promise<'purged' | 'skipped'> {
+export async function handleCatalogPurged(d: Pick<Deps, 'db' | 's3' | 'rekognition' | 'bucket'>, event: CatalogEvent): Promise<'purged' | 'skipped'> {
   const assetId = event.detail?.asset_id;
   if (event['detail-type'] !== 'catalog.asset.purged' || !assetId || !UUID_RE.test(assetId)) {
     console.error('studio purge: unexpected event', { type: event['detail-type'] });
@@ -78,5 +82,8 @@ export async function handleCatalogPurged(d: Pick<Deps, 'db' | 's3' | 'bucket'>,
   await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: playbackKey(assetId) }));
   await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: posterKey(assetId) }));
   await d.db.query('DELETE FROM asset_playback WHERE asset_id = $1', [assetId]);
+  // Faces: out of Rekognition, then rows and the crop of any face left in no photo. Kids' faces must not outlive their photo.
+  await removeAssetFaces(d, assetId);
+  await d.db.query('DELETE FROM face_scans WHERE asset_id = $1', [assetId]);
   return 'purged';
 }

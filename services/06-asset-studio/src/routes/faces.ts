@@ -1,0 +1,94 @@
+import { Router } from 'express';
+import type { Request, Response } from 'express';
+import { requireAuth } from '@frys/auth-middleware';
+import { deleteFace, type FaceDeps } from '../faces.js';
+import type { Deps } from './variants.js';
+
+/** Seconds a face picture link works. Short: these are photos of children. */
+export const FACE_LINK_SECONDS = 900;
+/** Most faces one list call returns. shortcut: no paging; at club size (hundreds of faces) one page is enough. Add a cursor past ~500. */
+export const FACE_LIST_LIMIT = 500;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const bad = (res: Response, status: number, code: string, message: string) => res.status(status).json({ code, message });
+
+/**
+ * Face IDs. Only the marketing team (and admins) may see or delete them.
+ *   GET    /faces              every face, with its photo count and a picture link
+ *   GET    /faces/:id          one face and the photos it is in
+ *   GET    /assets/:id/faces   the faces in one photo
+ *   DELETE /faces/:id          remove the face everywhere (Rekognition, rows, picture)
+ * No names are stored or accepted.
+ */
+export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Router {
+  const router = Router();
+  const team = requireAuth(d.auth, 'marketing_manager');
+  const link = (key: string | null | undefined) => (key ? d.sign(d.bucket, key, FACE_LINK_SECONDS) : Promise.resolve(null));
+
+  // A browser preflight carries no sign-in: answer it before any auth, so it can never be a 401.
+  router.options(['/faces', '/faces/:id', '/assets/:id/faces'], (_req, res) => res.sendStatus(204));
+
+  const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) =>
+    fn(req, res).catch((err) => {
+      console.error('studio faces error', { path: req.path, err: String(err) });
+      if (!res.headersSent) bad(res, 500, 'INTERNAL', 'Could not load faces');
+    });
+
+  router.get('/faces', team, wrap(async (_req, res) => {
+    const { rows } = await d.db.query(
+      `SELECT f.face_id, f.thumb_key, f.created_at, COUNT(DISTINCT x.asset_id) AS photo_count
+         FROM faces f
+         JOIN face_detections x ON x.face_id = f.face_id
+         JOIN media_assets a ON a.id = x.asset_id AND a.status = 'active'
+        GROUP BY f.face_id, f.thumb_key, f.created_at
+        ORDER BY photo_count DESC, f.created_at DESC
+        LIMIT ${FACE_LIST_LIMIT}`
+    );
+    const data = await Promise.all(rows.map(async (r) => ({ face_id: r.face_id, created_at: r.created_at, photo_count: Number(r.photo_count), thumb_url: await link(r.thumb_key) })));
+    res.json({ data });
+  }));
+
+  router.get('/faces/:id', team, wrap(async (req, res) => {
+    const id = req.params.id;
+    if (!UUID.test(id)) return bad(res, 404, 'NOT_FOUND', 'Face not found');
+    const { rows: face } = await d.db.query('SELECT face_id, thumb_key, created_at FROM faces WHERE face_id = $1', [id]);
+    if (!face[0]) return bad(res, 404, 'NOT_FOUND', 'Face not found');
+    const { rows } = await d.db.query(
+      `SELECT x.asset_id, x.bbox, a.title, a.original_name, a.storage_key, a.sort_at, t.storage_key AS thumb_key
+         FROM face_detections x
+         JOIN media_assets a ON a.id = x.asset_id AND a.status = 'active'
+         LEFT JOIN asset_thumbs t ON t.asset_id = x.asset_id
+        WHERE x.face_id = $1
+        ORDER BY a.sort_at DESC`,
+      [id]
+    );
+    const photos = await Promise.all(
+      rows.map(async (r) => ({ asset_id: r.asset_id, name: r.title ?? r.original_name, bbox: r.bbox, thumb_url: await link(r.thumb_key ?? r.storage_key) }))
+    );
+    res.json({ data: { face_id: face[0].face_id, created_at: face[0].created_at, thumb_url: await link(face[0].thumb_key), photos } });
+  }));
+
+  router.get('/assets/:id/faces', team, wrap(async (req, res) => {
+    const id = req.params.id;
+    if (!UUID.test(id)) return bad(res, 404, 'NOT_FOUND', 'Asset not found');
+    const { rows } = await d.db.query(
+      `SELECT x.face_id, x.bbox, f.thumb_key
+         FROM face_detections x JOIN faces f ON f.face_id = x.face_id
+        WHERE x.asset_id = $1
+        ORDER BY (x.bbox->>'left')::float`,
+      [id]
+    );
+    const { rows: scan } = await d.db.query('SELECT 1 FROM face_scans WHERE asset_id = $1', [id]);
+    const data = await Promise.all(rows.map(async (r) => ({ face_id: r.face_id, bbox: r.bbox, thumb_url: await link(r.thumb_key) })));
+    res.json({ data, scanned: !!scan[0] });
+  }));
+
+  router.delete('/faces/:id', team, wrap(async (req, res) => {
+    const id = req.params.id;
+    if (!UUID.test(id)) return bad(res, 404, 'NOT_FOUND', 'Face not found');
+    if (!(await deleteFace(d, id))) return bad(res, 404, 'NOT_FOUND', 'Face not found');
+    res.status(204).end();
+  }));
+
+  return router;
+}

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import CollectionPage from './CollectionPage';
@@ -90,6 +91,9 @@ export default function LibraryCollections({ collection, onPick, refreshKey = 0 
 
   return (
     <div className="mb-3 grid gap-2">
+      <Link href="/faces/" className="inline-flex min-h-11 items-center justify-self-start font-medium underline">
+        Faces
+      </Link>
       {open && <CollectionPage key={open.id} collection={open} api={api} onChanged={() => void refresh()} onDelete={hold} onClose={() => onPick(null)} />}
       {(visible === null || visible.length > 0 || adding) && (
         <ul aria-label="Collections" className="flex gap-2 overflow-x-auto pb-1">

@@ -9,6 +9,7 @@ import { db } from './db/client.js';
 import { createReelsRouter } from './routes/reels.js';
 import { createVariantsRouter } from './routes/variants.js';
 import { createPlanRouter } from './routes/plan.js';
+import { createFacesRouter } from './routes/faces.js';
 
 const region = process.env.AWS_REGION;
 const s3 = new S3Client({ region });
@@ -28,6 +29,7 @@ const sign = (Bucket: string, Key: string, expiresIn: number) => getSignedUrl(s3
 const auth = { tenantId: process.env.ENTRA_TENANT_ID!, clientId: process.env.ENTRA_CLIENT_ID! };
 
 app.use(createVariantsRouter({ db, s3, rekognition, bucket, sign, auth }));
+app.use(createFacesRouter({ db, s3, rekognition, bucket, sign, auth }));
 
 const events = new EventBridgeClient({ region });
 app.use(

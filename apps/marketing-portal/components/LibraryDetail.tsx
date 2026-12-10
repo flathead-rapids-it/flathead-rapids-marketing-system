@@ -8,6 +8,7 @@ import TagEditor from './TagEditor';
 import RatingFlag from './RatingFlag';
 import ActivityList from './ActivityList';
 import ConsentCard from './ConsentCard';
+import FaceChips from './FaceChips';
 import IdChip from './IdChip';
 import CopyLink from './CopyLink';
 import { ApiError, type Asset, type createApi } from '../lib/api';
@@ -117,6 +118,7 @@ export default function LibraryDetail({
             <TagEditor key={`t-${asset.id}`} asset={asset} api={api} onSaved={saved} />
           </>
         )}
+        {!hiddenView && asset.media_type === 'photo' && <FaceChips key={`f-${asset.id}`} assetId={asset.id} api={api} />}
         {!hiddenView && (asset.media_type === 'photo' || asset.media_type === 'video') && (
           <Link href={`/reels/?${asset.media_type}=${encodeURIComponent(asset.id)}`} className="inline-flex min-h-11 items-center self-start rounded-lg border border-neutral-300 px-4 font-medium dark:border-neutral-700">
             Make a Reel
