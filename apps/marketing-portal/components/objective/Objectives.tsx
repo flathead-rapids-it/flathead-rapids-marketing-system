@@ -8,6 +8,7 @@ import { setParams } from '../../lib/deeplink';
 import { WAIT_NOTICE_MS } from '../../lib/pageError';
 import { formatWhen } from '../../lib/library';
 import { STATUS_LABEL, objErrorText, type Objective, type ObjectiveStatus } from '../../lib/objectives';
+import { STAGE_LABEL, listStage, needsWorkLine } from '../../lib/objectiveFlow';
 import NewObjective from './NewObjective';
 import ObjectiveDetail from './ObjectiveDetail';
 import { useObjApi, useRoles } from './useObjApi';
@@ -19,6 +20,11 @@ export const statusTone = (s: ObjectiveStatus) =>
 
 export function StatusPill({ status }: { status: ObjectiveStatus }) {
   return <span className={`rounded px-2 py-0.5 text-xs font-medium ${statusTone(status)}`}>{STATUS_LABEL[status] ?? status}</span>;
+}
+
+/** The stage on a list card (from list counts only), tinted like the status. */
+export function StagePill({ objective: o }: { objective: Objective }) {
+  return <span className={`rounded px-2 py-0.5 text-xs font-medium ${statusTone(o.status)}`}>{STAGE_LABEL[listStage(o)]}</span>;
 }
 
 const FILTERS: { value: string; label: string }[] = [
@@ -89,10 +95,10 @@ export default function Objectives() {
                 className={`grid min-h-14 w-full gap-1 rounded-lg border p-3 text-left ${selected === o.id ? 'border-brand' : 'border-neutral-200 dark:border-neutral-800'}`}>
                 <span className="break-words font-medium">{o.name}</span>
                 <span className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
-                  <StatusPill status={o.status} />
+                  <StagePill objective={o} />
                   <span>{o.item_count ?? 0} posts</span>
-                  {!!o.pending_count && <span className="font-medium text-amber-700 dark:text-amber-300">{o.pending_count} to approve</span>}
                 </span>
+                {needsWorkLine(o) && <span className="text-xs font-medium text-amber-700 dark:text-amber-300">{needsWorkLine(o)}</span>}
                 <span className="truncate text-xs text-neutral-500">{o.primary_kpi ? `Main KPI: ${o.primary_kpi}` : 'No KPIs yet'} · {o.end_date ? `ends ${o.end_date}` : 'no end date'} · {formatWhen(o.created_at)}</span>
               </button>
             </li>

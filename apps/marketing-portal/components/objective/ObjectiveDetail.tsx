@@ -10,10 +10,12 @@ import { Alert, primary, secondary } from '../ui';
 import { setParams } from '../../lib/deeplink';
 import { loadErrorKind } from '../../lib/campaigns';
 import { objErrorText, statusActions, type Objective, type ObjectiveStatus } from '../../lib/objectives';
+import { defaultTab, type Stage } from '../../lib/objectiveFlow';
 import HistoryList from './HistoryList';
 import ItemsTab from './ItemsTab';
 import KpiEditor from './KpiEditor';
 import ResultsTab from './ResultsTab';
+import StageBar from './StageBar';
 import SignupsTab from './SignupsTab';
 import { StatusPill } from './Objectives';
 import { useObjApi, useRoles } from './useObjApi';
@@ -38,7 +40,9 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<ObjectiveStatus | null>(null);
   const [tabParam] = useQueryParam('tab');
-  const tab: TabKey = (TABS.find((t) => t.key === tabParam)?.key ?? 'goals') as TabKey;
+  const [stage, setStage] = useState<Stage | null>(null);
+  const [rev, setRev] = useState(0);
+  const tab: TabKey = (TABS.find((t) => t.key === tabParam)?.key ?? defaultTab(stage)) as TabKey;
   const [key, setKey] = useState(0);
 
   const load = useCallback(async () => {
@@ -59,7 +63,7 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
   }
 
   const closed = o.status === 'ended' || o.status === 'archived';
-  const refresh = () => { void load(); onChanged(); };
+  const refresh = () => { setRev((r) => r + 1); void load(); onChanged(); };
 
   async function move(to: ObjectiveStatus) {
     setBusy(true);
@@ -97,13 +101,15 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
         <p className="text-sm text-neutral-600 dark:text-neutral-400">{o.start_date} to {o.end_date ?? 'no end date'}</p>
         <div className="flex flex-wrap items-center gap-2">
           <IdChip id={o.id} label="Objective ID" showLabel />
-          <CopyLink params={{ id: o.id, tab: tab === 'goals' ? null : tab }} label="Copy link" />
+          <CopyLink params={{ id: o.id, tab }} label="Copy link" />
         </div>
       </header>
 
+      <StageBar objective={o} rev={rev} onStage={setStage} />
+
       <div role="tablist" aria-label="Objective" className="flex gap-1 overflow-x-auto border-b border-neutral-200 dark:border-neutral-800">
         {TABS.map((t) => (
-          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setParams({ tab: t.key === 'goals' ? null : t.key, item: null, add: null }, 'push')}
+          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setParams({ tab: t.key, item: null, add: null }, 'push')}
             className={`min-h-11 shrink-0 border-b-2 px-4 font-medium ${tab === t.key ? 'border-brand text-brand dark:text-sky-400' : 'border-transparent'}`}>{t.label}</button>
         ))}
       </div>

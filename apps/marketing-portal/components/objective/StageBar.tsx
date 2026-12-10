@@ -1,0 +1,74 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { currentLink, setParams } from '../../lib/deeplink';
+import { STAGE_LABEL, nextStep, stageOf, type Stage } from '../../lib/objectiveFlow';
+import type { Item, Objective, ScheduleRow } from '../../lib/objectives';
+import { primary } from '../ui';
+import { useCopied } from '../useCopied';
+import { useObjApi, useRoles } from './useObjApi';
+
+/** Schedules are one call per post. shortcut: only for up to this many approved posts, upgrade with the Today route (P-3). */
+const MAX_SCHEDULE_CALLS = 12;
+
+/**
+ * Stage label, progress line and the one sentence + one button for what to do next.
+ * Loads the posts itself; `rev` changes when something was edited so the bar reloads.
+ */
+export default function StageBar({ objective: o, rev, onStage }: { objective: Objective; rev: number; onStage?: (s: Stage) => void }) {
+  const api = useObjApi();
+  const { isAdmin } = useRoles();
+  const [items, setItems] = useState<Item[] | null>(null);
+  const [rows, setRows] = useState<ScheduleRow[] | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+  const [copied, copy] = useCopied();
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const list = (await api.items(o.id)).data;
+        if (!live) return;
+        setItems(list);
+        setFailed(false);
+        const approved = list.filter((i) => i.state === 'approved');
+        if (!approved.length || approved.length > MAX_SCHEDULE_CALLS || (o.status !== 'active' && o.status !== 'draft')) return setRows(undefined);
+        const got = await Promise.all(approved.map((i) => api.schedule(o.id, i.id).then((r) => r.data).catch(() => null)));
+        if (live) setRows(got.some((g) => g === null) ? undefined : got.flat() as ScheduleRow[]);
+      } catch {
+        if (live) setFailed(true); // the Posts tab shows its own error; this bar just stays quiet
+      }
+    })();
+    return () => { live = false; };
+  }, [api, o.id, o.status, rev]);
+
+  const stage = items ? stageOf(o, items, undefined, rows) : null;
+  useEffect(() => { if (stage) onStage?.(stage); }, [stage, onStage]);
+
+  if (failed || !items || !stage) return null;
+  const step = nextStep(stage, items, { isAdmin, schedules: rows });
+  const ready = items.filter((i) => i.state === 'approved' || i.state === 'posted' || i.state === 'pending_approval').length;
+  const b = step.button;
+
+  function go() {
+    if (!b) return;
+    if (b.copy) return void copy(currentLink({}));
+    setParams({ tab: b.tab ?? null, item: b.item ?? null, add: b.add ? '1' : null }, 'push');
+  }
+
+  return (
+    <section aria-label="Next step" className="grid gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="rounded bg-brand px-2 py-0.5 text-xs font-semibold text-white">{STAGE_LABEL[stage]}</span>
+        {items.length > 0 && <span className="text-sm text-neutral-600 dark:text-neutral-400">{ready} of {items.length} posts submitted or approved</span>}
+      </div>
+      {items.length > 0 && (
+        <progress aria-label="Posts submitted or approved" className="h-2 w-full" max={items.length} value={ready} />
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="min-w-0 break-words font-medium">{step.text}</p>
+        {b && <button type="button" onClick={go} className={primary}>{b.copy && copied === 'copied' ? 'Link copied' : b.label}</button>}
+      </div>
+    </section>
+  );
+}
