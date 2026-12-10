@@ -811,6 +811,7 @@ paths:
       summary: Set the time per channel for an extra post of an approved campaign (manager)
       description: |
         Body `{ times: { <channel>: ISO time }, dry_run?: boolean }`, as for the campaign schedule. The timer carries the post id.
+        When a timer fires while the objective is paused, the row becomes `cancelled` with result `{ code: PAUSED, held: true }`. Nothing is posted, and Resume does not post it.
         409 LEGACY_POST for the campaign's own post (use PUT /campaigns/{id}/schedule).
       security:
         - BearerAuth: []
