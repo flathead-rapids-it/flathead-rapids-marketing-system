@@ -152,7 +152,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
   const toggle = (c: Channel) => setChannels((l) => (l.includes(c) ? l.filter((x) => x !== c) : [...l, c]));
   const photo = item.assets[0]?.asset_variant_id;
   // A step (send, approve...) works on the saved copy, so unsaved text is saved first, and a failed save stops the step.
-  const step = (a: 'submit' | 'approve' | 'withdraw' | 'revise') => run(async () => {
+  const step = (a: 'submit' | 'approve' | 'withdraw' | 'revise' | 'remove') => run(async () => {
     if (editable && isDirty(fieldsRef.current, serverFields(itemRef.current ?? item))) await saver.flush();
     if (editable && itemRef.current && isDirty(fieldsRef.current, serverFields(itemRef.current))) throw new Error('Your changes are not saved yet. Save them first.');
     return api.step(objective.id, item.id, a);
@@ -285,6 +285,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
         {isAdmin && actions.includes('reject') && !rejecting && <button type="button" disabled={busy} onClick={() => setRejecting(true)} className={secondary}>Reject…</button>}
         {canWrite && actions.includes('withdraw') && <button type="button" disabled={busy} onClick={() => void step('withdraw')} className={secondary}>Withdraw</button>}
         {canWrite && actions.includes('revise') && <button type="button" disabled={busy} onClick={() => void step('revise')} className={secondary}>{item.state === 'approved' ? 'Edit (needs new approval)' : 'Back to draft'}</button>}
+        {canWrite && actions.includes('remove') && <button type="button" disabled={busy} onClick={() => void step('remove')} className={secondary} title="Only works after the live post was deleted">Remove from this objective</button>}
         {canWrite && actions.includes('delete') && !deleting && <button type="button" disabled={busy} onClick={() => setDeleting(true)} className={secondary}>Delete…</button>}
       </div>
       {rejecting && (

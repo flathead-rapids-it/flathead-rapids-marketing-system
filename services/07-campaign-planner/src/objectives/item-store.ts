@@ -46,7 +46,9 @@ const shape = (p: any, objectiveStatus: string, assets: any[], reel: any | null)
 export async function readItems(db: Q, objective: { id: string; status: string }, only?: string): Promise<ItemView[]> {
   const params: unknown[] = [objective.id];
   let where = 'objective_id = $1';
+  // A removed post leaves the list; its own address still works.
   if (only) where += ` AND id = $${params.push(only)}`;
+  else where += " AND state <> 'removed'";
   const items = (await db.query(`SELECT ${ITEM_COLS} FROM media_items WHERE ${where} ORDER BY position, created_at, id`, params)).rows;
   const out: ItemView[] = [];
   for (const p of items) {

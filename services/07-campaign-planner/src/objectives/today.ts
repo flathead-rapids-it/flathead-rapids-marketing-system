@@ -26,11 +26,16 @@ function sendTagged(req: Request, res: Response, body: Record<string, unknown>) 
 const objectiveParam = (v: unknown): string | undefined | null =>
   v === undefined ? undefined : typeof v === 'string' && UUID_RE.test(v) ? v.toLowerCase() : null;
 
+/** True when the post on this channel was deleted on Facebook or Instagram and no live post of it remains. */
+export const REMOTE_DELETED_SQL = `(EXISTS (SELECT 1 FROM published_posts p WHERE p.post_id = s.item_id AND p.channel = s.channel AND p.status = 'deleted')
+         AND NOT EXISTS (SELECT 1 FROM published_posts p WHERE p.post_id = s.item_id AND p.channel = s.channel AND p.status IN ('published', 'pending')))`;
+
 // One row per item and channel with what the page needs, so it makes no call per row.
 const SCHEDULE_SELECT = `SELECT s.item_id, s.channel, s.objective_id, o.name AS objective_name, o.status AS objective_status,
          i.kind, LEFT(i.caption, 120) AS caption_start, i.state AS item_state,
          (SELECT a.asset_variant_id FROM media_item_assets a WHERE a.item_id = i.id ORDER BY a.position, a.added_at LIMIT 1) AS photo_variant_id,
-         s.scheduled_at, s.state, s.dry_run, s.fired_at, s.result, s.updated_at
+         s.scheduled_at, s.state, s.dry_run, s.fired_at, s.result, s.updated_at,
+         ${REMOTE_DELETED_SQL} AS remote_deleted
     FROM media_item_schedules s
     JOIN media_items i ON i.id = s.item_id
     JOIN objectives o ON o.id = s.objective_id`;
@@ -52,7 +57,8 @@ export function registerToday(router: Router, { deps, asTeam }: Ctx): void {
          LEFT JOIN (
            ${SCHEDULE_SELECT}
            WHERE (s.scheduled_at BETWEEN NOW() - INTERVAL '24 hours' AND NOW() + INTERVAL '48 hours' OR s.state IN ('failed', 'unknown') OR s.result->>'held' = 'true')
-             AND (s.state <> 'cancelled' OR s.result->>'held' = 'true')${scope}
+             AND (s.state <> 'cancelled' OR s.result->>'held' = 'true')
+             AND i.state <> 'removed' AND NOT ${REMOTE_DELETED_SQL}${scope}
            ORDER BY s.scheduled_at, s.item_id, s.channel
            LIMIT ${MAX_TODAY_ROWS + 1}
          ) r ON TRUE
@@ -86,7 +92,7 @@ export function registerToday(router: Router, { deps, asTeam }: Ctx): void {
     const scope = objective ? ` AND s.objective_id = $${params.push(objective)}` : '';
     const { rows } = await db.query(
       `${SCHEDULE_SELECT}
-        WHERE s.scheduled_at >= $1 AND s.scheduled_at < $2 AND s.state <> 'cancelled'${scope}
+        WHERE s.scheduled_at >= $1 AND s.scheduled_at < $2 AND s.state <> 'cancelled' AND i.state <> 'removed'${scope}
         ORDER BY s.scheduled_at, s.item_id, s.channel LIMIT ${MAX_CALENDAR_ROWS + 1}`,
       params
     );

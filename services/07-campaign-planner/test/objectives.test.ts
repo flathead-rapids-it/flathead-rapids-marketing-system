@@ -17,6 +17,7 @@ jest.mock('@frys/auth-middleware', () => ({
 }));
 
 import { createObjectivesRouter } from '../src/objectives/router';
+import { PUBLISHED_POSTS_SQL } from './publishedPosts';
 import { fireItem, itemReelFields } from '../src/objectives/item-fire';
 import type { PublisherClient, StudioClient } from '../src/clients';
 import type { SchedulerPort } from '../src/scheduler';
@@ -63,6 +64,7 @@ beforeAll(async () => {
   for (const f of readdirSync(join(__dirname, '../src/db/migrations')).sort()) {
     await pg.exec(readFileSync(join(__dirname, '../src/db/migrations', f), 'utf8').replace(/CREATE INDEX ASYNC/g, 'CREATE INDEX'));
   }
+  await pg.exec(PUBLISHED_POSTS_SQL);
   app = express();
   app.use(express.json());
   app.use('/objectives', createObjectivesRouter({ db: db as any, studio, publisher, scheduler, authConfig: { tenantId: 't', clientId: 'c' } }));

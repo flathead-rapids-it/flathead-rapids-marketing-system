@@ -2,7 +2,7 @@
 import { OBJECTIVE_TYPES } from './templates.js';
 
 export const OBJECTIVE_STATUSES = ['draft', 'active', 'paused', 'ended', 'archived'] as const;
-export const ITEM_STATES = ['draft', 'pending_approval', 'approved', 'rejected', 'posted'] as const;
+export const ITEM_STATES = ['draft', 'pending_approval', 'approved', 'rejected', 'posted', 'removed'] as const;
 export const ITEM_KINDS = ['image', 'reel'] as const; // 'ad' is modelled, not offered
 export const KPI_SOURCES = ['meta_insights', 'signup_events'] as const;
 export const KPI_METRICS = ['reach', 'views', 'likes', 'comments', 'shares', 'saves', 'link_clicks', 'signups'] as const;

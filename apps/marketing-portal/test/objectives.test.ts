@@ -37,10 +37,12 @@ describe('what a person may do', () => {
   it('only an admin approves; a manager can withdraw; an ended objective offers nothing', () => {
     expect(itemActions('pending_approval', true, 'active')).toEqual(['approve', 'reject', 'withdraw']);
     expect(itemActions('pending_approval', false, 'active')).toEqual(['withdraw']);
+    expect(itemActions('posted', false, 'active')).toEqual(['remove']);
+    expect(itemActions('removed', true, 'active')).toEqual([]);
     expect(itemActions('draft', false, 'active')).toEqual(['edit', 'submit', 'delete']);
     expect(itemActions('approved', false, 'active')).toEqual(['schedule', 'post', 'revise']);
     expect(itemActions('approved', true, 'ended')).toEqual([]);
-    expect(itemActions('posted', true, 'active')).toEqual([]);
+    expect(itemActions('posted', true, 'ended')).toEqual(['remove']);
   });
   it('objective steps follow the API', () => {
     expect(statusActions('draft').map((a) => a.to)).toEqual(['active', 'archived']);
