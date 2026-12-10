@@ -1,5 +1,5 @@
 import type { TodayRow, TodayView } from '../lib/objectives';
-import { bandOf, countdownText, groupPosts, justPosted, needsYou, nextUp, objectiveIdOf, objectivesInView, staleText, timeText } from '../lib/today';
+import { RESCHEDULE_LEAD_MS, bandOf, controlsFor, heldCheck, pauseToastText, rescheduleTimes, countdownText, groupPosts, justPosted, needsYou, nextUp, objectiveIdOf, objectivesInView, staleText, timeText } from '../lib/today';
 
 const NOW = Date.parse('2027-03-10T18:00:00Z'); // 11:00 in Denver
 const OBJ = '11111111-1111-4111-8111-111111111111';
@@ -101,5 +101,38 @@ describe('objective filter', () => {
   it('lists up to 3 distinct objectives in view', () => {
     const rows = ['a', 'b', 'a', 'c', 'd'].map((o, i) => row({ item_id: `i${i}`, objective_id: o, objective_name: o.toUpperCase() }));
     expect(objectivesInView(view({ next_up: rows })).map((o) => o.id)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('W-4b actions', () => {
+  const held = (over: Partial<TodayRow> = {}) => row({ state: 'cancelled', held: true, objective_status: 'active', scheduled_at: at(-60), result: { code: 'PAUSED', held: true }, ...over });
+
+  it('reschedules +1 day, and adds days until the time is 6+ minutes ahead', () => {
+    const p = groupPosts([held()])[0];
+    expect(rescheduleTimes(p, NOW).facebook).toBe(new Date(NOW - 60 * 60_000 + 86_400_000).toISOString());
+    const old = groupPosts([held({ scheduled_at: at(-3 * 1440) })])[0];
+    const t = Date.parse(rescheduleTimes(old, NOW).facebook);
+    expect(t).toBeGreaterThanOrEqual(NOW + RESCHEDULE_LEAD_MS);
+    expect((t - Date.parse(old.scheduled_at)) % 86_400_000).toBe(0);
+  });
+
+  it('offers held buttons only for an active objective with nothing else scheduled', () => {
+    const v = view({ needs_you: [held()] });
+    expect(heldCheck(groupPosts(v.needs_you)[0], v).ok).toBe(true);
+    const paused = view({ needs_you: [held({ objective_status: 'paused' })] });
+    expect(heldCheck(groupPosts(paused.needs_you)[0], paused).ok).toBe(false);
+    const other = view({ needs_you: [held()], next_up: [row({ channel: 'instagram' })] });
+    expect(heldCheck(groupPosts(other.needs_you)[0], other).ok).toBe(false);
+    const ended = view({ needs_you: [held({ objective_status: 'ended' })] });
+    expect(heldCheck(groupPosts(ended.needs_you)[0], ended).ok).toBe(false);
+  });
+
+  it('lists pause controls with LIVE counts, and says what Pause and Resume do', () => {
+    const v = view({ next_up: [row({ dry_run: false })] });
+    const [c] = controlsFor([{ id: OBJ, name: 'Spring', status: 'active' }, { id: 'x', name: 'Done', status: 'ended' }], v, null);
+    expect(c).toMatchObject({ live: 1, waiting: 1, status: 'active' });
+    expect(controlsFor([{ id: OBJ, name: 'Spring', status: 'active' }], v, 'other')).toHaveLength(0);
+    expect(pauseToastText('Spring', 'paused', 1)).toMatch(/held, not dropped/);
+    expect(pauseToastText('Spring', 'active', 2)).toMatch(/2 LIVE posts/);
   });
 });

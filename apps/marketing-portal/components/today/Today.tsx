@@ -18,6 +18,7 @@ import JustPosted from './JustPosted';
 import NeedsYou from './NeedsYou';
 import NextUp from './NextUp';
 import Results from './Results';
+import { ObjectiveControls } from './QuickActions';
 
 const WATCH_STATES = ['active', 'paused'];
 
@@ -48,6 +49,7 @@ function TodayBody({ objectiveId }: { objectiveId: string | null }) {
   const now = useNow();
   const [objectives, setObjectives] = useState<Objective[]>([]);
   const [missing, setMissing] = useState<'not_found' | 'forbidden' | null>(null);
+  const [listRev, setListRev] = useState(0);
 
   // The filter list, and a check that a linked objective exists.
   useEffect(() => {
@@ -60,12 +62,14 @@ function TodayBody({ objectiveId }: { objectiveId: string | null }) {
       });
     }
     return () => { live = false; };
-  }, [api, objectiveId]);
+  }, [api, objectiveId, listRev]);
 
   const fetcher = useCallback(() => api.today(objectiveId), [api, objectiveId]);
   const [pace, setPace] = useState<{ fast: boolean; extraAt: number | null }>({ fast: false, extraAt: null });
   const poll = useLivePoll<TodayView>(fetcher, pace);
   const view = poll.data;
+  /** After an action: reload the objective list and the screen. */
+  const changed = useCallback(() => { setListRev((n) => n + 1); poll.refresh(); }, [poll]);
 
   // Poll fast when a post is due soon or firing; one extra fetch just after the next post's time.
   useEffect(() => {
@@ -140,7 +144,8 @@ function TodayBody({ objectiveId }: { objectiveId: string | null }) {
       {view && (
         <>
           {view.truncated && <p className="text-sm text-amber-900 dark:text-amber-100">There are more posts than this screen can list. Pick one objective to see them all.</p>}
-          <NeedsYou view={view} now={now} objectiveId={objectiveId} showObjective={!objectiveId} />
+          <NeedsYou view={view} now={now} objectiveId={objectiveId} showObjective={!objectiveId} onChanged={changed} />
+          <ObjectiveControls objectives={objectives} view={view} objectiveId={objectiveId} onChanged={changed} />
           <NextUp view={view} now={now} showObjective={!objectiveId} />
           <JustPosted view={view} now={now} showObjective={!objectiveId} />
           <section aria-labelledby="results" className="grid grid-cols-[minmax(0,1fr)] gap-2">

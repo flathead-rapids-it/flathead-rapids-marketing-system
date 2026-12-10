@@ -1,0 +1,127 @@
+'use client';
+
+import { useState } from 'react';
+import ModeChip from '../objective/ModeChip';
+import { useObjApi, useRoles } from '../objective/useObjApi';
+import { pushToast } from '../../lib/toast';
+import { objErrorText, type ObjectiveStatus, type TodayView } from '../../lib/objectives';
+import { PRACTICE_NOTE, controlsFor, heldCheck, pauseToastText, rescheduleTimes, type TodayPost } from '../../lib/today';
+
+const btn = 'min-h-11 rounded-lg border border-neutral-400 px-4 text-sm font-medium disabled:opacity-50';
+
+/**
+ * Pause and Resume for each live objective. The action happens at once; the toast stays until closed and has a
+ * button that reverses it. Posts that come due while paused are held by the server, never posted.
+ */
+export function ObjectiveControls({ objectives, view, objectiveId, onChanged }: {
+  objectives: { id: string; name: string; status: string }[]; view: TodayView | null; objectiveId: string | null; onChanged: () => void;
+}) {
+  const api = useObjApi();
+  const { canWrite } = useRoles();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const list = controlsFor(objectives, view, objectiveId);
+  if (list.length === 0) return null;
+
+  async function move(id: string, name: string, to: 'paused' | 'active', live: number, silent = false) {
+    setBusy(id);
+    setError(null);
+    try {
+      await api.update(id, { status: to satisfies ObjectiveStatus });
+      onChanged();
+      const back = to === 'paused' ? 'active' : 'paused';
+      pushToast({
+        text: silent ? `${to === 'paused' ? 'Paused' : 'Resumed'} "${name}" again.` : pauseToastText(name, to, live),
+        persist: true,
+        reverse: silent ? undefined : { label: to === 'paused' ? 'Resume' : 'Pause again', onReverse: () => void move(id, name, back, live, true) },
+      });
+    } catch (e) {
+      setError(objErrorText(e, `Could not ${to === 'paused' ? 'pause' : 'resume'} "${name}".`));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section aria-labelledby="obj-controls" className="grid grid-cols-[minmax(0,1fr)] gap-2">
+      <h2 id="obj-controls" className="text-lg font-semibold">Pause and resume</h2>
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
+        {list.map((o) => (
+          <li key={o.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+            <div className="grid min-w-0 flex-1 gap-1">
+              <p className="break-words font-semibold">{o.name}</p>
+              <p className="text-sm">{o.status === 'paused' ? 'Paused. Nothing will post.' : `Active. ${o.waiting} ${o.waiting === 1 ? 'post' : 'posts'} waiting${o.live ? `, ${o.live} LIVE` : ''}.`}</p>
+              <ModeChip mode={o.mode} />
+            </div>
+            {canWrite && (
+              <button type="button" disabled={busy === o.id} onClick={() => void move(o.id, o.name, o.status === 'paused' ? 'active' : 'paused', o.live)} className={btn}>
+                {busy === o.id ? 'Working…' : o.status === 'paused' ? 'Resume' : 'Pause'}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {error && <p role="alert" className="text-sm font-medium text-red-800 dark:text-red-300">{error}</p>}
+      {!canWrite && <p className="text-sm text-neutral-600 dark:text-neutral-400">Only managers can pause or resume.</p>}
+    </section>
+  );
+}
+
+/**
+ * Buttons for a post that was held while its objective was paused (owner rule Q5): nothing posts by itself.
+ * Reschedule +1 day and Drop make a PRACTICE run only; a real post needs the typed LIVE step on the post page.
+ */
+export function HeldActions({ post, view, onChanged }: { post: TodayPost; view: TodayView; onChanged: () => void }) {
+  const api = useObjApi();
+  const { canWrite } = useRoles();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!canWrite) return null;
+  const check = heldCheck(post, view);
+  if (!check.ok) return <p className="text-sm">{check.reason}</p>;
+
+  async function run(label: string, fn: () => Promise<string>) {
+    setBusy(true);
+    setError(null);
+    try {
+      pushToast({ text: await fn() });
+      onChanged();
+    } catch (e) {
+      setError(objErrorText(e, `${label} did not work. Nothing was posted.`));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const reschedule = () => run('Reschedule', async () => {
+    const times = rescheduleTimes(post, Date.now());
+    await api.setSchedule(post.objective_id, post.item_id, times, true);
+    return 'Rescheduled one day later as a PRACTICE run. Nothing will be posted.';
+  });
+
+  // shortcut: no route clears a held row, so Drop schedules a practice run 10 min ahead and cancels it at once. Replace with a real "drop" route when the planner gets one.
+  const drop = () => run('Drop', async () => {
+    const at = new Date(Date.now() + 10 * 60_000).toISOString();
+    const times = Object.fromEntries(post.channels.map((c) => [c, at]));
+    await api.setSchedule(post.objective_id, post.item_id, times, true);
+    await api.cancelSchedule(post.objective_id, post.item_id);
+    return 'Dropped. It will not be posted.';
+  });
+
+  const practiceNow = () => run('Practice post', async () => {
+    await api.postNow(post.objective_id, post.item_id, true);
+    return 'Practice run done. Nothing was sent.';
+  });
+
+  return (
+    <div className="grid gap-2">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={() => void reschedule()} className={btn}>Reschedule +1 day (practice)</button>
+        <button type="button" disabled={busy} onClick={() => void practiceNow()} className={btn}>Post now (practice)</button>
+        <button type="button" disabled={busy} onClick={() => void drop()} className={btn}>Drop</button>
+      </div>
+      <p className="text-xs text-neutral-700 dark:text-neutral-300">{PRACTICE_NOTE}</p>
+      {error && <p role="alert" className="text-sm font-medium text-red-800 dark:text-red-300">{error}</p>}
+    </div>
+  );
+}
