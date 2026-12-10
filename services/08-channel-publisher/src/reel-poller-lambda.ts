@@ -4,6 +4,7 @@ import { createDb } from '@frys/db';
 import { loadSecrets } from '@frys/lambda-http';
 import { createGraph } from './graph.js';
 import { sqsQueue } from './aws.js';
+import { createSettleHook } from './reel-settle.js';
 import { handleReelPoll, type PollerDeps } from './reel-poller.js';
 
 let deps: Promise<PollerDeps> | undefined;
@@ -22,7 +23,8 @@ function init(): Promise<PollerDeps> {
         if (!token || !pageId || !igUserId) return null;
         return createGraph({ fetch: globalThis.fetch, systemToken: token, version: process.env.META_GRAPH_VERSION || 'v23.0', pageId, igUserId });
       },
-      // shortcut: telling the Planner (settle endpoint, service token) is wired by the Planner work item, not here.
+      // Tells the Planner when a Reel ends. Needs PLANNER_API_URL and SCHEDULER_SERVICE_KEY (both already set by Terraform).
+      onSettled: createSettleHook(process.env),
     };
   })();
   return deps;
