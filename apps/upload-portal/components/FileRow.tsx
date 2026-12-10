@@ -3,7 +3,7 @@
 import { memo } from 'react';
 import type { Item } from '../lib/engine';
 import { MAX_RETRIES } from '../lib/retry';
-import { formatBytes } from '../lib/files';
+import { describeFile, mayBeReducedCopy } from '../lib/files';
 import { tileLabel } from '../lib/preview';
 
 const BTN = 'min-h-12 min-w-12 rounded-lg px-3 text-sm';
@@ -33,7 +33,7 @@ function FileRow({ item: it, onRetry, onDismiss }: Props) {
 
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{it.name}</p>
-        <p className="text-xs text-neutral-500 dark:text-neutral-400">{formatBytes(it.size)}</p>
+        <p className="text-xs text-neutral-500 dark:text-neutral-400">{describeFile(it.mimeType, it.size)}</p>
 
         {active && <p className="mt-1 text-sm font-medium">{it.status === 'finishing' ? 'Finishing…' : `Uploading ${pct}%`}</p>}
         {active && (
@@ -55,6 +55,11 @@ function FileRow({ item: it, onRetry, onDismiss }: Props) {
         )}
         {it.status === 'queued' && <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">Waiting…</p>}
         {it.status === 'done' && <p className="mt-1 text-sm font-medium text-green-700 dark:text-green-400">✓ Received</p>}
+        {it.status === 'done' && mayBeReducedCopy(it.name, it.mimeType, it.size) && (
+          <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+            Hint: this may be a reduced copy. If you have the original, send that one too.
+          </p>
+        )}
         {(it.status === 'error' || it.status === 'skipped') && <p className="mt-1 text-sm text-red-700 dark:text-red-400">{it.status === 'error' ? 'Failed. ' : ''}{it.error}</p>}
       </div>
 

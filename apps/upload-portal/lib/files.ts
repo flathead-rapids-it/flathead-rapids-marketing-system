@@ -57,6 +57,32 @@ export function isPhoneUserAgent(ua: string): boolean {
   return /iPhone|iPad|iPod|Android/i.test(ua);
 }
 
+const TYPE_LABELS: Record<string, string> = {
+  'image/jpeg': 'JPEG',
+  'image/png': 'PNG',
+  'image/webp': 'WebP',
+  'image/heic': 'HEIC',
+  'image/heif': 'HEIF',
+  'video/mp4': 'MP4',
+  'video/quicktime': 'MOV',
+  'video/x-msvideo': 'AVI',
+};
+
+/** Short read-only label such as "JPEG 3.2 MB". */
+export function describeFile(mimeType: string, sizeBytes: number): string {
+  const label = TYPE_LABELS[mimeType.toLowerCase()];
+  return label ? `${label} ${formatBytes(sizeBytes)}` : formatBytes(sizeBytes);
+}
+
+// shortcut: a guess from size and name only, never blocks an upload. Tune the cutoff if real photos trip it.
+export const SMALL_PHOTO_BYTES = 300 * 1024;
+
+/** True when a photo looks like a reduced copy: under about 300 KB, or named like a WhatsApp file. Hint only. */
+export function mayBeReducedCopy(name: string, mimeType: string, sizeBytes: number): boolean {
+  if (!mimeType.toLowerCase().startsWith('image/')) return false;
+  return sizeBytes < SMALL_PHOTO_BYTES || /^(IMG-WA|WhatsApp)/i.test(name);
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < MB) return `${(bytes / 1024).toFixed(0)} KB`;
