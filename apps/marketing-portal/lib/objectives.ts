@@ -59,6 +59,28 @@ export interface Item {
 }
 
 export interface ScheduleRow { item_id: string; objective_id: string; channel: Channel; scheduled_at: string; state: string; dry_run: boolean; result?: { message?: string } | null }
+/** One schedule row of GET /campaigns/v1/objectives/today: one post on one channel, with what the page shows. */
+export interface TodayRow {
+  item_id: string;
+  channel: Channel;
+  objective_id: string;
+  objective_name: string;
+  objective_status: ObjectiveStatus;
+  kind: ItemKind;
+  caption_start: string | null;
+  item_state: ItemState;
+  photo_variant_id: string | null;
+  scheduled_at: string;
+  state: 'scheduled' | 'firing' | 'done' | 'failed' | 'unknown' | 'cancelled';
+  dry_run: boolean;
+  fired_at: string | null;
+  result: { code?: string; message?: string; held?: boolean } | null;
+  updated_at: string;
+  /** Needs-you rows only: true for a post held while its objective was paused. */
+  held?: boolean;
+}
+export interface TodayView { needs_you: TodayRow[]; next_up: TodayRow[]; just_posted: TodayRow[]; pending_count: number; truncated: boolean; version: string }
+
 export interface HistoryRow { item_id: string | null; action: string; actor: string; reason: string | null; created_at: string }
 export interface Template { key: string; label: string; objective_type: string; hint: string; ongoing: boolean; kpis: { metric: string; label: string; is_primary?: boolean }[] }
 
@@ -93,6 +115,8 @@ const A = '/analytics/v1/objectives';
 export function objectivesApi(api: Pick<Api, 'request'>) {
   const r = api.request;
   return {
+    /** shortcut: no If-None-Match header. API Gateway CORS allows only authorization and content-type, so a custom header would fail the preflight. The browser revalidates by itself (ETag, no-cache); the page compares `version`. */
+    today: (objectiveId?: string | null) => r<TodayView>('GET', `${P}/today${objectiveId ? `?objective_id=${enc(objectiveId)}` : ''}`),
     templates: () => r<{ data: Template[] }>('GET', `${P}/templates`),
     list: (query = '') => r<{ data: Objective[]; total: number }>('GET', `${P}${query ? `?${query}` : ''}`),
     get: (id: string) => r<Objective>('GET', `${P}/${enc(id)}`),
