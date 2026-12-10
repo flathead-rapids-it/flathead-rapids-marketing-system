@@ -8,7 +8,7 @@ import { Alert, msg } from '../ui';
 import type { AudioTrack, ReelViewUrl } from '../../lib/api';
 import { REEL_CARD_LABEL, formatDuration, reelCardState } from '../../lib/campaigns';
 import type { Item } from '../../lib/objectives';
-import { IPHONE_NOTE, isIPhone, playerNote, playerNotice } from '../../lib/reelMusic';
+import { IPHONE_NOTE, isIPhone, musicLoading, playerNote, playerNotice } from '../../lib/reelMusic';
 import ReelMusic from './ReelMusic';
 
 const tone = {
@@ -91,7 +91,7 @@ export default function ReelSection({ objectiveId, item, editable, isAdmin, onSa
       {state === 'failed' && <Alert>{render?.error || 'The Reel could not be made.'}</Alert>}
       {state === 'ready' && !view && !viewError && <p aria-live="polite" className="text-sm">Loading the video…</p>}
       {state === 'ready' && view && (
-        <SyncedPlayer view={view} track={track && !gaveUp ? track : null} offsetMs={offsetMs} lengthSec={lengthSec} volume={reel.audio_volume ?? 100} quiet ownSound={!audioId} onAudioFail={audioFailed} />
+        <SyncedPlayer view={view} track={track && !gaveUp ? track : null} offsetMs={offsetMs} lengthSec={lengthSec} volume={reel.audio_volume ?? 100} quiet ownSound={!audioId} waiting={musicLoading(audioId, track?.preview_url, gaveUp)} onAudioFail={audioFailed} />
       )}
       {(error || viewError) && <Alert>{error || viewError}</Alert>}
       {audioId && <p className="text-sm">{playerNote(item.channels)}</p>}

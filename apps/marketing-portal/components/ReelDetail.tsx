@@ -17,6 +17,7 @@ import { buildReelInput } from '../lib/campaigns';
 import { parseReturn, returnHref, type ReelReturn } from '../lib/reel-draft';
 import { objectivesApi } from '../lib/objectives';
 import ReelToObjective from './objective/ReelToObjective';
+import { musicLoading } from '../lib/reelMusic';
 import { audioTimeFor, driftMs, reelLength, renderDone, renderText, resyncTarget, trackLabel } from '../lib/reels';
 
 type Sheet = 'post' | 'delete' | null;
@@ -36,6 +37,7 @@ export default function ReelDetail() {
   const [render, setRender] = useState<ReelRender | null>(null);
   const [view, setView] = useState<ReelViewUrl | null>(null);
   const [track, setTrack] = useState<AudioTrack | null>(null);
+  const [trackFailed, setTrackFailed] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [offsetMs, setOffsetMs] = useState(0);
   const [usage, setUsage] = useState<ReelUsage | null>(null);
@@ -110,9 +112,10 @@ export default function ReelDetail() {
 
   const audioId = render ? audioIdOf(render) : null;
   useEffect(() => {
+    setTrackFailed(false);
     if (!audioId) return setTrack(null);
     let live = true;
-    api.audioTrack(audioId).then((t) => live && setTrack(t)).catch(() => live && setTrack(null));
+    api.audioTrack(audioId).then((t) => live && setTrack(t)).catch(() => { if (live) { setTrack(null); setTrackFailed(true); } });
     return () => {
       live = false;
     };
@@ -259,7 +262,7 @@ export default function ReelDetail() {
               {complete && preview ? (
                 <video src={preview} poster={view?.poster_url ?? undefined} controls playsInline loop className="aspect-[9/16] w-full max-w-72 rounded-lg bg-black object-cover" aria-label="Reel preview with music" />
               ) : complete && view ? (
-                <SyncedPlayer view={view} track={track} offsetMs={offsetMs} lengthSec={render.duration_ms ? render.duration_ms / 1000 : null} />
+                <SyncedPlayer view={view} track={track} offsetMs={offsetMs} lengthSec={render.duration_ms ? render.duration_ms / 1000 : null} ownSound={!audioId} waiting={musicLoading(audioId, track?.preview_url, trackFailed)} />
               ) : (
                 <div className="grid aspect-[9/16] w-full max-w-72 content-center gap-2 rounded-lg bg-neutral-200 p-3 text-center text-sm dark:bg-neutral-800">
                   {render.status === 'failed' ? (
@@ -367,10 +370,11 @@ function BottomSheet({ label, onClose, children }: { label: string; onClose: () 
 }
 
 /** The finished (silent) Reel with the song beside it. The video is the clock; the song follows it (same rules as the builder's preview). */
-export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume, quiet, ownSound, onAudioFail }: {
+export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume, quiet, ownSound, waiting, onAudioFail }: {
   view: ReelViewUrl; track: AudioTrack | null; offsetMs: number; lengthSec?: number | null; /** Music level 1 to 100. Absent: full. */ volume?: number;
   /** The page says the notes itself: no note or failure line here. */ quiet?: boolean;
   /** No track: play the video's own sound. */ ownSound?: boolean;
+  /** The saved track's link is still loading: do not play until it is here, so the video never plays silent. */ waiting?: boolean;
   /** The song could not load or play. */ onAudioFail?: () => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -475,7 +479,7 @@ export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume, quiet, 
       </div>
       {src && <audio ref={audio} src={src} preload="auto" muted={muted} onError={fail} />}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => void toggle()} className={primary}>{playing ? 'Pause' : src ? 'Play with music' : 'Play'}</button>
+        <button type="button" onClick={() => void toggle()} disabled={!!waiting && !playing} className={primary}>{playing ? 'Pause' : waiting ? 'Getting the music…' : src ? 'Play with music' : 'Play'}</button>
         {drift != null && <DriftBadge ms={drift} />}
         {src && !failed && <button type="button" onClick={() => setMuted((m) => !m)} aria-pressed={muted} className={secondary}>{muted ? 'Unmute' : 'Mute'}</button>}
         <button type="button" onClick={fullscreen} aria-label="Full screen" className={`${secondary} ml-auto`}>Full screen</button>
