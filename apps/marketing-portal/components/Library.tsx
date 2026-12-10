@@ -14,6 +14,8 @@ import LibraryCollections from './LibraryCollections';
 import LibraryBulkSlot from './LibraryBulkSlot';
 import { LibraryProvider, useShortcuts } from './LibraryContext';
 import NotFound from './NotFound';
+import StartHere, { LibraryEmpty, useStartHere } from './StartHere';
+import { emptyKind } from '../lib/startHere';
 import Wait from './Wait';
 import { useQueryParam } from './useQueryParam';
 import { setParams } from '../lib/deeplink';
@@ -57,6 +59,8 @@ function LibraryPage() {
   // True when the API has no /library/search yet (404). The page then uses GET /assets for one release.
   const [legacy, setLegacy] = useState(false);
   const [facets, setFacets] = useState<LibraryFacets | null>(null);
+  // First-run card. Read after mount (storage is a browser thing), so the first paint never shows it.
+  const tips = useStartHere('library', account?.localAccountId);
   const sentinel = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
   // Each first-page load gets a number. An answer for an older number is dropped (the filter changed meanwhile).
@@ -286,6 +290,9 @@ function LibraryPage() {
         )}
         <LibraryCollections collection={filters.collection} onPick={(id) => patch({ collection: id ?? '' })} refreshKey={version} />
         <LibraryViews query={viewQuery} admin={admin} onLoad={(query) => apply({ ...filtersFromSearch(`?${query}`, admin) })} />
+        {tips.shown && !loading && !error && (
+          <StartHere title="Start here" lines={['Tap a photo to open it, add tags and give it a rating.', 'Use Search and Filters to find a photo.', 'Press and hold a photo to select many.']} onDismiss={tips.dismiss} />
+        )}
         {assetId && missing && <div className="mb-4"><NotFound what="asset" id={assetId} kind={missing} backHref="/library/" backLabel="Back to Library" /></div>}
         <LibraryStatsBar admin={admin} refreshKey={version} />
         <p aria-live="polite" className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
@@ -312,10 +319,15 @@ function LibraryPage() {
             </button>
           </div>
         )}
-        {!loading && !nextCursor && assets.length === 0 && !error && <p className="text-sm text-neutral-600 dark:text-neutral-400">Nothing here.</p>}
+        {!loading && !nextCursor && assets.length === 0 && !error && <LibraryEmpty kind={emptyKind(filters)} onClear={() => apply(NO_FILTERS)} />}
         <p className="mt-4 hidden text-xs text-neutral-500 md:block">
           Press <kbd>?</kbd> for keyboard shortcuts.
         </p>
+        {!tips.shown && (
+          <button type="button" onClick={tips.again} className="mt-2 min-h-11 text-xs text-neutral-500 underline">
+            Show tips again
+          </button>
+        )}
       </section>
 
       <LibraryBulkSlot
