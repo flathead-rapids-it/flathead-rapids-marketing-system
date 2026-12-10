@@ -156,3 +156,63 @@ export function objectivesInView(view: TodayView, max = RESULTS_MAX): { id: stri
 
 /** Link to a post inside its objective. */
 export const postHref = (objectiveId: string, itemId: string) => `/objectives/?id=${encodeURIComponent(objectiveId)}&tab=posts&item=${encodeURIComponent(itemId)}`;
+
+// ---- W-4b: quick actions (only calls the existing routes) ----------------------------------------
+
+/** A reschedule must be at least 5 min ahead (server rule). One extra minute so a slow click still passes. */
+export const RESCHEDULE_LEAD_MS = 6 * 60_000;
+const DAY_MS = 86_400_000;
+
+/**
+ * Times for "Reschedule +1 day": each channel's old time plus one day, plus more whole days until it is
+ * far enough ahead. Steps are 24 h, so the clock time moves an hour across a daylight-saving change.
+ */
+export function rescheduleTimes(post: Pick<TodayPost, 'rows'>, now: number): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const r of post.rows) {
+    let t = Date.parse(r.scheduled_at) + DAY_MS;
+    while (t < now + RESCHEDULE_LEAD_MS) t += DAY_MS;
+    out[r.channel] = new Date(t).toISOString();
+  }
+  return out;
+}
+
+export type HeldCheck = { ok: true } | { ok: false; reason: string };
+
+/**
+ * Whether the held-post buttons may show. The schedule route replaces the rows of EVERY channel of the item,
+ * so the post must be held on all the channels this screen can see for it, with nothing else scheduled.
+ */
+export function heldCheck(post: TodayPost, view: TodayView): HeldCheck {
+  const status = post.rows[0].objective_status;
+  if (post.rows.some((r) => !r.held && r.state !== 'cancelled')) return { ok: false, reason: 'This post is not held.' };
+  if (status === 'paused') return { ok: false, reason: 'Resume the objective first. Nothing can be scheduled while it is paused.' };
+  if (status !== 'active' && status !== 'draft') return { ok: false, reason: 'This objective is closed. Open the post.' };
+  const mine = new Set(post.rows.map((r) => r.channel));
+  const others = [...view.needs_you, ...view.next_up, ...view.just_posted].filter((r) => r.item_id === post.item_id && (!mine.has(r.channel) || r.scheduled_at !== post.scheduled_at));
+  if (others.length) return { ok: false, reason: 'This post has other times or channels on the schedule. Open the post to change it.' };
+  return { ok: true };
+}
+
+/** Real posting stays on the post page, behind the typed LIVE step. */
+export const PRACTICE_NOTE = 'These buttons only make a PRACTICE run. Nothing is posted for real. To go LIVE, open the post and use "Make this post LIVE".';
+
+/** The toast after Pause or Resume. */
+export function pauseToastText(name: string, to: 'paused' | 'active', liveCount: number): string {
+  if (to === 'paused') return `Paused "${name}". Nothing will post. Posts that come due are held, not dropped.`;
+  const live = liveCount > 0 ? ` ${liveCount} LIVE ${liveCount === 1 ? 'post' : 'posts'} will go out as scheduled.` : '';
+  return `Resumed "${name}". Held posts stay held; nothing posts by itself.${live}`;
+}
+
+/** Objectives that can be paused or resumed, with the posts still waiting for each. */
+export function controlsFor(objectives: { id: string; name: string; status: string }[], view: TodayView | null, objectiveId: string | null) {
+  const waiting = (view?.next_up ?? []).filter((r) => r.state === 'scheduled' || r.state === 'firing');
+  return objectives
+    .filter((o) => (o.status === 'active' || o.status === 'paused') && (!objectiveId || o.id === objectiveId))
+    .map((o) => {
+      const rows = waiting.filter((r) => r.objective_id === o.id);
+      const posts = groupPosts(rows);
+      const live = posts.filter((p) => p.rows.some((r) => !r.dry_run)).length;
+      return { id: o.id, name: o.name, status: o.status as 'active' | 'paused', mode: modeOf(rows.map((r) => r.dry_run), o.status === 'paused'), live, waiting: posts.length };
+    });
+}

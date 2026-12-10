@@ -3,6 +3,7 @@
 import type { TodayView } from '../../lib/objectives';
 import { needsYou } from '../../lib/today';
 import PostRow from './PostRow';
+import { HeldActions } from './QuickActions';
 
 const TONE = {
   unknown: 'border-red-700 bg-red-50 dark:bg-red-950',
@@ -12,9 +13,9 @@ const TONE = {
 
 /**
  * Posts that need a person: unknown outcome, failed, held while paused, and the count waiting for approval.
- * Shown only when something is there. Read only: Retry, Mark as posted and Reschedule come with W-4b.
+ * Shown only when something is there. Held posts get Reschedule, practice Post now and Drop (W-4b). Retry and Mark as posted need server work.
  */
-export default function NeedsYou({ view, now, objectiveId, showObjective }: { view: TodayView; now: number; objectiveId: string | null; showObjective: boolean }) {
+export default function NeedsYou({ view, now, objectiveId, showObjective, onChanged }: { view: TodayView; now: number; objectiveId: string | null; showObjective: boolean; onChanged: () => void }) {
   const lines = needsYou(view);
   if (lines.length === 0 && view.pending_count === 0) return null;
   return (
@@ -34,6 +35,7 @@ export default function NeedsYou({ view, now, objectiveId, showObjective }: { vi
                 <p className="font-semibold">{l.title}</p>
                 <p className="break-words text-sm">{l.detail}</p>
               </div>
+              {l.kind === 'held' && <HeldActions post={l.post} view={view} onChanged={onChanged} />}
             </PostRow>
           ))}
         </ul>
