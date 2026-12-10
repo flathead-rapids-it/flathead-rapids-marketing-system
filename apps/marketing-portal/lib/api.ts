@@ -148,6 +148,10 @@ export type Page<T> = { data: T[]; total: number };
 export type CursorPage<T> = { data: T[]; next_cursor: string | null };
 
 // ---- Asset Studio (services/06-asset-studio) ----
+
+export type FaceSummary = { face_id: string; created_at: string; photo_count: number; thumb_url: string | null };
+export type PhotoFace = { face_id: string; bbox: { left: number; top: number; width: number; height: number }; thumb_url: string | null };
+export type FaceDetail = { face_id: string; created_at: string; thumb_url: string | null; photos: { asset_id: string; name: string; thumb_url: string | null }[] };
 export type Preset = 'facebook_feed' | 'square' | 'ig_portrait' | 'story';
 
 export type Variant = {
@@ -491,6 +495,13 @@ export function createApi(
     variants: (assetId: string) => call<{ data: Variant[] }>('GET', `/studio/v1/assets/${encodeURIComponent(assetId)}/variants`),
     cropVariant: (id: string, crop: CropInput) => call<Variant>('PATCH', `/studio/v1/variants/${encodeURIComponent(id)}`, crop),
     variantViewUrl: (id: string) => call<{ url: string; expires_in: number; storage_key?: string }>('GET', `/studio/v1/variants/${encodeURIComponent(id)}/view-url`),
+
+    // Face IDs (Asset Studio). Anonymous: no names. Pictures are signed links that stop working after 15 minutes.
+    faces: () => call<{ data: FaceSummary[] }>('GET', '/studio/v1/faces'),
+    face: (id: string) => call<{ data: FaceDetail }>('GET', `/studio/v1/faces/${encodeURIComponent(id)}`),
+    assetFaces: (assetId: string) => call<{ data: PhotoFace[]; scanned: boolean }>('GET', `/studio/v1/assets/${encodeURIComponent(assetId)}/faces`),
+    /** Removes the face everywhere: Rekognition, the database and the picture. */
+    deleteFace: (id: string) => call<unknown>('DELETE', `/studio/v1/faces/${encodeURIComponent(id)}`),
 
     // Campaign Planner
     campaigns: (query = '') => call<Page<Campaign>>('GET', `/campaigns/v1/campaigns${query ? `?${query}` : ''}`),

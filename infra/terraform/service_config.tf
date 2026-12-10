@@ -35,7 +35,8 @@ locals {
       AWS_CLOUDFRONT_KEY_PAIR_ID = var.cloudfront_public_key_pem == "" ? "" : aws_cloudfront_public_key.signing[0].id
     }
     studio = {
-      AWS_S3_ASSETS_BUCKET = aws_s3_bucket.this["library"].bucket
+      AWS_S3_ASSETS_BUCKET        = aws_s3_bucket.this["library"].bucket
+      REKOGNITION_FACE_COLLECTION = aws_rekognition_collection.faces.collection_id # faces.tf
     }
     planner = {
       # The planner calls these with the caller's own token.

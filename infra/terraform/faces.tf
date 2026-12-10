@@ -1,0 +1,26 @@
+# Library face IDs (Asset Studio, services/06-asset-studio/src/faces.ts).
+# One Rekognition collection holds the face fingerprints of Library photos. No names are stored anywhere.
+# Photos of children: the collection is private to this account, and deleting a face (or a photo) removes it from here.
+
+resource "aws_rekognition_collection" "faces" {
+  collection_id = "${local.name}-library-faces"
+}
+
+data "aws_iam_policy_document" "studio_faces" {
+  # Rekognition: only this collection.
+  statement {
+    actions   = ["rekognition:IndexFaces", "rekognition:SearchFaces", "rekognition:DeleteFaces"]
+    resources = [aws_rekognition_collection.faces.arn]
+  }
+  # Face pictures (128 px crops) live under faces/ in the library bucket. Reads are covered by the role's library read.
+  statement {
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.this["library"].arn}/faces/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "studio_faces" {
+  name   = "faces"
+  role   = aws_iam_role.api["studio"].id
+  policy = data.aws_iam_policy_document.studio_faces.json
+}
