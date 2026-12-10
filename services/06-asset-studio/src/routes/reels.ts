@@ -341,6 +341,10 @@ export function createReelsRouter(d: ReelsDeps): Router {
       height: r.height,
       duration_ms: r.duration_ms,
       mime_type: 'video/mp4',
+      // The track the render was made for. The Planner copies it onto a post when none is chosen there.
+      audio_id: r.audio_id ?? null,
+      audio_title: r.audio_title ?? null,
+      audio_artist: r.audio_artist ?? null,
     });
   }));
 

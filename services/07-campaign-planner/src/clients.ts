@@ -8,7 +8,7 @@ export type ViewUrl =
   | { ok: false; kind: 'not_found' | 'not_ready' | 'forbidden' | 'error'; message: string };
 
 export type ReelViewUrl =
-  | { ok: true; url: string; storage_key: string; width?: number; height?: number; duration_ms?: number }
+  | { ok: true; url: string; storage_key: string; width?: number; height?: number; duration_ms?: number; audio?: { audio_id: string; audio_title: string | null; audio_artist: string | null } }
   | { ok: false; kind: 'not_found' | 'not_ready' | 'forbidden' | 'error'; message: string };
 
 export interface StudioClient {
@@ -100,7 +100,9 @@ export function studioClient(baseUrl: string | undefined, f: Fetch = fetch): Stu
         if (typeof body?.url !== 'string') return { ok: false, kind: 'error', message: 'Asset Studio sent no url' };
         if (typeof body?.storage_key !== 'string') return { ok: false, kind: 'error', message: 'Asset Studio sent no storage_key' };
         const num = (x: unknown) => (typeof x === 'number' && x > 0 ? x : undefined);
-        return { ok: true, url: body.url, storage_key: body.storage_key, width: num(body.width), height: num(body.height), duration_ms: num(body.duration_ms) };
+        const text = (x: unknown) => (typeof x === 'string' ? x : null);
+        const audio = typeof body.audio_id === 'string' && body.audio_id ? { audio_id: body.audio_id, audio_title: text(body.audio_title), audio_artist: text(body.audio_artist) } : undefined;
+        return { ok: true, url: body.url, storage_key: body.storage_key, width: num(body.width), height: num(body.height), duration_ms: num(body.duration_ms), audio };
       } catch (err) {
         return { ok: false, kind: 'error', message: `Asset Studio unreachable: ${(err as Error).name}` };
       }

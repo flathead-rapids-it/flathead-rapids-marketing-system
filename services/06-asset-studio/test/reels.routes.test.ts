@@ -180,6 +180,11 @@ describe('GET /reels/:id/view-url', () => {
       expires_in: 3600, width: 1080, height: 1920, duration_ms: 10000, mime_type: 'video/mp4',
     });
   });
+  it('names the track the render was made for, or null', async () => {
+    expect((await request(app()).get(`/reels/${ID}/view-url`).set(MGR)).body).toMatchObject({ audio_id: null, audio_title: null, audio_artist: null });
+    Object.assign(reel, { audio_id: '555', audio_title: 'Go Go Go', audio_artist: 'Dhruv' });
+    expect((await request(app()).get(`/reels/${ID}/view-url`).set(MGR)).body).toMatchObject({ audio_id: '555', audio_title: 'Go Go Go', audio_artist: 'Dhruv' });
+  });
   it('null poster when there is none, 409 until complete', async () => {
     reel.poster_key = null;
     expect((await request(app()).get(`/reels/${ID}/view-url`).set(MGR)).body.poster_url).toBeNull();

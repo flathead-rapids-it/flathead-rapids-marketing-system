@@ -17,7 +17,7 @@ jest.mock('@frys/auth-middleware', () => ({
 }));
 
 import { createObjectivesRouter } from '../src/objectives/router';
-import { fireItem } from '../src/objectives/item-fire';
+import { fireItem, itemReelFields } from '../src/objectives/item-fire';
 import type { PublisherClient, StudioClient } from '../src/clients';
 import type { SchedulerPort } from '../src/scheduler';
 
@@ -35,9 +35,11 @@ const studio: StudioClient = {
       : { ok: true, url: `https://img.example/${id}.jpg`, storage_key: `variants/${id}/p.jpg`, width: 1080, height: 1080 };
   },
   async reelViewUrl(id) {
-    return { ok: true, url: `https://reel.example/${id}.mp4`, storage_key: `reels/${id}.mp4`, width: 1080, height: 1920, duration_ms: 15000 };
+    return { ok: true, url: `https://reel.example/${id}.mp4`, storage_key: `reels/${id}.mp4`, width: 1080, height: 1920, duration_ms: 15000, audio: renderAudio };
   },
 };
+/** The track the stubbed render was made with (none by default). */
+let renderAudio: { audio_id: string; audio_title: string | null; audio_artist: string | null } | undefined;
 const published: any[] = [];
 let publishAnswer: { status: number; body: any } = { status: 201, body: { dry_run: false, posts: [{ status: 'published' }] } };
 const publisher: PublisherClient = {
@@ -202,6 +204,21 @@ describe('media items and approval', () => {
     expect((await call('put', `/${oid}/items/${reel}/reel`, { render_id: RENDER })).status).toBe(200);
     expect((await call('get', `/${oid}/items/${reel}`)).body.reel.render_id).toBe(RENDER);
     expect((await call('post', `/${oid}/items/${reel}/submit`)).status).toBe(200);
+  });
+  it('a Reel keeps the track of its render unless one is sent; no track stays no track; it reaches the Publisher', async () => {
+    const oid = await mk();
+    const mkReel = async () => (await call('post', `/${oid}/items`, { kind: 'reel', channels: ['instagram'], caption: 'x' })).body.id;
+    const a = await mkReel();
+    renderAudio = undefined;
+    expect((await call('put', `/${oid}/items/${a}/reel`, { render_id: RENDER })).body).toMatchObject({ audio_id: null, audio_volume: null });
+    renderAudio = { audio_id: '555', audio_title: 'Go Go Go', audio_artist: 'Dhruv' };
+    const b = await mkReel();
+    expect((await call('put', `/${oid}/items/${b}/reel`, { render_id: RENDER })).body).toMatchObject({ audio_id: '555', audio_title: 'Go Go Go', audio_artist: 'Dhruv', audio_volume: 100, video_volume: 100 });
+    const c = await mkReel();
+    expect((await call('put', `/${oid}/items/${c}/reel`, { render_id: RENDER, audio_id: '777', audio_volume: 60, video_volume: 40 })).body).toMatchObject({ audio_id: '777', audio_title: null, audio_volume: 60, video_volume: 40 });
+    const f = await itemReelFields(db, studio, b, 'Bearer x');
+    expect(f).toMatchObject({ ok: true, reel: { audio: { audio_id: '555', audio_volume: 100, video_volume: 100 } } });
+    renderAudio = undefined;
   });
   it('paid ads are not available yet and links must be web addresses', async () => {
     const oid = await mk();
