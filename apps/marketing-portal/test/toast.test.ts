@@ -11,6 +11,7 @@ import {
   pushToast,
   resetToastsForTests,
   resumeToast,
+  reverseToast,
   undoLatest,
   undoToast,
 } from '../lib/toast';
@@ -148,6 +149,47 @@ describe('lib/toast', () => {
     win.dispatchEvent(new Event('online'));
     expect(onUndo).toHaveBeenCalledTimes(1);
     expect(onExpire).not.toHaveBeenCalled();
+  });
+});
+
+describe('persist and reverse (live actions)', () => {
+  it('a persistent toast has no timer and stays until closed', () => {
+    const id = pushToast({ text: 'Paused', persist: true });
+    jest.advanceTimersByTime(10 * 60 * 1000);
+    expect(getToasts()).toHaveLength(1);
+    dismissToast(id);
+    expect(getToasts()).toHaveLength(0);
+  });
+
+  it('reverse runs once, closes the toast and never commits', () => {
+    const onReverse = jest.fn();
+    const onExpire = jest.fn();
+    const id = pushToast({ text: 'Paused', persist: true, reverse: { label: 'Resume', onReverse }, onExpire });
+    reverseToast(id);
+    reverseToast(id);
+    jest.advanceTimersByTime(60000);
+    expect(onReverse).toHaveBeenCalledTimes(1);
+    expect(onExpire).not.toHaveBeenCalled();
+    expect(getToasts()).toHaveLength(0);
+  });
+
+  it('a 4th toast pushes out a timed one before a persistent one', () => {
+    pushToast({ text: 'p', persist: true });
+    const t2 = pushToast({ text: '2' });
+    pushToast({ text: '3' });
+    pushToast({ text: '4' });
+    const ids = getToasts().map((t) => t.id);
+    expect(ids).toHaveLength(MAX_TOASTS);
+    expect(ids).not.toContain(t2);
+    expect(getToasts()[0].persist).toBe(true);
+  });
+
+  it('renders the reverse label and a close button, 44 px', () => {
+    pushToast({ text: 'Campaign paused.', persist: true, reverse: { label: 'Resume', onReverse: jest.fn() } });
+    const html = renderToStaticMarkup(createElement(ToastHost));
+    expect(html).toContain('Resume');
+    expect(html).toContain('Close message');
+    expect(html).toContain('min-h-11 min-w-11');
   });
 });
 

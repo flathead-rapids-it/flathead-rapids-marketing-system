@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { dismissToast, getToasts, pauseToast, resumeToast, subscribeToasts, undoLatest, undoToast, type Toast } from '../lib/toast';
+import { dismissToast, getToasts, pauseToast, resumeToast, reverseToast, subscribeToasts, undoLatest, undoToast, type Toast } from '../lib/toast';
 
 // Layering (see the plan review): the phone tab bar is z-50, the Moderation reject form z-[55], the skip link
 // z-[60]. The host sits at z-[70] so Undo is never covered. On phones it hangs from the TOP of the screen
@@ -65,7 +65,17 @@ function Item({ t }: { t: Toast }) {
         >
           {t.undoLabel} <span className="hidden text-xs font-normal opacity-70 md:inline">(Z)</span>
         </button>
-      ) : (
+      ) : null}
+      {t.reverseLabel ? (
+        <button
+          type="button"
+          onClick={() => reverseToast(t.id)}
+          className="min-h-11 min-w-11 shrink-0 rounded-md px-3 font-semibold text-sky-300 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 dark:text-sky-700"
+        >
+          {t.reverseLabel}
+        </button>
+      ) : null}
+      {!t.undoLabel || t.persist ? (
         <button
           type="button"
           onClick={() => dismissToast(t.id)}
@@ -74,8 +84,8 @@ function Item({ t }: { t: Toast }) {
         >
           <span aria-hidden="true">×</span>
         </button>
-      )}
-      {t.undoLabel && !t.waiting ? <Countdown t={t} /> : null}
+      ) : null}
+      {t.undoLabel && !t.persist && !t.waiting ? <Countdown t={t} /> : null}
     </div>
   );
 }

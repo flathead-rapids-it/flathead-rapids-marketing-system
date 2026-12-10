@@ -24,6 +24,13 @@ export type ToastInput = {
   undo?: { label?: string; onUndo: () => void };
   /** The commit for a held action. Runs once, never after Undo. */
   onExpire?: () => void | Promise<void>;
+  /** Stay until the person closes it or taps a button. No timer. Use for live actions. */
+  persist?: boolean;
+  /**
+   * For a LIVE action that already happened (for example Pause): a button that reverses it.
+   * onReverse runs once and closes the toast. Unlike undo there is no hold and no commit.
+   */
+  reverse?: { label?: string; onReverse: () => void };
 };
 
 export type Toast = {
@@ -31,6 +38,8 @@ export type Toast = {
   text: string;
   ms: number;
   undoLabel: string | null;
+  reverseLabel: string | null;
+  persist: boolean;
   /** True while a held action waits for the network. */
   waiting: boolean;
   paused: boolean;
@@ -108,7 +117,7 @@ function start(e: Entry, ms: number): void {
   clear(e);
   e.startedAt = Date.now();
   e.view = { ...e.view, paused: false, remaining: ms, tick: e.view.tick + 1 };
-  e.timer = setTimeout(() => onTimeout(e), ms);
+  if (!e.input.persist) e.timer = setTimeout(() => onTimeout(e), ms);
 }
 
 export function pushToast(input: ToastInput): number {
@@ -119,6 +128,8 @@ export function pushToast(input: ToastInput): number {
       text: input.text,
       ms,
       undoLabel: input.undo ? (input.undo.label ?? 'Undo') : null,
+      reverseLabel: input.reverse ? (input.reverse.label ?? 'Undo') : null,
+      persist: !!input.persist,
       waiting: false,
       paused: false,
       remaining: ms,
@@ -130,8 +141,8 @@ export function pushToast(input: ToastInput): number {
     closed: false,
   };
   entries.push(e);
-  // A 4th toast pushes the oldest out: its action is committed now (once), not dropped.
-  while (entries.length > MAX_TOASTS) commit(entries[0]);
+  // A 4th toast pushes the oldest out (a persistent one only when nothing else can go): its action is committed now (once), not dropped.
+  while (entries.length > MAX_TOASTS) commit(entries.find((x) => x !== e && !x.input.persist) ?? entries[0]);
   start(e, ms);
   emit();
   return e.view.id;
@@ -147,6 +158,14 @@ export function undoToast(id: number): void {
   if (!e || e.closed || !e.input.undo) return;
   remove(e);
   e.input.undo.onUndo();
+}
+
+/** Reverse button: runs onReverse once and closes the toast. */
+export function reverseToast(id: number): void {
+  const e = find(id);
+  if (!e || e.closed || !e.input.reverse) return;
+  remove(e);
+  e.input.reverse.onReverse();
 }
 
 /** Undo the newest toast that has an Undo. Returns false when there is none. */
