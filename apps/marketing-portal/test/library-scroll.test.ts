@@ -1,5 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { gridClass } from '../lib/density';
 
 // The real check is test/e2e/library-scroll.mjs (headless Chrome). This guards the class structure.
 // The page was split in U1: the page, the panel and the grid are three files.
@@ -30,6 +31,8 @@ describe('Library deep link (I-1)', () => {
     expect(src).toContain('<NotFound');
   });
   it('uses two columns on a phone', () => {
-    expect(src).toContain('grid grid-cols-2');
+    expect(src).toContain('gridClass(density)');
+    expect(gridClass('comfortable')).toMatch(/^grid-cols-2 /);
+    expect(gridClass('compact')).toMatch(/^grid-cols-2 /);
   });
 });
