@@ -10,6 +10,7 @@ import { registerComments } from './comments.js';
 import { registerApproval } from './approval.js';
 import { registerItemSchedule } from './item-schedule.js';
 import { registerScorecard } from './scorecard.js';
+import { registerToday } from './today.js';
 
 export const OBJ_COLS = `id, name, objective_type, goal_statement, start_date::text AS start_date, end_date::text AS end_date,
   status, budget_total::float8 AS budget_total, created_by, created_at, updated_at`;
@@ -74,6 +75,8 @@ export function createObjectivesRouter(deps: ObjDeps): Router {
   }
 
   router.get('/templates', ...asTeam, (_req, res) => res.json({ data: TEMPLATES }));
+  // Before '/:id', so 'today', 'calendar' and 'items' are not read as an objective id.
+  registerToday(router, ctx);
 
   // ---- objectives -------------------------------------------------------------------------
 
@@ -124,11 +127,17 @@ export function createObjectivesRouter(deps: ObjDeps): Router {
       `SELECT ${OBJ_COLS},
               (SELECT COUNT(*) FROM media_items m WHERE m.objective_id = objectives.id) AS item_count,
               (SELECT COUNT(*) FROM media_items m WHERE m.objective_id = objectives.id AND m.state = 'pending_approval') AS pending_count,
+              (SELECT COUNT(*) FROM media_items m WHERE m.objective_id = objectives.id AND m.state = 'rejected') AS rejected_count,
+              (SELECT COUNT(*) FROM media_items m WHERE m.objective_id = objectives.id AND m.state = 'draft'
+                  AND (TRIM(m.caption) = '' OR m.channels = '[]'::jsonb
+                       OR (m.kind = 'reel' AND NOT EXISTS (SELECT 1 FROM media_item_reels r WHERE r.item_id = m.id))
+                       OR (m.kind <> 'reel' AND NOT EXISTS (SELECT 1 FROM media_item_assets a WHERE a.item_id = m.id)))) AS incomplete_count,
+              (SELECT MIN(s.scheduled_at) FROM media_item_schedules s WHERE s.objective_id = objectives.id AND s.state = 'scheduled' AND s.scheduled_at > NOW()) AS next_at,
               (SELECT label FROM objective_kpis k WHERE k.objective_id = objectives.id ORDER BY is_primary DESC, position LIMIT 1) AS primary_kpi
          FROM objectives ${where} ORDER BY created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, Math.min(lim, 100), off]
     );
-    return res.json({ data: rows.map((r) => ({ ...r, item_count: Number(r.item_count), pending_count: Number(r.pending_count) })), total: Number(total.rows[0]?.total ?? 0) });
+    return res.json({ data: rows.map((r) => ({ ...r, item_count: Number(r.item_count), pending_count: Number(r.pending_count), rejected_count: Number(r.rejected_count), incomplete_count: Number(r.incomplete_count) })), total: Number(total.rows[0]?.total ?? 0) });
   }));
 
   router.get('/:id', ...asTeam, h(async (req, res) => {

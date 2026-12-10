@@ -697,6 +697,133 @@ paths:
         '409':
           description: LEGACY_POST, or not a draft
 
+  /objectives/today:
+    get:
+      tags: [objectives]
+      summary: Today page data across objectives (volunteer, marketing_manager, admin)
+      description: >
+        One query. Rows due from 24 h ago to 48 h ahead, plus every failed or unknown row, plus held rows
+        (cancelled with `result.held: true`, code PAUSED, from a pause). `needs_you` holds failed, unknown and held rows
+        (`held` tells them apart). `next_up` holds scheduled and firing rows by time. `just_posted` holds done rows, newest first.
+        At most 500 rows (`truncated` says more exist). Sends an ETag; a matching If-None-Match gets 304 with no body.
+        OPTIONS answers 204 before auth.
+      security:
+        - BearerAuth: []
+      parameters:
+        - { name: objective_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: If-None-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: The groups, the pending approval count and a version
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  needs_you: { type: array, items: { $ref: '#/components/schemas/ScheduleRow' } }
+                  next_up: { type: array, items: { $ref: '#/components/schemas/ScheduleRow' } }
+                  just_posted: { type: array, items: { $ref: '#/components/schemas/ScheduleRow' } }
+                  pending_count: { type: integer }
+                  truncated: { type: boolean }
+                  version: { type: string }
+        '304':
+          description: Unchanged since the ETag in If-None-Match
+        '400':
+          description: objective_id is not an id
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Caller has no team role
+
+  /objectives/calendar:
+    get:
+      tags: [objectives]
+      summary: Schedule rows in a date range (volunteer, marketing_manager, admin)
+      description: >
+        One query. `from` is included, `to` is not. The range is at most 62 days. Cancelled rows are left out.
+        At most 1000 rows (`truncated`). Sends an ETag; a matching If-None-Match gets 304. OPTIONS answers 204 before auth.
+      security:
+        - BearerAuth: []
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: objective_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: If-None-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: The rows by time
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ScheduleRow' } }
+                  truncated: { type: boolean }
+                  version: { type: string }
+        '304':
+          description: Unchanged since the ETag in If-None-Match
+        '400':
+          description: Bad dates, a range over 62 days, or a bad objective_id
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Caller has no team role
+
+  /objectives/items:
+    get:
+      tags: [objectives]
+      summary: Posts waiting for approval across objectives (volunteer, marketing_manager, admin)
+      description: >
+        One query, newest first. Only `state=pending_approval` is allowed. Sends an ETag; a matching If-None-Match gets 304.
+        OPTIONS answers 204 before auth.
+      security:
+        - BearerAuth: []
+      parameters:
+        - { name: state, in: query, required: true, schema: { type: string, enum: [pending_approval] } }
+        - { name: objective_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: If-None-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: The waiting posts
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        item_id: { type: string, format: uuid }
+                        objective_id: { type: string, format: uuid }
+                        objective_name: { type: string }
+                        kind: { type: string }
+                        channels: { type: array, items: { type: string } }
+                        caption_start: { type: string }
+                        submitter: { type: string, format: uuid }
+                        waiting_since: { type: string, format: date-time }
+                        photo_variant_id: { type: [string, "null"], format: uuid }
+                        planned_at: { type: [string, "null"], format: date-time }
+                  total: { type: integer }
+                  version: { type: string }
+        '304':
+          description: Unchanged since the ETag in If-None-Match
+        '400':
+          description: state is not pending_approval, or a bad limit, offset or objective_id
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Caller has no team role
+
   /objectives/{id}/items/{itemId}/comments:
     post:
       tags: [objectives]
@@ -1020,6 +1147,26 @@ components:
         format: uuid
 
   schemas:
+    ScheduleRow:
+      type: object
+      description: One post and channel with what a page needs, so it makes no call per row. `held` appears on needs_you rows.
+      properties:
+        item_id: { type: string, format: uuid }
+        channel: { type: string }
+        objective_id: { type: string, format: uuid }
+        objective_name: { type: string }
+        objective_status: { type: string }
+        kind: { type: string }
+        caption_start: { type: string, description: First 120 characters }
+        item_state: { type: string }
+        photo_variant_id: { type: [string, "null"], format: uuid }
+        scheduled_at: { type: string, format: date-time }
+        state: { type: string, enum: [scheduled, firing, done, failed, unknown, cancelled] }
+        dry_run: { type: boolean }
+        fired_at: { type: [string, "null"], format: date-time }
+        result: { type: [object, "null"] }
+        updated_at: { type: string, format: date-time }
+        held: { type: boolean }
     CampaignPost:
       type: object
       properties:
