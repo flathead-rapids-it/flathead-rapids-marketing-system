@@ -6,6 +6,7 @@ import { bad, h, isAdmin, isManager, objNotFound, conflict, UUID_RE, type ObjDep
 import { MAX_KPIS, parseKpi, parseObjective, sourceFor } from './validate.js';
 import { TEMPLATES, type KpiDraft } from './templates.js';
 import { registerItems } from './items.js';
+import { registerComments } from './comments.js';
 import { registerApproval } from './approval.js';
 import { registerItemSchedule } from './item-schedule.js';
 import { registerScorecard } from './scorecard.js';
@@ -240,6 +241,7 @@ export function createObjectivesRouter(deps: ObjDeps): Router {
 
   registerScorecard(router, ctx);
   registerItems(router, ctx);
+  registerComments(router, ctx);
   registerApproval(router, ctx);
   registerItemSchedule(router, ctx);
 

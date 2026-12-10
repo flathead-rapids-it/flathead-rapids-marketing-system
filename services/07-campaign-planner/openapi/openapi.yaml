@@ -666,7 +666,9 @@ paths:
     patch:
       tags: [posts]
       summary: Change caption, channels, paid, paid_budget or position of an extra post (draft campaign, manager)
-      description: 409 LEGACY_POST for the post that is the campaign itself. 422 INSTAGRAM_RATIO when Instagram is added to a post whose photo does not fit.
+      description: |
+        409 LEGACY_POST for the post that is the campaign itself. 422 INSTAGRAM_RATIO when Instagram is added to a post whose photo does not fit.
+        Objective posts (`PATCH /objectives/{id}/items/{itemId}`) also take an optional `expected_updated_at` (the `updated_at` the client loaded). If the post changed since, the answer is `409 {code: STALE, current: <post>}` and nothing is written. Omit it for the old last-write-wins behaviour. A caption change adds a history row `edited` with `reason` = `{"caption":{"from":...,"to":...}}` (each side cut at 300 characters).
       security:
         - BearerAuth: []
       requestBody:
@@ -694,6 +696,47 @@ paths:
           description: Deleted
         '409':
           description: LEGACY_POST, or not a draft
+
+  /objectives/{id}/items/{itemId}/comments:
+    post:
+      tags: [objectives]
+      summary: Add a comment to a post (marketing_manager, admin)
+      description: Writes a history row with action `comment` and the text in `reason`. It shows in `GET /objectives/{id}/history` in order. OPTIONS answers 204 before auth.
+      security:
+        - BearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 1000 }
+      responses:
+        '201':
+          description: The history row
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item_id: { type: string, format: uuid }
+                  action: { type: string, enum: [comment] }
+                  actor: { type: string, format: uuid }
+                  reason: { type: string }
+                  created_at: { type: string, format: date-time }
+        '400':
+          description: text is empty or over 1000 characters
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Caller is not a manager or admin
+        '404':
+          description: No such objective or post
 
   /campaigns/{id}/posts/{postId}/assets:
     post:

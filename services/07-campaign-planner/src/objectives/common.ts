@@ -34,7 +34,7 @@ export const h = (fn: Handler) => (req: Request, res: Response, next: NextFuncti
 export const bad = (res: Response, message: string) => res.status(400).json({ code: 'BAD_REQUEST', message });
 export const objNotFound = (res: Response) => res.status(404).json({ code: 'NOT_FOUND', message: 'Objective not found' });
 export const itemNotFound = (res: Response) => res.status(404).json({ code: 'NOT_FOUND', message: 'Post not found' });
-export const conflict = (res: Response, code: string, message: string) => res.status(409).json({ code, message });
+export const conflict = (res: Response, code: string, message: string, extra: object = {}) => res.status(409).json({ code, message, ...extra });
 
 // Same limits the Publisher checks at post time.
 const IG_MIN_RATIO = 0.8;

@@ -87,9 +87,17 @@ export function registerItems(router: Router, { deps, asTeam, asManager, load }:
       if (!(Number.isInteger(b.position) && b.position >= 0 && b.position <= 1000)) return bad(res, 'position must be a whole number from 0 to 1000');
       set('position', b.position);
     }
+    // Optional: older portal builds send nothing and keep the last-write-wins behaviour.
+    let expected: number | undefined;
+    if (b.expected_updated_at !== undefined && b.expected_updated_at !== null) {
+      expected = typeof b.expected_updated_at === 'string' ? Date.parse(b.expected_updated_at) : NaN;
+      if (Number.isNaN(expected)) return bad(res, 'expected_updated_at must be a date and time');
+    }
     if (!sets.length) return bad(res, 'Nothing to update');
     const found = await draftItem(req, res);
     if (!found) return;
+    const stale = async () => conflict(res, 'STALE', 'Someone changed this post after you opened it', { current: (await readItems(db, found.o, found.item.id))[0] });
+    if (expected !== undefined && new Date(found.item.updated_at).getTime() !== expected) return stale();
     // Instagram takes 4:5 to 1.91:1: adding it to a post that already has a photo checks the photo.
     if (Array.isArray(b.channels) && b.channels.includes('instagram') && found.item.kind === 'image') {
       const a = (await db.query('SELECT asset_variant_id FROM media_item_assets WHERE item_id = $1', [found.item.id])).rows[0];
@@ -100,11 +108,21 @@ export function registerItems(router: Router, { deps, asTeam, asManager, load }:
         if (problem) return res.status(422).json({ code: 'INSTAGRAM_RATIO', message: problem });
       }
     }
+    // The version check is in the same statement, so two writers cannot both pass it. The column has microseconds, the client sees milliseconds.
+    const versionCheck = expected === undefined ? '' : ` AND date_trunc('milliseconds', updated_at) = $${params.push(new Date(expected).toISOString()) + 1}::timestamptz`;
     const { rows } = await db.query(
-      `UPDATE media_items SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $1 AND state = 'draft' RETURNING id`,
+      `UPDATE media_items SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $1 AND state = 'draft'${versionCheck} RETURNING id`,
       [found.item.id, ...params]
     );
-    if (!rows[0]) return stateConflict(res, found.item.id);
+    if (!rows[0]) {
+      const now = (await db.query('SELECT state FROM media_items WHERE id = $1', [found.item.id])).rows[0];
+      return now?.state === 'draft' && expected !== undefined ? stale() : stateConflict(res, found.item.id);
+    }
+    if (b.caption !== undefined && b.caption !== found.item.caption) {
+      const clip = (s: string) => (s.length > 300 ? `${s.slice(0, 300)}…` : s);
+      await db.query('INSERT INTO media_item_events (objective_id, item_id, action, actor, reason) VALUES ($1, $2, $3, $4, $5)',
+        [found.o.id, found.item.id, 'edited', req.user.oid, JSON.stringify({ caption: { from: clip(found.item.caption ?? ''), to: clip(b.caption) } })]);
+    }
     return res.json((await readItems(db, found.o, found.item.id))[0]);
   }));
 
