@@ -54,6 +54,8 @@ export interface Item {
   rejected_reason: string | null;
   approved_by: string | null;
   created_at: string;
+  /** Sent by the API with every post; the version check (expected_updated_at) uses it. */
+  updated_at?: string;
   assets: ItemAsset[];
   reel: ItemReel | null;
 }

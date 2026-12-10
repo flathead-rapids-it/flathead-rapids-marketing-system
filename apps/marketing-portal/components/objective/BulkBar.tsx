@@ -4,7 +4,8 @@ import { useMemo, useState } from 'react';
 import { input, secondary } from '../ui';
 import { pushToast } from '../../lib/toast';
 import { hideAllowed } from '../../lib/selection';
-import { addToCaption, parseShift, planShift, resultText, runEach, splitDrafts, submitAll, submitText, MAX_BULK, MAX_SHIFT_DAYS } from '../../lib/bulkItems';
+import { isStale } from '../../lib/autosave';
+import { STALE_REASON, addToCaption, bulkEditPatch, parseShift, planShift, resultText, runEach, splitDrafts, submitAll, submitText, MAX_BULK, MAX_SHIFT_DAYS } from '../../lib/bulkItems';
 import { CHANNEL_LABEL, KIND_LABEL, objErrorText, type Channel, type Item, type Objective } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
 
@@ -63,10 +64,9 @@ export default function BulkBar({ objective, items, selected, onSelectDrafts, on
     const tooLong = drafts.length - targets.length;
     const r = await runEach(targets.map((i) => i.id), async (id) => {
       const it = byId.get(id)!;
-      const patch: { channels?: Channel[]; caption?: string } = {};
-      if (channels.length) patch.channels = channels;
-      if (add) patch.caption = addToCaption(it.caption, add)!;
-      try { await api.updateItem(objective.id, id, patch); } catch (e) { fail(e, 'could not save'); }
+      const patch = bulkEditPatch(it, channels, add);
+      if (!patch) throw new Error('caption would be too long');
+      try { await api.updateItem(objective.id, id, patch); } catch (e) { if (isStale(e)) throw new Error(STALE_REASON); fail(e, 'could not save'); }
     });
     done(`${resultText('Edited', r, name, chosen.length - drafts.length)}${tooLong ? ` ${tooLong} left out: caption would be too long.` : ''}`);
   });

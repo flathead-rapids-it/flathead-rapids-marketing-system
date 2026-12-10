@@ -5,7 +5,7 @@ import ModeChip from '../objective/ModeChip';
 import { useObjApi, useRoles } from '../objective/useObjApi';
 import { pushToast } from '../../lib/toast';
 import { objErrorText, type ObjectiveStatus, type TodayView } from '../../lib/objectives';
-import { PRACTICE_NOTE, controlsFor, heldCheck, pauseToastText, rescheduleTimes, type TodayPost } from '../../lib/today';
+import { PRACTICE_NOTE, controlsFor, heldCheck, heldWas, pauseToastText, rescheduleTimes, type TodayPost } from '../../lib/today';
 
 const btn = 'min-h-11 rounded-lg border border-neutral-400 px-4 text-sm font-medium disabled:opacity-50';
 
@@ -79,6 +79,7 @@ export function HeldActions({ post, view, onChanged }: { post: TodayPost; view: 
   if (!canWrite) return null;
   const check = heldCheck(post, view);
   if (!check.ok) return <p className="text-sm">{check.reason}</p>;
+  const was = heldWas(post);
 
   async function run(label: string, fn: () => Promise<string>) {
     setBusy(true);
@@ -100,13 +101,30 @@ export function HeldActions({ post, view, onChanged }: { post: TodayPost; view: 
   });
 
   // shortcut: no route clears a held row, so Drop schedules a practice run 10 min ahead and cancels it at once. Replace with a real "drop" route when the planner gets one.
-  const drop = () => run('Drop', async () => {
-    const at = new Date(Date.now() + 10 * 60_000).toISOString();
-    const times = Object.fromEntries(post.channels.map((c) => [c, at]));
-    await api.setSchedule(post.objective_id, post.item_id, times, true);
-    await api.cancelSchedule(post.objective_id, post.item_id);
-    return 'Dropped. It will not be posted.';
-  });
+  // The two server calls run only after the 8 s Undo hold ends, so nothing changes if the person taps Undo.
+  const drop = () => {
+    setBusy(true);
+    setError(null);
+    pushToast({
+      text: `Dropping this ${was} post…`,
+      undo: { label: 'Undo', onUndo: () => { setBusy(false); pushToast({ text: 'Drop cancelled. Nothing changed.' }); } },
+      onExpire: async () => {
+        try {
+          const at = new Date(Date.now() + 10 * 60_000).toISOString();
+          const times = Object.fromEntries(post.channels.map((c) => [c, at]));
+          await api.setSchedule(post.objective_id, post.item_id, times, true);
+          await api.cancelSchedule(post.objective_id, post.item_id);
+          pushToast({ text: 'Dropped. It will not be posted.' });
+          onChanged();
+        } catch (e) {
+          setError(objErrorText(e, 'Drop did not work. Nothing was posted.'));
+          pushToast({ text: 'Drop did not work. Nothing was posted.' });
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+  };
 
   const practiceNow = () => run('Practice post', async () => {
     await api.postNow(post.objective_id, post.item_id, true);
@@ -116,7 +134,7 @@ export function HeldActions({ post, view, onChanged }: { post: TodayPost; view: 
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy} onClick={() => void reschedule()} className={btn}>Reschedule +1 day (practice)</button>
+        <button type="button" disabled={busy} onClick={() => void reschedule()} className={btn}>Reschedule +1 day as PRACTICE{was === 'PRACTICE' ? '' : ` (was ${was})`}</button>
         <button type="button" disabled={busy} onClick={() => void practiceNow()} className={btn}>Post now (practice)</button>
         <button type="button" disabled={busy} onClick={() => void drop()} className={btn}>Drop</button>
       </div>

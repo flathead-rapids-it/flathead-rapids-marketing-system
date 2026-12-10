@@ -55,7 +55,8 @@ export function registerToday(router: Router, { deps, asTeam }: Ctx): void {
              AND (s.state <> 'cancelled' OR s.result->>'held' = 'true')${scope}
            ORDER BY s.scheduled_at, s.item_id, s.channel
            LIMIT ${MAX_TODAY_ROWS + 1}
-         ) r ON TRUE`,
+         ) r ON TRUE
+        ORDER BY r.scheduled_at, r.item_id, r.channel`,
       params
     );
     const pending = Number(rows[0]?.pending_count ?? 0);
