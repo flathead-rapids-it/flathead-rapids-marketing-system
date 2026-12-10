@@ -3,7 +3,7 @@
 import type { TodayView } from '../../lib/objectives';
 import { needsYou } from '../../lib/today';
 import PostRow from './PostRow';
-import { HeldActions } from './QuickActions';
+import { ClearAction, HeldActions } from './QuickActions';
 
 const TONE = {
   unknown: 'border-red-700 bg-red-50 dark:bg-red-950',
@@ -36,6 +36,7 @@ export default function NeedsYou({ view, now, objectiveId, showObjective, onChan
                 <p className="break-words text-sm">{l.detail}</p>
               </div>
               {l.kind === 'held' && <HeldActions post={l.post} view={view} onChanged={onChanged} />}
+              {(l.kind === 'unknown' || l.kind === 'failed') && <ClearAction post={l.post} kind={l.kind} onChanged={onChanged} />}
             </PostRow>
           ))}
         </ul>

@@ -104,6 +104,34 @@ export function registerItemSchedule(router: Router, { deps, asTeam, asManager, 
     return res.json({ data: await list(t.p.id) });
   }));
 
+  // Clear a stale 'failed' or 'unknown' row off Today. It marks the row cancelled and never posts or calls Meta.
+  // A channel with a live or pending published_posts row is refused: that post exists, so the row is not stale.
+  router.post('/:id/items/:itemId/schedule/dismiss', ...asManager, h(async (req, res) => {
+    const t = await target(req, res);
+    if (!t) return;
+    const only = req.body?.channel;
+    if (only !== undefined && only !== 'facebook' && only !== 'instagram') return bad(res, 'channel must be facebook or instagram');
+    const params: unknown[] = [t.p.id];
+    if (only) params.push(only);
+    const { rows } = await db.query(
+      `UPDATE media_item_schedules s
+          SET state = 'cancelled', reuse_key = FALSE, updated_at = NOW(),
+              result = jsonb_build_object('dismissed', TRUE, 'was', s.state, 'was_result', s.result)
+        WHERE s.item_id = $1${only ? ' AND s.channel = $2' : ''} AND s.state IN ('failed', 'unknown')
+          AND NOT EXISTS (SELECT 1 FROM published_posts p WHERE p.post_id = s.item_id AND p.channel = s.channel AND p.status IN ('published', 'pending'))
+        RETURNING s.channel`,
+      params
+    );
+    if (!rows.length) {
+      const now = await list(t.p.id);
+      if (now.some((r) => r.state === 'firing')) return conflict(res, 'IN_PROGRESS', 'A channel is posting right now');
+      return conflict(res, 'NOTHING_TO_DISMISS', 'No failed or unknown post here, or a live post exists for it');
+    }
+    await event(t.o.id, t.p.id, 'schedule_dismissed', req.user.oid);
+    console.log(JSON.stringify({ message: 'schedule dismissed', objective: t.o.id, item: t.p.id, by: req.user.oid, channels: rows.map((r) => r.channel) }));
+    return res.json({ data: await list(t.p.id) });
+  }));
+
   // "Does Instagram accept the music?" One practice container at Meta (the Publisher's dry_run "container", admin only).
   // It is never published: no media_publish, no schedule row, nothing is saved here. The container expires by itself.
   router.post('/:id/items/:itemId/music-check', ...asManager, h(async (req, res) => {

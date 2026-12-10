@@ -99,7 +99,7 @@ const approvedItem = async (oid: string, channels = ['facebook']): Promise<strin
 
 describe('preflight and sign-in', () => {
   it.each(['/', '/templates', `/${NOPE}`, `/${NOPE}/kpis`, `/${NOPE}/items`, `/${NOPE}/items/${NOPE}`, `/${NOPE}/items/${NOPE}/assets`, `/${NOPE}/items/${NOPE}/reel`,
-    `/${NOPE}/items/${NOPE}/submit`, `/${NOPE}/items/${NOPE}/approve`, `/${NOPE}/items/${NOPE}/schedule`, `/${NOPE}/items/${NOPE}/post-now`, `/${NOPE}/items/${NOPE}/music-check`, `/${NOPE}/history`])(
+    `/${NOPE}/items/${NOPE}/submit`, `/${NOPE}/items/${NOPE}/approve`, `/${NOPE}/items/${NOPE}/schedule`, `/${NOPE}/items/${NOPE}/schedule/dismiss`, `/${NOPE}/items/${NOPE}/post-now`, `/${NOPE}/items/${NOPE}/music-check`, `/${NOPE}/history`])(
     'OPTIONS %s answers 204 with no sign-in', async (path) => {
       expect((await request(app).options(`/objectives${path === '/' ? '' : path}`)).status).toBe(204);
     });
@@ -330,6 +330,25 @@ describe('Post now, schedule, ended', () => {
     expect((await call('get', `/${oid}/items/${id}/schedule`)).body.data[0].state).toBe('cancelled');
     expect((await call('post', `/${oid}/items`, { kind: 'image' })).status).toBe(409);
     expect((await call('post', `/${oid}/items/${id}/post-now`, { dry_run: false })).status).toBe(409);
+  });
+  it('dismiss clears a stale unknown row, never touches a live post, and refuses other states', async () => {
+    const oid = await mk();
+    const id = await approvedItem(oid, ['facebook', 'instagram']);
+    const row = (ch: string) => pg.query(`SELECT state, result FROM media_item_schedules WHERE item_id = $1 AND channel = $2`, [id, ch]).then((r) => r.rows[0] as any);
+    const ins = (ch: string, st: string) => pg.query(`INSERT INTO media_item_schedules (item_id, channel, objective_id, scheduled_at, state, dry_run, scheduled_by, result) VALUES ($1, $2, $3, NOW(), $4, FALSE, $5, '{"code":"X"}'::jsonb)`, [id, ch, oid, st, MANAGER]);
+    expect((await call('post', `/${oid}/items/${id}/schedule/dismiss`, {})).status).toBe(409);
+    await ins('facebook', 'unknown');
+    await ins('instagram', 'unknown');
+    await pg.query(`INSERT INTO published_posts (campaign_id, post_id, channel, status) VALUES ($1, $2, 'instagram', 'published')`, [oid, id]);
+    expect((await call('post', `/${oid}/items/${id}/schedule/dismiss`, { channel: 'tiktok' })).status).toBe(400);
+    expect((await call('post', `/${oid}/items/${id}/schedule/dismiss`, { channel: 'instagram' }, 'volunteer')).status).toBe(403);
+    expect((await call('post', `/${oid}/items/${id}/schedule/dismiss`, { channel: 'instagram' })).status).toBe(409);
+    expect((await row('instagram')).state).toBe('unknown');
+    expect((await call('post', `/${oid}/items/${id}/schedule/dismiss`, {})).status).toBe(200);
+    const fb = await row('facebook');
+    expect(fb.state).toBe('cancelled');
+    expect(fb.result).toMatchObject({ dismissed: true, was: 'unknown', was_result: { code: 'X' } });
+    expect((await row('instagram')).state).toBe('unknown');
   });
   it('a timer that fires after the item was revised posts nothing', async () => {
     const oid = await mk();
