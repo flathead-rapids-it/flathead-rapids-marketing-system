@@ -43,9 +43,11 @@ const studio: StudioClient = {
 let renderAudio: { audio_id: string; audio_title: string | null; audio_artist: string | null } | undefined;
 const published: any[] = [];
 let publishAnswer: { status: number; body: any } = { status: 201, body: { dry_run: false, posts: [{ status: 'published' }] } };
+let containerAnswer: { status: number; body: any } = { status: 200, body: { dry_run: 'container', container: { container_id: 'RC1', status_code: 'FINISHED', audio_configuration: { audio_id: '555', audio_volume: 100, video_volume: 100 } } } };
 const publisher: PublisherClient = {
   publish: async (req) => {
     published.push(req);
+    if (req.dry_run === 'container') return containerAnswer;
     return req.dry_run ? { status: 200, body: { dry_run: true, posts: [{ status: 'dry_run' }] } } : publishAnswer;
   },
 };
@@ -97,7 +99,7 @@ const approvedItem = async (oid: string, channels = ['facebook']): Promise<strin
 
 describe('preflight and sign-in', () => {
   it.each(['/', '/templates', `/${NOPE}`, `/${NOPE}/kpis`, `/${NOPE}/items`, `/${NOPE}/items/${NOPE}`, `/${NOPE}/items/${NOPE}/assets`, `/${NOPE}/items/${NOPE}/reel`,
-    `/${NOPE}/items/${NOPE}/submit`, `/${NOPE}/items/${NOPE}/approve`, `/${NOPE}/items/${NOPE}/schedule`, `/${NOPE}/items/${NOPE}/post-now`, `/${NOPE}/history`])(
+    `/${NOPE}/items/${NOPE}/submit`, `/${NOPE}/items/${NOPE}/approve`, `/${NOPE}/items/${NOPE}/schedule`, `/${NOPE}/items/${NOPE}/post-now`, `/${NOPE}/items/${NOPE}/music-check`, `/${NOPE}/history`])(
     'OPTIONS %s answers 204 with no sign-in', async (path) => {
       expect((await request(app).options(`/objectives${path === '/' ? '' : path}`)).status).toBe(204);
     });
@@ -221,6 +223,33 @@ describe('media items and approval', () => {
     const f = await itemReelFields(db, studio, b, 'Bearer x');
     expect(f).toMatchObject({ ok: true, reel: { audio: { audio_id: '555', audio_volume: 100, video_volume: 100 } } });
     renderAudio = undefined;
+  });
+  it('music-check asks Instagram for one practice container and never posts', async () => {
+    const oid = await mk();
+    const id = (await call('post', `/${oid}/items`, { kind: 'reel', channels: ['instagram'], caption: 'Go' })).body.id;
+    renderAudio = undefined;
+    await call('put', `/${oid}/items/${id}/reel`, { render_id: RENDER });
+    expect((await call('post', `/${oid}/items/${id}/music-check`)).status).toBe(409); // no music chosen
+    await call('put', `/${oid}/items/${id}/reel`, { render_id: RENDER, audio_id: '555', audio_volume: 70, video_volume: 30 });
+    const ok = await call('post', `/${oid}/items/${id}/music-check`);
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ accepted: true, status_code: 'FINISHED' });
+    expect(ok.body.message).toMatch(/Music accepted by Instagram/);
+    expect(published).toHaveLength(1);
+    expect(published[0]).toMatchObject({ dry_run: 'container', targets: ['instagram'], item_id: id, reel: { audio: { audio_id: '555', audio_volume: 70, video_volume: 30 } } });
+    expect((await pg.query('SELECT 1 FROM media_item_schedules WHERE item_id = $1', [id])).rows).toHaveLength(0);
+    containerAnswer = { status: 200, body: { container: { status_code: 'ERROR', status: 'Audio not allowed' } } };
+    expect((await call('post', `/${oid}/items/${id}/music-check`)).body).toMatchObject({ accepted: false });
+    containerAnswer = { status: 200, body: { container: { status_code: 'IN_PROGRESS' } } };
+    expect((await call('post', `/${oid}/items/${id}/music-check`)).body).toMatchObject({ accepted: null });
+    containerAnswer = { status: 502, body: { code: 'META_ERROR', message: 'Invalid audio id.' } };
+    const bad = await call('post', `/${oid}/items/${id}/music-check`);
+    expect(bad.status).toBe(502);
+    expect(bad.body.message).toMatch(/Nothing was posted/);
+    containerAnswer = { status: 403, body: { code: 'FORBIDDEN', message: 'Only an admin can use dry_run "container"' } };
+    expect((await call('post', `/${oid}/items/${id}/music-check`)).status).toBe(403);
+    expect(published.every((r) => r.dry_run === 'container')).toBe(true); // nothing real was ever sent
+    containerAnswer = { status: 200, body: { dry_run: 'container', container: { container_id: 'RC1', status_code: 'FINISHED' } } };
   });
   it('paid ads are not available yet and links must be web addresses', async () => {
     const oid = await mk();

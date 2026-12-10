@@ -200,6 +200,8 @@ describe('dry run', () => {
     expect(r.body.dry_run).toBe('container');
     expect(r.body.container).toMatchObject({ container_id: 'RC1', status_code: 'IN_PROGRESS', copyright_check_status: null });
     expect(publishes()).toHaveLength(0);
+    expect(r.body.container.audio_configuration).toEqual({ audio_id: '555', audio_volume: 60, video_volume: 40 });
+    expect(JSON.parse(calls.find((c) => c.url.endsWith('/222/media'))!.body.audio_configuration)).toEqual(r.body.container.audio_configuration);
     expect(metaWrites().map((c) => c.url.split('/v23.0')[1])).toEqual(['/222/media']);
     igStatus = 'FINISHED';
     const r2 = await send(reelBody({ dry_run: 'container' }));
@@ -361,6 +363,28 @@ describe('start and poll (Instagram)', () => {
     const id = await start();
     handlers['GET /RC1'] = () => { throw new Error('network down'); };
     expect(await pollReel(pollerDeps(), id)).toBe('queued');
+  });
+
+  it('a refused track fails the post with a clear message, makes one container, and never retries without music', async () => {
+    handlers['POST /222/media'] = () => json({ error: { message: 'Audio is not available for this account', code: 100 } }, 400);
+    const r = await send(reelBody());
+    expect(r.status).toBe(201);
+    expect(r.body.posts[0].status).toBe('failed');
+    expect(r.body.posts[0].error).toMatch(/Nothing was posted/);
+    expect(r.body.posts[0].error).toMatch(/music/);
+    expect(calls.filter((c) => c.url.endsWith('/222/media'))).toHaveLength(1); // no second try without audio_configuration
+    expect(publishes()).toHaveLength(0);
+    expect(queued).toHaveLength(0);
+  });
+
+  it('a container Meta marks ERROR fails the post and says nothing was posted', async () => {
+    const r = await send(reelBody());
+    igStatus = 'ERROR';
+    await pollReel(pollerDeps(), r.body.posts[0].id);
+    const p = (await q('SELECT status, error FROM published_posts WHERE id = $1', [r.body.posts[0].id]))[0];
+    expect(p.status).toBe('failed');
+    expect(p.error).toMatch(/Nothing was posted/);
+    expect(publishes()).toHaveLength(0);
   });
 
   it('refuses at the daily limit and creates nothing', async () => {

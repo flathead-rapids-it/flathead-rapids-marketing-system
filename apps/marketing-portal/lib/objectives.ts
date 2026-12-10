@@ -2,6 +2,7 @@
 // An Objective is what the club wants to reach. It holds KPIs ("what we measure") and many Posts, Reels and (later) Ads.
 // Pure helpers live here so they test in node; the screens are in components/objective/.
 
+import type { MusicCheck } from './reelMusic';
 import type { Api } from './api';
 
 export type Channel = 'facebook' | 'instagram';
@@ -41,7 +42,19 @@ export interface Objective {
 }
 
 export interface ItemAsset { item_id: string; asset_variant_id: string; caption: string | null }
-export interface ItemReel { item_id: string; render_id: string; audio_title: string | null; audio_artist: string | null }
+export interface ItemReel {
+  item_id: string;
+  render_id: string;
+  audio_id: string | null;
+  audio_title: string | null;
+  audio_artist: string | null;
+  audio_duration_ms: number | null;
+  audio_volume: number | null;
+  video_volume: number | null;
+  share_to_feed: boolean;
+  cover_ms: number | null;
+  is_ai_generated: boolean;
+}
 export interface Item {
   id: string;
   objective_id: string;
@@ -139,6 +152,10 @@ export function objectivesApi(api: Pick<Api, 'request'>) {
     addPhoto: (id: string, itemId: string, variantId: string) => r<ItemAsset>('POST', `${P}/${enc(id)}/items/${enc(itemId)}/assets`, { asset_variant_id: variantId }),
     removePhoto: (id: string, itemId: string, variantId: string) => r<unknown>('DELETE', `${P}/${enc(id)}/items/${enc(itemId)}/assets/${enc(variantId)}`),
     setReel: (id: string, itemId: string, renderId: string) => r<unknown>('PUT', `${P}/${enc(id)}/items/${enc(itemId)}/reel`, { render_id: renderId }),
+    /** Saves the music of a draft Reel post. PUT replaces the row: build the body with reelMusicBody. */
+    putReel: (id: string, itemId: string, body: object) => r<ItemReel>('PUT', `${P}/${enc(id)}/items/${enc(itemId)}/reel`, body),
+    /** One practice container at Instagram. Never posts. */
+    musicCheck: (id: string, itemId: string) => r<MusicCheck>('POST', `${P}/${enc(id)}/items/${enc(itemId)}/music-check`),
     step: (id: string, itemId: string, action: 'submit' | 'approve' | 'reject' | 'withdraw' | 'revise' | 'remove', body?: object) =>
       r<Item>('POST', `${P}/${enc(id)}/items/${enc(itemId)}/${action}`, body),
     itemHistory: (id: string, itemId: string) => r<{ data: HistoryRow[] }>('GET', `${P}/${enc(id)}/items/${enc(itemId)}/history`),

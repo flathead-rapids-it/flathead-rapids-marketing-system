@@ -865,6 +865,43 @@ paths:
         '404':
           description: No such objective or post
 
+  /objectives/{id}/items/{itemId}/music-check:
+    post:
+      tags: [objectives]
+      summary: Ask Instagram if it accepts the Reel's music (marketing_manager, admin; Meta needs admin)
+      description: >
+        Builds one practice Reel container at Meta with the saved `audio_configuration` (the Publisher's `dry_run: container`) and reads its status.
+        It never calls media_publish, writes no schedule row and saves nothing here. The container expires by itself.
+        `accepted` is true when Meta says FINISHED, null while IN_PROGRESS, false otherwise. OPTIONS answers 204 before auth.
+      security:
+        - BearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: What Meta said
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accepted: { type: [boolean, "null"] }
+                  status_code: { type: [string, "null"] }
+                  message: { type: string }
+                  audio_configuration: { type: [object, "null"] }
+                  copyright_check_status: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Caller is not a manager, or not an admin at the Publisher
+        '404':
+          description: No such objective or post
+        '409':
+          description: Not a Reel, not for Instagram, no caption, or no music chosen
+        '502':
+          description: Meta refused the container, or the Publisher did not answer. Nothing was posted.
+
   /campaigns/{id}/posts/{postId}/assets:
     post:
       tags: [posts]
