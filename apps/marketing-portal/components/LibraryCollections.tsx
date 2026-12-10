@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import CollectionPage from './CollectionPage';
 import NotFound from './NotFound';
+import { holdDelete, withHeld, withoutHeld, withoutId } from '../lib/heldDelete';
 import { ApiError, type Collection } from '../lib/api';
 import { cleanCollectionName, collectionLabel, findCollection } from '../lib/collections';
 
@@ -23,6 +24,8 @@ export default function LibraryCollections({ collection, onPick, refreshKey = 0 
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
+  // Collections deleted but not saved yet (the 8 s Undo hold).
+  const [held, setHeld] = useState<ReadonlySet<string>>(() => new Set());
 
   const refresh = useCallback(async () => {
     try {
@@ -37,7 +40,26 @@ export default function LibraryCollections({ collection, onPick, refreshKey = 0 
     void refresh();
   }, [refresh, refreshKey]);
 
-  const open = list && collection ? findCollection(list, collection) : null;
+  const visible = list ? withoutHeld(list, held) : null;
+  const open = visible && collection ? findCollection(visible, collection) : null;
+
+  /** Delete: leave the collection page (show all photos), hide it, and call the API after the Undo hold. */
+  function hold(c: Collection) {
+    setHeld((h) => withHeld(h, c.id));
+    onPick(null);
+    holdDelete({
+      text: `Collection "${c.name}" deleted. The photos stay in the Library.`,
+      name: c.name,
+      commit: () => api.deleteCollection(c.id),
+      onCommitted: () => {
+        void refresh().finally(() => setHeld((h) => withoutId(h, c.id)));
+      },
+      onRestore: () => {
+        setHeld((h) => withoutId(h, c.id));
+        onPick(c.id);
+      },
+    });
+  }
 
   async function create() {
     const n = cleanCollectionName(name);
@@ -58,7 +80,7 @@ export default function LibraryCollections({ collection, onPick, refreshKey = 0 
   }
 
   // A collection that does not exist (or was deleted) shows Not found. Nothing redirects.
-  if (collection && list && !open) {
+  if (collection && visible && !open) {
     return (
       <div className="mb-3">
         <NotFound what="collection" id={collection} kind="not_found" backHref="/library/" backLabel="Back to Library" />
@@ -68,10 +90,10 @@ export default function LibraryCollections({ collection, onPick, refreshKey = 0 
 
   return (
     <div className="mb-3 grid gap-2">
-      {open && <CollectionPage key={open.id} collection={open} api={api} onChanged={() => void refresh()} onClose={() => onPick(null)} />}
-      {(list === null || list.length > 0 || adding) && (
+      {open && <CollectionPage key={open.id} collection={open} api={api} onChanged={() => void refresh()} onDelete={hold} onClose={() => onPick(null)} />}
+      {(visible === null || visible.length > 0 || adding) && (
         <ul aria-label="Collections" className="flex gap-2 overflow-x-auto pb-1">
-          {(list ?? []).map((c) => (
+          {(visible ?? []).map((c) => (
             <li key={c.id} className="shrink-0">
               <button type="button" aria-pressed={c.id === collection} onClick={() => onPick(c.id === collection ? null : c.id)} className={`${chip} ${c.id === collection ? 'border-brand bg-brand text-white' : 'border-neutral-300 dark:border-neutral-700'}`}>
                 {collectionLabel(c)}

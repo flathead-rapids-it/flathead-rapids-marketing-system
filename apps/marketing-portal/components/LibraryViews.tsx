@@ -8,6 +8,7 @@ import NotFound from './NotFound';
 import Wait from './Wait';
 import { useQueryParam } from './useQueryParam';
 import { ApiError, type SavedView } from '../lib/api';
+import { holdDelete, withHeld, withoutHeld, withoutId } from '../lib/heldDelete';
 import { MAX_VIEW_NAME, canSaveView, droppedNote, sanitizeViewQuery, viewLabel } from '../lib/views';
 
 /** `query` is the current address-bar query string (filters only). `onLoad` applies a saved query string. */
@@ -26,6 +27,8 @@ export default function LibraryViews({ query, onLoad, admin }: LibraryViewsProps
   const [views, setViews] = useState<SavedView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Views deleted but not saved yet (the 8 s Undo hold).
+  const [held, setHeld] = useState<ReadonlySet<string>>(() => new Set());
   const [name, setName] = useState('');
   const [shared, setShared] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -78,6 +81,21 @@ export default function LibraryViews({ query, onLoad, admin }: LibraryViewsProps
     }
   }
 
+  function hold(v: SavedView) {
+    setHeld((h) => withHeld(h, v.id));
+    holdDelete({
+      text: `Saved view "${v.name}" deleted.`,
+      name: v.name,
+      commit: () => api.deleteView(v.id),
+      onCommitted: () => {
+        void refresh().finally(() => setHeld((h) => withoutId(h, v.id)));
+      },
+      onRestore: () => setHeld((h) => withoutId(h, v.id)),
+    });
+  }
+
+  const visible = views ? withoutHeld(views, held) : null;
+
   return (
     <div className="mb-3">
       {missing && (
@@ -91,7 +109,7 @@ export default function LibraryViews({ query, onLoad, admin }: LibraryViewsProps
         </p>
       )}
       <details open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-        <summary className="flex min-h-11 cursor-pointer items-center font-medium">Saved views{views && views.length ? ` (${views.length})` : ''}</summary>
+        <summary className="flex min-h-11 cursor-pointer items-center font-medium">Saved views{visible && visible.length ? ` (${visible.length})` : ''}</summary>
         <div className="grid gap-3 pt-2">
           {error && <Wait active={false} message="" error={error} onRetry={() => void refresh()} scroll={false} />}
           <form
@@ -117,10 +135,10 @@ export default function LibraryViews({ query, onLoad, admin }: LibraryViewsProps
             </button>
           </form>
           {!canSaveView(query) && <p className="text-sm text-neutral-600 dark:text-neutral-400">Set a filter, search or sort first. Then you can save it.</p>}
-          {views && views.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">No saved views yet.</p>}
-          {views && views.length > 0 && (
+          {visible && visible.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">No saved views yet.</p>}
+          {visible && visible.length > 0 && (
             <ul className="grid gap-2">
-              {views.map((v) => (
+              {visible.map((v) => (
                 <li key={v.id} className="grid gap-2 rounded-lg border border-neutral-200 p-2 dark:border-neutral-800">
                   <button type="button" onClick={() => load(v)} className="min-h-11 text-left font-medium [overflow-wrap:anywhere]">
                     {viewLabel(v)}
@@ -135,8 +153,7 @@ export default function LibraryViews({ query, onLoad, admin }: LibraryViewsProps
                         </button>
                         <button
                           type="button"
-                          disabled={busy}
-                          onClick={() => window.confirm(`Delete the saved view "${v.name}"?`) && void run(() => api.deleteView(v.id), 'Could not delete the view.')}
+                          onClick={() => hold(v)}
                           className={`${btn} border-red-700 text-red-700 dark:border-red-300 dark:text-red-300`}
                         >
                           Delete
