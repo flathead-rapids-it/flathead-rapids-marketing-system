@@ -5,7 +5,7 @@ import { InfoIcon, MetricLabel } from '../InfoIcon';
 import Wait from '../Wait';
 import { setParams } from '../../lib/deeplink';
 import {
-  KIND_LABEL, KPI_STATUS_LABEL, barPct, objErrorText, targetText, valueText,
+  KIND_LABEL, KPI_STATUS_LABEL, barPct, kpiLine, objErrorText, targetText, valueText,
   type ItemNumbers, type Objective, type ScoreCard, type Scorecard,
 } from '../../lib/objectives';
 import { StatePill } from './ItemView';
@@ -32,8 +32,14 @@ function Card({ c }: { c: ScoreCard }) {
         </div>
       )}
       <p className="flex flex-wrap items-center gap-2 text-sm">
-        <span className={`rounded px-2 py-0.5 text-xs font-medium ${statusTone(c.status)}`}>{KPI_STATUS_LABEL[c.status]}</span>
-        <span className="break-words text-neutral-600 dark:text-neutral-400">{targetText(c)}</span>
+        {c.status === 'unavailable' && !c.error ? (
+          <span className="break-words text-neutral-600 dark:text-neutral-400">{kpiLine(c)}</span>
+        ) : (
+          <>
+            <span className={`rounded px-2 py-0.5 text-xs font-medium ${statusTone(c.status)}`}>{KPI_STATUS_LABEL[c.status]}</span>
+            <span className="break-words text-neutral-600 dark:text-neutral-400">{targetText(c)}</span>
+          </>
+        )}
       </p>
       {c.note && <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">{c.note}</p>}
       {c.by_source && Object.keys(c.by_source).length > 0 && (

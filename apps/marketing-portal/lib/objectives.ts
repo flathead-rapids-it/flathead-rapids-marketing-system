@@ -223,6 +223,17 @@ export function targetText(c: Pick<ScoreCard, 'target' | 'pct' | 'target_by'>): 
   return `${pct}${valueText(c.target)}${c.target_by ? ` by ${c.target_by}` : ''}`;
 }
 
+/**
+ * The status line under a KPI number. A card with no number says so in plain words and keeps the target
+ * apart ("Target: 930 a week"), so a bare target is never read as the result.
+ */
+export function kpiLine(c: Pick<ScoreCard, 'status' | 'target' | 'pct' | 'target_by' | 'period'>): string {
+  if (c.status !== 'unavailable') return `${KPI_STATUS_LABEL[c.status]}. ${targetText(c)}`;
+  const per = c.period === 'week' ? ' a week' : c.period === 'month' ? ' a month' : '';
+  const target = c.target === null ? '' : ` Target: ${valueText(c.target)}${per}${c.target_by ? ` by ${c.target_by}` : ''}.`;
+  return `No number yet. Meta has not sent numbers for this yet. They show up a few hours after a post goes live.${target}`;
+}
+
 /** Bar width 0 to 100 for a card. No bar without a target. */
 export function barPct(c: Pick<ScoreCard, 'target' | 'pct'>): number | null {
   return c.target === null || c.pct === null ? null : Math.max(0, Math.min(100, Math.round(c.pct * 100)));

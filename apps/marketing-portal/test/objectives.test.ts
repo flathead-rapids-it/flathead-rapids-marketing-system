@@ -1,5 +1,5 @@
 import {
-  barPct, itemActions, newObjectiveProblem, objectivesApi, parseTarget, slug, statusActions, targetText, trackedLink, valueText,
+  barPct, itemActions, kpiLine, newObjectiveProblem, objectivesApi, parseTarget, slug, statusActions, targetText, trackedLink, valueText,
 } from '../lib/objectives';
 
 describe('numbers in words', () => {
@@ -9,6 +9,8 @@ describe('numbers in words', () => {
     expect(valueText(12345)).toBe('12,345');
   });
   it('target text and bar', () => {
+    expect(kpiLine({ status: 'unavailable', target: 930, pct: null, target_by: null, period: 'week' })).toBe('No number yet. Meta has not sent numbers for this yet. They show up a few hours after a post goes live. Target: 930 a week.');
+    expect(kpiLine({ status: 'behind', target: 100, pct: 0.4, target_by: null, period: 'week' })).toBe('Behind. 40% of 100');
     expect(targetText({ target: null, pct: null, target_by: null })).toBe('No target');
     expect(targetText({ target: 100, pct: 0.4, target_by: '2027-02-15' })).toBe('40% of 100 by 2027-02-15');
     expect(barPct({ target: null, pct: null })).toBeNull();
