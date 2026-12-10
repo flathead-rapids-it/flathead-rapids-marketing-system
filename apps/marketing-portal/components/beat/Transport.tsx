@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from '../Shell';
 import { beatTimesReel, beatsCrossed } from '../../lib/beat-plan';
-import { audioTimeFor, driftLevel, driftMs, driftText, resyncTarget } from '../../lib/reels';
+import { audioTimeFor, resyncTarget } from '../../lib/reels';
 
 type Props = {
   /** The song. Without one there is no sound, but the playhead and the click track still run. */
@@ -33,9 +33,7 @@ export default function Transport({ trackId, beatsMs, offsetMs, totalMs, downbea
   const [playing, setPlaying] = useState(false);
   const [click, setClick] = useState(false);
   const [note, setNote] = useState('');
-  const [drift, setDrift] = useState<number | null>(null);
   const lastSeek = useRef(0);
-  const lastShown = useRef(0);
   const audio = useRef<HTMLAudioElement>(null);
   const ctx = useRef<AudioContext | null>(null);
   const run = useRef({ wall: 0, from: 0, last: 0 });
@@ -67,7 +65,6 @@ export default function Transport({ trackId, beatsMs, offsetMs, totalMs, downbea
     cancelAnimationFrame(raf.current);
     audio.current?.pause();
     setPlaying(false);
-    setDrift(null);
   }, []);
 
   const frame = useCallback(() => {
@@ -86,10 +83,6 @@ export default function Transport({ trackId, beatsMs, offsetMs, totalMs, downbea
       if (to != null) {
         lastSeek.current = t;
         a.currentTime = to;
-      }
-      if (t - lastShown.current > 250) {
-        lastShown.current = t;
-        setDrift(driftMs(a.currentTime, now / 1000, offsetMs));
       }
     }
     onHead(now);
@@ -189,21 +182,9 @@ export default function Transport({ trackId, beatsMs, offsetMs, totalMs, downbea
         className="h-11 min-w-32 flex-1"
       />
       <span className="w-20 text-right text-sm tabular-nums">{(head / 1000).toFixed(1)} / {(totalMs / 1000).toFixed(1)} s</span>
-      {drift != null && <DriftBadge ms={drift} />}
       <audio ref={audio} preload="auto" />
       {note && <p role="status" className="basis-full text-sm text-amber-900 dark:text-amber-100">{note}</p>}
       <p className="basis-full text-xs text-neutral-600 dark:text-neutral-400">Approximate: the song and clicks can be off by a fraction of a second. Instagram cannot preview attached music.</p>
     </div>
-  );
-}
-
-/** Song against picture: green within 40 ms, amber to 120 ms, red beyond. Words as well as colour. */
-export function DriftBadge({ ms }: { ms: number }) {
-  const l = driftLevel(ms);
-  const cls = l === 'good' ? 'border-green-700 text-green-800 dark:text-green-300' : l === 'ok' ? 'border-amber-700 text-amber-900 dark:text-amber-200' : 'border-red-700 text-red-800 dark:text-red-300';
-  return (
-    <span role="status" aria-label={`Song sync ${driftText(ms)}`} data-testid="drift" className={`rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums ${cls}`}>
-      Sync {l === 'good' ? 'good' : l === 'ok' ? 'close' : 'off'} · {driftText(ms)}
-    </span>
   );
 }

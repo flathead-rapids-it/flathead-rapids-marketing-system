@@ -8,7 +8,6 @@ import PostLog from './PostLog';
 import CopyButton from './CopyButton';
 import Wait from './Wait';
 import { PAGE_SHELL } from './PageShell';
-import { DriftBadge } from './beat/Transport';
 import { Alert, input, msg, primary, secondary } from './ui';
 import { findPreview } from '../lib/reelPreview';
 import { ApiError, type AudioTrack, type ReelRender, type ReelUsage, type ReelViewUrl } from '../lib/api';
@@ -18,7 +17,7 @@ import { parseReturn, returnHref, type ReelReturn } from '../lib/reel-draft';
 import { objectivesApi } from '../lib/objectives';
 import ReelToObjective from './objective/ReelToObjective';
 import { musicLoading } from '../lib/reelMusic';
-import { audioTimeFor, driftMs, reelLength, renderDone, renderText, resyncTarget, trackLabel } from '../lib/reels';
+import { MOVES_BEFORE_NOTICE, OFF_BEAT_NOTE, audioTimeFor, needsResync, reelLength, renderDone, renderText, resyncTarget, trackLabel } from '../lib/reels';
 
 type Sheet = 'post' | 'delete' | null;
 
@@ -382,7 +381,7 @@ export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume, quiet, 
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
   const [muted, setMuted] = useState(false);
-  const [drift, setDrift] = useState<number | null>(null);
+  const [offBeat, setOffBeat] = useState(false);
   const [songMs, setSongMs] = useState(offsetMs);
   const [now, setNow] = useState(0);
   const [fileLength, setLength] = useState(0);
@@ -416,7 +415,7 @@ export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume, quiet, 
   useEffect(() => setFailed(false), [src]);
   const fail = () => { setFailed(true); onAudioFail?.(); };
   const lastSeek = useRef(0);
-  const shown = useRef(0);
+  const strikes = useRef(0);
 
   useEffect(() => {
     if (!playing || !src) return;
@@ -430,10 +429,11 @@ export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume, quiet, 
         if (to != null) {
           lastSeek.current = now;
           a.currentTime = to;
-        }
-        if (now - shown.current > 250) {
-          shown.current = now;
-          setDrift(driftMs(a.currentTime, v.currentTime, songMs));
+          strikes.current += 1;
+          if (strikes.current >= MOVES_BEFORE_NOTICE) setOffBeat(true);
+        } else if (!needsResync(a.currentTime, v.currentTime, songMs)) {
+          strikes.current = 0;
+          setOffBeat(false);
         }
       }
       raf = requestAnimationFrame(tick);
@@ -441,6 +441,17 @@ export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume, quiet, 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [playing, src, songMs]);
+
+  // The video runs again (resume, or after it waited for data): put the song back at the right second and play it.
+  function rejoin() {
+    const v = video.current;
+    const a = audio.current;
+    if (!v || !a || !src || failed || !a.paused) return;
+    a.currentTime = audioTimeFor(v.currentTime, songMs);
+    lastSeek.current = performance.now();
+    strikes.current = 0;
+    void a.play().catch(() => undefined);
+  }
 
   async function startAt(sec: number) {
     const v = video.current;
@@ -466,7 +477,6 @@ export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume, quiet, 
     if (playing) {
       v.pause();
       audio.current?.pause();
-      setDrift(null);
       return;
     }
     await startAt(v.ended ? 0 : v.currentTime);
@@ -475,12 +485,11 @@ export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume, quiet, 
   return (
     <div className="grid max-w-72 gap-2">
       <div className="aspect-[9/16] w-full overflow-hidden rounded-lg bg-black">
-        <video ref={video} src={view.url} poster={view.poster_url ?? undefined} muted={!ownSound} playsInline onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => void startAt(0)} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onLoadedMetadata={(e) => setLength(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)} className="size-full object-cover" />
+        <video ref={video} src={view.url} poster={view.poster_url ?? undefined} muted={!ownSound} playsInline onPlay={() => setPlaying(true)} onPause={() => { setPlaying(false); audio.current?.pause(); }} onWaiting={() => audio.current?.pause()} onPlaying={rejoin} onEnded={() => void startAt(0)} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onLoadedMetadata={(e) => setLength(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)} className="size-full object-cover" />
       </div>
       {src && <audio ref={audio} src={src} preload="auto" muted={muted} onError={fail} />}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => void toggle()} disabled={!!waiting && !playing} className={primary}>{playing ? 'Pause' : waiting ? 'Getting the music…' : src ? 'Play with music' : 'Play'}</button>
-        {drift != null && <DriftBadge ms={drift} />}
         {src && !failed && <button type="button" onClick={() => setMuted((m) => !m)} aria-pressed={muted} className={secondary}>{muted ? 'Unmute' : 'Mute'}</button>}
         <button type="button" onClick={fullscreen} aria-label="Full screen" className={`${secondary} ml-auto`}>Full screen</button>
       </div>
@@ -502,6 +511,7 @@ export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume, quiet, 
       </div>
       {!quiet && <p className="text-xs text-neutral-600 dark:text-neutral-400">The file has no sound. The song plays beside it from the Meta preview. Instagram may start it elsewhere.</p>}
       {!quiet && track && failed && <p role="status" className="text-sm text-amber-900 dark:text-amber-100">The song preview would not play, so you only see the video.</p>}
+      {src && !failed && offBeat && <p role="status" className="text-sm text-amber-900 dark:text-amber-100">{OFF_BEAT_NOTE}</p>}
     </div>
   );
 }

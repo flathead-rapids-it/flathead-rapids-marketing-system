@@ -233,12 +233,9 @@ export const RESYNC_COOLDOWN_MS = 500;
 /** True when the audio has drifted more than 120 ms from the video. */
 export const needsResync = (audioSec: number, videoSec: number, offsetMs: number) => Math.abs(audioSec - audioTimeFor(videoSec, offsetMs)) > RESYNC_LIMIT_SEC;
 
-/** How far the song is ahead (+) or behind (-) the video, in whole ms. */
-export const driftMs = (audioSec: number, videoSec: number, offsetMs: number) => Math.round((audioSec - audioTimeFor(videoSec, offsetMs)) * 1000);
-
-/** Within 40 ms nobody hears it; up to 120 ms the player leaves it alone; past that it moves the song. */
-export const driftLevel = (ms: number): 'good' | 'ok' | 'off' => (Math.abs(ms) <= 40 ? 'good' : Math.abs(ms) <= RESYNC_LIMIT_SEC * 1000 ? 'ok' : 'off');
-export const driftText = (ms: number) => `${ms > 0 ? '+' : ''}${ms} ms`;
+/** The player moves the song this many times in a row without it holding, then tells the owner. */
+export const MOVES_BEFORE_NOTICE = 3;
+export const OFF_BEAT_NOTE = 'The music is not lining up with the video. Pause and press Play to try again.';
 
 /**
  * Where to move the song to, or null to leave it. Never while it is seeking or has no data yet,
