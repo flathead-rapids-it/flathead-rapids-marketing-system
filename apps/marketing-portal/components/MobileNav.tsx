@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import NavBadge from './NavBadge';
-import { MODERATION_HREF, badgeLabel, isActive, splitNav, type NavItem } from '../lib/nav';
+import { badgeLabel, isActive, moreCount, splitNav, type Badges, type NavItem } from '../lib/nav';
 
 const FOCUSABLE = 'a[href],button:not([disabled])';
 
@@ -14,10 +14,10 @@ export function MoreSheet(props: {
   name: string;
   onClose: () => void;
   onSignOut: () => void;
-  /** Files waiting for review. Null or 0: no badge. */
-  waiting?: number | null;
+  /** Counts by href. Null, 0 or missing: no badge. */
+  badges?: Badges;
 }) {
-  const { items, path, name, onClose, onSignOut, waiting } = props;
+  const { items, path, name, onClose, onSignOut, badges } = props;
   const box = useRef<HTMLDivElement>(null);
 
   // Focus moves in when the sheet opens. Escape closes it. Tab stays inside it.
@@ -62,12 +62,12 @@ export function MoreSheet(props: {
               <Link
                 href={n.href}
                 aria-current={isActive(path, n.href) ? 'page' : undefined}
-                aria-label={n.href === MODERATION_HREF ? badgeLabel(n.label, waiting) : undefined}
+                aria-label={badgeLabel(n.label, badges?.[n.href])}
                 className={`flex min-h-12 items-center gap-3 rounded-md px-3 text-base ${isActive(path, n.href) ? 'bg-brand font-semibold text-white' : 'active:bg-neutral-100 dark:active:bg-neutral-900'}`}
               >
                 <span aria-hidden className="w-6 text-center">{n.icon}</span>
                 {n.label}
-                {n.href === MODERATION_HREF && <NavBadge count={waiting} className="ml-auto" />}
+                <NavBadge count={badges?.[n.href]} className="ml-auto" />
               </Link>
             </li>
           ))}
@@ -87,8 +87,8 @@ export function MoreSheet(props: {
  * Phone navigation: up to 4 main pages and a More tab at the bottom, within thumb reach.
  * Everything else lives in the More sheet. The same items and roles as the desktop menu.
  */
-export default function MobileNav(props: { items: NavItem[]; path: string | null; name: string; onSignOut: () => void; waiting?: number | null }) {
-  const { items, path, name, onSignOut, waiting } = props;
+export default function MobileNav(props: { items: NavItem[]; path: string | null; name: string; onSignOut: () => void; badges?: Badges }) {
+  const { items, path, name, onSignOut, badges } = props;
   const { tabs, more } = splitNav(items);
   const [open, setOpen] = useState(false);
   const moreBtn = useRef<HTMLButtonElement>(null);
@@ -118,12 +118,12 @@ export default function MobileNav(props: { items: NavItem[]; path: string | null
             key={n.href}
             href={n.href}
             aria-current={isActive(path, n.href) ? 'page' : undefined}
-            aria-label={n.href === MODERATION_HREF ? badgeLabel(n.label, waiting) : undefined}
+            aria-label={badgeLabel(n.label, badges?.[n.href])}
             className={`${tab} relative ${isActive(path, n.href) ? 'font-semibold text-brand dark:text-sky-400' : ''}`}
           >
             <span aria-hidden className="text-lg leading-none">{n.icon}</span>
             {n.label}
-            {n.href === MODERATION_HREF && <NavBadge count={waiting} className="absolute right-1/4 top-1" />}
+            <NavBadge count={badges?.[n.href]} className="absolute right-1/4 top-1" />
           </Link>
         ))}
         {more.length > 0 && (
@@ -133,16 +133,18 @@ export default function MobileNav(props: { items: NavItem[]; path: string | null
             aria-haspopup="dialog"
             aria-expanded={open}
             aria-controls="more-sheet"
+            aria-label={badgeLabel('More', moreCount(more, badges))}
             onClick={() => setOpen((o) => !o)}
-            className={`${tab} ${moreActive || open ? 'font-semibold text-brand dark:text-sky-400' : ''}`}
+            className={`${tab} relative ${moreActive || open ? 'font-semibold text-brand dark:text-sky-400' : ''}`}
           >
             <span aria-hidden className="text-lg leading-none">⋯</span>
             More
+            <NavBadge count={moreCount(more, badges)} className="absolute right-1/4 top-1" />
             {moreActive && <span className="sr-only"> (current page is in this list)</span>}
           </button>
         )}
       </nav>
-      {open && <MoreSheet items={more} path={path} name={name} onClose={() => setOpen(false)} onSignOut={onSignOut} waiting={waiting} />}
+      {open && <MoreSheet items={more} path={path} name={name} onClose={() => setOpen(false)} onSignOut={onSignOut} badges={badges} />}
     </>
   );
 }
