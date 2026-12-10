@@ -7,6 +7,7 @@ import { useQueryParam } from '../useQueryParam';
 import { Alert, input, primary, secondary } from '../ui';
 import { setParams } from '../../lib/deeplink';
 import { CAPTION_MAX, CHANNEL_LABEL, KIND_LABEL, objErrorText, type Channel, type Item, type ItemKind, type Objective } from '../../lib/objectives';
+import BulkBar from './BulkBar';
 import ItemView, { StatePill } from './ItemView';
 import { useObjApi, useRoles } from './useObjApi';
 
@@ -19,6 +20,9 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
   const [items, setItems] = useState<Item[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const closed = objective.status === 'ended' || objective.status === 'archived';
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
 
   const load = useCallback(async () => {
     try {
@@ -41,6 +45,7 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setParams({ add: 'image' }, 'push')} className={primary}>Add post</button>
           <button type="button" onClick={() => setParams({ add: 'reel' }, 'push')} className={secondary}>Add Reel</button>
+          {!!items?.length && <button type="button" aria-pressed={selecting} onClick={() => { setSelecting(!selecting); setSelected(new Set()); }} className={secondary}>{selecting ? 'Stop picking' : 'Pick posts'}</button>}
         </div>
       )}
       {error && <Wait active={false} message="" error={error} onRetry={() => void load()} scroll={false} />}
@@ -48,8 +53,9 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
       {items?.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">{canWrite && !closed ? 'Add your first post.' : 'No posts yet.'}</p>}
       <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
         {items?.map((i) => (
-          <li key={i.id}>
-            <button type="button" onClick={() => setParams({ item: i.id }, 'push')} className="grid min-h-14 w-full grid-cols-[3.5rem_1fr] gap-3 rounded-lg border border-neutral-200 p-3 text-left dark:border-neutral-800">
+          <li key={i.id} className={selecting ? 'flex items-center gap-2' : undefined}>
+            {selecting && <input type="checkbox" checked={selected.has(i.id)} onChange={() => toggle(i.id)} aria-label={`Pick ${KIND_LABEL[i.kind]}: ${i.caption.slice(0, 40) || 'no caption'}`} className="size-6 shrink-0" />}
+            <button type="button" onClick={() => (selecting ? toggle(i.id) : setParams({ item: i.id }, 'push'))} className="grid min-h-14 w-full grid-cols-[3.5rem_1fr] gap-3 rounded-lg border border-neutral-200 p-3 text-left dark:border-neutral-800">
               {i.assets[0] ? <VariantThumb variantId={i.assets[0].asset_variant_id} className="size-14 rounded-md" /> : <span className="grid size-14 place-items-center rounded-md bg-neutral-100 text-xl dark:bg-neutral-900" aria-hidden>{i.kind === 'reel' ? '▶' : '▢'}</span>}
               <span className="grid min-w-0 gap-1">
                 <span className="flex flex-wrap items-center gap-2"><span className="font-medium">{KIND_LABEL[i.kind]}</span><StatePill state={i.state} /></span>
@@ -60,6 +66,20 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
           </li>
         ))}
       </ul>
+      {selecting && items && (
+        <>
+          <div aria-hidden className="h-48" />
+          <BulkBar
+            objective={objective}
+            items={items}
+            selected={selected}
+            onSelectDrafts={() => setSelected(new Set(items.filter((i) => i.state === 'draft').map((i) => i.id)))}
+            onClear={() => setSelected(new Set())}
+            onExit={() => { setSelecting(false); setSelected(new Set()); }}
+            onChanged={() => { setSelected(new Set()); void load(); onChanged(); }}
+          />
+        </>
+      )}
     </section>
   );
 }

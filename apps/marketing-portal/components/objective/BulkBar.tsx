@@ -1,0 +1,192 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { input, secondary } from '../ui';
+import { pushToast } from '../../lib/toast';
+import { hideAllowed } from '../../lib/selection';
+import { addToCaption, parseShift, planShift, resultText, runEach, splitDrafts, submitAll, submitText, MAX_BULK, MAX_SHIFT_DAYS } from '../../lib/bulkItems';
+import { CHANNEL_LABEL, KIND_LABEL, objErrorText, type Channel, type Item, type Objective } from '../../lib/objectives';
+import { useObjApi } from './useObjApi';
+
+type Panel = null | 'edit' | 'shift' | 'submit' | 'delete';
+const btn = 'min-h-11 shrink-0 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700';
+const fail = (e: unknown, fallback: string): never => {
+  throw new Error(objErrorText(e, fallback));
+};
+
+/**
+ * The bar at the bottom while posts are picked (W-8). It never approves, never schedules a new time and never
+ * turns practice into live. Edit and Delete touch drafts only. Shift moves times that already exist, practice posts only.
+ * Submit all stops at the first problem. Delete asks for the typed count, then waits 8 s with an Undo button.
+ */
+export default function BulkBar({ objective, items, selected, onSelectDrafts, onClear, onExit, onChanged }: { objective: Objective; items: Item[]; selected: Set<string>; onSelectDrafts: () => void; onClear: () => void; onExit: () => void; onChanged: () => void }) {
+  const api = useObjApi();
+  const [panel, setPanel] = useState<Panel>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [text, setText] = useState('');
+  const [days, setDays] = useState('1');
+  const [typed, setTyped] = useState('');
+
+  const chosen = useMemo(() => items.filter((i) => selected.has(i.id)), [items, selected]);
+  const { drafts } = splitDrafts(chosen);
+  const approved = chosen.filter((i) => i.state === 'approved');
+  const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const name = (id: string) => {
+    const i = byId.get(id);
+    return i ? `${KIND_LABEL[i.kind]} “${(i.caption || 'no caption').slice(0, 24)}”` : id;
+  };
+  const tooMany = chosen.length > MAX_BULK;
+
+  const done = (msg: string) => {
+    setMessage(msg);
+    setPanel(null);
+    setTyped('');
+    onChanged();
+  };
+  const wrap = async (fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await fn();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const applyEdit = () => wrap(async () => {
+    const add = text.trim();
+    if (!channels.length && !add) return setMessage('Pick a channel or type text to add.');
+    const targets = drafts.filter((i) => !add || addToCaption(i.caption, add) !== null);
+    const tooLong = drafts.length - targets.length;
+    const r = await runEach(targets.map((i) => i.id), async (id) => {
+      const it = byId.get(id)!;
+      const patch: { channels?: Channel[]; caption?: string } = {};
+      if (channels.length) patch.channels = channels;
+      if (add) patch.caption = addToCaption(it.caption, add)!;
+      try { await api.updateItem(objective.id, id, patch); } catch (e) { fail(e, 'could not save'); }
+    });
+    done(`${resultText('Edited', r, name, chosen.length - drafts.length)}${tooLong ? ` ${tooLong} left out: caption would be too long.` : ''}`);
+  });
+
+  const applyShift = () => wrap(async () => {
+    const n = parseShift(days);
+    if (n === null) return setMessage(`Type a whole number of days, 1 to ${MAX_SHIFT_DAYS}, with a minus sign to go back.`);
+    const r = await runEach(approved.map((i) => i.id), async (id) => {
+      let rows;
+      try { rows = (await api.schedule(objective.id, id)).data; } catch (e) { return fail(e, 'could not read the schedule'); }
+      const plan = planShift(rows, n, Date.now());
+      if (!plan.ok) throw new Error(plan.reason);
+      // A live post is moved one by one, where the real-post step asks first.
+      if (!plan.dryRun) throw new Error('live post: change it on its own page');
+      try { await api.setSchedule(objective.id, id, plan.times, true); } catch (e) { fail(e, 'could not move it'); }
+    });
+    done(resultText(`Moved ${n} day${Math.abs(n) === 1 ? '' : 's'}`, r, name, chosen.length - approved.length, 'not scheduled'));
+  });
+
+  const runSubmit = () => wrap(async () => {
+    const r = await submitAll(drafts.map((i) => i.id), async (id) => {
+      try { await api.step(objective.id, id, 'submit'); } catch (e) { fail(e, 'could not submit'); }
+    });
+    done(submitText(r, name));
+  });
+
+  const startDelete = () => {
+    const ids = drafts.map((i) => i.id);
+    setPanel(null);
+    setTyped('');
+    onClear();
+    pushToast({
+      text: `Deleting ${ids.length} draft${ids.length === 1 ? '' : 's'}…`,
+      undo: { label: 'Undo', onUndo: () => setMessage('Delete cancelled. Nothing was removed.') },
+      onExpire: async () => {
+        const r = await runEach(ids, async (id) => {
+          try { await api.deleteItem(objective.id, id); } catch (e) { fail(e, 'could not delete'); }
+        });
+        setMessage(resultText('Deleted', r, name));
+        onChanged();
+      },
+    });
+  };
+
+  const why = busy ? 'Working… the buttons come back when this is done.' : tooMany ? `Pick ${MAX_BULK} posts or fewer.` : null;
+  const off = busy || tooMany || !chosen.length;
+
+  return (
+    <div role="region" aria-label="Selected posts" className="fixed inset-x-0 bottom-[var(--tabbar-space)] z-30 grid max-h-[60dvh] gap-2 overflow-y-auto border-t border-neutral-300 bg-white p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] md:bottom-0 md:left-56 dark:border-neutral-700 dark:bg-neutral-950">
+      <p role="status" aria-live="polite" className="text-sm">
+        <strong>{chosen.length}</strong> picked ({drafts.length} draft{drafts.length === 1 ? '' : 's'}, {approved.length} approved). Nothing here approves a post, schedules a new time, or goes live.
+      </p>
+      {why && <p className="text-sm text-neutral-600 dark:text-neutral-400">{why}</p>}
+      {message && <p role="status" className="break-words rounded-md bg-neutral-100 p-2 text-sm dark:bg-neutral-900">{message}</p>}
+
+      {panel === 'edit' && (
+        <div className="grid gap-2">
+          <fieldset className="grid gap-1 text-sm">
+            <legend className="mb-1">Set channels on {drafts.length} draft{drafts.length === 1 ? '' : 's'} (leave empty to keep)</legend>
+            <div className="flex flex-wrap gap-3">
+              {(['facebook', 'instagram'] as Channel[]).map((c) => (
+                <label key={c} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={channels.includes(c)} onChange={() => setChannels((l) => (l.includes(c) ? l.filter((x) => x !== c) : [...l, c]))} className="size-5" />{CHANNEL_LABEL[c]}</label>
+              ))}
+            </div>
+          </fieldset>
+          <label className="grid gap-1 text-sm">Add text to the end of each caption (optional)
+            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} className={`${input} w-full py-2`} />
+          </label>
+          <div className="flex gap-2">
+            <button type="button" disabled={busy || !drafts.length} onClick={() => void applyEdit()} className={btn}>Apply to {drafts.length}</button>
+            <button type="button" onClick={() => setPanel(null)} className="min-h-11 px-3 font-medium underline">Cancel</button>
+          </div>
+        </div>
+      )}
+      {panel === 'shift' && (
+        <div className="grid gap-2">
+          <label className="grid gap-1 text-sm">Move scheduled times by this many days (Denver clock, minus goes back)
+            <input value={days} onChange={(e) => setDays(e.target.value)} inputMode="numeric" autoComplete="off" className={`${input} w-28`} />
+          </label>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">Only approved posts with a practice schedule move. A new time must be 5 minutes or more from now. Rows that cannot move are listed.</p>
+          <div className="flex gap-2">
+            <button type="button" disabled={busy || !approved.length} onClick={() => void applyShift()} className={btn}>Move {approved.length}</button>
+            <button type="button" onClick={() => setPanel(null)} className="min-h-11 px-3 font-medium underline">Cancel</button>
+          </div>
+        </div>
+      )}
+      {panel === 'submit' && (
+        <div className="grid gap-2 text-sm">
+          <p>Send {drafts.length} draft{drafts.length === 1 ? '' : 's'} for approval, in this order. It stops at the first one that cannot go.</p>
+          <ol className="list-decimal pl-5">{drafts.slice(0, 8).map((i) => <li key={i.id} className="break-words">{name(i.id)}</li>)}</ol>
+          {drafts.length > 8 && <p>and {drafts.length - 8} more</p>}
+          <div className="flex gap-2">
+            <button type="button" disabled={busy || !drafts.length} onClick={() => void runSubmit()} className={btn}>Submit {drafts.length}</button>
+            <button type="button" onClick={() => setPanel(null)} className="min-h-11 px-3 font-medium underline">Cancel</button>
+          </div>
+        </div>
+      )}
+      {panel === 'delete' && (
+        <div className="grid gap-2 text-sm">
+          <p>Delete {drafts.length} draft{drafts.length === 1 ? '' : 's'}? Posts that are not drafts are skipped. After you confirm there are 8 seconds to tap Undo.</p>
+          <label className="grid gap-1">Type {drafts.length} to turn the button on.
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} inputMode="numeric" autoComplete="off" className={`${input} w-28`} />
+          </label>
+          <div className="flex gap-2">
+            <button type="button" disabled={busy || !drafts.length || !hideAllowed(typed, drafts.length)} onClick={startDelete} className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-40">Delete {drafts.length}</button>
+            <button type="button" onClick={() => setPanel(null)} className="min-h-11 px-3 font-medium underline">Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {!panel && (
+        <div className="flex gap-2 overflow-x-auto">
+          <button type="button" disabled={off || !drafts.length} onClick={() => setPanel('edit')} className={btn}>Edit drafts</button>
+          <button type="button" disabled={off || !approved.length} onClick={() => setPanel('shift')} className={btn}>Move dates</button>
+          <button type="button" disabled={off || !drafts.length} onClick={() => setPanel('submit')} className={btn}>Submit all</button>
+          <button type="button" disabled={off || !drafts.length} onClick={() => setPanel('delete')} className={`${btn} text-red-700 dark:text-red-400`}>Delete</button>
+          <button type="button" onClick={onSelectDrafts} className={secondary}>Pick all drafts</button>
+          <button type="button" onClick={onExit} className="min-h-11 shrink-0 px-3 font-medium underline">Done</button>
+        </div>
+      )}
+    </div>
+  );
+}
