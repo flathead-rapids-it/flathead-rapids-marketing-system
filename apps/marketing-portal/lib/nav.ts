@@ -10,11 +10,19 @@ export type NavItem = {
   adminOnly?: boolean;
 };
 
+export const TODAY_HREF = '/today/';
+export const APPROVALS_HREF = '/approvals/';
+
+// Today is first (UX plan Q4). The home redirect (app/page.tsx) still opens Moderation.
+// Phone bar: Today, Moderation, Library, Reels. Objectives moved under More to keep 4 tabs.
 export const NAV: NavItem[] = [
+  { href: TODAY_HREF, label: 'Today', icon: '◉', primary: true },
   { href: '/moderation/', label: 'Moderation', icon: '⚑', primary: true },
   { href: '/library/', label: 'Library', icon: '▦', primary: true },
   { href: '/reels/', label: 'Reels', icon: '▶', primary: true },
-  { href: '/objectives/', label: 'Objectives', icon: '◎', primary: true },
+  { href: '/objectives/', label: 'Objectives', icon: '◎' },
+  { href: '/calendar/', label: 'Calendar', icon: '▤' },
+  { href: APPROVALS_HREF, label: 'Approvals', icon: '✓' },
   { href: '/posts/', label: 'Posts', icon: '☰' },
   { href: '/measure/', label: 'Measure', icon: '◔' },
   { href: '/settings/', label: 'Settings', icon: '⚙', adminOnly: true },
@@ -34,6 +42,29 @@ export function splitNav(items: NavItem[]): { tabs: NavItem[]; more: NavItem[] }
 
 /** The page whose menu item shows how many things wait. */
 export const MODERATION_HREF = '/moderation/';
+
+/** Counts by menu href. Missing or null = no badge. */
+export type Badges = Record<string, number | null | undefined>;
+
+/**
+ * What the menu badges show, from the Today view and the Moderation count. Pure so it tests in node.
+ * Today: posts that need a person (failed, unknown, held). Approvals: posts waiting for approval, admins only
+ * (others cannot act on them, so a badge would be noise).
+ */
+export function navBadges(opts: { moderation: number | null; today: { needs_you: unknown[]; pending_count: number } | null; admin: boolean }): Badges {
+  const { moderation, today, admin } = opts;
+  return {
+    [MODERATION_HREF]: moderation,
+    [TODAY_HREF]: today && Array.isArray(today.needs_you) ? today.needs_you.length : null,
+    [APPROVALS_HREF]: admin && today && typeof today.pending_count === 'number' ? today.pending_count : null,
+  };
+}
+
+/** Sum of the badges of the items under More, for the More tab. Null when none. */
+export function moreCount(more: NavItem[], badges: Badges | undefined): number | null {
+  const n = more.reduce((a, i) => a + (badgeText(badges?.[i.href]) ? Math.floor(badges?.[i.href] as number) : 0), 0);
+  return n > 0 ? n : null;
+}
 
 /** Badge text: nothing for 0, unknown (null) or bad numbers; "99+" above 99. */
 export function badgeText(count: number | null | undefined): string | null {

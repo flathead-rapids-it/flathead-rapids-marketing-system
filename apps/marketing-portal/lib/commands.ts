@@ -4,6 +4,9 @@ import type { NavItem } from './nav';
 
 /** "g then a letter" jumps. The letters avoid every key in lib/shortcuts.ts and lib/review.ts only by being a two-key sequence. */
 export const GO_KEYS: Record<string, string> = {
+  '/today/': 't',
+  '/calendar/': 'c',
+  '/approvals/': 'a',
   '/moderation/': 'm',
   '/library/': 'l',
   '/reels/': 'r',

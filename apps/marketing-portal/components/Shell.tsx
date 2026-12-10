@@ -9,7 +9,8 @@ import { createApi, type Api } from '../lib/api';
 import CommandPalette, { OPEN_SHORTCUTS_EVENT } from './CommandPalette';
 import MobileNav from './MobileNav';
 import NavBadge from './NavBadge';
-import { MODERATION_HREF, badgeLabel, isActive, navFor } from '../lib/nav';
+import { badgeLabel, isActive, navBadges, navFor } from '../lib/nav';
+import { objectivesApi } from '../lib/objectives';
 import { REDIRECT_FLAG, hasUnsavedInput, shouldAutoRedirect } from '../lib/session';
 
 const ApiContext = createContext<Api | null>(null);
@@ -82,6 +83,31 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   }, [allowed, refreshWaiting]);
   const waitingCtl = useMemo(() => ({ setWaiting }), []);
 
+  // Today's counts (needs you, waiting for approval) from the same call the Today page makes. Null = unknown: no badge.
+  const [todayView, setTodayView] = useState<{ needs_you: unknown[]; pending_count: number } | null>(null);
+  const refreshToday = useCallback(async () => {
+    try {
+      setTodayView(await objectivesApi(api).today());
+    } catch {
+      setTodayView(null);
+    }
+  }, [api]);
+  useEffect(() => {
+    if (!allowed) return;
+    void refreshToday();
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshToday();
+    }, WAITING_REFRESH_MS);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshToday();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [allowed, refreshToday]);
+
   useEffect(() => {
     if (!ended) return;
     const fields = Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'));
@@ -126,7 +152,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const nav = navFor(rolesOf(account));
+  const roles = rolesOf(account);
+  const nav = navFor(roles);
+  const badges = navBadges({ moderation: waiting, today: todayView, admin: roles.includes('admin') });
   // Pages draw their own <main>, so the skip link finds it instead of pointing at an id.
   const skip = (e: React.MouseEvent) => {
     const main = document.querySelector<HTMLElement>('main');
@@ -155,12 +183,12 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 <Link
                   href={n.href}
                   aria-current={isActive(path, n.href) ? 'page' : undefined}
-                  aria-label={n.href === MODERATION_HREF ? badgeLabel(n.label, waiting) : undefined}
+                  aria-label={badgeLabel(n.label, badges[n.href])}
                   className={`flex min-h-11 items-center gap-2 rounded-md px-3 ${isActive(path, n.href) ? 'bg-brand text-white' : 'hover:bg-neutral-100 dark:hover:bg-neutral-900'}`}
                 >
                   <span aria-hidden>{n.icon}</span>
                   {n.label}
-                  {n.href === MODERATION_HREF && <NavBadge count={waiting} className="ml-auto" />}
+                  <NavBadge count={badges[n.href]} className="ml-auto" />
                 </Link>
               </li>
             ))}
@@ -189,7 +217,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </div>
 
 <CommandPalette nav={nav} path={path} />
-        <MobileNav items={nav} path={path} name={displayName(account)} onSignOut={signOut} waiting={waiting} />
+        <MobileNav items={nav} path={path} name={displayName(account)} onSignOut={signOut} badges={badges} />
       </div>
       </WaitingContext.Provider>
     </ApiContext.Provider>
