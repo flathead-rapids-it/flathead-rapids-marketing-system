@@ -1,4 +1,4 @@
-import { IPHONE_NOTE, NO_MUSIC_LINE, NO_PREVIEW_LINE, checkText, isIPhone, playerNote, playerNotice, clampVolume, reelMusicBody, reelVolumeBody, renderMusicDiffers, savedTrackLabel } from '../lib/reelMusic';
+import { musicLoading, IPHONE_NOTE, NO_MUSIC_LINE, NO_PREVIEW_LINE, checkText, isIPhone, playerNote, playerNotice, clampVolume, reelMusicBody, reelVolumeBody, renderMusicDiffers, savedTrackLabel } from '../lib/reelMusic';
 import { reelNotes } from '../lib/campaigns';
 import type { ItemReel } from '../lib/objectives';
 import type { AudioTrack } from '../lib/api';
@@ -8,6 +8,15 @@ const reel: ItemReel = {
   audio_volume: 60, video_volume: 40, share_to_feed: false, cover_ms: 1200, is_ai_generated: true,
 };
 const track: AudioTrack = { audio_id: '777', title: 'New', artist: 'Band', duration_ms: 90000, cover_url: null, preview_url: 'https://x/p.mp4' };
+
+describe('musicLoading', () => {
+  it('waits while a saved track has no preview link, never plays silent', () => {
+    expect(musicLoading('555', null, false)).toBe(true);
+    expect(musicLoading('555', 'https://x/p.mp4', false)).toBe(false);
+    expect(musicLoading('555', null, true)).toBe(false);
+    expect(musicLoading(null, null, false)).toBe(false);
+  });
+});
 
 describe('reel music body', () => {
   it('keeps every other field, because PUT replaces the row', () => {

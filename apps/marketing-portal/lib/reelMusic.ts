@@ -18,6 +18,9 @@ export function playerNotice(audioId: string | null | undefined, gaveUp: boolean
   return gaveUp ? NO_PREVIEW_LINE : null;
 }
 
+/** True while a Reel with a saved track is still waiting for the track's preview link: the player must not play a silent video meanwhile. */
+export const musicLoading = (audioId: string | null | undefined, previewUrl: string | null | undefined, gaveUp: boolean): boolean => !!audioId && !previewUrl && !gaveUp;
+
 /** iPhone and iPad ignore the audio volume of a web page. */
 export const isIPhone = (ua: string, touchPoints = 0): boolean => /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1);
 
