@@ -1,7 +1,9 @@
 'use client';
 
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Media from './Media';
+import DensityToggle from './DensityToggle';
+import { DEFAULT_DENSITY, densityFromSearch, gridClass, readDensity, writeDensity, type Density } from '../lib/density';
 import { useLibraryContext } from './LibraryContext';
 import { gridUrl } from '../lib/library';
 import { addable, rangeIds } from '../lib/selection';
@@ -24,6 +26,18 @@ export default function LibraryGrid({ assets, dateBy, hiddenView, onOpen }: { as
   const last = useRef<string | null>(null);
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
   const swallow = useRef(false);
+  const [density, setDensity] = useState<Density>(DEFAULT_DENSITY);
+  const compact = density === 'compact';
+
+  // Read after mount so the static page and the first render match. A ?density= link wins over the stored choice.
+  useEffect(() => {
+    setDensity(densityFromSearch(window.location.search) ?? readDensity());
+  }, []);
+
+  function chooseDensity(d: Density) {
+    setDensity(d);
+    writeDensity(d);
+  }
 
   const cancelPress = () => {
     if (press.current) clearTimeout(press.current.timer);
@@ -42,14 +56,17 @@ export default function LibraryGrid({ assets, dateBy, hiddenView, onOpen }: { as
 
   return (
     <>
-      {!hiddenView && assets.length > 0 && (
-        <div className="mb-2 flex justify-end">
+      {assets.length > 0 && (
+        <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
+          <DensityToggle value={density} onChange={chooseDensity} />
+          {!hiddenView && (
           <button type="button" aria-pressed={selecting} onClick={() => setSelecting(!selecting)} className="min-h-11 rounded-lg border border-neutral-300 px-4 font-medium dark:border-neutral-700">
             {selecting ? 'Done selecting' : 'Select'}
           </button>
+          )}
         </div>
       )}
-      <ul className={`grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-5 ${selecting ? 'pb-72 md:pb-44' : ''}`}>
+      <ul className={`grid ${compact ? 'gap-2' : 'gap-3'} ${gridClass(density)} ${selecting ? 'pb-72 md:pb-44' : ''}`}>
         {assets.map((a) => {
           const on = selected.has(a.id);
           return (
@@ -93,9 +110,9 @@ export default function LibraryGrid({ assets, dateBy, hiddenView, onOpen }: { as
                 className={`block w-full select-none overflow-hidden rounded-lg border text-left [-webkit-touch-callout:none] ${on ? 'border-brand ring-4 ring-brand' : 'border-neutral-200 dark:border-neutral-800'}`}
               >
                 <Media url={gridUrl(a)} mime={a.mime_type} alt={a.title ?? a.original_name} thumb className="aspect-[4/3] w-full" />
-                <span className="block p-2 text-sm">
+                <span className={`block ${compact ? 'p-1 text-xs' : 'p-2 text-sm'}`}>
                   <span className="block truncate">{a.title ?? a.original_name}</span>
-                  <span className="block truncate text-xs text-neutral-500">
+                  <span className={`truncate text-xs text-neutral-500 ${compact ? 'hidden' : 'block'}`}>
                     {dateBy === 'taken' ? `Taken ${a.captured_at ? day(a.captured_at) : 'unknown'}` : `Uploaded ${day(a.created_at)}`} · {a.tags.slice(0, 3).join(', ')}
                   </span>
                 </span>
