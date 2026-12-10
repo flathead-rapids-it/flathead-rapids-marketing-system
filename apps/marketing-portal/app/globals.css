@@ -68,3 +68,14 @@ html[data-editor] {
 html[data-editor] .phone-tabs {
   display: none;
 }
+
+/* Keyboard focus must not land under the fixed phone tab bar (WCAG 2.4.11).
+   Applies only where the document itself scrolls. Inner scroll panels (Library results, detail panel,
+   bulk bar) need their own padding; see the PR text.
+   --focus-extra-bottom is 0 until a component sets it (for example to the measured bulk bar height). */
+:root {
+  --focus-extra-bottom: 0px;
+}
+html {
+  scroll-padding-bottom: calc(var(--tabbar-space) + var(--focus-extra-bottom));
+}
