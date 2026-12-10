@@ -41,11 +41,28 @@ describe('createApi', () => {
     await expect(createApi('https://a', async () => 't', f).assets('')).rejects.toThrow('does not have access');
   });
 
+  const noWait = async () => {};
   it('turns a network failure into a friendly error', async () => {
     const f = jest.fn().mockRejectedValue(new TypeError('Failed to fetch'));
-    const err = await createApi('https://a', async () => 't', f).assets('').catch((e) => e);
+    const err = await createApi('https://a', async () => 't', f, noWait).assets('').catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err.code).toBe('NETWORK');
+    expect(f).toHaveBeenCalledTimes(3);
+  });
+  it('repeats a read after a busy 503 or a dropped call, then succeeds', async () => {
+    const f = jest.fn().mockResolvedValueOnce(fail(503)).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(ok({ data: [], total: 0 }));
+    await expect(createApi('https://a', async () => 't', f, noWait).assets('')).resolves.toEqual({ data: [], total: 0 });
+    expect(f).toHaveBeenCalledTimes(3);
+  });
+  it('shows the status when a read keeps failing with 503', async () => {
+    const f = jest.fn().mockResolvedValue(fail(503));
+    await expect(createApi('https://a', async () => 't', f, noWait).assets('')).rejects.toMatchObject({ status: 503 });
+    expect(f).toHaveBeenCalledTimes(3);
+  });
+  it('never repeats a write', async () => {
+    const f = jest.fn().mockResolvedValue(fail(503));
+    await expect(createApi('https://a', async () => 't', f, noWait).reject('i', 'n')).rejects.toMatchObject({ status: 503 });
+    expect(f).toHaveBeenCalledTimes(1);
   });
   describe('Phase 2 services', () => {
     const run = async (call: (a: ReturnType<typeof createApi>) => Promise<unknown>) => {
