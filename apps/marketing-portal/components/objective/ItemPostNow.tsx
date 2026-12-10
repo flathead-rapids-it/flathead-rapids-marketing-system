@@ -5,6 +5,7 @@ import { Alert, primary, secondary } from '../ui';
 import { DEFAULT_DRY_RUN, REAL_POST_WARNING } from '../../lib/campaigns';
 import { objErrorText, type Item } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
+import ModeChip, { ModeSwitch } from './ModeChip';
 
 const OUTCOME_TEXT: Record<string, string> = {
   posted: 'posted',
@@ -41,10 +42,8 @@ export default function ItemPostNow({ item, onDone }: { item: Item; onDone: () =
   return (
     <section aria-label="Post now" className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
       <h3 className="font-semibold">Post now</h3>
-      <label className="flex min-h-11 items-center gap-2 text-sm">
-        <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} className="size-5" />
-        Practice run (nothing is posted)
-      </label>
+      <ModeChip mode={dryRun ? 'practice' : 'live'} band />
+      <ModeSwitch dryRun={dryRun} onChange={setDryRun} />
       {item.kind === 'reel' && <p className="text-sm text-neutral-600 dark:text-neutral-400">Reel: music plays on Instagram only. Facebook posts the video with no music track.</p>}
       <button type="button" disabled={busy} onClick={() => (dryRun ? void run() : setConfirming(true))} className={dryRun ? primary : 'min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-50'}>
         {busy ? 'Working…' : dryRun ? 'Run practice post' : 'Post for real…'}

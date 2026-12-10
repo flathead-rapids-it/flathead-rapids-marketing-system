@@ -8,6 +8,24 @@ export const DEFAULT_DRY_RUN = true;
 
 export const REAL_POST_WARNING = 'This posts publicly on the club Facebook/Instagram.';
 
+export type PostMode = 'practice' | 'live' | 'paused' | 'mixed';
+
+/** One label per mode. Every chip, band and checkbox reads from here. */
+export const MODE_LABEL: Record<PostMode, string> = {
+  practice: 'PRACTICE: nothing is posted',
+  live: 'LIVE: posts publicly',
+  paused: 'PAUSED: nothing will post',
+  mixed: 'MIXED: some live, some practice',
+};
+
+/** Mode of a set of posts or rows. Paused wins; no flags means practice (the default). */
+export function modeOf(dryFlags: boolean[], paused = false): PostMode {
+  if (paused) return 'paused';
+  if (!dryFlags.length) return 'practice';
+  const live = dryFlags.filter((d) => !d).length;
+  return live === 0 ? 'practice' : live === dryFlags.length ? 'live' : 'mixed';
+}
+
 /** Approve, reject and post are for marketing managers and admins. The API checks again. */
 export function canDecide(account: Parameters<typeof hasAnyRole>[0]): boolean {
   return hasAnyRole(account, ['marketing_manager']);

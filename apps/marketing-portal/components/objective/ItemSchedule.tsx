@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, input, primary, secondary } from '../ui';
-import { DEFAULT_DRY_RUN, POST_POLL_MS, REAL_POST_WARNING } from '../../lib/campaigns';
+import { DEFAULT_DRY_RUN, POST_POLL_MS, modeOf, REAL_POST_WARNING } from '../../lib/campaigns';
 import {
   STATE_LABEL, TIME_ZONE, activeRows, canCancel, channelLabel, checkSchedule, defaultInput, formatDenver, sameTimes, toDenverInput, type ScheduleRow,
 } from '../../lib/schedule';
 import { objErrorText, type Channel, type Item } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
+import ModeChip, { ModeSwitch } from './ModeChip';
 
 /** Schedule an approved Post (or Reel): one time for both channels, or one each. Times are Denver time. Practice run is the default. */
 export default function ItemSchedule({ item, onChanged }: { item: Item; onChanged: () => void }) {
@@ -114,7 +115,8 @@ export default function ItemSchedule({ item, onChanged }: { item: Item; onChange
         <ul className="grid gap-2" aria-label="Scheduled times">
           {shown.map((r) => (
             <li key={r.channel} className="rounded-md bg-neutral-50 p-3 text-sm dark:bg-neutral-900">
-              <p className="break-words"><strong>{channelLabel(r.channel)}</strong>: {formatDenver(r.scheduled_at)} · {STATE_LABEL[r.state]}{r.dry_run ? ' · practice run' : ''}</p>
+              <p className="break-words"><strong>{channelLabel(r.channel)}</strong>: {formatDenver(r.scheduled_at)} · {STATE_LABEL[r.state]}</p>
+              <div className="mt-1"><ModeChip mode={modeOf([r.dry_run])} /></div>
               {(r.state === 'failed' || r.state === 'unknown') && r.result?.message && <p className="mt-1 break-words">{r.result.message}</p>}
             </li>
           ))}
@@ -134,7 +136,8 @@ export default function ItemSchedule({ item, onChanged }: { item: Item; onChange
           {same || channels.length < 2
             ? pick(`Post at (${TIME_ZONE.replace('_', ' ')} time)`, shared, setShared)
             : channels.map((c) => <div key={c}>{pick(`${channelLabel(c)} at (Denver time)`, per[c] ?? '', (v) => setPer({ ...per, [c]: v }))}</div>)}
-          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} className="size-5" />Practice run (nothing is posted)</label>
+          <ModeChip mode={dryRun ? 'practice' : 'live'} band />
+          <ModeSwitch dryRun={dryRun} onChange={setDryRun} />
           <p className="text-sm text-neutral-600 dark:text-neutral-400">At least 5 minutes from now. Times are Denver time.</p>
           {item.kind === 'reel' && <p className="text-sm text-neutral-600 dark:text-neutral-400">Reel: music plays on Instagram only. Meta needs a few minutes to make the Reel, so it goes live a little after this time.</p>}
           {error && <Alert>{error}</Alert>}
