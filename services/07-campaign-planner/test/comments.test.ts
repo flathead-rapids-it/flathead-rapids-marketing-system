@@ -14,6 +14,7 @@ jest.mock('@frys/auth-middleware', () => ({
 }));
 
 import { createObjectivesRouter } from '../src/objectives/router';
+import { PUBLISHED_POSTS_SQL } from './publishedPosts';
 
 const NOPE = '99999999-9999-4999-8999-999999999999';
 let pg: PGlite;
@@ -25,6 +26,7 @@ beforeAll(async () => {
   for (const f of readdirSync(join(__dirname, '../src/db/migrations')).sort()) {
     await pg.exec(readFileSync(join(__dirname, '../src/db/migrations', f), 'utf8').replace(/CREATE INDEX ASYNC/g, 'CREATE INDEX'));
   }
+  await pg.exec(PUBLISHED_POSTS_SQL);
   app = express();
   app.use(express.json());
   app.use('/objectives', createObjectivesRouter({ db: db as any, studio: {} as any, publisher: {} as any, authConfig: { tenantId: 't', clientId: 'c' } }));

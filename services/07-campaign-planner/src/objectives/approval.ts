@@ -115,10 +115,36 @@ export function registerApproval(router: Router, { deps, asTeam, asManager, asAd
     return res.json((await readItems(db, f.o, f.item.id))[0]);
   }));
 
+  // Takes a post whose live copy was deleted out of its objective. The row stays (state 'removed') so history keeps it.
+  // It refuses while any copy is live or pending, or a schedule is waiting, so it can never hide a live post.
+  router.post('/:id/items/:itemId/remove', ...asManager, h(async (req, res) => {
+    const f = await find(req, res);
+    if (!f) return;
+    if (!['posted', 'approved'].includes(f.item.state)) return wrong(res, f.item.state, 'only a posted or approved post can be removed');
+    const live = (await db.query(
+      `SELECT COUNT(*) FILTER (WHERE status = 'deleted') AS deleted, COUNT(*) FILTER (WHERE status IN ('published', 'pending', 'unknown')) AS live
+         FROM published_posts WHERE post_id = $1`, [f.item.id])).rows[0];
+    if (Number(live.live) > 0) return conflict(res, 'INVALID_STATE', 'A live copy of this post still exists. Delete it from Facebook or Instagram first');
+    if (Number(live.deleted) === 0) return conflict(res, 'INVALID_STATE', 'This post has no deleted live copy. Only a post that was deleted can be removed');
+    const open = (await db.query(`SELECT 1 FROM media_item_schedules WHERE item_id = $1 AND state IN ('scheduled', 'firing')`, [f.item.id])).rows.length;
+    if (open) return conflict(res, 'INVALID_STATE', 'This post is still scheduled. Cancel the schedule first');
+    const { rows } = await db.query(`UPDATE media_items SET state = 'removed', updated_at = NOW() WHERE id = $1 AND state IN ('posted', 'approved') RETURNING id`, [f.item.id]);
+    if (!rows[0]) return whyNot(res, f.item.id, 'only a posted or approved post can be removed');
+    await event(f.o.id, f.item.id, 'removed', req.user.oid, 'Removed after its live post was deleted');
+    return res.json((await readItems(db, f.o, f.item.id))[0]);
+  }));
+
   router.get('/:id/items/:itemId/history', ...asTeam, h(async (req, res) => {
     const f = await find(req, res);
     if (!f) return;
-    const { rows } = await db.query('SELECT action, actor, reason, created_at FROM media_item_events WHERE item_id = $1 ORDER BY created_at, action', [f.item.id]);
+    const { rows } = await db.query(
+      `SELECT action, actor, reason, created_at FROM (
+         SELECT action, actor, reason, created_at FROM media_item_events WHERE item_id = $1
+         UNION ALL
+         SELECT 'post_deleted', NULL::uuid, channel, updated_at FROM published_posts WHERE post_id = $1 AND status = 'deleted'
+       ) e ORDER BY created_at, action`,
+      [f.item.id]
+    );
     return res.json({ data: rows });
   }));
 }

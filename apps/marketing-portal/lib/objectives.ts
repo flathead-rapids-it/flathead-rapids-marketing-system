@@ -6,7 +6,7 @@ import type { Api } from './api';
 
 export type Channel = 'facebook' | 'instagram';
 export type ObjectiveStatus = 'draft' | 'active' | 'paused' | 'ended' | 'archived';
-export type ItemState = 'draft' | 'pending_approval' | 'approved' | 'rejected' | 'posted';
+export type ItemState = 'draft' | 'pending_approval' | 'approved' | 'rejected' | 'posted' | 'removed';
 export type ItemKind = 'image' | 'reel';
 export type KpiStatus = 'met' | 'on_track' | 'behind' | 'no_target' | 'pending' | 'unavailable';
 
@@ -139,7 +139,7 @@ export function objectivesApi(api: Pick<Api, 'request'>) {
     addPhoto: (id: string, itemId: string, variantId: string) => r<ItemAsset>('POST', `${P}/${enc(id)}/items/${enc(itemId)}/assets`, { asset_variant_id: variantId }),
     removePhoto: (id: string, itemId: string, variantId: string) => r<unknown>('DELETE', `${P}/${enc(id)}/items/${enc(itemId)}/assets/${enc(variantId)}`),
     setReel: (id: string, itemId: string, renderId: string) => r<unknown>('PUT', `${P}/${enc(id)}/items/${enc(itemId)}/reel`, { render_id: renderId }),
-    step: (id: string, itemId: string, action: 'submit' | 'approve' | 'reject' | 'withdraw' | 'revise', body?: object) =>
+    step: (id: string, itemId: string, action: 'submit' | 'approve' | 'reject' | 'withdraw' | 'revise' | 'remove', body?: object) =>
       r<Item>('POST', `${P}/${enc(id)}/items/${enc(itemId)}/${action}`, body),
     itemHistory: (id: string, itemId: string) => r<{ data: HistoryRow[] }>('GET', `${P}/${enc(id)}/items/${enc(itemId)}/history`),
     schedule: (id: string, itemId: string) => r<{ data: ScheduleRow[] }>('GET', `${P}/${enc(id)}/items/${enc(itemId)}/schedule`),
@@ -159,7 +159,7 @@ export function objectivesApi(api: Pick<Api, 'request'>) {
 // ---- words ---------------------------------------------------------------------------------
 
 export const STATUS_LABEL: Record<ObjectiveStatus, string> = { draft: 'Draft', active: 'Active', paused: 'Paused', ended: 'Ended', archived: 'Archived' };
-export const ITEM_STATE_LABEL: Record<ItemState, string> = { draft: 'Draft', pending_approval: 'Waiting for approval', approved: 'Approved', rejected: 'Rejected', posted: 'Posted' };
+export const ITEM_STATE_LABEL: Record<ItemState, string> = { draft: 'Draft', pending_approval: 'Waiting for approval', approved: 'Approved', rejected: 'Rejected', posted: 'Posted', removed: 'Removed' };
 export const KIND_LABEL: Record<ItemKind, string> = { image: 'Post', reel: 'Reel' };
 export const CHANNEL_LABEL: Record<Channel, string> = { facebook: 'Facebook', instagram: 'Instagram' };
 export const CAPTION_MAX = 2200;
@@ -188,6 +188,7 @@ export function itemActions(state: ItemState, admin: boolean, objectiveStatus: O
     case 'pending_approval': return admin ? ['approve', 'reject', 'withdraw'] : ['withdraw'];
     case 'approved': return open ? ['schedule', 'post', 'revise'] : [];
     case 'rejected': return open ? ['revise'] : [];
+    case 'posted': return ['remove'];
     default: return [];
   }
 }

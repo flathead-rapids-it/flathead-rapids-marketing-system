@@ -39,7 +39,9 @@ test('nobody may change or delete the consent audit log', () => {
 
 test('only the publisher role may read the history; studio cannot write media_assets', () => {
   assert.ok(sqls().includes('GRANT SELECT ON media_assets TO frys_studio'));
-  assert.ok(sqls().every((s) => !/published_posts|publish_attempts/.test(s) || s.endsWith('TO frys_publisher') || s === 'GRANT SELECT ON published_posts TO frys_studio' || s === 'GRANT SELECT ON published_posts TO frys_analytics'));
+  assert.ok(sqls().every((s) => !/published_posts|publish_attempts/.test(s) || s.endsWith('TO frys_publisher') || s === 'GRANT SELECT ON published_posts TO frys_studio' || s === 'GRANT SELECT ON published_posts TO frys_analytics' || s === 'GRANT SELECT ON published_posts TO frys_planner'));
+  // The Planner reads published_posts (SELECT only) so a deleted live post leaves Today and shows in history.
+  assert.ok(sqls().includes('GRANT SELECT ON published_posts TO frys_planner'));
   // The old campaign tables are dropped: no grant may name them any more.
   assert.ok(sqls().every((s) => !/ON campaign/.test(s)));
   // Catalog may only read posts of objectives, to refuse deleting a photo a waiting or approved post uses.

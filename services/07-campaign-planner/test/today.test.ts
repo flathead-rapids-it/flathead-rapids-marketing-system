@@ -14,6 +14,7 @@ jest.mock('@frys/auth-middleware', () => ({
 }));
 
 import { createObjectivesRouter } from '../src/objectives/router';
+import { PUBLISHED_POSTS_SQL } from './publishedPosts';
 
 const ME = '00000000-0000-4000-8000-0000000000aa';
 let pg: PGlite;
@@ -26,6 +27,8 @@ beforeAll(async () => {
   for (const f of readdirSync(join(__dirname, '../src/db/migrations')).sort()) {
     await pg.exec(readFileSync(join(__dirname, '../src/db/migrations', f), 'utf8').replace(/CREATE INDEX ASYNC/g, 'CREATE INDEX'));
   }
+  // Owned by the Publisher; the Planner only reads it.
+  await pg.exec(PUBLISHED_POSTS_SQL);
   app = express();
   app.use(express.json());
   app.use('/objectives', createObjectivesRouter({ db: db as any, studio: {} as any, publisher: {} as any, authConfig: { tenantId: 't', clientId: 'c' } }));
@@ -86,6 +89,26 @@ describe('today', () => {
     expect(res.body.needs_you.map((r: any) => [r.item_id, r.held]).sort()).toEqual([[failed, false], [held, true]].sort());
     expect(res.body.pending_count).toBe(1);
     expect(res.body.next_up[0]).toMatchObject({ objective_name: 'Today A', caption_start: 'next', dry_run: true });
+  });
+  it('drops a post whose live copy was deleted, keeps a live one, shows Deleted in history, and lets a manager remove it', async () => {
+    const oid = await objective('Today Del');
+    const gone = await item(oid, 'gone', 'posted');
+    const live = await item(oid, 'live', 'posted');
+    await sched(oid, gone, 'facebook', `NOW() - INTERVAL '2 hours'`, 'done', { ok: true });
+    await sched(oid, live, 'facebook', `NOW() - INTERVAL '2 hours'`, 'done', { ok: true });
+    await pg.query(`INSERT INTO published_posts (campaign_id, post_id, channel, status) VALUES ($1, $2, 'facebook', 'deleted'), ($1, $3, 'facebook', 'published')`, [oid, gone, live]);
+    const res = await get(`/today?objective_id=${oid}`);
+    expect(res.body.just_posted.map((r: any) => r.item_id)).toEqual([live]);
+    const hist = await get(`/${oid}/history`);
+    expect(hist.body.data.filter((e: any) => e.action === 'post_deleted').map((e: any) => e.item_id)).toEqual([gone]);
+    expect((await get(`/${oid}/items/${gone}/history`)).body.data.map((e: any) => e.action)).toContain('post_deleted');
+    // A live post cannot be removed; a volunteer cannot remove; the deleted one can.
+    expect((await post(`/${oid}/items/${live}/remove`, 'marketing_manager', {})).status).toBe(409);
+    expect((await post(`/${oid}/items/${gone}/remove`, 'volunteer', {})).status).toBe(403);
+    expect((await post(`/${oid}/items/${gone}/remove`, 'marketing_manager', {})).body.state).toBe('removed');
+    expect((await get(`/${oid}/items`)).body.data.map((i: any) => i.id)).toEqual([live]);
+    expect((await get(`/${oid}/history`)).body.data.map((e: any) => e.action)).toContain('removed');
+    expect((await request(app).options(`/objectives/${oid}/items/${gone}/remove`)).status).toBe(204);
   });
   it('answers an empty list with the pending count', async () => {
     const oid = await objective('Today B');

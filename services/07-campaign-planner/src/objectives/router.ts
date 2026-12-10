@@ -125,7 +125,7 @@ export function createObjectivesRouter(deps: ObjDeps): Router {
     const total = await db.query(`SELECT COUNT(*) AS total FROM objectives ${where}`, params);
     const { rows } = await db.query(
       `SELECT ${OBJ_COLS},
-              (SELECT COUNT(*) FROM media_items m WHERE m.objective_id = objectives.id) AS item_count,
+              (SELECT COUNT(*) FROM media_items m WHERE m.objective_id = objectives.id AND m.state <> 'removed') AS item_count,
               (SELECT COUNT(*) FROM media_items m WHERE m.objective_id = objectives.id AND m.state = 'pending_approval') AS pending_count,
               (SELECT COUNT(*) FROM media_items m WHERE m.objective_id = objectives.id AND m.state = 'rejected') AS rejected_count,
               (SELECT COUNT(*) FROM media_items m WHERE m.objective_id = objectives.id AND m.state = 'draft'
@@ -242,7 +242,12 @@ export function createObjectivesRouter(deps: ObjDeps): Router {
     const o = await load(req.params.id);
     if (!o) return objNotFound(res);
     const { rows } = await db.query(
-      'SELECT item_id, action, actor, reason, created_at FROM media_item_events WHERE objective_id = $1 ORDER BY created_at, action',
+      // A post deleted on Facebook or Instagram is recorded by the Publisher, so it is read from there as 'post_deleted'.
+      `SELECT item_id, action, actor, reason, created_at FROM (
+         SELECT item_id, action, actor, reason, created_at FROM media_item_events WHERE objective_id = $1
+         UNION ALL
+         SELECT post_id, 'post_deleted', NULL::uuid, channel, updated_at FROM published_posts WHERE campaign_id = $1 AND status = 'deleted' AND post_id IS NOT NULL
+       ) e ORDER BY created_at, action`,
       [o.id]
     );
     return res.json({ data: rows });
