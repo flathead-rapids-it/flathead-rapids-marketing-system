@@ -53,6 +53,8 @@ locals {
       META_GRAPH_VERSION   = var.meta_graph_version
       REEL_POLL_QUEUE_URL  = aws_sqs_queue.reel_poll.url # reels.tf
       BEAT_FUNCTION_NAME   = local.beat_function_name    # beat.tf
+      # A post that goes live tells the collector at once, so Analytics links it to its item (action link_published).
+      ANALYTICS_COLLECTOR_FUNCTION_NAME = local.analytics_collector_name # analytics-collector.tf
     }
   }
 

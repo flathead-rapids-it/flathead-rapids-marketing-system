@@ -3,11 +3,15 @@ import { LambdaClient, InvokeCommand } from '@aws-sdk/client-lambda';
 import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { SQSClient, SendMessageCommand } from '@aws-sdk/client-sqs';
 import type { PollQueue } from './reel-publish.js';
+import type { CollectorInvoker } from './link-published.js';
 
 /** Starts the beat analyzer without waiting for it. The payload holds Meta's signed preview link: never log it. */
 export interface AnalyzerInvoker {
   invoke(payload: { audio_id: string; download_url: string; job_id: string }): Promise<void>;
 }
+
+/** Starts the Analytics collector Lambda without waiting for it (action link_published). */
+export const collectorInvoker = (functionName: string): CollectorInvoker => lambdaInvoker<{ action: 'link_published'; post_id: string }>(functionName);
 
 export function sqsQueue(queueUrl: string, client = new SQSClient({ region: process.env.AWS_REGION })): PollQueue {
   return {
@@ -21,7 +25,7 @@ export function sqsQueue(queueUrl: string, client = new SQSClient({ region: proc
   };
 }
 
-export function lambdaInvoker(functionName: string, client = new LambdaClient({ region: process.env.AWS_REGION })): AnalyzerInvoker {
+export function lambdaInvoker<P extends object = { audio_id: string; download_url: string; job_id: string }>(functionName: string, client = new LambdaClient({ region: process.env.AWS_REGION })): { invoke(payload: P): Promise<void> } {
   return {
     async invoke(payload) {
       const res = await client.send(new InvokeCommand({
@@ -29,7 +33,7 @@ export function lambdaInvoker(functionName: string, client = new LambdaClient({ 
         InvocationType: 'Event', // async: 202 and return
         Payload: Buffer.from(JSON.stringify(payload)),
       }));
-      if (!res.StatusCode || res.StatusCode >= 300) throw new Error(`Analyzer invoke answered ${res.StatusCode}`);
+      if (!res.StatusCode || res.StatusCode >= 300) throw new Error(`Lambda invoke answered ${res.StatusCode}`);
     },
   };
 }

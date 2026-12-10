@@ -55,14 +55,55 @@ export async function linkItems(db: Db): Promise<number> {
   return n;
 }
 
-export async function discoverPublished(db: Db, now: Date): Promise<number> {
+async function accountsByPlatform(db: Db): Promise<Map<string, string>> {
   const accounts = await db.query(`SELECT id, platform FROM meas_account WHERE platform IN ('facebook','instagram') AND status <> 'disabled'`);
   // shortcut: one account per platform (our Page and our Instagram account). Pick by account when a second one exists.
-  const accountOf = new Map<string, string>(accounts.rows.map((a) => [a.platform, a.id]));
-  const posts = await db.query(
-    `SELECT p.id, p.channel, p.channel_post_id, p.campaign_id, p.post_id, p.permalink,
+  return new Map<string, string>(accounts.rows.map((a) => [a.platform, a.id]));
+}
+
+/**
+ * Makes the measured object of one published post, and links it to its objective and item. Idempotent: an object that
+ * already exists is only linked. No Meta call. The first insight fetch is due one hour after publishing, because Meta
+ * may send the first numbers late. Returns true when a new object was made.
+ */
+async function registerPost(db: Db, accountId: string, p: any, now: Date): Promise<boolean> {
+  const published = new Date(p.published_at);
+  const first = new Date(Math.max(published.getTime() + FIRST_FETCH_AFTER_H * 3_600_000, now.getTime()));
+  const ins = await db.query(
+    `INSERT INTO meas_object (account_id, platform, platform_object_id, object_type, permalink, published_at, attrs, next_fetch_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (platform, platform_object_id) DO NOTHING RETURNING id`,
+    [accountId, p.channel, p.channel_post_id, p.is_reel ? 'short_video' : 'image', p.permalink ?? null, published, JSON.stringify({ source: 'publisher', post_id: p.id }), first]
+  );
+  const made = ins.rows[0]?.id as string | undefined;
+  const id = made ?? (await db.query('SELECT id FROM meas_object WHERE platform = $1 AND platform_object_id = $2', [p.channel, p.channel_post_id])).rows[0]?.id;
+  if (!id) return false;
+  await linkPublished(db, id, p, 'publisher');
+  return !!made;
+}
+
+const POST_COLUMNS = `p.id, p.channel, p.channel_post_id, p.campaign_id, p.post_id, p.permalink,
             COALESCE(p.published_at, p.created_at) AS published_at,
-            EXISTS (SELECT 1 FROM media_items i WHERE i.id = p.post_id AND i.kind = 'reel') AS is_reel
+            EXISTS (SELECT 1 FROM media_items i WHERE i.id = p.post_id AND i.kind = 'reel') AS is_reel`;
+
+/** Registers one published post at once (called by the Publisher when a post goes live). Safe to repeat. Returns what happened. */
+export async function registerPublishedPost(db: Db, publishedPostId: string, now: Date): Promise<'registered' | 'not_published' | 'no_account'> {
+  const r = await db.query(
+    `SELECT ${POST_COLUMNS} FROM published_posts p WHERE p.id = $1 AND p.status = 'published' AND p.channel_post_id IS NOT NULL`,
+    [publishedPostId]
+  );
+  const p = r.rows[0];
+  if (!p) return 'not_published';
+  const accountId = (await accountsByPlatform(db)).get(p.channel);
+  if (!accountId) return 'no_account';
+  await registerPost(db, accountId, p, now);
+  return 'registered';
+}
+
+/** Our own posts with no object yet (the last 90 days, 200 at a time): makes and links them. The tick runs it as a safety net. */
+export async function discoverPublished(db: Db, now: Date): Promise<number> {
+  const accountOf = await accountsByPlatform(db);
+  const posts = await db.query(
+    `SELECT ${POST_COLUMNS}
      FROM published_posts p
      WHERE p.status = 'published' AND p.channel_post_id IS NOT NULL AND p.created_at > $1
        AND NOT EXISTS (SELECT 1 FROM meas_object o WHERE o.platform = p.channel AND o.platform_object_id = p.channel_post_id)
@@ -73,17 +114,7 @@ export async function discoverPublished(db: Db, now: Date): Promise<number> {
   for (const p of posts.rows) {
     const accountId = accountOf.get(p.channel);
     if (!accountId) continue;
-    const published = new Date(p.published_at);
-    const first = new Date(Math.max(published.getTime() + FIRST_FETCH_AFTER_H * 3_600_000, now.getTime()));
-    const ins = await db.query(
-      `INSERT INTO meas_object (account_id, platform, platform_object_id, object_type, permalink, published_at, attrs, next_fetch_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (platform, platform_object_id) DO NOTHING RETURNING id`,
-      [accountId, p.channel, p.channel_post_id, p.is_reel ? 'short_video' : 'image', p.permalink ?? null, published, JSON.stringify({ source: 'publisher', post_id: p.id }), first]
-    );
-    const id = ins.rows[0]?.id;
-    if (!id) continue;
-    await linkPublished(db, id, p, 'publisher');
-    made++;
+    if (await registerPost(db, accountId, p, now)) made++;
   }
   await linkPostIds(db); // also repairs objects made before this link existed
   await linkItems(db);

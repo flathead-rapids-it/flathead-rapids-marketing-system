@@ -161,6 +161,27 @@ resource "aws_lambda_function" "analytics_collector" {
   }
 }
 
+# The Publisher API and the Reel poller may start this one function (action link_published, async, no Meta call).
+# Built from the name, so it works before the function exists.
+data "aws_iam_policy_document" "publisher_link_published" {
+  statement {
+    actions   = ["lambda:InvokeFunction"]
+    resources = ["arn:aws:lambda:${var.aws_region}:${local.account_id}:function:${local.analytics_collector_name}"]
+  }
+}
+
+resource "aws_iam_role_policy" "publisher_link_published" {
+  name   = "analytics-link-published"
+  role   = aws_iam_role.api["publisher"].id
+  policy = data.aws_iam_policy_document.publisher_link_published.json
+}
+
+resource "aws_iam_role_policy" "reel_poller_link_published" {
+  name   = "analytics-link-published"
+  role   = aws_iam_role.reel_poller.id
+  policy = data.aws_iam_policy_document.publisher_link_published.json
+}
+
 # ------------------------------------------------------------------ schedule
 
 resource "aws_scheduler_schedule_group" "analytics" {
