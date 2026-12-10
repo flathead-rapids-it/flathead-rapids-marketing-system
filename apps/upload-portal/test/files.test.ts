@@ -1,4 +1,4 @@
-import { checkFile, formatBytes, resolveMimeType, MAX_FILES_PER_SESSION } from '../lib/files';
+import { checkFile, formatBytes, isPhoneUserAgent, resolveMimeType, MAX_FILES_PER_SESSION } from '../lib/files';
 
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
@@ -76,4 +76,15 @@ describe('formatBytes', () => {
 
 it('matches the server limit of 20 files per session', () => {
   expect(MAX_FILES_PER_SESSION).toBe(20);
+});
+
+describe('isPhoneUserAgent', () => {
+  it.each([
+    ['Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15', true],
+    ['Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile', true],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15', false],
+    ['', false],
+  ])('%s -> %s', (ua, expected) => {
+    expect(isPhoneUserAgent(ua)).toBe(expected);
+  });
 });

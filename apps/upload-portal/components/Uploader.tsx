@@ -7,6 +7,7 @@ import IdentityGate from './IdentityGate';
 import FileRow from './FileRow';
 import OverallProgress from './OverallProgress';
 import Summary from './Summary';
+import QualityTips from './QualityTips';
 import { useAuth } from './AuthProvider';
 import { useUploads } from './useUploads';
 import { useWakeLock } from './useWakeLock';
@@ -98,16 +99,18 @@ export default function Uploader({ intro }: { intro?: ReactNode }) {
       )}
       {items.length > 0 && <OverallProgress stats={stats} busy={busy} />}
 
+      {!started && <QualityTips />}
+
       <div
         className={`rounded-2xl border-2 border-dashed transition-colors motion-reduce:transition-none ${started ? 'p-2' : 'p-4 md:p-10'} ${
           dragging && enabled ? 'border-brand bg-brand/10' : 'border-neutral-300 dark:border-neutral-700'
         }`}
       >
         <div className={`${started ? 'grid grid-cols-3 gap-2' : 'flex flex-col gap-3'} md:mx-auto md:max-w-md`}>
-          {/* capture opens the camera directly on phones; desktops ignore it and show a file picker */}
-          <Pick label={started ? 'Photo' : 'Take a photo'} enabled={enabled} compact={started} accept="image/*" capture onFiles={add} primary />
-          <Pick label={started ? 'Video' : 'Record a video'} enabled={enabled} compact={started} accept="video/*" capture onFiles={add} primary />
-          <Pick label={started ? 'Library' : 'Choose from library'} enabled={enabled} compact={started} accept="image/*,video/*,.heic,.heif" multiple onFiles={add} />
+          {/* Library first: it sends the saved original. capture opens the camera directly on phones; desktops ignore it and show a file picker */}
+          <Pick label={started ? 'Library' : 'Choose from library'} enabled={enabled} compact={started} accept="image/*,video/*,.heic,.heif" multiple onFiles={add} primary />
+          <Pick label={started ? 'Quick shot' : 'Quick camera shot'} enabled={enabled} compact={started} accept="image/*" capture onFiles={add} />
+          <Pick label={'Quick video'} enabled={enabled} compact={started} accept="video/*" capture onFiles={add} />
         </div>
         {!enabled && <p className="mt-3 text-center text-sm text-neutral-600 dark:text-neutral-400">Verify your email first, then pick your photos.</p>}
         {!started && <p className="mt-3 hidden text-center text-sm text-neutral-600 dark:text-neutral-400 md:block">or drag photos and videos here</p>}

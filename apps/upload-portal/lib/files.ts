@@ -52,6 +52,11 @@ export function checkFile(name: string, reportedType: string, sizeBytes: number)
   return { ok: true, mimeType };
 }
 
+/** True for iPhone, iPad and Android browsers (used only to open the tips card). */
+export function isPhoneUserAgent(ua: string): boolean {
+  return /iPhone|iPad|iPod|Android/i.test(ua);
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < MB) return `${(bytes / 1024).toFixed(0)} KB`;
