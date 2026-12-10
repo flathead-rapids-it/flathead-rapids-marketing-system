@@ -421,25 +421,41 @@ export type ReelCreate = (ReelSpec | { kind: 'slideshow'; beat: BeatBody } | { k
 type Fetch = typeof fetch;
 
 /** Builds an API client. base is the API address; getToken returns a fresh token or undefined. */
-export function createApi(base: string, getToken: () => Promise<string | undefined>, doFetch: Fetch = fetch) {
+export function createApi(
+  base: string,
+  getToken: () => Promise<string | undefined>,
+  doFetch: Fetch = fetch,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+) {
   const root = base.replace(/\/$/, '');
+
+  // The AWS account allows only 10 Lambdas at once. A busy moment (the Library sends many calls together) makes API Gateway
+  // answer 503 with no CORS headers, so the browser reports a plain network error. Reads are safe to repeat: try up to 3 times.
+  const BUSY = new Set([429, 502, 503, 504]);
+  const TRIES = 3;
 
   async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
     const token = await getToken();
     if (!token) throw new ApiError('Your sign-in has ended. Sign in again.', 401, 'SIGNED_OUT');
-    let res: Response;
-    try {
-      res = await doFetch(`${root}${path}`, {
-        method,
-        headers: {
-          Authorization: `Bearer ${token}`,
-          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-    } catch {
-      throw new ApiError('No connection. Check your network and try again.', 0, 'NETWORK');
+    const tries = method === 'GET' ? TRIES : 1;
+    let res: Response | undefined;
+    for (let i = 1; i <= tries; i++) {
+      try {
+        res = await doFetch(`${root}${path}`, {
+          method,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch {
+        res = undefined;
+      }
+      if (res && !BUSY.has(res.status)) break;
+      if (i < tries) await sleep(300 * i + Math.floor(Math.random() * 300));
     }
+    if (!res) throw new ApiError('No connection, or the server was busy. Check your network and try again.', 0, 'NETWORK');
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const base =
