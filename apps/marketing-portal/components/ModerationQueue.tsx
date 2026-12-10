@@ -10,7 +10,7 @@ import NotFound from './NotFound';
 import Wait from './Wait';
 import { useQueryParam } from './useQueryParam';
 import { ApiError, type ModerationItem } from '../lib/api';
-import { actionFor, afterRemoval, indexForItem, move, prefetchUrl } from '../lib/review';
+import { actionFor, afterRemoval, holdDecision, indexForItem, isHeld, move, prefetchUrl, restoreItems, scheduleDecision, withoutHeld } from '../lib/review';
 import { formatSize, formatWhen, uploaderLabel } from '../lib/library';
 
 // Preview links work for 5 minutes. Refresh the queue before they run out.
@@ -28,11 +28,10 @@ export default function ModerationQueue() {
   const [itemParam, setItemParam, ready] = useQueryParam('item');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Set when the queue itself could not load. The count is hidden then: "0 waiting" would be false. */
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [showKeys, setShowKeys] = useState(false);
   /** Items waiting for a reject note, or null when the note box is closed. */
   const [rejecting, setRejecting] = useState<string[] | null>(null);
   const [note, setNote] = useState('');
@@ -47,7 +46,8 @@ export default function ModerationQueue() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const { data } = await api.moderationQueue();
+      // Items in an undo hold are not on the server's side yet: keep them off the screen and out of the count.
+      const data = withoutHeld((await api.moderationQueue()).data);
       setItems(data);
       setWaiting(data.length);
       setLoadError(null);
@@ -69,33 +69,61 @@ export default function ModerationQueue() {
   /** Selected items, or the current one when nothing is selected. */
   const targets = useCallback(() => (selected.size ? [...selected] : current ? [current.id] : []), [selected, current]);
 
+  // The hold outlives this page, so its callbacks reach the screen through refs (a no-op once unmounted).
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const setItemsRef = useRef(setItems);
+  setItemsRef.current = setItems;
+  const setWaitingRef = useRef(setWaiting);
+  setWaitingRef.current = setWaiting;
+
+  /** Takes the items off the screen now. The server is called after the 8 s hold, unless Undo. */
   const decide = useCallback(
-    async (ids: string[], verdict: 'approve' | 'reject', why?: string) => {
-      if (!ids.length) return;
-      setBusy(true);
+    (ids: string[], verdict: 'approve' | 'reject', why?: string) => {
+      const fresh = ids.filter((id) => !isHeld(id));
+      if (!fresh.length) return;
       setError(null);
-      const done = new Set<string>();
-      let failure: string | null = null;
-      for (const id of ids) {
-        try {
-          if (verdict === 'approve') await api.approve(id);
-          else await api.reject(id, why ?? '');
-          done.add(id);
-        } catch (e) {
-          // 404: someone else already decided it. Drop it from the list too.
-          if (e instanceof ApiError && e.status === 404) done.add(id);
-          else failure = e instanceof ApiError ? e.message : 'Something went wrong.';
-        }
-      }
-      const next = afterRemoval(items, done, current?.id);
+      const { restore } = holdDecision(items, fresh);
+      const next = afterRemoval(items, new Set(fresh), current?.id);
       setItems(next.items);
       setWaiting(next.items.length);
       // Keep the link in step with the open item, once a link exists.
       if (itemParam || next.items.length === 0) setItemParam(next.items[next.index]?.id ?? null);
-      setSelected((s) => new Set([...s].filter((id) => !done.has(id))));
-      setMessage(`${done.size} ${verdict === 'approve' ? 'approved and sent to the library' : 'rejected and deleted'}.`);
-      if (failure) setError(failure);
-      setBusy(false);
+      setSelected((s) => new Set([...s].filter((id) => !fresh.includes(id))));
+      const put = (rs: typeof restore) => {
+        setItemsRef.current((cur) => {
+          const out = restoreItems(cur, rs);
+          setWaitingRef.current(out.length);
+          return out;
+        });
+      };
+      const n = fresh.length;
+      scheduleDecision({
+        ids: fresh,
+        text: `${n} ${n === 1 ? 'photo' : 'photos'} ${verdict === 'approve' ? 'approved' : 'rejected'}. Not saved yet.`,
+        call: (id) => (verdict === 'approve' ? api.approve(id) : api.reject(id, why ?? '')),
+        // 404: someone else already decided it. It stays gone.
+        isGone: (e) => e instanceof ApiError && e.status === 404,
+        errorText: (e) => (e instanceof ApiError ? e.message : 'Something went wrong.'),
+        onUndo: () => {
+          put(restore);
+          if (mounted.current) setItemParam(fresh[0]);
+          if (verdict === 'reject') {
+            // Give the typed note back; the person can reject again or cancel.
+            setNote(why ?? '');
+            setRejecting(fresh);
+          }
+        },
+        onSettled: ({ failed, failure }) => {
+          if (failed.length) put(restore.filter((r) => failed.includes(r.item.id)));
+          if (failure) setError(failure);
+        },
+      });
     },
     [api, items, current, itemParam, setItemParam, setWaiting]
   );
@@ -121,19 +149,21 @@ export default function ModerationQueue() {
     const onKey = (e: KeyboardEvent) => {
       const el = document.activeElement;
       const typing = !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || (el as HTMLElement).isContentEditable);
-      if (busy || rejecting) return;
+      if (rejecting) return;
       const action = actionFor(e, typing);
       if (!action) return;
       e.preventDefault();
+      // A held key must not approve or reject a stack of photos nobody looked at.
+      if (e.repeat && (action === 'approve' || action === 'reject')) return;
       if (action === 'next') go(move(index, items.length, 1));
       if (action === 'prev') go(move(index, items.length, -1));
-      if (action === 'approve') void decide(targets(), 'approve');
+      if (action === 'approve') decide(targets(), 'approve');
       if (action === 'reject') startReject();
       if (action === 'toggle' && current) toggle(current.id);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [busy, rejecting, items.length, index, go, decide, targets, startReject, toggle, current]);
+  }, [rejecting, items.length, index, go, decide, targets, startReject, toggle, current]);
 
   // Fetch the next photo while this one is on screen.
   const nextUrl = prefetchUrl(items, index);
@@ -151,16 +181,20 @@ export default function ModerationQueue() {
         <button type="button" onClick={() => void load()} className="ml-auto min-h-11 px-3 text-sm font-medium text-brand underline dark:text-sky-400">
           Refresh
         </button>
-        <p className="hidden w-full text-xs text-neutral-500 lg:block">
-          Keys: ↑ ↓ or J K move · A approve · R reject · X select. Approve and reject act on the selected items, or the open one.
-        </p>
+        <button type="button" aria-expanded={showKeys} aria-controls="mod-keys" onClick={() => setShowKeys((v) => !v)} className="min-h-11 px-3 text-sm font-medium underline">
+          Keys
+        </button>
+        {showKeys && (
+          <p id="mod-keys" className="w-full text-xs text-neutral-500">
+            Keys: ↑ ↓ or J K move · A approve · R reject · X select · Undo works for 8 s. Approve and reject act on the selected items, or the open one.
+          </p>
+        )}
       </header>
 
       <div aria-live="polite" className="grid gap-3 px-4 empty:hidden">
         {loading && <Wait active message="Loading the queue" usually="Usually about 2 s." className="mt-3" scroll={false} />}
         {loadError && <Wait active={false} message="" error={loadError} onRetry={() => void load()} className="mt-3" />}
         {error && <p className="mt-3 rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
-        {message && !error && <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">{message}</p>}
       </div>
 
       {missing && (
@@ -171,8 +205,11 @@ export default function ModerationQueue() {
 
       {!loading && !missing && items.length === 0 && !error && !loadError && (
         <div className="m-auto p-8 text-center">
-          <p className="text-lg font-semibold">All clear</p>
+          <p className="text-lg font-semibold">All caught up.</p>
           <p className="text-neutral-600 dark:text-neutral-400">No uploads are waiting for review.</p>
+          <a href="/library/" className="mt-3 inline-flex min-h-11 items-center font-medium text-brand underline dark:text-sky-400">
+            Open Library
+          </a>
         </div>
       )}
 
@@ -237,12 +274,12 @@ export default function ModerationQueue() {
                     if (!note.trim()) return;
                     const ids = rejecting;
                     setRejecting(null);
-                    void decide(ids, 'reject', note.trim());
+                    decide(ids, 'reject', note.trim());
                   }}
                   className="fixed inset-x-0 bottom-0 z-[55] grid gap-2 border-t border-neutral-200 bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl md:static md:z-auto md:border-0 md:bg-transparent md:p-0 md:shadow-none dark:border-neutral-800 dark:bg-neutral-950"
                 >
                   <label htmlFor="note" className="text-sm font-medium">
-                    Why reject {rejecting.length > 1 ? `these ${rejecting.length}` : 'this'}? The file is deleted.
+                    Why reject {rejecting.length > 1 ? `these ${rejecting.length}` : 'this'}? The file is deleted after 8 s unless you tap Undo.
                   </label>
                   <textarea
                     id="note"
@@ -255,8 +292,8 @@ export default function ModerationQueue() {
                     className="rounded-md border border-neutral-300 p-2 dark:border-neutral-700 dark:bg-neutral-900"
                   />
                   <div className="flex gap-2">
-                    <button type="submit" disabled={!note.trim() || busy} className="min-h-12 flex-1 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-50">
-                      Reject and delete
+                    <button type="submit" disabled={!note.trim()} className="min-h-12 flex-1 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-50">
+                      Reject
                     </button>
                     <button type="button" onClick={() => setRejecting(null)} className="min-h-12 px-4 font-medium underline">
                       Cancel
@@ -265,10 +302,10 @@ export default function ModerationQueue() {
                 </form>
               ) : (
                 <div className={`sticky bottom-0 z-10 -mx-4 flex gap-2 border-t border-neutral-200 bg-white/95 px-4 py-3 md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 dark:border-neutral-800 dark:bg-neutral-950/95 ${side}`}>
-                  <button type="button" disabled={busy} onClick={() => void decide(targets(), 'approve')} className="min-h-12 flex-1 rounded-lg bg-emerald-700 px-4 font-semibold text-white disabled:opacity-50">
+                  <button type="button" onClick={() => decide(targets(), 'approve')} className="min-h-12 flex-1 rounded-lg bg-emerald-700 px-4 font-semibold text-white">
                     Approve{count > 1 ? ` ${count}` : ''}
                   </button>
-                  <button type="button" disabled={busy} onClick={startReject} className="min-h-12 flex-1 rounded-lg border border-red-700 px-4 font-semibold text-red-700 disabled:opacity-50 dark:text-red-400">
+                  <button type="button" onClick={startReject} className="min-h-12 flex-1 rounded-lg border border-red-700 px-4 font-semibold text-red-700 dark:text-red-400">
                     Reject{count > 1 ? ` ${count}` : ''}
                   </button>
                 </div>

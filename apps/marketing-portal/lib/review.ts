@@ -1,4 +1,5 @@
-// Pure logic for the moderation screen, kept apart from React so it is easy to test.
+// Logic for the moderation screen, kept apart from React so it is easy to test.
+import { dismissToast, pushToast } from './toast';
 
 export type Level = 'high' | 'medium' | 'low';
 
@@ -98,4 +99,114 @@ export function prefetchUrl(items: { preview_url: string | null; mime_type: stri
   const next = items[index + 1];
   if (!next?.preview_url || !next.mime_type?.startsWith('image/')) return null;
   return next.preview_url;
+}
+
+// ---- Undo hold (UX PR-2) ----
+// Approve and Reject leave the screen at once, but the server call waits 8 s behind a toast with Undo.
+// Safe by design: if the tab closes or the phone is offline inside the hold, nothing is sent, and the
+// photo is still in the queue next time. Reject deletes the file, so it is never sent early.
+// shortcut: the held set lives in module memory; a full page reload clears it (the held items then
+// simply come back, undecided). Upgrade only if a durable hold is ever needed.
+const held = new Set<string>();
+let unloadOn = false;
+
+const warnOnLeave = (e: BeforeUnloadEvent) => {
+  e.preventDefault();
+  e.returnValue = '';
+};
+
+function syncUnload() {
+  if (typeof window === 'undefined') return;
+  const want = held.size > 0;
+  if (want && !unloadOn) window.addEventListener('beforeunload', warnOnLeave);
+  if (!want && unloadOn) window.removeEventListener('beforeunload', warnOnLeave);
+  unloadOn = want;
+}
+
+export const isHeld = (id: string) => held.has(id);
+export const heldCount = () => held.size;
+export function holdIds(ids: string[]) {
+  ids.forEach((i) => held.add(i));
+  syncUnload();
+}
+export function releaseIds(ids: string[]) {
+  ids.forEach((i) => held.delete(i));
+  syncUnload();
+}
+/** The queue as the server sent it, minus items waiting in an undo hold (a refresh must not bring them back). */
+export const withoutHeld = <T extends { id: string }>(items: T[]): T[] => items.filter((i) => !held.has(i.id));
+
+export type Restore<T> = { item: T; index: number };
+
+/** Takes ids out of the list. `restore` remembers each item and its place, in list order. */
+export function holdDecision<T extends { id: string }>(items: T[], ids: string[]) {
+  const set = new Set(ids);
+  const restore: Restore<T>[] = [];
+  items.forEach((item, index) => {
+    if (set.has(item.id)) restore.push({ item, index });
+  });
+  return { remaining: items.filter((i) => !set.has(i.id)), restore };
+}
+
+/** Puts held items back at their old places (clamped), skipping any already present. */
+export function restoreItems<T extends { id: string }>(items: T[], restore: Restore<T>[]): T[] {
+  const out = [...items];
+  for (const { item, index } of restore) {
+    if (out.some((i) => i.id === item.id)) continue;
+    out.splice(Math.min(index, out.length), 0, item);
+  }
+  return out;
+}
+
+export type Settled = { done: Set<string>; failed: string[]; failure: string | null };
+
+/**
+ * Starts the hold. After 8 s (never after Undo) the server is called once per id, one at a time.
+ * 404 counts as done (someone else decided it). Failed ids come back through onSettled.
+ */
+export function scheduleDecision(o: {
+  ids: string[];
+  text: string;
+  call: (id: string) => Promise<unknown>;
+  isGone: (e: unknown) => boolean;
+  errorText: (e: unknown) => string;
+  onUndo: () => void;
+  onSettled: (r: Settled) => void;
+}) {
+  holdIds(o.ids);
+  pushToast({
+    text: o.text,
+    undo: {
+      onUndo: () => {
+        releaseIds(o.ids);
+        o.onUndo();
+      },
+    },
+    onExpire: async () => {
+      const done = new Set<string>();
+      const failed: string[] = [];
+      let failure: string | null = null;
+      let saving: number | null = null;
+      for (let i = 0; i < o.ids.length; i++) {
+        if (o.ids.length > 1) {
+          if (saving !== null) dismissToast(saving);
+          saving = pushToast({ text: `Saving ${i + 1} of ${o.ids.length}…`, persist: true });
+        }
+        try {
+          await o.call(o.ids[i]);
+          done.add(o.ids[i]);
+        } catch (e) {
+          if (o.isGone(e)) done.add(o.ids[i]);
+          else {
+            failed.push(o.ids[i]);
+            failure = o.errorText(e);
+          }
+        }
+      }
+      if (saving !== null) dismissToast(saving);
+      releaseIds(o.ids);
+      o.onSettled({ done, failed, failure });
+      if (failure) pushToast({ text: `${failed.length} not saved: ${failure}`, ms: 8000 });
+    },
+  });
 }
