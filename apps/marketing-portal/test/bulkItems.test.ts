@@ -1,4 +1,4 @@
-import { addToCaption, parseShift, planShift, resultText, runEach, splitDrafts, submitAll, submitText, type SimpleRow } from '../lib/bulkItems';
+import { addToCaption, bulkEditPatch, parseShift, planShift, resultText, runEach, splitDrafts, submitAll, submitText, type SimpleRow } from '../lib/bulkItems';
 import { CAPTION_MAX, type Item } from '../lib/objectives';
 
 const row = (channel: 'facebook' | 'instagram', scheduled_at: string, over: Partial<SimpleRow> = {}): SimpleRow => ({ channel, scheduled_at, state: 'scheduled', dry_run: true, ...over });
@@ -69,5 +69,15 @@ describe('runs', () => {
     expect(r.done).toEqual(['a', 'c']);
     expect(r.failed).toEqual([{ id: 'b', reason: 'too soon' }]);
     expect(resultText('Moved', r, name, 1)).toBe('Moved: 2 posts. 1 post skipped (not a draft). 1 post failed: B: too soon.');
+  });
+});
+
+describe('M1: bulk edit sends the version', () => {
+  it('adds expected_updated_at from the list row', () => {
+    expect(bulkEditPatch({ caption: 'a', updated_at: '2027-03-01T12:00:00.000Z' }, ['facebook'], 'x')).toEqual({ channels: ['facebook'], caption: 'a\nx', expected_updated_at: '2027-03-01T12:00:00.000Z' });
+  });
+  it('omits it when the row has none, and returns null when the caption is too long', () => {
+    expect(bulkEditPatch({ caption: 'a' }, ['facebook'], '')).toEqual({ channels: ['facebook'] });
+    expect(bulkEditPatch({ caption: 'a'.repeat(CAPTION_MAX) }, [], 'x')).toBeNull();
   });
 });

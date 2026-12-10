@@ -30,6 +30,21 @@ export function addToCaption(caption: string, text: string): string | null {
   return next.length > CAPTION_MAX ? null : next;
 }
 
+export const STALE_REASON = 'someone else changed it after this list loaded. Reload and try again';
+
+/** The PATCH body for a bulk edit. Carries the version the list showed, so the server answers 409 STALE instead of overwriting. */
+export function bulkEditPatch(item: Pick<Item, 'caption' | 'updated_at'>, channels: Channel[], add: string): { channels?: Channel[]; caption?: string; expected_updated_at?: string } | null {
+  const patch: { channels?: Channel[]; caption?: string; expected_updated_at?: string } = {};
+  if (channels.length) patch.channels = channels;
+  if (add) {
+    const caption = addToCaption(item.caption, add);
+    if (caption === null) return null;
+    patch.caption = caption;
+  }
+  if (item.updated_at) patch.expected_updated_at = item.updated_at;
+  return patch;
+}
+
 /** Whole days typed in the shift box. NaN-safe: anything else is null. */
 export function parseShift(text: string): number | null {
   if (!/^[+-]?\d{1,2}$/.test(text.trim())) return null;

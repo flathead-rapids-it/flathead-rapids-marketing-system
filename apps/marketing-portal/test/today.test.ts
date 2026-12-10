@@ -1,5 +1,5 @@
 import type { TodayRow, TodayView } from '../lib/objectives';
-import { RESCHEDULE_LEAD_MS, bandOf, controlsFor, heldCheck, pauseToastText, rescheduleTimes, countdownText, groupPosts, justPosted, needsYou, nextUp, objectiveIdOf, objectivesInView, staleText, timeText } from '../lib/today';
+import { RESCHEDULE_LEAD_MS, bandOf, controlsFor, heldCheck, heldWas, pauseToastText, rescheduleTimes, countdownText, groupPosts, justPosted, needsYou, nextUp, objectiveIdOf, objectivesInView, staleText, timeText } from '../lib/today';
 
 const NOW = Date.parse('2027-03-10T18:00:00Z'); // 11:00 in Denver
 const OBJ = '11111111-1111-4111-8111-111111111111';
@@ -134,5 +134,18 @@ describe('W-4b actions', () => {
     expect(controlsFor([{ id: OBJ, name: 'Spring', status: 'active' }], v, 'other')).toHaveLength(0);
     expect(pauseToastText('Spring', 'paused', 1)).toMatch(/held, not dropped/);
     expect(pauseToastText('Spring', 'active', 2)).toMatch(/2 LIVE posts/);
+  });
+});
+
+describe('H1: held post shows its original mode', () => {
+  const held = (dry_run: boolean) => row({ state: 'cancelled', held: true, dry_run, result: { code: 'PAUSED', held: true } });
+  it('names LIVE, PRACTICE and a mix', () => {
+    expect(heldWas(groupPosts([held(false)])[0])).toBe('LIVE');
+    expect(heldWas(groupPosts([held(true)])[0])).toBe('PRACTICE');
+    expect(heldWas(groupPosts([held(false), row({ channel: 'instagram', state: 'cancelled', held: true, dry_run: true })])[0])).toBe('LIVE and PRACTICE');
+  });
+  it('puts the mode in the held title', () => {
+    expect(needsYou(view({ needs_you: [held(false)] }))[0].title).toMatch(/Held \(LIVE\)/);
+    expect(needsYou(view({ needs_you: [held(true)] }))[0].title).toMatch(/Held \(PRACTICE\)/);
   });
 });

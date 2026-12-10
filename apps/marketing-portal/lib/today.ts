@@ -84,7 +84,13 @@ export function needsLine(post: TodayPost): NeedsLine {
     const why = row.result?.message?.trim();
     return { post, kind, title: `Did not post to ${where}`, detail: why || 'The post failed. No reason was saved.' };
   }
-  return { post, kind, title: `Held, not posted to ${where}`, detail: row.result?.message?.trim() || 'Held while the objective was paused. Nothing was posted. It will not go out by itself after Resume.' };
+  return { post, kind, title: `Held (${heldWas(post)}), not posted to ${where}`, detail: row.result?.message?.trim() || `Held while the objective was paused. It was a ${heldWas(post)} post. Nothing was posted. It will not go out by itself after Resume.` };
+}
+
+/** The mode a held post had before it was held. Rows keep their dry_run flag when held. */
+export function heldWas(post: Pick<TodayPost, 'rows'>): 'LIVE' | 'PRACTICE' | 'LIVE and PRACTICE' {
+  const live = post.rows.filter((r) => !r.dry_run).length;
+  return live === 0 ? 'PRACTICE' : live === post.rows.length ? 'LIVE' : 'LIVE and PRACTICE';
 }
 
 /** All lines for the Needs you block: unknown first (could be live), then failed, then held. */
