@@ -1,7 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ReelCropEditor from '../components/ReelCropEditor';
-import { defaultFadeMs, driftLevel, driftMs, driftText, medianBeatMs, resyncTarget } from '../lib/reels';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { OFF_BEAT_NOTE, defaultFadeMs, medianBeatMs, resyncTarget } from '../lib/reels';
 import { dragBeat, pinchFactor, sliderToZoom, tickLabel, tickStepMs, ticksIn, zoomAround, zoomToSlider, FRAME_MS } from '../lib/beat-grid';
 
 const base = { audioSec: 2.3, videoSec: 2, offsetMs: 300, busy: false, lastSeekAt: 0, now: 10_000 };
@@ -16,13 +18,13 @@ describe('resyncTarget', () => {
   });
 });
 
-describe('drift', () => {
-  it('measures and labels', () => {
-    expect(driftMs(2.35, 2, 300)).toBe(50);
-    expect(driftText(50)).toBe('+50 ms');
-    expect(driftText(-8)).toBe('-8 ms');
-    expect([driftLevel(30), driftLevel(-100), driftLevel(130)]).toEqual(['good', 'ok', 'off']);
+describe('no sync wording in the Reel players', () => {
+  const read = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
+  it.each(['components/ReelDetail.tsx', 'components/beat/Transport.tsx', 'components/objective/ReelSection.tsx'])('%s shows no sync readout', (f) => {
+    const src = read(f);
+    expect(src).not.toMatch(/DriftBadge|driftText|driftLevel|Sync (good|close|off)|Song sync/);
   });
+  it('the notice has no jargon', () => expect(OFF_BEAT_NOTE).not.toMatch(/sync|drift|\bms\b/i));
 });
 
 describe('default fade', () => {
