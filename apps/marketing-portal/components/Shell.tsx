@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { displayName, hasAnyRole, rolesOf } from '@frys/web-auth';
 import { API_URL, useAuth } from './AuthProvider';
 import { createApi, type Api } from '../lib/api';
+import CommandPalette, { OPEN_SHORTCUTS_EVENT } from './CommandPalette';
 import MobileNav from './MobileNav';
 import NavBadge from './NavBadge';
 import { MODERATION_HREF, badgeLabel, isActive, navFor } from '../lib/nav';
@@ -165,6 +166,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             ))}
           </ul>
           <div className="mt-auto text-sm text-neutral-600 dark:text-neutral-400">
+            <button type="button" onClick={() => window.dispatchEvent(new Event(OPEN_SHORTCUTS_EVENT))} className="min-h-11 text-left font-medium text-brand underline dark:text-sky-400">
+              Keyboard shortcuts
+            </button>
             <p className="truncate">{displayName(account)}</p>
             <button type="button" onClick={signOut} className="min-h-11 font-medium text-brand underline dark:text-sky-400">
               Sign out
@@ -184,6 +188,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {children}
         </div>
 
+<CommandPalette nav={nav} path={path} />
         <MobileNav items={nav} path={path} name={displayName(account)} onSignOut={signOut} waiting={waiting} />
       </div>
       </WaitingContext.Provider>
