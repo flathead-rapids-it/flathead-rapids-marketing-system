@@ -12,7 +12,7 @@ export function actionLabel(a: string): string {
   if (a.startsWith('status:')) return `Objective ${a.slice(7)}`;
   const map: Record<string, string> = {
     created: 'Created', submitted: 'Sent for approval', approved: 'Approved', rejected: 'Rejected', withdrawn: 'Withdrawn', revised: 'Back to draft', deleted: 'Deleted',
-    scheduled: 'Scheduled', post_deleted: 'Deleted from Facebook or Instagram', removed: 'Removed from the objective', scheduled_dry_run: 'Scheduled (practice run)', schedule_cancelled: 'Schedule cancelled', post_now: 'Posted now', post_now_dry_run: 'Practice post now', comment: 'Note', edited: 'Caption changed',
+    scheduled: 'Scheduled', post_deleted: 'Deleted from Facebook or Instagram', removed: 'Removed from the objective', scheduled_dry_run: 'Scheduled (practice run)', schedule_cancelled: 'Schedule cancelled', schedule_dismissed: 'Cleared from Today (not posted)', post_now: 'Posted now', post_now_dry_run: 'Practice post now', comment: 'Note', edited: 'Caption changed',
   };
   return map[a] ?? a.replace(/_/g, ' ');
 }

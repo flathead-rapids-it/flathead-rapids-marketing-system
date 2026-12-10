@@ -68,6 +68,44 @@ export function ObjectiveControls({ objectives, view, objectiveId, onChanged }: 
 }
 
 /**
+ * Clears a failed or unknown post off Today. It only marks the schedule as not posted: nothing is sent to
+ * Facebook or Instagram. The server runs after the 8 s Undo hold, and refuses if a live post exists.
+ */
+export function ClearAction({ post, kind, onChanged }: { post: TodayPost; kind: 'failed' | 'unknown'; onChanged: () => void }) {
+  const api = useObjApi();
+  const { canWrite } = useRoles();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!canWrite) return null;
+  const clear = () => {
+    setBusy(true);
+    setError(null);
+    pushToast({
+      text: 'Clearing this post from Today…',
+      undo: { label: 'Undo', onUndo: () => { setBusy(false); pushToast({ text: 'Cancelled. Nothing changed.' }); } },
+      onExpire: async () => {
+        try {
+          await api.dismissSchedule(post.objective_id, post.item_id);
+          pushToast({ text: 'Cleared. Nothing was posted.' });
+          onChanged();
+        } catch (e) {
+          setError(objErrorText(e, 'Could not clear it. Nothing was posted.'));
+          pushToast({ text: 'Could not clear it. Nothing was posted.' });
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="button" disabled={busy} onClick={clear} className={btn}>{kind === 'unknown' ? 'It did not post. Clear it' : 'Clear it'}</button>
+      {error && <p role="alert" className="text-sm font-medium text-red-800 dark:text-red-300">{error}</p>}
+    </div>
+  );
+}
+
+/**
  * Buttons for a post that was held while its objective was paused (owner rule Q5): nothing posts by itself.
  * Reschedule +1 day and Drop make a PRACTICE run only; a real post needs the typed LIVE step on the post page.
  */

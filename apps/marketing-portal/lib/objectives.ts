@@ -163,6 +163,7 @@ export function objectivesApi(api: Pick<Api, 'request'>) {
     setSchedule: (id: string, itemId: string, times: Record<string, string>, dryRun: boolean) =>
       r<{ data: ScheduleRow[] }>('PUT', `${P}/${enc(id)}/items/${enc(itemId)}/schedule`, { times, dry_run: dryRun }),
     cancelSchedule: (id: string, itemId: string) => r<{ data: ScheduleRow[] }>('DELETE', `${P}/${enc(id)}/items/${enc(itemId)}/schedule`),
+    dismissSchedule: (id: string, itemId: string) => r<{ data: ScheduleRow[] }>('POST', `${P}/${enc(id)}/items/${enc(itemId)}/schedule/dismiss`, {}),
     postNow: (id: string, itemId: string, dryRun: boolean) =>
       r<{ results: Record<string, string>; data: ScheduleRow[] }>('POST', `${P}/${enc(id)}/items/${enc(itemId)}/post-now`, { dry_run: dryRun }),
 
