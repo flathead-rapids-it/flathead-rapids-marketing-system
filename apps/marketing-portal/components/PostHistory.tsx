@@ -16,6 +16,7 @@ import { POST_POLL_MS } from '../lib/campaigns';
 import { setParams } from '../lib/deeplink';
 import { PAGE_SHELL } from './PageShell';
 import { formatWhen } from '../lib/library';
+import { csvFilename, downloadCsv, postsCsv } from '../lib/csv';
 
 const LIMIT = 50;
 const CHANNEL = { facebook: 'Facebook', instagram: 'Instagram' } as const;
@@ -211,6 +212,7 @@ export default function PostHistory() {
     const t = setInterval(() => void load(true), POST_POLL_MS);
     return () => clearInterval(t);
   }, [busy, load]);
+  const noRows = loading || posts.length === 0;
   const pages = Math.max(Math.ceil(total / LIMIT), 1);
   const goPage = (i: number) => setParams({ page: pageParamValue(i) }, 'replace');
   const closeDetail = useCallback(() => setOpen(null, 'push'), [setOpen]);
@@ -233,7 +235,19 @@ export default function PostHistory() {
           </select>
         </label>
       </div>
-      <p aria-live="polite" className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">{loading || error ? '' : `${total} post${total === 1 ? '' : 's'}`}</p>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <p aria-live="polite" className="text-sm text-neutral-600 dark:text-neutral-400">{loading || error ? '' : `${total} post${total === 1 ? '' : 's'}`}</p>
+        <button
+          type="button"
+          disabled={noRows}
+          aria-describedby={noRows ? 'csv-why' : undefined}
+          onClick={() => downloadCsv(csvFilename('posts'), postsCsv(posts))}
+          className="min-h-11 rounded-lg border border-neutral-300 px-4 text-sm font-semibold disabled:opacity-40 dark:border-neutral-700"
+        >
+          {noRows ? 'Download CSV' : `Download the ${posts.length} row${posts.length === 1 ? '' : 's'} shown (CSV)`}
+        </button>
+        {noRows && <span id="csv-why" className="basis-full text-xs text-neutral-500">{loading ? 'Wait for the list to load.' : 'There are no posts to download.'}</span>}
+      </div>
       {loading && <Wait active message="Loading posts" usually="Usually about 2 s." className="mb-3" scroll={false} />}
       {error && <Wait active={false} message="" error={error} onRetry={() => void load()} className="mb-3" />}
 
