@@ -490,6 +490,13 @@ paths:
                   storage_key:
                     type: string
                     description: Object key in the library bucket, reels/{id}.mp4.
+                  audio_id:
+                    type: [string, 'null']
+                    description: The Instagram track the Reel was made for, or null. The Planner copies it onto a post that has no track.
+                  audio_title:
+                    type: [string, 'null']
+                  audio_artist:
+                    type: [string, 'null']
                   expires_in:
                     type: integer
                   width:

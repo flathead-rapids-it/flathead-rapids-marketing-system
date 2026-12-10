@@ -4,7 +4,7 @@ import type { Response, Router } from 'express';
 import { bad, conflict, h, instagramRatioProblem, itemNotFound, objNotFound, UUID_RE } from './common.js';
 import { isLinkUrl, ITEM_KINDS, MAX_ITEMS_PER_OBJECTIVE, validChannels } from './validate.js';
 import { ITEM_COLS, ITEM_REEL_COLS, readItems } from './item-store.js';
-import { parseReelInput, REEL_HEIGHT, REEL_MAX_MS, REEL_MIN_MS, REEL_WIDTH } from '../reel.js';
+import { DEFAULT_VOLUME, parseReelInput, REEL_HEIGHT, REEL_MAX_MS, REEL_MIN_MS, REEL_WIDTH } from '../reel.js';
 import type { Ctx } from './router.js';
 
 const CLOSED = ['ended', 'archived'];
@@ -195,6 +195,14 @@ export function registerItems(router: Router, { deps, asTeam, asManager, load }:
       return res.status(422).json({ code: 'REEL_INVALID', message: `A Reel must be ${REEL_WIDTH}x${REEL_HEIGHT}. This one is ${f.width}x${f.height}.` });
     }
     if (v.cover_ms !== null && f.duration_ms !== undefined && v.cover_ms > f.duration_ms) return bad(res, 'cover_ms is past the end of the reel');
+    // No track in the body: use the one the render was made with. A track in the body wins.
+    if (v.audio_id === null && f.audio) {
+      v.audio_id = f.audio.audio_id;
+      v.audio_title = f.audio.audio_title;
+      v.audio_artist = f.audio.audio_artist;
+      v.audio_volume = DEFAULT_VOLUME;
+      v.video_volume = DEFAULT_VOLUME;
+    }
     const { rows } = await db.query(
       `INSERT INTO media_item_reels (item_id, render_id, audio_id, audio_title, audio_artist, audio_duration_ms,
          audio_volume, video_volume, share_to_feed, cover_ms, is_ai_generated, added_by)
