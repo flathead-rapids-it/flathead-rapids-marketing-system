@@ -5,6 +5,7 @@ import { MetricLabel } from '../InfoIcon';
 import IdChip from '../IdChip';
 import { useObjApi } from '../objective/useObjApi';
 import { useLivePoll } from '../../lib/livePoll';
+import { cardsOf, kpiErrorText } from '../../lib/today';
 import { KIND_LABEL, KPI_STATUS_LABEL, targetText, valueText, type ItemNumbers, type Scorecard } from '../../lib/objectives';
 
 const SHOWN: [string, string][] = [['views', 'Views'], ['reach', 'Reach'], ['interactions_std', 'Interactions'], ['link_clicks', 'Link clicks']];
@@ -20,23 +21,28 @@ export default function Results({ objectiveId, name }: { objectiveId: string; na
     const items = await api.itemNumbers(objectiveId).then((r) => r.data).catch(() => null); // the scorecard may still show
     return { card, items };
   }, [api, objectiveId]);
-  const { data, error } = useLivePoll(fetcher, { slowMs: RESULTS_MS });
+  const { data, error, refresh } = useLivePoll(fetcher, { slowMs: RESULTS_MS });
 
-  const kpi = data?.card.data.find((c) => c.is_primary) ?? data?.card.data[0];
+  const cards = cardsOf(data?.card);
+  const kpi = cards.find((c) => c.is_primary) ?? cards[0];
   const posted = (data?.items ?? []).filter((i) => i.state === 'posted').slice(-3).reverse();
 
   return (
     <article aria-label={`Results: ${name}`} className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
       <h3 className="break-words font-semibold">{name}</h3>
       {!data && !error && <p role="status" className="text-sm">Loading the results…</p>}
-      {!data && error && <p role="alert" className="text-sm text-red-800 dark:text-red-200">Could not load the results. {error}</p>}
+      {!data && error && <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-800 dark:text-red-200">Could not load the results. {error}<button type="button" onClick={refresh} className="min-h-11 rounded-md border border-neutral-300 px-3 font-medium dark:border-neutral-700">Try again</button></p>}
       {data && !data.card.analytics_ok && <p className="text-sm text-amber-900 dark:text-amber-100">The numbers could not be loaded right now.</p>}
       {data && !kpi && <p className="text-sm text-neutral-600 dark:text-neutral-400">No KPI yet. Add one on the objective&apos;s Goals tab.</p>}
       {kpi && (
         <div className="grid gap-1">
           <p className="text-sm text-neutral-600 dark:text-neutral-400"><MetricLabel metric={kpi.metric} label={kpi.label} /></p>
-          <p className="text-3xl font-semibold tabular-nums">{kpi.error ? 'Could not load' : valueText(kpi.value)}</p>
-          <p className="text-sm">{KPI_STATUS_LABEL[kpi.status]}. {targetText(kpi)}</p>
+          <p className="text-3xl font-semibold tabular-nums">{kpi.error ? '—' : valueText(kpi.value)}</p>
+          {kpi.error ? (
+            <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-800 dark:text-red-200">{kpiErrorText(kpi.error)}<button type="button" onClick={refresh} className="min-h-11 rounded-md border border-neutral-300 px-3 font-medium dark:border-neutral-700">Try again</button></p>
+          ) : (
+            <p className="text-sm">{KPI_STATUS_LABEL[kpi.status]}. {targetText(kpi)}</p>
+          )}
           {kpi.status === 'pending' && <p className="text-xs text-neutral-600 dark:text-neutral-400">Meta numbers take a few days to settle.</p>}
         </div>
       )}
