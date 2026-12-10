@@ -14,6 +14,20 @@
 | Campaign reel cards | components/CampaignReel.tsx | no video | n/a |
 | Beat/slideshow builders | components/beat/*, SlideshowTimeline | builder previews, outside the Objective area, already play the song | yes |
 
+## Whole portal (scope widened by the owner)
+Searched app/, components/, lib/ for `<video`, `<audio`, `new Audio`, `reelViewUrl`, `reelPlayUrl`, `view-url`, `SyncedPlayer`, `ReelDetail`, `<Media`.
+
+| Place | File | Finished Reel played? | Music? |
+|---|---|---|---|
+| Library grid, detail, bulk confirm | LibraryGrid, LibraryDetail, BulkConfirm via Media.tsx | no: these are uploaded photos and source clips, not Reel renders | n/a (own sound, a plain player) |
+| Moderation queue | ModerationQueue.tsx via Media.tsx | no: uploaded media in review, not Reel renders | n/a |
+| Reel media picker | ReelMediaPicker.tsx | poster images only | n/a |
+| Trim, beat and slideshow builders | ReelTrim, ReelVideoStage, ReelStage, ReelPreviewPane, beat/* | source clips while building; the chosen song already plays with them | yes |
+| Reels list/library, campaigns, posts list, history, Today, Calendar, Measure | PostHistory, PostLog, CampaignReel, today/*, calendar/*, measure/* | none play video (text, tiles or thumbs) | n/a |
+| `api.reelPlayUrl` | lib/api.ts | unused anywhere | n/a |
+
+So across the whole portal the only finished-Reel players are ReelSection (Objective item page) and ReelDetail (/reels/view), and both use the shared SyncedPlayer.
+
 Result: only two places play a Reel video in the Objective area, and both use SyncedPlayer. No other place plays video, so there was nothing else to switch.
 
 ## What changed
