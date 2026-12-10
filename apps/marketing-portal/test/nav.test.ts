@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { isActive, moreCount, navBadges, navFor, splitNav } from '../lib/nav';
+import { HOME_HREF, TODAY_HREF, isActive, moreCount, navBadges, navFor, splitNav } from '../lib/nav';
 import { MoreSheet } from '../components/MobileNav';
 
 jest.mock('next/link', () => ({
@@ -123,5 +123,20 @@ describe('navBadges', () => {
     const items = [{ href: '/approvals/', label: 'Approvals', icon: '✓' }];
     const html = renderToStaticMarkup(createElement(MoreSheet, { items, path: '/', name: 'A', onClose: () => {}, onSignOut: () => {}, badges: { '/approvals/': 4 } }));
     expect(html).toContain('aria-label="Approvals, 4 waiting"');
+  });
+});
+
+describe('home page', () => {
+  it('is Today, and Moderation stays in the menu', () => {
+    expect(HOME_HREF).toBe(TODAY_HREF);
+    expect(HOME_HREF).toBe('/today/');
+    const hrefs = navFor([]).map((n) => n.href);
+    expect(hrefs[0]).toBe('/today/');
+    expect(hrefs).toContain('/moderation/');
+  });
+  it('the root route sends people to the home page', () => {
+    const src = require('fs').readFileSync(require('path').join(__dirname, '../app/page.tsx'), 'utf8') as string;
+    expect(src).toContain('router.replace(HOME_HREF)');
+    expect(src).not.toMatch(/replace\('\/moderation/);
   });
 });
