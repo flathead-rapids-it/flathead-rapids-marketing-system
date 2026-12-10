@@ -86,11 +86,18 @@ export async function fireItem(deps: ItemFireDeps, event: { campaign_id?: unknow
       [itemId, objectiveId]
     )).rows[0];
     if (!item || item.state !== 'approved' || !POSTABLE.includes(item.objective_status) || !(item.channels ?? []).includes(channel)) {
+      // A post that is fine but due while its objective is paused is held, not dropped: still 'cancelled' (no new state),
+      // but marked so a person can see it and post or reschedule it. Resume never posts it by itself.
+      // shortcut: the row stays 'cancelled', so Resume does not re-arm it; the Today list (P-3) shows held rows.
+      const held = !!item && item.state === 'approved' && item.objective_status === 'paused' && (item.channels ?? []).includes(channel);
+      const result = held
+        ? { code: 'PAUSED', held: true, message: 'Held while paused. Nothing was posted.' }
+        : { code: 'NOT_APPROVED', message: `Post is ${item?.state ?? 'missing'} and objective is ${item?.objective_status ?? 'missing'}; nothing was posted` };
       await db.query(
         `UPDATE media_item_schedules SET state = 'cancelled', result = $3::jsonb, updated_at = NOW() WHERE item_id = $1 AND channel = $2 AND state = 'scheduled'`,
-        [itemId, channel, JSON.stringify({ code: 'NOT_APPROVED', message: `Post is ${item?.state ?? 'missing'} and objective is ${item?.objective_status ?? 'missing'}; nothing was posted` })]
+        [itemId, channel, JSON.stringify(result)]
       );
-      log('scheduled item skipped: not approved or objective not active', { ...tag, state: item?.state ?? null, objective: item?.objective_status ?? null });
+      log(held ? 'scheduled item held: objective paused' : 'scheduled item skipped: not approved or objective not active', { ...tag, state: item?.state ?? null, objective: item?.objective_status ?? null });
       return 'skipped:not_approved';
     }
 

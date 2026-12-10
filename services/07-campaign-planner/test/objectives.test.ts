@@ -276,6 +276,32 @@ describe('Post now, schedule, ended', () => {
     expect(out).toBe('skipped:not_approved');
     expect(published).toHaveLength(0);
   });
+  it('P-1: a due post of a paused objective is held; an ended one keeps NOT_APPROVED; a draft one still fires; resume posts nothing', async () => {
+    const due = async (oid: string, id: string) => {
+      await pg.query(`INSERT INTO media_item_schedules (item_id, channel, objective_id, scheduled_at, state, dry_run, scheduled_by) VALUES ($1, 'facebook', $2, NOW(), 'scheduled', FALSE, $3)`, [id, oid, MANAGER]);
+      return fireItem({ db: db as any, studio, publisher, serviceKey: 'k' }, { campaign_id: oid, item_id: id, channel: 'facebook' });
+    };
+    const row = async (id: string): Promise<any> => (await pg.query(`SELECT state, result FROM media_item_schedules WHERE item_id = $1`, [id])).rows[0];
+    const paused = await mk();
+    const p = await approvedItem(paused);
+    await call('patch', `/${paused}`, { status: 'active' });
+    await call('patch', `/${paused}`, { status: 'paused' });
+    expect(await due(paused, p)).toBe('skipped:not_approved');
+    expect((await row(p)).state).toBe('cancelled');
+    expect((await row(p)).result).toMatchObject({ code: 'PAUSED', held: true });
+    await call('patch', `/${paused}`, { status: 'active' });
+    expect((await row(p)).state).toBe('cancelled');
+    expect(published).toHaveLength(0);
+    const ended = await mk();
+    const e = await approvedItem(ended);
+    await call('patch', `/${ended}`, { status: 'active' });
+    await call('patch', `/${ended}`, { status: 'ended' });
+    expect(await due(ended, e)).toBe('skipped:not_approved');
+    expect((await row(e)).result).toMatchObject({ code: 'NOT_APPROVED' });
+    const draftObj = await mk();
+    const d = await approvedItem(draftObj);
+    expect(await due(draftObj, d)).toBe('posted');
+  });
   it('revise of an approved item cancels its timers; after a real post it is refused', async () => {
     const oid = await mk();
     const id = await approvedItem(oid);
