@@ -416,7 +416,7 @@ export type BeatGridData = {
   /** Analyzer version 2 and later. */
   mood_features?: { energy_mean: number; energy_p90: number; low_band_share: number; onset_density: number };
   /** Analyzer version 3 and later. bpm is null when the second finder failed; agree is null then. */
-  second_finder?: { name: string; bpm: number | null; agree: boolean | null };
+  second_finder?: { name: string; bpm: number | null; agree: boolean | null; /** pending while Beat This! runs after the first grid was saved */ status?: 'pending' | 'ok' | 'failed' };
   wave?: { hop_ms: number; peak_b64: string; low_b64: string };
   confidence: { overall: number; label: 'good' | 'ok' | 'low'; half_double_risk: boolean; tempo_stability?: number; downbeat?: number };
 };

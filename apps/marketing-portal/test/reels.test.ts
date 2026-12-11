@@ -2,7 +2,7 @@ import type { BeatGridData } from '../lib/api';
 import {
   reelDeleteConfirmText, reelLength,
   audioErrorText, audioTimeFor, beatClipsToPhotoMs, beatsStep, centeredCrop, clampVolume, evenClips, needsResync, planRequest, planToClips, renderDone, renderText,
-  slideshowProblems, slideshowSpec, slideshowTotalMs, totalOutOfRange, trackLabel, trackLength, videoProblems, videoSpec,
+  secondPending, slideshowProblems, slideshowSpec, slideshowTotalMs, totalOutOfRange, trackLabel, trackLength, videoProblems, videoSpec,
 } from '../lib/reels';
 
 describe('lengths', () => {
@@ -100,6 +100,13 @@ describe('polling and text', () => {
     expect(beatsStep({ status: 'pending' }, 90_000)).toBe('timeout');
     expect(beatsStep({ status: 'failed', error: 'x' }, 0)).toBe('failed');
     expect(beatsStep({ status: 'ready' } as BeatGridData, 99_000)).toBe('ready');
+  });
+  it('keeps asking quietly while the second finder runs, then stops', () => {
+    const g = (status: string) => ({ status: 'ready', second_finder: { name: 'x', bpm: null, agree: null, status } }) as unknown as BeatGridData;
+    expect(secondPending(g('pending'), 10_000)).toBe(true);
+    expect(secondPending(g('pending'), 180_000)).toBe(false);
+    expect(secondPending(g('ok'), 10_000)).toBe(false);
+    expect(secondPending({ status: 'ready' } as BeatGridData, 0)).toBe(false);
   });
   it('words the render state', () => {
     expect(renderText({ status: 'processing', error: null })).toBe('Making your Reel…');

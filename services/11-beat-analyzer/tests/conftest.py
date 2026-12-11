@@ -44,10 +44,18 @@ class FakeOpener:
 
 class FakeStore:
     def __init__(self, accept=True):
-        self.ready, self.failed, self.accept = [], [], accept
+        self.ready, self.failed, self.updates, self.accept = [], [], [], accept
 
     def mark_ready(self, audio_id, job_id, grid):
-        self.ready.append((audio_id, job_id, grid))
+        import copy
+
+        self.ready.append((audio_id, job_id, copy.deepcopy(grid)))  # what the database holds at that moment
+        return self.accept
+
+    def update_second(self, audio_id, job_id, grid):
+        import copy
+
+        self.updates.append((audio_id, job_id, copy.deepcopy(grid)))
         return self.accept
 
     def mark_failed(self, audio_id, job_id, error):
