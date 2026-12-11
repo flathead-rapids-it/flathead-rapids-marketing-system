@@ -62,6 +62,10 @@ describe('account_daily', () => {
     const empty = (async (url: string) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => (new URL(url).pathname.endsWith('/1000') ? fx.pageToken : { data: [] }) })) as unknown as typeof fetch;
     const r: any = await handleCollector({ action: 'account_daily' }, deps({ fetch: empty }));
     expect(r.discovered).toBe(0);
+    // The enabled platform's own account becomes a measurable object (read once a day for whole-account reach); a second run makes no second one.
+    await handleCollector({ action: 'account_daily' }, deps({ fetch: empty }));
+    expect((await db.query<any>(`SELECT platform_object_id, object_type, next_fetch_at FROM meas_object WHERE object_type = 'account'`)).rows).toEqual([{ platform_object_id: '1000', object_type: 'account', next_fetch_at: NOW }]);
+    await db.query(`DELETE FROM meas_object WHERE object_type = 'account'`); // the tick tests below count the one post
     expect((await db.query<any>(`SELECT enabled FROM meas_platform WHERE platform = 'facebook'`)).rows[0].enabled).toBe(true);
     await db.query(`UPDATE meas_platform SET enabled = FALSE WHERE platform = 'facebook'`);
   });

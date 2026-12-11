@@ -1,6 +1,7 @@
 // SQL for the read API. Parameterized only. Rows are read as they are stored; the math lives in rollup/.
 import type { Queryable } from '../app.js';
 import type { DayRow } from '../rollup/index.js';
+import { windowOf, type WindowRow } from '../rollup/reach.js';
 
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
@@ -78,6 +79,19 @@ export async function loadDaily(db: Queryable, f: DailyFilter): Promise<DailyRow
     status: r.status,
     settled_at: r.settled_at ? new Date(r.settled_at).toISOString() : null,
   }));
+}
+
+/** Whole-account reach numbers (one per platform, window and day) stored on the account objects. dim_key window=N rows are not read by loadDaily. */
+export async function loadAccountReach(db: Queryable, f: { from: string; to: string; platform?: string }): Promise<WindowRow[]> {
+  const p: unknown[] = [f.from, f.to];
+  const plat = f.platform ? (p.push(f.platform), ` AND o.platform = $${p.length}`) : '';
+  const { rows } = await db.query(
+    `SELECT o.platform, d.dim_key, to_char(d.day, 'YYYY-MM-DD') AS day, d.value, d.availability
+       FROM meas_obs_daily d JOIN meas_object o ON o.id = d.object_id
+      WHERE o.object_type = 'account' AND d.metric = 'reach' AND d.dim_key LIKE 'window=%' AND d.day >= $1 AND d.day <= $2${plat}`,
+    p,
+  );
+  return rows.map((r) => ({ platform: r.platform, day: r.day, window: windowOf(r.dim_key), value: num(r.value), availability: r.availability })).filter((r) => r.window > 0);
 }
 
 /** object id -> objective id (first by id when an object is linked to several). Objects with no link are absent. Old 'campaign' links are not read: the old campaigns are gone. */

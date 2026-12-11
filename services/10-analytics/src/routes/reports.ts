@@ -3,12 +3,13 @@
 import express from 'express';
 import type { AppDeps } from '../app.js';
 import { INTERACTION_PARTS } from '../core/derive.js';
-import { countUnlinked, loadCampaign, loadItemLinks, loadSignupTotals, loadCampaignLinks, loadCampaignNames, loadDaily, loadFreshness, type DailyRowX } from '../queries/index.js';
-import { addDays, eachDay, previousRange, todayDenver } from '../rollup/dates.js';
+import { countUnlinked, loadAccountReach, loadCampaign, loadItemLinks, loadSignupTotals, loadCampaignLinks, loadCampaignNames, loadDaily, loadFreshness, type DailyRowX } from '../queries/index.js';
+import { addDays, eachDay, previousRange, todayDenver, weekStart } from '../rollup/dates.js';
 import {
   asScope, bucketSeries, buildObjects, DEFS, delta, followersGaugeNet, median, scopeFor, scopeForObjective,
   type DayRow, type Grain, type ObjScope, type Scope,
 } from '../rollup/index.js';
+import { accountReach, dailyReach, reachPerPost, reachSeries, type PostReach, type WindowRow } from '../rollup/reach.js';
 import { ah, bad, cacheable, qenum, qlimit, qmetric, qname, qrange, qstr, uuidParam, HttpError } from './http.js';
 
 const DERIVED_LABEL: Record<string, { label: string; unit: string; direction: 'up' | 'down' | 'neutral' }> = {
@@ -83,6 +84,21 @@ function cards(metrics: string[], rows: DayRow[], cur: { from: string; to: strin
   });
 }
 
+/** The Reach card from stored whole-account windows: Meta's own number for the range, never a sum of days or posts. */
+function reachCard(card: ReturnType<typeof cards>[number], rows: WindowRow[], cur: { from: string; to: string }, prev: { from: string; to: string } | null, platform?: string) {
+  const now = accountReach(rows, cur.from, cur.to, platform);
+  const before = prev ? accountReach(rows, prev.from, prev.to, platform) : null;
+  const sparkFrom = cur.to > addDays(cur.from, 27) ? addDays(cur.to, -27) : cur.from;
+  return {
+    ...card,
+    current: now.current,
+    previous: before?.current ?? null,
+    delta: delta(now.current, before?.current ?? null, card.direction),
+    sparkline: dailyReach(rows, platform, eachDay(sparkFrom, cur.to)),
+    by_platform: now.by_platform,
+  };
+}
+
 const OVERVIEW = ['views', 'reach', 'engagement_rate', 'net_follows', 'link_clicks'];
 const OVERVIEW_INPUTS = ['views', 'reach', 'interactions_std', ...INTERACTION_PARTS, 'follows', 'unfollows', 'followers', 'link_clicks', 'spend'];
 
@@ -106,13 +122,14 @@ export function reportRoutes(deps: AppDeps): express.Router {
     const rows = await loadDaily(db, { from: prev?.from ?? range.from, to: range.to, platform, side, metrics: OVERVIEW_INPUTS });
     const curRows = rows.filter((x) => x.day >= range.from);
     const metrics = curRows.some((x) => x.side === 'paid') ? [...OVERVIEW, 'spend'] : OVERVIEW;
+    const windows = await loadAccountReach(db, { from: prev?.from ?? range.from, to: range.to, platform });
     cacheable(res);
     res.json({
       range, previous: prev, filters: { platform: platform ?? null, side: side ?? null },
       empty: curRows.length === 0,
       objects: summary(curRows),
       unlinked_objects: await countUnlinked(db),
-      cards: cards(metrics, stripInfo(rows), range, prev),
+      cards: cards(metrics, stripInfo(rows), range, prev).map((c) => (c.metric === 'reach' ? reachCard(c, windows, range, prev, platform) : c)),
     });
   }));
 
@@ -122,8 +139,18 @@ export function reportRoutes(deps: AppDeps): express.Router {
     const grain = qenum(req, 'grain', ['day', 'week'] as const, 'day') as Grain;
     const split = qenum(req, 'split', ['platform', 'object_type'] as const);
     const campaignId = qstr(req, 'campaign_id') === undefined ? undefined : uuidParam(qstr(req, 'campaign_id'), 'campaign_id');
-    const rows = await loadDaily(db, { ...range, platform: platformOf(req), campaignId, metrics: inputsFor([metric]) });
     const days = eachDay(range.from, range.to);
+    if (metric === 'reach' && !campaignId) {
+      // Reach is a unique count: each point is one platform's own number (a day, or the 7 days to the week's last day). Never a sum.
+      const windows = await loadAccountReach(db, { from: grain === 'week' ? weekStart(range.from) : range.from, to: range.to, platform: platformOf(req) });
+      const periods = [...new Set(days.map((d) => (grain === 'week' ? weekStart(d) : d)))];
+      const plats = platformOf(req) ? [platformOf(req)!] : [...new Set(windows.map((w) => w.platform))].sort();
+      const series = plats.map((key) => ({ key, points: reachSeries(windows, key, periods, grain) }));
+      cacheable(res);
+      res.json({ metric, ...meta(metric), grain, range, empty: !series.some((s) => s.points.some((p) => p.value !== null)), series });
+      return;
+    }
+    const rows = await loadDaily(db, { ...range, platform: platformOf(req), campaignId, metrics: inputsFor([metric]) });
     const groups = split ? groupBy(rows, (x) => (split === 'platform' ? x.platform : x.objectType)) : new Map([['all', rows]]);
     if (!groups.size) groups.set('all', []);
     cacheable(res);
@@ -161,6 +188,28 @@ export function reportRoutes(deps: AppDeps): express.Router {
     out.sort((a, b) => (b.metrics[metrics[0]].value ?? -1) - (a.metrics[metrics[0]].value ?? -1) || (a.key < b.key ? -1 : 1));
     cacheable(res);
     res.json({ by, range, metrics, empty: rows.length === 0, rows: out });
+  }));
+
+  // Reach per post: the typical post, the best post and each post type, for posts published in the range. Never a total.
+  r.get('/reach', ah(async (req, res) => {
+    const range = qrange(req);
+    const platform = platformOf(req);
+    const rows = await loadDaily(db, { from: range.from, to: todayDenver(), platform, metrics: ['reach'] });
+    const info = new Map(rows.map((x) => [x.objectId, x]));
+    // shortcut: "published in the range" compares the UTC date of published_at with the Denver-day range; a post near midnight can land a day off.
+    const posts = buildObjects(rows).filter((o) => o.objectType !== 'account').filter((o) => {
+      const at = info.get(o.id)?.published_at?.slice(0, 10);
+      return at !== undefined && at >= range.from && at <= range.to;
+    });
+    const withReach: PostReach[] = [];
+    for (const o of posts) {
+      const rd = o.readings.reach;
+      if (rd?.availability !== 'ok' || rd.value === null) continue;
+      const i = info.get(o.id)!;
+      withReach.push({ id: o.id, title: i.title, platform: o.platform, type: o.objectType, value: rd.value, published_at: i.published_at, settling: i.status === 'active' && !i.settled_at });
+    }
+    cacheable(res);
+    res.json({ range, filters: { platform: platform ?? null }, empty: posts.length === 0, ...reachPerPost(withReach, posts.length - withReach.length) });
   }));
 
   r.get('/top', ah(async (req, res) => {

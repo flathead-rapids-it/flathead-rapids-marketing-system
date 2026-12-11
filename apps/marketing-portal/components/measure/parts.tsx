@@ -11,7 +11,7 @@ import { ApiError } from '../../lib/api';
 import { InfoIcon, MetricLabel } from '../InfoIcon';
 import { setParams as setUrlParams, URL_EVENT } from '../../lib/deeplink';
 import {
-  barPct, deltaChip, loadPhase, previousRange, qs, shownScope, SLOW_MS, QUALITY,
+  barPct, deltaChip, loadPhase, platformName, previousRange, qs, shownScope, SLOW_MS, QUALITY, windowNote,
   type Banner, type Card, type Crumb, type Range, type Scope, type Shown, type Trend, type Unit,
 } from '../../lib/measure';
 
@@ -153,15 +153,22 @@ export function KpiCard({ card, basis, settling = false }: { card: Card; basis?:
   const v = shownScope(card.current, card.unit);
   const chip = deltaChip(card.delta);
   const q = card.current.basis ?? basis;
+  const apart = card.current.reason === 'by_platform' && Object.values(card.by_platform).some((x) => x.availability === 'ok');
+  const windowText = windowNote(card.current) || (apart ? windowNote(Object.values(card.by_platform).find((x) => x.availability === 'ok')) : '');
   return (
     <div className={`${CARD} grid min-h-40 content-between gap-1`}>
       <div>
         <p className="flex items-start justify-between gap-1 text-sm text-neutral-600 dark:text-neutral-400"><span>{card.label}</span><InfoIcon metric={card.metric} label={card.label} /></p>
-        <Value s={v} className="text-2xl font-semibold" />
+        {apart ? (
+          // Reach of two platforms is never added: one line each, from Meta's own number for the days.
+          <ul className="grid gap-0.5 break-words">
+            {Object.entries(card.by_platform).map(([p, s]) => <li key={p} className="text-lg font-semibold">{platformName(p)} <Value s={shownScope(s, card.unit)} /></li>)}
+          </ul>
+        ) : <Value s={v} className="text-2xl font-semibold" />}
         {v.na && v.note && <p className="text-xs text-neutral-600 dark:text-neutral-400">{v.note}</p>}
         {/* one reserved line, so "settling" appearing does not move anything */}
         <p className="min-h-4 text-xs text-neutral-500">
-          {!v.na && q ? (q === 'reach' ? 'by reach' : q === 'views' ? 'by views' : q) : ''}
+          {windowText || (!v.na && q && !q.startsWith('window_') ? (q === 'reach' ? 'by reach' : q === 'views' ? 'by views' : q) : '')}
           {!v.na && settling && <span className="text-amber-800 dark:text-amber-300">{q ? ' · ' : ''}settling</span>}
         </p>
       </div>

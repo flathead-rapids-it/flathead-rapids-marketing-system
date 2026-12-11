@@ -141,6 +141,22 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /reach:
+    get:
+      tags: [reports]
+      summary: Reach per post (typical post, best post, by type) for posts published in the range. Never a total.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Platform'
+      responses:
+        '200': { $ref: '#/components/responses/Report' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /campaigns/{id}:
     get:
       tags: [reports]
@@ -340,6 +356,8 @@ components:
         unit, direction, current, previous, delta, sparkline[{day,value}], by_platform).
         /trend: metric, grain, range, empty, series[{key, points[{period, ...Scope}]}].
         /breakdown: by, range, metrics, empty, rows[{key, label, n_objects, metrics{name: Scope}}].
+        /reach: range, filters, empty, n_posts, without, n_settling, median, average, best, by_type[{key, n, median, average}], by_platform[].
+        /overview card reach: whole-account reach, Meta's own number for a 1, 7 or 28 day range; reason by_platform (no total across platforms) or no_window.
         /top: metric, range, empty, unavailable, items[{object_id, title, platform, object_type, permalink, published_at, age_s, thumbnail, value, availability}].
         /campaigns/{id}: campaign, range, previous, empty, objects_summary, cards, platforms[], objects[].
         /objects/{id}: object, empty, metrics[{metric, value, availability, reason, quality, fetched_at}], derived, links[].
@@ -361,7 +379,7 @@ components:
         n_ok: { type: integer }
         n_na: { type: integer, description: 'Objects with na, restricted or error: counted, never added' }
         n_pending: { type: integer }
-        reason: { type: string, description: 'no_data, settling, not_available, partial, not_additive, mixed_currency, not_rollable or a derive reason' }
+        reason: { type: string, description: 'no_data, settling, not_available, partial, not_additive, mixed_currency, not_rollable, by_platform, no_window, no_permission, no_account_total or a derive reason' }
         as_of: { type: string, format: date }
         currency: { type: [string, 'null'] }
         basis: { type: string, description: 'Denominator used for a rate: reach, impressions or views' }

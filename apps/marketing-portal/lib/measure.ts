@@ -32,6 +32,13 @@ export type Card = {
 };
 
 export type Range = { from: string; to: string };
+/** GET /reach: reach per post for posts published in the range. Never a total. */
+export type ReachPost = { id: string; title: string | null; platform: string; type: string; value: number; published_at: string | null; settling: boolean };
+export type ReachGroup = { key: string; n: number; median: number; average: number };
+export type ReachPerPost = {
+  range: Range; filters: { platform: string | null }; empty: boolean; n_posts: number; without: number; n_settling: number;
+  median: number | null; average: number | null; best: ReachPost | null; by_type: ReachGroup[]; by_platform: ReachGroup[];
+};
 export type Overview = {
   range: Range; previous: Range | null; filters: { platform: string | null; side: string | null };
   empty: boolean; objects: { total: number; settling: number }; unlinked_objects: number; cards: Card[];
@@ -97,7 +104,10 @@ const REASON: Record<string, string> = {
   settling: 'Meta can take up to 48 hours to finish counting.',
   not_available: 'This platform does not report it.',
   partial: 'Some posts do not report it, so only the ones that do are counted.',
-  no_account_total: 'Meta gives reach for each post, not for the whole page. Adding posts would count a person twice, so no total is shown. Open a post to see its reach.',
+  no_account_total: 'Reach of posts cannot be added up: a person who saw two posts would count twice. See Reach on the Overview page for the whole page, or open a post.',
+  by_platform: 'Facebook and Instagram count people separately, and one person can be on both. So there is no combined number.',
+  no_window: 'Meta counts the people reached for 1, 7 or 28 days. Pick 7 days or 28 days.',
+  no_permission: 'Meta did not let us read this number. The page owner has to allow it in the Meta app.',
   not_additive: 'Reach from different posts cannot be added up, so no total is shown.',
   mixed_currency: 'Money in more than one currency cannot be added up.',
   not_rollable: 'This number cannot be added across posts.',
@@ -132,6 +142,14 @@ export function shown(value: number | null | undefined, unit: Unit, avail: strin
     return { text: '—', na: true, note: reasonText(reason, avail === 'ok' ? 'na' : avail) };
   }
   return { text: fmtNum(value, unit, currency), na: false, note: null };
+}
+
+/** "last 7 days, to Dec 9" for a whole-account window number (basis window_7d); '' for anything else. */
+export function windowNote(s: Scope | null | undefined): string {
+  const m = s?.basis ? /^window_(\d+)d$/.exec(s.basis) : null;
+  if (!m || !s?.as_of) return '';
+  const n = Number(m[1]);
+  return `${n === 1 ? 'one day' : `last ${n} days`}, to ${new Date(`${s.as_of}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`;
 }
 
 export const shownScope = (s: Scope | null | undefined, unit: Unit): Shown =>

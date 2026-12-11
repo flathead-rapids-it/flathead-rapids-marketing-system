@@ -40,7 +40,7 @@ beforeEach(() => { roles = ['marketing_manager']; tables = {}; calls.length = 0;
 
 const RANGE = 'from=2026-12-01&to=2026-12-07';
 const GETS = [
-  `/overview?${RANGE}`, `/trend?metric=views&${RANGE}`, `/breakdown?by=platform&${RANGE}`, `/top?metric=views&${RANGE}`,
+  `/overview?${RANGE}`, `/trend?metric=views&${RANGE}`, `/breakdown?by=platform&${RANGE}`, `/top?metric=views&${RANGE}`, `/reach?${RANGE}`,
   `/campaigns/${CAMP}`, `/objectives/${CAMP}`, `/objectives/${CAMP}/items`, `/objectives/${CAMP}/signups`, '/best-times', '/baselines', '/freshness', `/objects/${ID}`, `/objects/${ID}/series?metric=views`, `/objects/${ID}/curves`,
 ];
 
@@ -352,5 +352,66 @@ describe('objective routes: sum of items, items, signups', () => {
       expect((await request(app).delete(`/objectives/${CAMP}/signups/${B}`)).status).toBe(204);
       expect(calls.at(-1)!.sql).toContain("source = 'manual'");
     });
+  });
+});
+
+describe('whole-account reach and reach per post', () => {
+  const win = (o: Record<string, unknown>) => ({ platform: 'instagram', dim_key: 'window=7', day: '2026-12-06', value: '200', availability: 'ok', ...o });
+  const WINDOWS = "dim_key LIKE 'window=%'";
+
+  it('overview reach is the stored 7 day number per platform, with no total across platforms', async () => {
+    tables = { [WINDOWS]: [win({}), win({ platform: 'facebook', value: '90' }), win({ day: '2026-11-29', value: '150' })] };
+    const res = await request(app).get(`/overview?${RANGE}`);
+    const card = res.body.cards.find((c: any) => c.metric === 'reach');
+    expect(card.current).toMatchObject({ value: null, reason: 'by_platform', n_ok: 2 });
+    expect(card.by_platform.instagram).toMatchObject({ value: 200, as_of: '2026-12-06', basis: 'window_7d' });
+    expect(card.by_platform.facebook.value).toBe(90);
+    expect(card.previous.reason).toBe('by_platform');
+  });
+
+  it('one platform chosen: its number, and a change against the 7 days before', async () => {
+    tables = { [WINDOWS]: [win({}), win({ day: '2026-11-29', value: '150' })] };
+    const res = await request(app).get(`/overview?${RANGE}&platform=instagram`);
+    const card = res.body.cards.find((c: any) => c.metric === 'reach');
+    expect(card.current.value).toBe(200);
+    expect(card.delta).toMatchObject({ abs: 50 });
+    expect(calls.find((c) => c.sql.includes(WINDOWS))?.params).toEqual(['2026-11-24', '2026-12-07', 'instagram']);
+  });
+
+  it('a range Meta has no window for (90 days) says no_window instead of adding days', async () => {
+    tables = { [WINDOWS]: [win({})] };
+    const res = await request(app).get('/overview?from=2026-09-09&to=2026-12-07');
+    expect(res.body.cards.find((c: any) => c.metric === 'reach').current).toMatchObject({ value: null, reason: 'no_window' });
+  });
+
+  it('trend of reach: one line per platform, each day its own number', async () => {
+    tables = { [WINDOWS]: [win({ dim_key: 'window=1', value: '30', day: '2026-12-03' }), win({ dim_key: 'window=1', value: '12', day: '2026-12-04', platform: 'facebook' })] };
+    const res = await request(app).get(`/trend?metric=reach&${RANGE}`);
+    expect(res.body.empty).toBe(false);
+    expect(res.body.series.map((s: any) => s.key)).toEqual(['facebook', 'instagram']);
+    expect(res.body.series[1].points.find((p: any) => p.period === '2026-12-03').value).toBe(30);
+    expect(res.body.series[1].points.find((p: any) => p.period === '2026-12-04').value).toBeNull();
+  });
+
+  it('reach per post: typical post, best post and by type, for posts published in the range only; no total', async () => {
+    const r = (o: Record<string, unknown>) => daily({ metric: 'reach', ...o });
+    tables = {
+      'FROM meas_obs_daily': [
+        r({ value: '100', object_type: 'short_video', title: 'Reel' }),
+        r({ value: '20', object_id: '33333333-3333-4333-8333-333333333333', object_type: 'image', title: 'Photo' }),
+        r({ value: '999', object_id: '55555555-5555-4555-8555-555555555555', published_at: '2026-10-01T00:00:00Z' }), // older post: not in the range
+        r({ value: null, availability: 'na', object_id: '44444444-4444-4444-8444-444444444444' }),
+      ],
+    };
+    const res = await request(app).get(`/reach?from=2026-11-30&to=2026-12-07`);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ n_posts: 2, without: 1, median: 60, average: 60, best: { title: 'Reel', value: 100 } });
+    expect(res.body.by_type.map((g: any) => g.key)).toEqual(['short_video', 'image']);
+    expect(res.body).not.toHaveProperty('total');
+  });
+
+  it('reach per post with no posts is empty with nulls', async () => {
+    const res = await request(app).get('/reach?from=2026-11-30&to=2026-12-07');
+    expect(res.body).toMatchObject({ empty: true, n_posts: 0, median: null, best: null });
   });
 });

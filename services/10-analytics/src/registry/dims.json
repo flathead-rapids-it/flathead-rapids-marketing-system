@@ -135,5 +135,11 @@
     "label": "Reason",
     "domain": "open",
     "values_json": []
+  },
+  {
+    "dim": "window",
+    "label": "Window (days)",
+    "domain": "closed",
+    "values_json": ["1", "7", "28"]
   }
 ]
