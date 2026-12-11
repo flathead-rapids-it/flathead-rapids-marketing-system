@@ -186,6 +186,9 @@ export function evenClips(ids: string[], beats: number, firstBeat: number): Beat
 // ---- polling ----
 export const BEATS_POLL_MS = 2000;
 export const BEATS_GIVE_UP_MS = 90_000;
+/** After the first finder's grid is shown, the page keeps asking quietly so the second finder's number is saved to the catalog. */
+export const SECOND_POLL_MS = 4000;
+export const SECOND_GIVE_UP_MS = 180_000;
 export const RENDER_POLL_MS = 2000;
 export const RENDER_GIVE_UP_MS = 15 * 60_000;
 
@@ -194,6 +197,12 @@ export function beatsStep(a: BeatsAnswer, elapsedMs: number): 'ready' | 'failed'
   if (a.status === 'ready') return 'ready';
   if (a.status === 'failed') return 'failed';
   return elapsedMs >= BEATS_GIVE_UP_MS ? 'timeout' : 'wait';
+}
+
+/** True while the second finder (Beat This!) is still running and it is worth asking again. Never blocks the person. */
+export function secondPending(a: BeatsAnswer, elapsedMs: number): boolean {
+  const sf = (a as { second_finder?: { status?: string } }).second_finder;
+  return a.status === 'ready' && sf?.status === 'pending' && elapsedMs < SECOND_GIVE_UP_MS;
 }
 
 export function renderText(r: Pick<ReelRender, 'status' | 'error'> | null): string {

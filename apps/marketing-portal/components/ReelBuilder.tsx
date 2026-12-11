@@ -23,7 +23,7 @@ import { moodStyleFor, planMessages } from '../lib/beat-plan';
 import { MOOD_LABEL } from '../lib/music-filter';
 import { assetIdFromKey, parseReopen } from '../lib/reel-reopen';
 import { gridUrl } from '../lib/library';
-import { BEATS_POLL_MS, MIN_PHOTOS, beatsStep, clampVolume, planToClips, reelMeta, slideshowSpec, trackLabel, videoReelBody, type Photo } from '../lib/reels';
+import { BEATS_POLL_MS, MIN_PHOTOS, SECOND_POLL_MS, beatsStep, secondPending, clampVolume, planToClips, reelMeta, slideshowSpec, trackLabel, videoReelBody, type Photo } from '../lib/reels';
 
 const STEPS: { id: Step; label: string }[] = [
   { id: 'music', label: '1 Music' },
@@ -212,17 +212,27 @@ export default function ReelBuilder() {
     const t0 = Date.now();
     setBeats({ state: 'pending' });
     setCopy('pending');
+    let shown = false;
     const poll = async () => {
       try {
         const a = await api.audioBeats(trackId);
         if (!live) return;
+        // The grid is shown once. Later answers only let the server save the second finder's number; the screen is not redrawn.
+        if (shown) {
+          if (secondPending(a, Date.now() - t0)) timer = setTimeout(poll, SECOND_POLL_MS);
+          return;
+        }
         const next = beatsStep(a, Date.now() - t0);
-        if (next === 'ready') setBeats({ state: 'ready', grid: a as BeatGridData });
+        if (next === 'ready') {
+          shown = true;
+          setBeats({ state: 'ready', grid: a as BeatGridData });
+          if (secondPending(a, Date.now() - t0)) timer = setTimeout(poll, SECOND_POLL_MS);
+        }
         else if (next === 'failed') setBeats({ state: 'failed', error: (a as { error: string }).error });
         else if (next === 'timeout') setBeats({ state: 'failed', error: 'Reading the beat took too long.' });
         else timer = setTimeout(poll, BEATS_POLL_MS);
       } catch (e) {
-        if (live) setBeats({ state: 'failed', error: errText(e, 'Could not read the beat.') });
+        if (live && !shown) setBeats({ state: 'failed', error: errText(e, 'Could not read the beat.') });
       }
     };
     // Keep our own copy of the song for the one-file preview. Best effort: the Reel is made without it, only the music preview file is skipped.

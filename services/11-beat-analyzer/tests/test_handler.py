@@ -30,8 +30,9 @@ def test_success_writes_row_and_deletes_audio(tmp_path, wav_bytes):
     assert out["status"] == "ready"
     assert len(store.ready) == 1 and store.ready[0][0] == "123456789"
     assert store.ready[0][2]["schema"] == "beat-grid/1" and not store.failed
-    sf = store.ready[0][2]["second_finder"]
-    assert sf["bpm"] == 60.0 and sf["agree"] is True  # 120 and 60 are one octave apart: they agree
+    assert store.ready[0][2]["second_finder"]["status"] == "pending"  # first grid saved before torch runs
+    sf = store.updates[0][2]["second_finder"]
+    assert sf["bpm"] == 60.0 and sf["agree"] is True and sf["status"] == "ok"  # 120 and 60 are one octave apart: they agree
     assert os.listdir(tmp_path) == []  # audio file is gone
 
 
@@ -46,8 +47,24 @@ def test_second_finder_crash_keeps_the_grid(tmp_path, wav_bytes):
     out = handler.run(ev(), store=store, opener=FakeOpener(wav_bytes(y)), resolver=public_resolver,
                       tmp_dir=str(tmp_path), second=boom)
     assert out["status"] == "ready"
-    sf = store.ready[0][2]["second_finder"]
-    assert sf["bpm"] is None and sf["agree"] is None
+    assert store.ready[0][2]["bpm"]  # the first finder's grid was saved
+    sf = store.updates[0][2]["second_finder"]
+    assert sf["bpm"] is None and sf["agree"] is None and sf["status"] == "failed"
+
+
+@needs_ffmpeg
+def test_grid_is_saved_before_the_second_finder_starts(tmp_path, wav_bytes):
+    """Regression: a cold torch start ran past the 120 s timeout and nothing was saved, so the portal waited for ever."""
+    y, _ = synth.click_track(120, 30)
+    store = FakeStore()
+    seen = []
+
+    def slow(y, sr):
+        seen.append(len(store.ready))  # rows already written when torch starts
+        raise TimeoutError("simulated: torch never finishes")
+
+    handler.run(ev(), store=store, opener=FakeOpener(wav_bytes(y)), resolver=public_resolver, tmp_dir=str(tmp_path), second=slow)
+    assert seen == [1]
 
 
 @needs_ffmpeg

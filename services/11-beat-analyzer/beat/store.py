@@ -12,6 +12,7 @@ from typing import Protocol
 class Store(Protocol):
     def mark_ready(self, audio_id: str, job_id: str, grid: dict) -> bool: ...
     def mark_failed(self, audio_id: str, job_id: str, error: str) -> bool: ...
+    def update_second(self, audio_id: str, job_id: str, grid: dict) -> bool: ...
 
 
 READY_SQL = (
@@ -19,6 +20,7 @@ READY_SQL = (
     "confidence_label=%s, grid=%s, analyzed_to_ms=%s, error=NULL, analyzed_at=NOW(), "
     "expires_at=NOW() + INTERVAL '90 days' WHERE audio_id=%s AND job_id=%s AND status='pending'"
 )
+SECOND_SQL = "UPDATE audio_beat_grids SET grid=%s WHERE audio_id=%s AND job_id=%s AND status='ready'"
 FAILED_SQL = (
     "UPDATE audio_beat_grids SET status='failed', error=%s, analyzed_at=NOW() "
     "WHERE audio_id=%s AND job_id=%s AND status='pending'"
@@ -65,3 +67,10 @@ class PgStore:
         with self._connect() as conn:
             cur = conn.execute(FAILED_SQL, (error[:300], audio_id, job_id))
             return cur.rowcount == 1
+
+    def update_second(self, audio_id: str, job_id: str, grid: dict) -> bool:
+        """Second finder result, written after the grid was already ready. Guarded by job_id like the other writes."""
+        from psycopg.types.json import Jsonb
+
+        with self._connect() as conn:
+            return conn.execute(SECOND_SQL, (Jsonb(grid), audio_id, job_id)).rowcount == 1

@@ -91,8 +91,8 @@ resource "aws_lambda_function" "beat" {
   package_type  = "Image"
   image_uri     = var.beat_image_uri
   architectures = ["arm64"]
-  timeout       = 120
-  memory_size   = 2048
+  timeout       = 300 # cold start with torch took over 120 s; the grid is saved before torch runs, so only the second number waits
+  memory_size   = 3008 # 2048 peaked at 1.7 GB with torch
 
   ephemeral_storage {
     size = 2048

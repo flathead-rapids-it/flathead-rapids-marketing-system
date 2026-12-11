@@ -38,6 +38,13 @@ def _allowed_hosts() -> list[str]:
     return [h.strip() for h in os.environ.get("ALLOWED_HOST_SUFFIXES", "").split(",") if h.strip()]
 
 
+def _second_pending() -> dict:
+    """Saved with the first finder's grid so the person never waits for torch. status: pending, then ok or failed."""
+    from beat import second
+
+    return {"name": second.SECOND_FINDER, "bpm": None, "agree": None, "status": "pending"}
+
+
 def _second_finder(grid: dict, y, second_bpm) -> dict:
     """Run the independent finder. Any failure leaves the grid valid, with bpm null and agree null (never a guess)."""
     from beat import analysis, second
@@ -45,10 +52,11 @@ def _second_finder(grid: dict, y, second_bpm) -> dict:
     name = second.SECOND_FINDER
     try:
         bpm = second_bpm(y, analysis.SR)
+        status = "ok"
     except Exception:
         log.exception("second finder failed")
-        bpm = None
-    return {"name": name, "bpm": bpm, "agree": second.agree(grid["bpm"], bpm)}
+        bpm, status = None, "failed"
+    return {"name": name, "bpm": bpm, "agree": second.agree(grid["bpm"], bpm), "status": status}
 
 
 def run(event: dict, *, store, opener=None, resolver=None, decode=decode_first_seconds, tmp_dir: str | None = None,
@@ -77,7 +85,7 @@ def run(event: dict, *, store, opener=None, resolver=None, decode=decode_first_s
             t_dl = time.time()
             y = decode(path, analysis.MAX_ANALYZE_S, analysis.SR)
             grid = analysis.analyze(y, analysis.SR, audio_id=audio_id)
-            grid["second_finder"] = _second_finder(grid, y, second)
+            grid["second_finder"] = _second_pending()
         except (FetchError, DecodeError, analysis.AnalysisError) as e:
             store.mark_failed(audio_id, job_id, str(e))
             log.info("beat-analyze failed audio_id=%s reason=%s", audio_id, e)
@@ -86,10 +94,17 @@ def run(event: dict, *, store, opener=None, resolver=None, decode=decode_first_s
             store.mark_failed(audio_id, job_id, "analysis failed")
             log.exception("beat-analyze crashed audio_id=%s", audio_id)
             raise
+        # The first finder's grid is saved now: the portal reads it at once. Beat This! (torch, slow on a cold start) runs after.
         written = store.mark_ready(audio_id, job_id, grid)
         t1 = time.time()
-        log.info("beat-analyze ok audio_id=%s bytes=%d download_s=%.1f total_s=%.1f written=%s",
-                 audio_id, size, t_dl - t0, t1 - t0, written)
+        if written:
+            grid["second_finder"] = _second_finder(grid, y, second)
+            try:
+                store.update_second(audio_id, job_id, grid)
+            except Exception:
+                log.exception("second finder result not saved audio_id=%s", audio_id)
+        log.info("beat-analyze ok audio_id=%s bytes=%d download_s=%.1f first_s=%.1f total_s=%.1f written=%s second=%s",
+                 audio_id, size, t_dl - t0, t1 - t0, time.time() - t0, written, grid["second_finder"].get("status"))
         return {"status": "ready", "analyzer_version": grid["analyzer_version"], "written": written,
                 "seconds": round(t1 - t0, 2)}
     finally:
