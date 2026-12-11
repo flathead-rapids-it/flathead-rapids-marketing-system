@@ -55,6 +55,9 @@ export function eventWindows(photos, need = SET_SIZE + 5) {
       unit = 'week';
     }
   }
+  // shortcut: a small Library has no day or week with enough photos. Use all photos as one window, so the sets overlap a lot
+  // and the ratings say little about event choice. Upgrade by waiting for more photos per event.
+  if (!w.length && photos.length >= need) return { unit: 'all', windows: [{ key: 'whole library', items: photos }] };
   return { unit, windows: w.slice(0, 8) };
 }
 
