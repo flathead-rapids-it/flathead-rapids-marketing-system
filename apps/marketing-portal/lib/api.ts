@@ -152,7 +152,7 @@ export type CursorPage<T> = { data: T[]; next_cursor: string | null };
 /** POST /studio/v1/reels/pick. Suggests photos for a mood; a person approves the set. Holds no face data. */
 export type PickMoodName = 'hype' | 'joyful' | 'calm';
 export type PhotoSuggestion = { asset_id: string; role: 'hero' | 'normal'; score: number; shot: 'action' | 'group' | 'smile' | 'close' | 'other'; reasons: string[]; name: string | null; thumb_url: string | null };
-export type PhotoSuggestions = { mood: PickMoodName; count: number; picks: PhotoSuggestion[]; pool_size: number; dropped: Record<string, number>; warnings: string[]; consent_checked: false; notice: string };
+export type PhotoSuggestions = { mood: PickMoodName; count: number; picks: PhotoSuggestion[]; pool_size: number; dropped: Record<string, number>; warnings: string[]; seed: number };
 
 export type FaceSummary = { face_id: string; created_at: string; photo_count: number; thumb_url: string | null };
 export type PhotoFace = { face_id: string; bbox: { left: number; top: number; width: number; height: number }; thumb_url: string | null };
@@ -533,7 +533,7 @@ export function createApi(
     cropVariant: (id: string, crop: CropInput) => call<Variant>('PATCH', `/studio/v1/variants/${encodeURIComponent(id)}`, crop),
     variantViewUrl: (id: string) => call<{ url: string; expires_in: number; storage_key?: string }>('GET', `/studio/v1/variants/${encodeURIComponent(id)}/view-url`),
 
-    suggestPhotos: (body: { mood: PickMoodName; count?: number; seed_asset_id?: string }) => call<{ data: PhotoSuggestions }>('POST', '/studio/v1/reels/pick', body),
+    suggestPhotos: (body: { mood: PickMoodName; count?: number; seed_asset_id?: string; seed?: number; avoid?: string[] }) => call<{ data: PhotoSuggestions }>('POST', '/studio/v1/reels/pick', body),
 
     // Face IDs (Asset Studio). Anonymous: no names. Pictures are signed links that stop working after 15 minutes.
     faces: () => call<{ data: FaceSummary[] }>('GET', '/studio/v1/faces'),

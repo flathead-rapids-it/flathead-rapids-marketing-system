@@ -60,6 +60,10 @@ export const PICK_RULES = {
   handBonus: 10,
   /** Share of the set that must be in the seed's event window. */
   eventShare: 0.7,
+  /** With a seed, a pick is drawn among photos scoring within this many points of the best. */
+  varietyBand: 10,
+  /** Points taken off a photo that was shown recently (the `avoid` list). */
+  avoidPenalty: 20,
   eventWindowMs: 3 * 3600 * 1000,
 } as const;
 

@@ -15,9 +15,27 @@ import { MAX_PHOTOS, MIN_PHOTOS } from '../lib/reels';
 const btn = 'min-h-11 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700';
 const primary = 'min-h-11 rounded-lg bg-brand px-5 font-semibold text-white disabled:opacity-40';
 
+/** Photos shown in this browser session, newest last. They are sent as `avoid` so the next press moves on. */
+const RECENT_KEY = 'reel-suggest-recent';
+function readRecent(): string[] {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(-40) : [];
+  } catch {
+    return [];
+  }
+}
+function writeRecent(ids: string[]) {
+  try {
+    sessionStorage.setItem(RECENT_KEY, JSON.stringify([...readRecent().filter((x) => !ids.includes(x)), ...ids].slice(-40)));
+  } catch {
+    /* storage off: the server still draws a new set each time */
+  }
+}
+
 /**
  * "Suggest photos": pick a mood, get an ordered set from the Library, look at it, remove what you do not want, then use it.
- * It only suggests. The person checks every photo (consent is not checked) and approves with the Use button.
+ * It only suggests; the person approves with the Use button. Every press gives a new set (server seed + recent photos list).
  * Mood and count live in the address (?photo_mood=, ?photo_count=), so a link opens the same box.
  */
 export default function ReelSuggest({ onUse, pace, lengthMs }: { onUse: (assets: Asset[]) => void; /** The song's pace (style, tempo, length), or null when there is no song or the mood style switch is off. */ pace: SuggestPace | null; /** Reel length to size for when there is no song pace. */ lengthMs: number }) {
@@ -60,8 +78,9 @@ export default function ReelSuggest({ onUse, pace, lengthMs }: { onUse: (assets:
     setError(null);
     setUsed(null);
     try {
-      const r = (await api.suggestPhotos({ mood: m, count })).data;
+      const r = (await api.suggestPhotos({ mood: m, count, avoid: readRecent() })).data;
       if (mine !== run.current) return;
+      writeRecent(r.picks.map((p) => p.asset_id));
       setResult(r);
       setKept(r.picks.map((p) => p.asset_id));
     } catch (e) {
@@ -93,7 +112,7 @@ export default function ReelSuggest({ onUse, pace, lengthMs }: { onUse: (assets:
   return (
     <section aria-label="Suggest photos" className="grid w-full gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
       <h2 className="text-base font-semibold">Suggest photos</h2>
-      <p className="text-sm text-neutral-700 dark:text-neutral-300">Pick a mood and the maker chooses and orders photos from the Library. Look at each one before you use the set.</p>
+      <p className="text-sm text-neutral-700 dark:text-neutral-300">Pick a mood and the maker chooses and orders photos from the Library. Press again for a different set.</p>
       <fieldset className="grid gap-1">
         <legend className="mb-1 text-sm font-medium">Mood</legend>
         <div className="grid gap-2 sm:grid-cols-3">
@@ -134,7 +153,6 @@ export default function ReelSuggest({ onUse, pace, lengthMs }: { onUse: (assets:
 
       {result && !busy && (
         <>
-          <p role="note" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{result.notice}</p>
           {result.warnings.map((w) => (
             <p key={w} role="status" className="text-sm">{w}</p>
           ))}
@@ -167,7 +185,7 @@ export default function ReelSuggest({ onUse, pace, lengthMs }: { onUse: (assets:
           </ol>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className={primary} disabled={using || shown.length < MIN_PHOTOS} onClick={() => void use()}>
-              {using ? 'Opening photos…' : `I checked these. Use ${shown.length} photos`}
+              {using ? 'Opening photos…' : `Use ${shown.length} photos`}
             </button>
             {shown.length < MIN_PHOTOS && <span className="text-sm">A Reel needs at least {MIN_PHOTOS} photos.</span>}
             {useError && <span role="alert" className="text-sm text-red-800 dark:text-red-200">{useError}</span>}
