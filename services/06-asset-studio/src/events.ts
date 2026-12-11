@@ -6,6 +6,7 @@ import { thumbKey } from './thumbs.js';
 import { playbackKey, posterKey } from './playback.js';
 import { purgeReelsFor } from './reel-render.js';
 import { removeAssetFaces, tryScanPhoto } from './faces.js';
+import { tryFeaturePhoto } from './picker-features.js';
 import type { Deps } from './routes/variants.js';
 
 export const SYSTEM_USER = 'system:auto-crop';
@@ -33,6 +34,8 @@ export async function handleCatalogCreated(d: Pick<Deps, 'db' | 's3' | 'rekognit
 
   // Face IDs. Own try/catch inside: a face failure never stops the post images below. Once per photo (face_scans).
   await tryScanPhoto(d, asset);
+  // Picker features (size, sharpness, light, colour, hash). Same rule: never throws, never stops the post images below.
+  await tryFeaturePhoto(d, asset);
 
   // A repeat of the same event finds every post image already there and does nothing.
   const { rows: have } = await d.db.query('SELECT preset FROM asset_variants WHERE asset_id = $1', [assetId]);
@@ -85,5 +88,6 @@ export async function handleCatalogPurged(d: Pick<Deps, 'db' | 's3' | 'rekogniti
   // Faces: out of Rekognition, then rows and the crop of any face left in no photo. Kids' faces must not outlive their photo.
   await removeAssetFaces(d, assetId);
   await d.db.query('DELETE FROM face_scans WHERE asset_id = $1', [assetId]);
+  await d.db.query('DELETE FROM asset_picker_features WHERE asset_id = $1', [assetId]);
   return 'purged';
 }

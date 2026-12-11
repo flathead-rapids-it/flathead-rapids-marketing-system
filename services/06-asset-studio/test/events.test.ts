@@ -59,6 +59,19 @@ describe('handleCatalogCreated', () => {
     expect(row.params).toEqual([ASSET, `thumbs/${ASSET}.jpg`]);
   });
 
+  it('stores picker features for a new photo, and a failure there does not stop the post images', async () => {
+    await handleCatalogCreated(deps(), ev());
+    const row = writes.find((w) => w.sql.includes('INSERT INTO asset_picker_features'))!;
+    expect(row.params[0]).toBe(ASSET);
+    writes = [];
+    const d = deps();
+    const q = d.db.query;
+    d.db.query = async (sql: string, params: any[] = []) => { if (sql.includes('asset_picker_features')) throw new Error('table missing'); return q(sql, params); };
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await handleCatalogCreated(d, ev())).toBe('made');
+    expect(spy).toHaveBeenCalledWith('studio picker features: failed', expect.anything());
+  });
+
   it('a thumbnail failure does not fail the post images', async () => {
     const d = deps();
     const send = d.s3.send;
@@ -91,7 +104,7 @@ describe('handleCatalogCreated', () => {
     variants = PRESETS.map((preset) => ({ id: preset, preset, focus_source: 'auto' }));
     expect(await handleCatalogCreated(deps(), ev())).toBe('skipped');
     expect(puts).toHaveLength(0);
-    expect(writes).toHaveLength(0);
+    expect(writes.filter((w) => !w.sql.includes("asset_picker_features"))).toHaveLength(0); // the feature row is an idempotent upsert
   });
 
   it('throws on a real failure so EventBridge retries', async () => {
@@ -135,6 +148,11 @@ describe('handleCatalogPurged', () => {
     await handleCatalogPurged(pdeps(), pev());
     expect(deletes).toContain(`thumbs/${ASSET}.jpg`);
     expect(sqls.some((s) => s.startsWith('DELETE FROM asset_thumbs'))).toBe(true);
+  });
+
+  it('also deletes the picker features row', async () => {
+    await handleCatalogPurged(pdeps(), pev());
+    expect(sqls.some((s) => s.startsWith('DELETE FROM asset_picker_features'))).toBe(true);
   });
 
   it('also deletes a video playback copy and poster, and their row', async () => {
