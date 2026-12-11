@@ -15,7 +15,7 @@ import scipy.signal
 SR = 22050
 HOP = 256
 MAX_ANALYZE_S = 120.0
-ANALYZER_VERSION = 1
+ANALYZER_VERSION = 2  # 2: adds mood_features
 # Constant offset librosa's tracker has from the true onset, measured on the synthetic clicks
 # (docs/accuracy.md) and subtracted from every beat. Re-measure when the tracker or HOP changes.
 ANALYZER_BIAS_MS = 14.0
@@ -143,6 +143,8 @@ def analyze(y: np.ndarray, sr: int = SR, audio_id: str = "", duration_ms: int | 
     sections = _sections(y, sr, raw_ms, beats_ms, downbeats, beat_rms, analyzed_to_ms)
     drops = _drops(beats_ms, downbeats, beat_low)
 
+    mood_features = _mood_features(y, sr, env, rms, low, S)
+
     # wave (20 ms)
     wh = int(sr * WAVE_HOP_MS / 1000)
     nw = len(y) // wh
@@ -171,6 +173,7 @@ def analyze(y: np.ndarray, sr: int = SR, audio_id: str = "", duration_ms: int | 
         "downbeat_phase": phase,
         "sections": sections,
         "drops": drops,
+        "mood_features": mood_features,
         "wave": {"hop_ms": WAVE_HOP_MS, "peak_b64": _b64(peak), "low_b64": _b64(lowb)},
         "confidence": {
             "overall": round(overall, 3),
@@ -182,6 +185,26 @@ def analyze(y: np.ndarray, sr: int = SR, audio_id: str = "", duration_ms: int | 
             "half_double_risk": half_double_risk,
         },
         "analyzed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+
+
+def _mood_features(y, sr, env, rms, low, S) -> dict:
+    """Four scalars for the mood rule (reel-plan mood.ts). Whole preview, all 0-100 except onset_density.
+
+    energy_* are ABSOLUTE loudness (dBFS mapped -60..0 to 0..100), not the per-track relative
+    energy_per_beat, so a quiet track reads low. low_band_share is bass (<150 Hz) magnitude over
+    total magnitude. onset_density is onset peaks per second.
+    """
+    db = 20 * np.log10(rms + 1e-6)
+    level = np.clip((db + 60.0) / 60.0 * 100.0, 0, 100)
+    total = float(S.sum()) or 1.0
+    peaks = librosa.util.peak_pick(env, pre_max=3, post_max=3, pre_avg=10, post_avg=10, delta=0.3 * float(env.std()), wait=3)
+    secs = max(len(y) / sr, 1.0)
+    return {
+        "energy_mean": int(round(float(level.mean()))),
+        "energy_p90": int(round(float(np.percentile(level, 90)))),
+        "low_band_share": int(round(min(float(low.sum()) / total, 1.0) * 100)),
+        "onset_density": round(len(peaks) / secs, 2),
     }
 
 
