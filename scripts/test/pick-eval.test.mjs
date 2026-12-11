@@ -15,6 +15,14 @@ test('windows are days with enough photos, biggest first; weeks when too few day
   assert.ok(few.windows.length >= 3);
 });
 
+test('a small library with no busy day or week becomes one window', () => {
+  const small = eventWindows(photos([0, 10, 20, 30, 40, 50, 60, 70], 2));
+  assert.equal(small.unit, 'all');
+  assert.equal(small.windows.length, 1);
+  assert.equal(small.windows[0].items.length, 16);
+  assert.deepEqual(eventWindows(photos([0], 3)).windows, []);
+});
+
 test('20 sets use every mood and at least 6 windows when 7 exist', () => {
   const windows = Array.from({ length: 7 }, (_, i) => ({ key: `w${i}`, items: [] }));
   const plan = setPlan(windows, 20);
