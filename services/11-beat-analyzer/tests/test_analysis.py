@@ -53,6 +53,23 @@ def test_tempo_change_is_not_good():
     assert g["confidence"]["label"] != "good"
 
 
+def test_mood_features_present_and_in_range():
+    y, _ = synth.click_track(128, 40)
+    g = analysis.analyze(y)
+    mf = g["mood_features"]
+    assert g["analyzer_version"] == 2
+    assert set(mf) == {"energy_mean", "energy_p90", "low_band_share", "onset_density"}
+    assert 0 <= mf["energy_mean"] <= mf["energy_p90"] <= 100
+    assert 0 <= mf["low_band_share"] <= 100 and mf["onset_density"] > 0
+
+
+def test_mood_features_loudness_is_absolute():
+    y, _ = synth.click_track(120, 30)
+    loud = analysis.analyze(y)["mood_features"]["energy_mean"]
+    quiet = analysis.analyze(y * 0.05)["mood_features"]["energy_mean"]
+    assert quiet < loud
+
+
 def test_silence_raises_plain_error():
     with pytest.raises(analysis.AnalysisError, match="no stable beat found"):
         analysis.analyze(np.zeros(22050 * 20, dtype=np.float32))

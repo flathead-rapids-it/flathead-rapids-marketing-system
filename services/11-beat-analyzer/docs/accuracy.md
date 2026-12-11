@@ -44,3 +44,7 @@ Numba cache dir `NUMBA_CPU_NAME=generic`, 120 s click track, fresh process each 
 | import librosa and the analyzer | 0.4 |
 
 The Lambda pass bar (first request under 8 s, warm under 3 s, arm64 2,048 MB) is **not measured**: no Docker or AWS was used. 
+
+## Mood features (analyzer version 2)
+
+`mood_features` = energy_mean, energy_p90 (absolute loudness, -60..0 dBFS mapped to 0..100), low_band_share (bass under 150 Hz, 0-100), onset_density (onsets per second). Checked on synthetic clicks only (range and loudness order). Whether they predict a mood on real tracks is **not measured**; the rule in `packages/reel-plan/src/mood.ts` stays "unchecked" until the 10-track check passes.
