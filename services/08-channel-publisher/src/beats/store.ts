@@ -2,7 +2,7 @@
 import type { Queryable } from '../store.js';
 
 /** The analyzer writes this number into every grid. A newer analyzer recomputes lazily on the next pick. */
-export const CURRENT_ANALYZER_VERSION = Number(process.env.BEAT_ANALYZER_VERSION ?? 1);
+export const CURRENT_ANALYZER_VERSION = Number(process.env.BEAT_ANALYZER_VERSION ?? 2); // 2: mood_features (deploy the analyzer first)
 /** A 'pending' row older than this counts as failed and may be taken over. */
 export const PENDING_TIMEOUT_MINUTES = 3;
 export const RETENTION_DAYS = 90;
