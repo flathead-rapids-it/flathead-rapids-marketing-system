@@ -105,7 +105,12 @@ function finish(r: Rollup, value: number | null, reason?: string): Scope {
 export function metricScope(def: MetricDef, objs: ObjScope[]): Scope {
   let items = objs.filter((o) => o.readings[def.metric]);
   // A unique count (reach) is meaningful only where the platform gives it for the whole account.
-  if (def.dedup === 'unique') items = items.filter((o) => o.objectType === 'account');
+  if (def.dedup === 'unique') {
+    const account = items.filter((o) => o.objectType === 'account');
+    // Posts report it but no account total is collected: say that, not "No numbers yet".
+    if (!account.length && items.some((o) => o.readings[def.metric].availability === 'ok')) return { value: null, availability: 'na', n_ok: 0, n_na: 0, n_pending: 0, reason: 'no_account_total' };
+    items = account;
+  }
   const r = rollup(items.map((o) => o.readings[def.metric]));
   const oks = items.map((o) => o.readings[def.metric]).filter((x) => x.availability === 'ok');
   const asOf = oks.map((x) => x.asOf ?? '').sort().pop() || undefined;
