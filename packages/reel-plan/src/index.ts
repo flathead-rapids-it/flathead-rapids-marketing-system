@@ -6,4 +6,6 @@ export { validate } from './validate.js';
 export { PlanInputError } from './timeline.js';
 export { STYLES } from './styles.js';
 export * from './types.js';
+export { pick, shotType, type PickCandidate, type PickRequest, type PickResult, type PickedPhoto } from './pick.js';
+export { MOODS as PICK_MOODS, MOOD_NAMES as PICK_MOOD_NAMES, PICK_RULES, type Mood as PickMood, type ShotType } from './moods.js';
 export { frameAt, motionAt, pulseTau, VIDEO_LAYER, type PreviewFrame, type PreviewLayer, type PreviewOptions } from './preview.js';
