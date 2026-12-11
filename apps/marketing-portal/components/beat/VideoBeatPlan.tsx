@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Wait from '../Wait';
 import { useApi } from '../Shell';
 import BeatTimeline from './BeatTimeline';
@@ -18,9 +18,12 @@ const noop = () => undefined;
  * The speed lane and the playhead show the result. Reports `{request, plan}` upward, or null for the plain trim.
  * shortcut: the video's frame rate is assumed to be 30 (the browser cannot read it); upgrade when the Library stores it.
  */
-export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPlan, videoUrl, crop, songUrl, volume }: { grid: BeatGridData; offsetMs: number; durationMs: number | null; /** The video file, its 9:16 box in source pixels, and the song (preview link) with its volume 0 to 1, for the preview. */ videoUrl: string | null; crop: CropBox | null; songUrl: string | null; volume: number; /** The plan kept by the page, so it survives leaving this step and coming back. */ value: BeatBody | null; onPlan: (b: BeatBody | null) => void }) {
+export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPlan, videoUrl, crop, songUrl, volume, moodStyle }: { /** Style from the song's mood. Only set while the "mood style" switch is on. */ moodStyle?: Style | null; grid: BeatGridData; offsetMs: number; durationMs: number | null; /** The video file, its 9:16 box in source pixels, and the song (preview link) with its volume 0 to 1, for the preview. */ videoUrl: string | null; crop: CropBox | null; songUrl: string | null; volume: number; /** The plan kept by the page, so it survives leaving this step and coming back. */ value: BeatBody | null; onPlan: (b: BeatBody | null) => void }) {
   const api = useApi();
   const [style, setStyle] = useState<Style>('calm');
+  useEffect(() => {
+    if (moodStyle) setStyle(moodStyle);
+  }, [moodStyle]);
   const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
   const plan = (value?.plan as FullPlan | undefined) ?? null;

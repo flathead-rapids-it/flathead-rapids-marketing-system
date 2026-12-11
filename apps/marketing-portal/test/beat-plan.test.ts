@@ -2,7 +2,7 @@ import type { BeatGridData, FullPlan } from '../lib/api';
 import { evenClips } from '../lib/reels';
 import {
   beatIndexAt, beatSlideshowProblems, beatTimesReel, beatsCrossed, followScroll, frameToMs, laneRamps, msToFrame, planMessages, planMotion, slideshowBeatBody, sourceText, speedAt,
-  videoPlanRequest,
+  videoPlanRequest, moodStyleFor,
 } from '../lib/beat-plan';
 // The real plan engine and the real render check: a plan built here must pass them.
 // They are loaded with require so the portal type check does not have to compile the server (it has its own build).
@@ -156,5 +156,34 @@ describe('small helpers', () => {
     expect(beatSlideshowProblems(2, 8000)[0]).toMatch(/at least 3 photos/);
     expect(beatSlideshowProblems(4, 2000)[0]).toMatch(/at least 3 s/);
     expect(beatSlideshowProblems(4, 91_000)[0]).toMatch(/at most 90 s/);
+  });
+});
+
+describe('mood style', () => {
+  const withMood = (mood_features: unknown, o: Record<string, unknown> = {}) => ({ ...grid, bpm: 128, mood_features, ...o }) as unknown as BeatGridData;
+  const busy = { energy_mean: 70, energy_p90: 85, low_band_share: 20, onset_density: 4.2 };
+
+  it('a loud, busy, fast song is hype: hype style, every beat', () => {
+    expect(moodStyleFor(withMood(busy))).toEqual({ mood: 'hype', style: 'hype', snap: '1' });
+  });
+  it('a slow quiet song is calm: calm style, 4 beats', () => {
+    expect(moodStyleFor(withMood({ ...busy, energy_mean: 40, energy_p90: 50, onset_density: 1 }, { bpm: 70 }))).toEqual({ mood: 'calm', style: 'calm', snap: '4' });
+  });
+  it('an upbeat song gets punchy, 2 beats', () => {
+    expect(moodStyleFor(withMood({ ...busy, onset_density: 2 }))).toEqual({ mood: 'upbeat', style: 'punchy', snap: '2' });
+  });
+  it('gives nothing without mood numbers (analyzer version 1) or when the analysis is not trusted', () => {
+    expect(moodStyleFor(withMood(undefined))).toBeNull();
+    expect(moodStyleFor(withMood(busy, { confidence: { overall: 0.4, label: 'low', half_double_risk: false } }))).toBeNull();
+    expect(moodStyleFor(withMood(busy, { confidence: { overall: 0.9, label: 'good', half_double_risk: true } }))).toBeNull();
+  });
+});
+
+describe('mood style switch', () => {
+  it('is off by default and only passes the mood style while on', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'components/ReelBuilder.tsx'), 'utf8') as string;
+    expect(src).toContain('const [moodOn, setMoodOn] = useState(false);');
+    expect(src).toContain('const appliedMood = moodOn ? moodStyle : null;');
   });
 });

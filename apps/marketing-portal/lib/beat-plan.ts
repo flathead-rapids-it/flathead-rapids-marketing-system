@@ -2,8 +2,25 @@
 // No React and no clock. The server re-checks every plan (POST /reels/plan/check and POST /reels), so this builds a body, it does not judge it.
 
 import type { BeatGridData, FullPlan, BeatBody } from './api';
-import { clipTimes, type BeatClip, type Snap } from './beat-grid';
+import { moodFor, snapForMood, styleForMood, type TrackMood } from '@frys/reel-plan';
+import { clipTimes, type BeatClip, type Snap, type SnapUnit } from './beat-grid';
 import { MAX_PHOTOS, MAX_REEL_MS, MIN_PHOTOS, MIN_REEL_MS, type Motion, type Style } from './reels';
+
+/**
+ * The style and cut rate a track's mood suggests ("mood style"), or null when the grid has no mood numbers or the mood is unsure.
+ * shortcut: uses the analyzer's BPM from the grid, not a person's tap-tempo value from the catalog; upgrade when the tap-tempo screen exists.
+ */
+export function moodStyleFor(grid: BeatGridData): { mood: TrackMood; style: Style; snap: SnapUnit } | null {
+  const f = grid.mood_features;
+  if (!f) return null;
+  const mood = moodFor({
+    bpm: grid.bpm, energy_mean: f.energy_mean, energy_p90: f.energy_p90, onset_density: f.onset_density,
+    confidence_label: grid.confidence.label, half_double_risk: grid.confidence.half_double_risk,
+  });
+  if (mood === 'unsure') return null;
+  const unit = { '1_beat': '1', '2_beats': '2', '4_beats': '4', bar: 'bar', auto: 'custom' } as const;
+  return { mood, style: styleForMood(mood), snap: unit[snapForMood(mood)] };
+}
 
 export const FPS = 30;
 export const msToFrame = (ms: number) => Math.round((ms * FPS) / 1000);

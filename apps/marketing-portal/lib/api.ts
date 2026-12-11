@@ -410,6 +410,8 @@ export type BeatGridData = {
   downbeats: number[];
   sections: { start_ms: number; end_ms: number; energy: 'low' | 'mid' | 'high'; change_strength: number }[];
   drops: { t_ms: number; beat_idx: number; kind: 'drop' | 'break' | 'build_start'; strength: number }[];
+  /** Analyzer version 2 and later. */
+  mood_features?: { energy_mean: number; energy_p90: number; low_band_share: number; onset_density: number };
   wave?: { hop_ms: number; peak_b64: string; low_b64: string };
   confidence: { overall: number; label: 'good' | 'ok' | 'low'; half_double_risk: boolean; tempo_stability?: number; downbeat?: number };
 };
