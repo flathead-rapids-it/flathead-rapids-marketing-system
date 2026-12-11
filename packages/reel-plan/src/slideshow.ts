@@ -1,5 +1,6 @@
 // Slideshow planner: dynamic programming over beat indexes (design 3.3, "Algorithm (slideshow)").
-import { octaveFactor, workingBpm } from './mood.js';
+import { octaveFactor } from './mood.js';
+import { cutBeats } from './pacing.js';
 import { planMotion, pulseStrength } from './motion.js';
 import { endCandidates, type Timeline } from './timeline.js';
 import { MAX_CLIPS, MAX_FLASH, MAX_HOLD_MS, MIN_FRAMES, STYLES } from './styles.js';
@@ -34,7 +35,7 @@ export function planSlideshow(req: PlanRequest, tl: Timeline): Draft {
   const inGrid = (n: number): number => Math.max(1, Math.round(n * k));
   const unitBeats = SNAP_BEATS[unit];
   const snapBeats = unit === 'bar' ? tl.bpb : unitBeats === undefined ? undefined : inGrid(unitBeats);
-  const baseBeats = snapBeats ?? inGrid(req.style === 'calm' ? (workingBpm(bpm) > 120 ? 8 : 4) : req.style === 'punchy' ? 2 : 1);
+  const baseBeats = snapBeats ?? inGrid(cutBeats(req.style, bpm));
 
   if (tl.L <= tl.s || tl.maxEndMs < tl.minEndMs) return empty(msg('track_too_short', 'The track is too short for a Reel of at least 3 seconds.'));
 

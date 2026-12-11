@@ -2,7 +2,7 @@ import type { BeatGridData, FullPlan } from '../lib/api';
 import { evenClips } from '../lib/reels';
 import {
   beatIndexAt, beatSlideshowProblems, beatTimesReel, beatsCrossed, followScroll, frameToMs, laneRamps, msToFrame, planMessages, planMotion, slideshowBeatBody, sourceText, speedAt,
-  videoPlanRequest, moodStyleFor,
+  videoPlanRequest, moodStyleFor, pacingFor, pacedClips,
 } from '../lib/beat-plan';
 // The real plan engine and the real render check: a plan built here must pass them.
 // They are loaded with require so the portal type check does not have to compile the server (it has its own build).
@@ -191,10 +191,48 @@ describe('mood style', () => {
 });
 
 describe('mood style switch', () => {
-  it('is off by default and only passes the mood style while on', () => {
+  it('is ON by default (pacing only) and only passes the pace while on', () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'components/ReelBuilder.tsx'), 'utf8') as string;
-    expect(src).toContain('const [moodOn, setMoodOn] = useState(false);');
+    expect(src).toContain('const [moodOn, setMoodOn] = useState(true);');
     expect(src).toContain('const appliedMood = moodOn ? moodStyle : null;');
+  });
+});
+
+describe('pacing from the song', () => {
+  const busyF = { energy_mean: 70, energy_p90: 85, low_band_share: 0.3, onset_density: 5.2 };
+  const g = (over: object = {}) => ({ ...grid, bpm: 128, mood_features: busyF, ...over }) as unknown as BeatGridData;
+  const grid128 = (extra: object = {}) => {
+    const b = Array.from({ length: 120 }, (_, i) => Math.round(i * 468.75));
+    return g({ beats_ms: b, strength: b.map(() => 50), downbeats: b.map((_, i) => i).filter((i) => i % 4 === 0), ...extra });
+  };
+  it('a hype song gets hype pace from the mood', () => {
+    expect(pacingFor(grid128())).toMatchObject({ style: 'hype', source: 'mood', mood: 'hype' });
+  });
+  it('finders that disagree fall back to the tempo alone, never to nothing', () => {
+    const p = pacingFor(grid128({ second_finder: { name: 'x', bpm: 100, agree: false } }));
+    expect(p.source).toBe('tempo');
+    expect(p.mood).toBeNull();
+    expect(['hype', 'punchy', 'calm']).toContain(p.style);
+  });
+  it('first clips: hype changes about every beat and fills 30 s with repeats, never the same photo twice in a row', () => {
+    const photos = Array.from({ length: 6 }, (_, i) => uuid(i + 1));
+    const clips = pacedClips(photos, grid128(), 'hype');
+    expect(clips.length).toBeGreaterThan(24);
+    expect(clips.length).toBeLessThanOrEqual(48);
+    expect(clips[0].lenBeats).toBe(1);
+    clips.forEach((c, i) => { if (i) expect(c.photoId).not.toBe(clips[i - 1].photoId); });
+    expect(clips[1].startBeat - clips[0].startBeat).toBe(clips[0].lenBeats);
+  });
+  it('first clips: calm keeps one long clip per photo', () => {
+    const photos = [1, 2, 3, 4].map(uuid);
+    const clips = pacedClips(photos, grid128(), 'calm');
+    expect(clips).toHaveLength(4);
+    expect(clips[0].lenBeats * 468.75).toBeGreaterThanOrEqual(2000);
+  });
+  it('the hype first clips pass the real plan check', () => {
+    const photos = Array.from({ length: 6 }, (_, i) => uuid(i + 1));
+    const b = slideshowBeatBody(grid128(), pacedClips(photos, grid128(), 'hype'), 'hype', { unit: '1', custom: 3 }, 0, 0, 'zoom_in');
+    expect(check(b.request, b.plan).errors).toEqual([]);
   });
 });

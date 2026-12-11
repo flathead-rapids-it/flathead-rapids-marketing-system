@@ -1,3 +1,4 @@
+import { PACING } from './pacing.js';
 import type { Style } from './types.js';
 
 export interface StyleRules {
@@ -15,9 +16,10 @@ export interface StyleRules {
 }
 
 export const STYLES: Record<Style, StyleRules> = {
-  calm: { minHoldMs: 2000, offDownbeatPenalty: 40, downbeatShare: 0.8, zoomPerSec: 0.02, zoomCap: 1.08, rampSpacingBars: 0 },
-  punchy: { minHoldMs: 1000, offDownbeatPenalty: 25, downbeatShare: 0.6, zoomPerSec: 0.03, zoomCap: 1.08, rampSpacingBars: 4 },
-  hype: { minHoldMs: 450, offDownbeatPenalty: 15, downbeatShare: 0.4, zoomPerSec: 0, zoomCap: 1, rampSpacingBars: 2 },
+  // minHoldMs comes from PACING (pacing.ts), the one table for hold times.
+  calm: { minHoldMs: PACING.calm.minHoldMs, offDownbeatPenalty: 40, downbeatShare: 0.8, zoomPerSec: 0.02, zoomCap: 1.08, rampSpacingBars: 0 },
+  punchy: { minHoldMs: PACING.punchy.minHoldMs, offDownbeatPenalty: 25, downbeatShare: 0.6, zoomPerSec: 0.03, zoomCap: 1.08, rampSpacingBars: 4 },
+  hype: { minHoldMs: PACING.hype.minHoldMs, offDownbeatPenalty: 15, downbeatShare: 0.4, zoomPerSec: 0, zoomCap: 1, rampSpacingBars: 2 },
 };
 
 export const MAX_HOLD_MS = 8000;

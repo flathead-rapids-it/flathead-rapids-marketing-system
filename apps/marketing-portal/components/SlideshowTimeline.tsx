@@ -6,13 +6,13 @@ import { useApi } from './Shell';
 import Wait from './Wait';
 import BeatTimeline from './beat/BeatTimeline';
 import ReelPreviewPane, { Sheet, useEditorLayout, type PreviewPaneHandle } from './ReelPreviewPane';
-import { beatSlideshowProblems, slideshowBeatBody } from '../lib/beat-plan';
+import { beatSlideshowProblems, pacedClips, slideshowBeatBody } from '../lib/beat-plan';
 import { ApiError, type BeatBody, type BeatGridData } from '../lib/api';
 import {
   CONFIDENCE_TEXT, SNAP_LABEL, barBeat, clampCustom, clipTimes, gridSummary, nudgeCut, preciseClock, commit, cutOnDrop, dropTimes, lengthToReachDrop, reorderPhotos, redo, setLength, snapBeats, startHistory, totalMs, undo, type BeatClip, type SnapUnit,
 } from '../lib/beat-grid';
 import {
-  DEFAULT_PHOTO_MS, MAX_PHOTO_MS, MIN_PHOTO_MS, MOTION_LABEL, STYLE_LABEL, beatClipsToPhotoMs, cropsToSend, defaultFadeMs, evenClips, fixedPlan, medianBeatMs, planRequest, planToClips, slideshowProblems,
+  DEFAULT_PHOTO_MS, MAX_PHOTO_MS, MIN_PHOTO_MS, MOTION_LABEL, STYLE_LABEL, beatClipsToPhotoMs, cropsToSend, defaultFadeMs, fixedPlan, medianBeatMs, planRequest, planToClips, slideshowProblems,
   slideshowTotalMs, totalOutOfRange, type Crop, type Motion, type Photo, type Style,
 } from '../lib/reels';
 
@@ -34,12 +34,12 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const byId = useMemo(() => Object.fromEntries(photos.map((p) => [p.variantId, p])), [photos]);
   const ids = useMemo(() => photos.map((p) => p.variantId), [photos]);
   const [tab, setTab] = useState<'timeline' | 'list'>('timeline');
-  const [snapUnit, setSnapUnit] = useState<SnapUnit>('2');
+  const [snapUnit, setSnapUnit] = useState<SnapUnit>(moodStyle?.snap ?? '2');
   const [custom, setCustom] = useState(3);
   const [ripple, setRipple] = useState(false);
   const [fadeMs, setFadeMs] = useState(() => initial?.fadeMs ?? defaultFadeMs(medianBeatMs(grid?.beats_ms ?? [])));
   const [motion, setMotion] = useState<Motion>(initial?.motion ?? 'zoom_in');
-  const [style, setStyle] = useState<Style>('calm');
+  const [style, setStyle] = useState<Style>(moodStyle?.style ?? 'calm');
   // Mood style only sets the two controls. It never moves a clip, so a switch flipped mid-edit loses nothing.
   useEffect(() => {
     if (!moodStyle) return;
@@ -55,7 +55,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const [announce, setAnnounce] = useState('');
   const [fixed, setFixed] = useState<{ id: string; ms: number }[]>(() => ids.map((id, i) => ({ id, ms: initial?.photoMs?.[i] ?? DEFAULT_PHOTO_MS })));
   const [crops, setCrops] = useState<Record<string, Crop>>(() => initial?.crops ?? {});
-  const [hist, setHist] = useState(() => startHistory<BeatClip[]>(grid ? (initial?.clips && initial.clips.every((c) => ids.includes(c.photoId)) ? initial.clips : initialClips(ids, grid)) : []));
+  const [hist, setHist] = useState(() => startHistory<BeatClip[]>(grid ? (initial?.clips && initial.clips.every((c) => ids.includes(c.photoId)) ? initial.clips : pacedClips(ids, grid, moodStyle?.style ?? 'calm')) : []));
   const clips = hist.present;
   const snap = { unit: snapUnit, custom };
   const [head, setHead] = useState(0);
@@ -437,12 +437,4 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
     if (r.blocked) return setMessage(r.blocked);
     edit(r.clips, `Photo ${i + 1} is now ${r.clips[i].lenBeats} beats.`);
   }
-}
-
-/** Even clips: 4 beats each from the first steady beat, fewer if the track data is short. */
-function initialClips(ids: string[], grid: BeatGridData): BeatClip[] {
-  const first = Math.min(grid.first_stable_beat_idx, Math.max(0, grid.beats_ms.length - 2));
-  const room = grid.beats_ms.length - 1 - first;
-  const per = Math.max(1, Math.min(4, Math.floor(room / Math.max(1, ids.length))));
-  return evenClips(ids, per, first);
 }

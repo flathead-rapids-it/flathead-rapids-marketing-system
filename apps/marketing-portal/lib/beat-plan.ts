@@ -2,9 +2,12 @@
 // No React and no clock. The server re-checks every plan (POST /reels/plan/check and POST /reels), so this builds a body, it does not judge it.
 
 import type { BeatGridData, FullPlan, BeatBody } from './api';
-import { moodFor, octaveFactor, snapForMood, styleForMood, type TrackMood } from '@frys/reel-plan';
+import { DEFAULT_REEL_MS, PACING, cutBeats, moodFor, octaveFactor, snapForMood, styleForMood, styleForTempo, tempoView, type TrackMood } from '@frys/reel-plan';
 import { clipTimes, type BeatClip, type Snap, type SnapUnit } from './beat-grid';
-import { MAX_PHOTOS, MAX_REEL_MS, MIN_PHOTOS, MIN_REEL_MS, type Motion, type Style } from './reels';
+import { MAX_PHOTOS, MAX_REEL_MS, MIN_PHOTOS, MIN_REEL_MS, medianBeatMs, type Motion, type Style } from './reels';
+
+/** Most clips in one Reel (the render limit). */
+const MAX_CLIPS = 48;
 
 /**
  * The style and cut rate a track's mood suggests ("mood style"), or null when the grid has no mood numbers or the mood is unsure.
@@ -24,6 +27,40 @@ export function moodStyleFor(grid: BeatGridData): { mood: TrackMood; style: Styl
   const want = { '1_beat': 1, '2_beats': 2, '4_beats': 4, bar: 4, auto: 1 }[snapForMood(mood)] * octaveFactor(grid.bpm);
   const beats = ([1, 2, 4] as const).reduce((best, c) => (Math.abs(Math.log2(c / want)) < Math.abs(Math.log2(best / want)) ? c : best), 1 as 1 | 2 | 4);
   return { mood, style: styleForMood(mood), snap: String(beats) as '1' | '2' | '4' };
+}
+
+/** What sets the pace: the song's mood, or (when the mood is not known) its tempo alone. */
+export type Pacing = { style: Style; snap: SnapUnit; source: 'mood' | 'tempo'; mood: TrackMood | null; /** Working tempo (80 to 160) the pace was worked out for. */ bpm: number };
+
+/**
+ * Pacing for a song: the mood's style and cut rate, else the style from the working tempo alone (finders disagree, weak analysis,
+ * or an older grid without loudness numbers). Never null for a real grid. The mood stays "unchecked"; only the cut rate and count use it.
+ */
+export function pacingFor(grid: BeatGridData): Pacing {
+  const view = tempoView(grid.bpm, grid.second_finder?.bpm ?? null, grid.second_finder?.agree ?? null);
+  const m = moodStyleFor(grid);
+  if (m) return { style: m.style, snap: m.snap, source: 'mood', mood: m.mood, bpm: view.mid };
+  const style = styleForTempo(view.mid);
+  const want = cutBeats(style, view.mid) * octaveFactor(grid.bpm);
+  const beats = ([1, 2, 4] as const).reduce((best, c) => (Math.abs(Math.log2(c / want)) < Math.abs(Math.log2(best / want)) ? c : best), 1 as 1 | 2 | 4);
+  return { style, snap: String(beats) as '1' | '2' | '4', source: 'tempo', mood: null, bpm: view.mid };
+}
+
+/**
+ * First clips on the beat grid for a style: one cut length (the style's, rounded up to its minimum hold), photos in order.
+ * Fast styles fill the Reel length by showing the photos again, never the same photo twice in a row. Calm keeps one clip per photo.
+ */
+export function pacedClips(ids: string[], grid: BeatGridData, style: Style, lengthMs: number = DEFAULT_REEL_MS): BeatClip[] {
+  const beats = grid.beats_ms;
+  const first = Math.min(grid.first_stable_beat_idx, Math.max(0, beats.length - 2));
+  const room = beats.length - 1 - first;
+  const beatMs = medianBeatMs(beats) ?? 500;
+  const want = Math.max(1, Math.round(cutBeats(style, grid.bpm) * octaveFactor(grid.bpm)));
+  const per0 = Math.max(want, Math.ceil(PACING[style].minHoldMs / beatMs));
+  const fill = style === 'calm' ? ids.length : Math.floor(Math.min(lengthMs, room * beatMs) / (per0 * beatMs));
+  const n = Math.min(MAX_CLIPS, Math.max(ids.length, fill));
+  const per = Math.max(1, Math.min(per0, Math.floor(room / Math.max(1, n))));
+  return Array.from({ length: n }, (_, i) => ({ photoId: ids[i % ids.length], startBeat: first + i * per, lenBeats: per }));
 }
 
 export const FPS = 30;
