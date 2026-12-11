@@ -1,0 +1,160 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useApi } from './Shell';
+import Media from './Media';
+import Wait from './Wait';
+import IdChip from './IdChip';
+import CopyLink from './CopyLink';
+import { ApiError, type Asset, type PhotoSuggestions } from '../lib/api';
+import { readParam, setParams } from '../lib/deeplink';
+import { DEFAULT_SUGGEST, SHOT_LABEL, SUGGEST_MOODS, droppedNote, parseMood, parseSuggestCount } from '../lib/reel-suggest';
+import { MAX_PHOTOS, MIN_PHOTOS } from '../lib/reels';
+
+const btn = 'min-h-11 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700';
+const primary = 'min-h-11 rounded-lg bg-brand px-5 font-semibold text-white disabled:opacity-40';
+
+/**
+ * "Suggest photos": pick a mood, get an ordered set from the Library, look at it, remove what you do not want, then use it.
+ * It only suggests. The person checks every photo (consent is not checked) and approves with the Use button.
+ * Mood and count live in the address (?photo_mood=, ?photo_count=), so a link opens the same box.
+ */
+export default function ReelSuggest({ onUse }: { onUse: (assets: Asset[]) => void }) {
+  const api = useApi();
+  const [mood, setMood] = useState<string | null>(null);
+  const [count, setCount] = useState(DEFAULT_SUGGEST);
+  const [result, setResult] = useState<PhotoSuggestions | null>(null);
+  const [kept, setKept] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [using, setUsing] = useState(false);
+  const [used, setUsed] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [useError, setUseError] = useState<string | null>(null);
+  const run = useRef(0);
+
+  // Open with what the address says.
+  useEffect(() => {
+    const q = window.location.search;
+    setMood(parseMood(readParam(q, 'photo_mood')));
+    setCount(parseSuggestCount(readParam(q, 'photo_count')));
+  }, []);
+
+  function chooseMood(m: string) {
+    setMood(m);
+    setParams({ photo_mood: m });
+  }
+  function chooseCount(n: number) {
+    setCount(n);
+    setParams({ photo_count: n === DEFAULT_SUGGEST ? null : String(n) });
+  }
+
+  async function suggest() {
+    const m = parseMood(mood);
+    if (!m) return;
+    const mine = ++run.current;
+    setBusy(true);
+    setError(null);
+    setUsed(null);
+    try {
+      const r = (await api.suggestPhotos({ mood: m, count })).data;
+      if (mine !== run.current) return;
+      setResult(r);
+      setKept(r.picks.map((p) => p.asset_id));
+    } catch (e) {
+      if (mine === run.current) setError(e instanceof ApiError ? e.message : 'Could not suggest photos.');
+    } finally {
+      if (mine === run.current) setBusy(false);
+    }
+  }
+
+  async function use() {
+    if (!result) return;
+    setUsing(true);
+    setUseError(null);
+    try {
+      const assets = await Promise.all(kept.map((id) => api.asset(id)));
+      onUse(assets);
+      setUsed(assets.length);
+    } catch (e) {
+      setUseError(e instanceof ApiError ? e.message : 'Could not open one of the photos.');
+    } finally {
+      setUsing(false);
+    }
+  }
+
+  const shown = result ? result.picks.filter((p) => kept.includes(p.asset_id)) : [];
+  const note = result ? droppedNote(result.dropped) : null;
+
+  return (
+    <section aria-label="Suggest photos" className="grid w-full gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
+      <h2 className="text-base font-semibold">Suggest photos</h2>
+      <p className="text-sm text-neutral-700 dark:text-neutral-300">Pick a mood and the maker chooses and orders photos from the Library. Look at each one before you use the set.</p>
+      <fieldset className="grid gap-1">
+        <legend className="mb-1 text-sm font-medium">Mood</legend>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {SUGGEST_MOODS.map((m) => (
+            <label key={m.id} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border-2 px-3 py-2 text-sm ${mood === m.id ? 'border-brand' : 'border-neutral-300 dark:border-neutral-700'}`}>
+              <input type="radio" name="photo-mood" value={m.id} checked={mood === m.id} onChange={() => chooseMood(m.id)} className="size-5" />
+              <span><span className="font-medium">{m.label}</span> <span className="text-neutral-600 dark:text-neutral-400">{m.hint}</span></span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <label className="grid gap-1 text-sm">
+        How many photos: {count}
+        <input type="range" min={MIN_PHOTOS} max={MAX_PHOTOS} value={count} onChange={(e) => chooseCount(Number(e.target.value))} className="h-11 w-full" />
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={primary} disabled={!parseMood(mood) || busy} onClick={() => void suggest()}>
+          {result ? 'Suggest again' : 'Suggest photos'}
+        </button>
+        <CopyLink params={{ step: 'media', photo_mood: mood, photo_count: count === DEFAULT_SUGGEST ? null : String(count) }} />
+      </div>
+
+      <Wait active={busy} message="Choosing photos" usually="This takes a few seconds." error={error} onRetry={() => void suggest()} />
+
+      {result && !busy && (
+        <>
+          <p role="note" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{result.notice}</p>
+          {result.warnings.map((w) => (
+            <p key={w} role="status" className="text-sm">{w}</p>
+          ))}
+          {note && <p className="text-sm text-neutral-700 dark:text-neutral-300">{note}</p>}
+          {shown.length === 0 && <p className="text-sm">No photos to show. Try another mood, or finish scanning and measuring the Library first.</p>}
+          <ol aria-label="Suggested photos in order" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            {shown.map((p, i) => (
+              <li key={p.asset_id} className="grid content-start gap-1 rounded-lg border border-neutral-300 p-1 dark:border-neutral-700">
+                <div className="relative">
+                  <Media url={p.thumb_url} mime="image/jpeg" alt={p.name ?? 'Suggested photo'} thumb className="aspect-[3/4] w-full" />
+                  <span className="absolute top-1 left-1 flex size-7 items-center justify-center rounded-full bg-brand text-sm font-semibold text-white">{i + 1}</span>
+                </div>
+                <p className="truncate text-xs">{p.name ?? 'Photo'}</p>
+                <ul className="flex flex-wrap gap-1 text-xs" aria-label="Why this photo">
+                  <li className="rounded bg-neutral-100 px-1.5 py-0.5 font-medium dark:bg-neutral-800">{SHOT_LABEL[p.shot] ?? p.shot}</li>
+                  {p.role === 'hero' && <li className="rounded bg-neutral-100 px-1.5 py-0.5 dark:bg-neutral-800">{i === 0 ? 'Opener' : 'Closer'}</li>}
+                  {p.reasons.map((r) => (
+                    <li key={r} className="rounded bg-neutral-100 px-1.5 py-0.5 dark:bg-neutral-800">{r}</li>
+                  ))}
+                </ul>
+                <div className="flex flex-wrap items-center gap-1">
+                  <IdChip id={p.asset_id} label="Photo ID" />
+                  <button type="button" className={`${btn} px-3 text-sm`} onClick={() => setKept((k) => k.filter((x) => x !== p.asset_id))} aria-label={`Remove ${p.name ?? 'photo'} ${i + 1} from the set`}>
+                    Remove
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={primary} disabled={using || shown.length < MIN_PHOTOS} onClick={() => void use()}>
+              {using ? 'Opening photos…' : `I checked these. Use ${shown.length} photos`}
+            </button>
+            {shown.length < MIN_PHOTOS && <span className="text-sm">A Reel needs at least {MIN_PHOTOS} photos.</span>}
+            {useError && <span role="alert" className="text-sm text-red-800 dark:text-red-200">{useError}</span>}
+            {used !== null && <span role="status" className="text-sm">{used} photos picked. Change them in the Library grid below.</span>}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

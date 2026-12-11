@@ -8,6 +8,7 @@ import MusicPicker from './MusicPicker';
 import Wait from './Wait';
 import { PAGE_SHELL, PAGE_SHELL_BASE } from './PageShell';
 import ReelMediaPicker from './ReelMediaPicker';
+import ReelSuggest from './ReelSuggest';
 import ReelTrim, { type TrimResult } from './ReelTrim';
 import VideoBeatPlan from './beat/VideoBeatPlan';
 import NotFound from './NotFound';
@@ -527,6 +528,7 @@ export default function ReelBuilder() {
               </label>
             ))}
           </fieldset>
+          {kind === 'slideshow' && <ReelSuggest onUse={setPickedPhotos} />}
           {kind === 'slideshow' ? <ReelMediaPicker key="p" mode="photo" selected={pickedPhotos} onChange={setPickedPhotos} /> : <ReelMediaPicker key="v" mode="video" selected={pickedVideo} onChange={setPickedVideo} />}
           <Wait active={!!prep} message={prep ?? ''} usually="New photos take longer the first time." />
         </>
