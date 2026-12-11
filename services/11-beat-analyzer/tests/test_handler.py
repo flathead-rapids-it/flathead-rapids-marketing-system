@@ -26,11 +26,28 @@ def test_success_writes_row_and_deletes_audio(tmp_path, wav_bytes):
     y, _ = synth.click_track(120, 30)
     store = FakeStore()
     out = handler.run(ev(), store=store, opener=FakeOpener(wav_bytes(y)), resolver=public_resolver,
-                      tmp_dir=str(tmp_path))
+                      tmp_dir=str(tmp_path), second=lambda y, sr: 60.0)
     assert out["status"] == "ready"
     assert len(store.ready) == 1 and store.ready[0][0] == "123456789"
     assert store.ready[0][2]["schema"] == "beat-grid/1" and not store.failed
+    sf = store.ready[0][2]["second_finder"]
+    assert sf["bpm"] == 60.0 and sf["agree"] is True  # 120 and 60 are one octave apart: they agree
     assert os.listdir(tmp_path) == []  # audio file is gone
+
+
+@needs_ffmpeg
+def test_second_finder_crash_keeps_the_grid(tmp_path, wav_bytes):
+    y, _ = synth.click_track(120, 30)
+    store = FakeStore()
+
+    def boom(y, sr):
+        raise RuntimeError("model missing")
+
+    out = handler.run(ev(), store=store, opener=FakeOpener(wav_bytes(y)), resolver=public_resolver,
+                      tmp_dir=str(tmp_path), second=boom)
+    assert out["status"] == "ready"
+    sf = store.ready[0][2]["second_finder"]
+    assert sf["bpm"] is None and sf["agree"] is None
 
 
 @needs_ffmpeg

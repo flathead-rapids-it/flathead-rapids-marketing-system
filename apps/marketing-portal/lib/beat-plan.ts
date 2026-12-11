@@ -2,7 +2,7 @@
 // No React and no clock. The server re-checks every plan (POST /reels/plan/check and POST /reels), so this builds a body, it does not judge it.
 
 import type { BeatGridData, FullPlan, BeatBody } from './api';
-import { moodFor, snapForMood, styleForMood, type TrackMood } from '@frys/reel-plan';
+import { moodFor, octaveFactor, snapForMood, styleForMood, type TrackMood } from '@frys/reel-plan';
 import { clipTimes, type BeatClip, type Snap, type SnapUnit } from './beat-grid';
 import { MAX_PHOTOS, MAX_REEL_MS, MIN_PHOTOS, MIN_REEL_MS, type Motion, type Style } from './reels';
 
@@ -16,10 +16,14 @@ export function moodStyleFor(grid: BeatGridData): { mood: TrackMood; style: Styl
   const mood = moodFor({
     bpm: grid.bpm, energy_mean: f.energy_mean, energy_p90: f.energy_p90, onset_density: f.onset_density,
     confidence_label: grid.confidence.label, half_double_risk: grid.confidence.half_double_risk,
+    bpm_agree: grid.second_finder?.agree ?? null,
   });
   if (mood === 'unsure') return null;
-  const unit = { '1_beat': '1', '2_beats': '2', '4_beats': '4', bar: 'bar', auto: 'custom' } as const;
-  return { mood, style: styleForMood(mood), snap: unit[snapForMood(mood)] };
+  // The mood's cut rate is in beats of the working tempo (80 to 160). A grid at half or double time needs
+  // more or fewer grid beats for the same seconds: nearest of 1, 2 or 4 grid beats.
+  const want = { '1_beat': 1, '2_beats': 2, '4_beats': 4, bar: 4, auto: 1 }[snapForMood(mood)] * octaveFactor(grid.bpm);
+  const beats = ([1, 2, 4] as const).reduce((best, c) => (Math.abs(Math.log2(c / want)) < Math.abs(Math.log2(best / want)) ? c : best), 1 as 1 | 2 | 4);
+  return { mood, style: styleForMood(mood), snap: String(beats) as '1' | '2' | '4' };
 }
 
 export const FPS = 30;

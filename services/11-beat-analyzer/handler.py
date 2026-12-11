@@ -38,7 +38,23 @@ def _allowed_hosts() -> list[str]:
     return [h.strip() for h in os.environ.get("ALLOWED_HOST_SUFFIXES", "").split(",") if h.strip()]
 
 
-def run(event: dict, *, store, opener=None, resolver=None, decode=decode_first_seconds, tmp_dir: str | None = None) -> dict:
+def _second_finder(grid: dict, y, second_bpm) -> dict:
+    """Run the independent finder. Any failure leaves the grid valid, with bpm null and agree null (never a guess)."""
+    from beat import analysis, second
+
+    name = second.SECOND_FINDER
+    try:
+        bpm = second_bpm(y, analysis.SR)
+    except Exception:
+        log.exception("second finder failed")
+        bpm = None
+    return {"name": name, "bpm": bpm, "agree": second.agree(grid["bpm"], bpm)}
+
+
+def run(event: dict, *, store, opener=None, resolver=None, decode=decode_first_seconds, tmp_dir: str | None = None,
+        second=None) -> dict:
+    if second is None:
+        from beat.second import second_bpm as second  # imports torch only when the real finder runs
     audio_id = str(event.get("audio_id", ""))
     job_id = str(event.get("job_id", ""))
     url = event.get("download_url")
@@ -61,6 +77,7 @@ def run(event: dict, *, store, opener=None, resolver=None, decode=decode_first_s
             t_dl = time.time()
             y = decode(path, analysis.MAX_ANALYZE_S, analysis.SR)
             grid = analysis.analyze(y, analysis.SR, audio_id=audio_id)
+            grid["second_finder"] = _second_finder(grid, y, second)
         except (FetchError, DecodeError, analysis.AnalysisError) as e:
             store.mark_failed(audio_id, job_id, str(e))
             log.info("beat-analyze failed audio_id=%s reason=%s", audio_id, e)

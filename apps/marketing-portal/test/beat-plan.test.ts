@@ -161,13 +161,24 @@ describe('small helpers', () => {
 
 describe('mood style', () => {
   const withMood = (mood_features: unknown, o: Record<string, unknown> = {}) => ({ ...grid, bpm: 128, mood_features, ...o }) as unknown as BeatGridData;
-  const busy = { energy_mean: 70, energy_p90: 85, low_band_share: 20, onset_density: 4.2 };
+  const busy = { energy_mean: 70, energy_p90: 85, low_band_share: 20, onset_density: 5.2 };
 
   it('a loud, busy, fast song is hype: hype style, every beat', () => {
     expect(moodStyleFor(withMood(busy))).toEqual({ mood: 'hype', style: 'hype', snap: '1' });
   });
   it('a slow quiet song is calm: calm style, 4 beats', () => {
-    expect(moodStyleFor(withMood({ ...busy, energy_mean: 40, energy_p90: 50, onset_density: 1 }, { bpm: 70 }))).toEqual({ mood: 'calm', style: 'calm', snap: '4' });
+    expect(moodStyleFor(withMood({ ...busy, energy_mean: 40, energy_p90: 50, onset_density: 1 }, { bpm: 100 }))).toEqual({ mood: 'calm', style: 'calm', snap: '4' });
+  });
+  it('a grid found at half or double time gets the same cut rate in seconds', () => {
+    const quiet = { ...busy, energy_mean: 40, energy_p90: 50, onset_density: 1 };
+    expect(moodStyleFor(withMood(quiet, { bpm: 200 }))?.snap).toBe('4'); // working 100: 4 working beats = 8 grid beats, capped at 4
+    expect(moodStyleFor(withMood(busy, { bpm: 64 }))?.snap).toBe('1'); // working 128: 1 working beat = 0.5 grid beat, floor 1
+    expect(moodStyleFor(withMood({ ...busy, onset_density: 2 }, { bpm: 64 }))?.snap).toBe('1');
+    expect(moodStyleFor(withMood({ ...busy, onset_density: 2 }, { bpm: 256 }))?.snap).toBe('4'); // 2 working beats = 4 grid beats
+  });
+  it('finders that disagree give no mood style', () => {
+    expect(moodStyleFor(withMood(busy, { second_finder: { name: 'x', bpm: 90, agree: false } }))).toBeNull();
+    expect(moodStyleFor(withMood(busy, { second_finder: { name: 'x', bpm: 130, agree: true } }))?.mood).toBe('hype');
   });
   it('an upbeat song gets punchy, 2 beats', () => {
     expect(moodStyleFor(withMood({ ...busy, onset_density: 2 }))).toEqual({ mood: 'upbeat', style: 'punchy', snap: '2' });

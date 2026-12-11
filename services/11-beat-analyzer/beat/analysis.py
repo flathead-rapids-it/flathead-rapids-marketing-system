@@ -15,7 +15,7 @@ import scipy.signal
 SR = 22050
 HOP = 256
 MAX_ANALYZE_S = 120.0
-ANALYZER_VERSION = 2  # 2: adds mood_features
+ANALYZER_VERSION = 3  # 3: handler adds second_finder (Beat This!); 2: adds mood_features
 # Constant offset librosa's tracker has from the true onset, measured on the synthetic clicks
 # (docs/accuracy.md) and subtracted from every beat. Re-measure when the tracker or HOP changes.
 ANALYZER_BIAS_MS = 14.0
@@ -129,7 +129,11 @@ def analyze(y: np.ndarray, sr: int = SR, audio_id: str = "", duration_ms: int | 
     best = max(sc["best"], 1e-9)
     alternates = [{"bpm": round(bpm * 2, 2), "relation": "double"}, {"bpm": round(bpm / 2, 2), "relation": "half"}]
     alternates = [a for a in alternates if 30 <= a["bpm"] <= 300]
-    half_double_risk = bool(max(sc["double"], sc["half"]) >= 0.85 * best)
+    # shortcut: on 119 public loops with known BPM (docs/accuracy-public.md) this flag has no skill at any threshold:
+    # at 0.85 it fired on 54 percent and caught 3 of 9 octave errors; at 1.2 it fires on 8 percent and catches 0 of 9.
+    # 1.2 only stops it flooding rows. The real doubt signal is second_finder.agree (handler.py); this flag matters only for
+    # rows written before analyzer version 3.
+    half_double_risk = bool(max(sc["double"], sc["half"]) >= 1.2 * best)
 
     # confidence
     stability = float(np.mean(np.abs(gaps - median_gap) <= 0.08 * median_gap))
