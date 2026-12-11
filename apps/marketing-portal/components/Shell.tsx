@@ -175,7 +175,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         Skip to content
       </a>
       <div className="flex min-h-dvh">
-        <nav aria-label="Main, desktop" className="hidden w-56 shrink-0 flex-col border-r border-neutral-200 p-4 md:flex dark:border-neutral-800">
+        <nav aria-label="Main, desktop" className="hidden w-56 shrink-0 flex-col border-r border-neutral-200 p-4 md:sticky md:top-0 md:flex md:h-dvh md:self-start md:overflow-y-auto md:overscroll-contain dark:border-neutral-800">
           <Link href={HOME_HREF} aria-label="Flathead Rapids Marketing, Home" className="mb-6 inline-block min-h-11 font-semibold">Flathead Rapids<br />Marketing</Link>
           <ul className="flex flex-col gap-1">
             {nav.map((n) => (
