@@ -8,16 +8,19 @@ import IdChip from './IdChip';
 import CopyLink from './CopyLink';
 import LoadingImage from './LoadingImage';
 import NotFound from './NotFound';
+import FaceMerge from './FaceMerge';
 import PageLoading from './PageLoading';
 import { useQueryParam } from './useQueryParam';
 import { Alert, msg, secondary } from './ui';
 import { ApiError, type FaceDetail, type FaceSummary } from '../lib/api';
+import { shortId } from '../lib/deeplink';
 
 /** /faces/ lists every face ID. /faces/?face=<id> shows one face and all its photos, so the address can be shared. */
 export default function FacesPage() {
   const [face, setFace, ready] = useQueryParam('face');
+  const go = useCallback((id: string) => setFace(id, 'replace'), [setFace]);
   if (!ready) return <PageLoading message="Loading faces" />;
-  return face ? <FaceView id={face} onBack={() => setFace(null, 'push')} /> : <FaceList onOpen={(id) => setFace(id, 'push')} />;
+  return face ? <FaceView id={face} onBack={() => setFace(null, 'push')} onGo={go} /> : <FaceList onOpen={(id) => setFace(id, 'push')} />;
 }
 
 function FaceList({ onOpen }: { onOpen: (id: string) => void }) {
@@ -70,7 +73,7 @@ function FaceList({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
-function FaceView({ id, onBack }: { id: string; onBack: () => void }) {
+function FaceView({ id, onBack, onGo }: { id: string; onBack: () => void; onGo: (id: string) => void }) {
   const api = useApi();
   const [detail, setDetail] = useState<FaceDetail | null>(null);
   const [error, setError] = useState<{ status: number; text: string } | null>(null);
@@ -78,6 +81,9 @@ function FaceView({ id, onBack }: { id: string; onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [deleted, setDeleted] = useState(false);
   const [tries, setTries] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [splitting, setSplitting] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -85,12 +91,33 @@ function FaceView({ id, onBack }: { id: string; onBack: () => void }) {
     setDetail(null);
     api
       .face(id)
-      .then((r) => live && setDetail(r.data))
+      .then((r) => {
+        if (!live) return;
+        // An ID that was merged into another face opens that face.
+        if (r.data.merged_into) onGo(r.data.merged_into);
+        else setDetail(r.data);
+      })
       .catch((e) => live && setError({ status: e instanceof ApiError ? e.status : 0, text: msg(e, 'Could not load this face.') }));
     return () => {
       live = false;
     };
-  }, [api, id, tries]);
+  }, [api, id, tries, onGo]);
+
+  /** Runs a merge, undo or split, then reloads the face. */
+  async function act(job: () => Promise<string | void>, fail: string) {
+    if (working) return;
+    setWorking(true);
+    setError(null);
+    try {
+      setNotice((await job()) || null);
+      setTries((n) => n + 1);
+    } catch (e) {
+      setError({ status: e instanceof ApiError ? e.status : 0, text: msg(e, fail) });
+    } finally {
+      setWorking(false);
+      setSplitting(null);
+    }
+  }
 
   const remove = useCallback(async () => {
     setBusy(true);
@@ -141,7 +168,19 @@ function FaceView({ id, onBack }: { id: string; onBack: () => void }) {
           <CopyLink params={{ face: detail.face_id }} />
         </div>
       </div>
+      {notice && <p role="status" className="rounded-md bg-green-50 p-3 text-sm text-green-900 dark:bg-green-950 dark:text-green-100">{notice}</p>}
       {error && <Alert>{error.text}</Alert>}
+      <FaceMerge api={api} id={id} photoCount={detail.photos.length} onMerged={(n) => (setNotice(`Merged. ${n} photo${n === 1 ? '' : 's'} moved to this face.`), setTries((t) => t + 1))} />
+      {detail.last_merge && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-neutral-300 p-3 text-sm dark:border-neutral-700">
+          <span>
+            Last merge: face <code className="font-mono">{shortId(detail.last_merge.merged_from)}</code> was merged in{detail.last_merge.merged_by_name ? ` by ${detail.last_merge.merged_by_name}` : ''} on {new Date(detail.last_merge.merged_at).toLocaleString('en-US')}.
+          </span>
+          <button type="button" disabled={working} onClick={() => void act(async () => { const r = await api.undoFaceMerge(id); return `Merge undone. ${r.data.moved} photo${r.data.moved === 1 ? '' : 's'} went back to face ${shortId(detail.last_merge!.merged_from)}.`; }, 'Could not undo the merge.')} className={secondary}>
+            Undo merge
+          </button>
+        </div>
+      )}
       <h2 className="text-lg font-semibold">
         {detail.photos.length} photo{detail.photos.length === 1 ? '' : 's'}
       </h2>
@@ -153,6 +192,24 @@ function FaceView({ id, onBack }: { id: string; onBack: () => void }) {
               {p.thumb_url ? <LoadingImage src={p.thumb_url} alt={p.name} className="aspect-square w-full rounded-md" /> : <div aria-hidden className="aspect-square w-full rounded-md bg-neutral-200 dark:bg-neutral-800" />}
               <span className="truncate text-sm">{p.name}</span>
             </Link>
+            {detail.photos.length > 1 &&
+              (splitting === p.asset_id ? (
+                <div role="alertdialog" aria-label="Not the same person" className="mt-1 grid gap-1 rounded-md border border-neutral-300 p-2 text-sm dark:border-neutral-700">
+                  <span>Give this photo a new face ID?</span>
+                  <div className="flex flex-wrap gap-1">
+                    <button type="button" disabled={working} onClick={() => void act(async () => { const r = await api.splitFace(id, p.asset_id); return `Done. That photo now has its own face ID ${shortId(r.data.face_id)}.`; }, 'Could not split this photo off.')} className={secondary}>
+                      Yes, split
+                    </button>
+                    <button type="button" onClick={() => setSplitting(null)} className={secondary}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button type="button" onClick={() => setSplitting(p.asset_id)} className="min-h-11 text-sm font-medium underline">
+                  Not the same person
+                </button>
+              ))}
           </li>
         ))}
       </ul>

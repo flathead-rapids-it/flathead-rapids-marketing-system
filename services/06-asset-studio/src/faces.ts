@@ -70,6 +70,20 @@ async function deleteRekFaces(d: FaceDeps, ids: string[]): Promise<void> {
 }
 
 /**
+ * Removes a face's picture and row, and the picture and row of every face that was merged into it
+ * (they were kept only so the merge could be undone). The crop has a fixed key, so it goes even if its row is missing.
+ */
+async function dropFace(d: FaceDeps, faceId: string): Promise<void> {
+  const { rows } = await d.db.query('SELECT face_id FROM faces WHERE merged_into = $1', [faceId]);
+  for (const r of rows) {
+    await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: faceThumbKey(r.face_id) }));
+    await d.db.query('DELETE FROM faces WHERE face_id = $1', [r.face_id]);
+  }
+  await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: faceThumbKey(faceId) }));
+  await d.db.query('DELETE FROM faces WHERE face_id = $1', [faceId]);
+}
+
+/**
  * Takes a photo's faces out: Rekognition, rows, and the crop of any face that is left in no photo.
  * Safe to repeat (Rekognition files and rows go before the rows that say what is left). Returns how many faces it removed.
  */
@@ -81,8 +95,7 @@ export async function removeAssetFaces(d: FaceDeps, assetId: string): Promise<nu
   for (const faceId of new Set(rows.map((r) => r.face_id as string))) {
     const { rows: left } = await d.db.query('SELECT 1 FROM face_detections WHERE face_id = $1 LIMIT 1', [faceId]);
     if (left[0]) continue;
-    await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: faceThumbKey(faceId) }));
-    await d.db.query('DELETE FROM faces WHERE face_id = $1', [faceId]);
+    await dropFace(d, faceId);
   }
   return rows.length;
 }
@@ -97,10 +110,8 @@ export async function deleteFace(d: FaceDeps, faceId: string): Promise<boolean> 
   if (!face[0] && !rows[0]) return false;
   const rek = rows.map((r) => r.rek_face_id).filter((x): x is string => typeof x === 'string');
   if (rek.length) await deleteRekFaces(d, rek);
-  // The crop has a fixed key, so it goes even if its row is missing.
-  await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: faceThumbKey(faceId) }));
   await d.db.query('DELETE FROM face_detections WHERE face_id = $1', [faceId]);
-  await d.db.query('DELETE FROM faces WHERE face_id = $1', [faceId]);
+  await dropFace(d, faceId);
   return true;
 }
 
@@ -187,4 +198,95 @@ export async function tryScanPhoto(d: FaceDeps, asset: { id: string; storage_key
   } catch (err) {
     console.error('studio faces: scan failed', { assetId: asset.id, err: String(err) });
   }
+}
+
+export type Who = { oid: string; name?: string };
+export type Failure = { error: 'NOT_FOUND' | 'SAME_FACE' | 'SAME_PHOTO' | 'NOTHING_TO_UNDO' | 'ONLY_PHOTO'; message: string };
+
+const failure = (error: Failure['error'], message: string): Failure => ({ error, message });
+const ids = (n: number, from = 1) => Array.from({ length: n }, (_, i) => `$${i + from}`).join(', ');
+
+/**
+ * Folds face `from` into face `kept`: every detection (photo) of `from` now has the kept ID. This is the mapping that
+ * later matches use: a new photo whose face Rekognition matches one of those Rekognition faces finds face_detections,
+ * and so gets the kept ID. Rekognition itself is not touched.
+ * `from` stays as a hidden row with its picture so the LAST merge can be undone. Older merges become final here:
+ * their hidden faces and pictures are deleted (children's pictures are not kept longer than needed).
+ */
+export async function mergeFaces(d: FaceDeps, keptId: string, fromId: string, who: Who): Promise<{ merge_id: string; moved: number } | Failure> {
+  if (keptId === fromId) return failure('SAME_FACE', 'Pick a different face to merge.');
+  const { rows: both } = await d.db.query(`SELECT face_id, merged_into FROM faces WHERE face_id IN (${ids(2)})`, [keptId, fromId]);
+  if (both.length !== 2 || both.some((f) => f.merged_into)) return failure('NOT_FOUND', 'One of the faces is not there any more.');
+  // Two faces in one photo are two people.
+  const { rows: clash } = await d.db.query(
+    'SELECT a.asset_id FROM face_detections a JOIN face_detections b ON a.asset_id = b.asset_id WHERE a.face_id = $1 AND b.face_id = $2 LIMIT 1',
+    [keptId, fromId]
+  );
+  if (clash[0]) return failure('SAME_PHOTO', 'These two faces are in the same photo, so they are different people.');
+
+  // Earlier merges can no longer be undone: delete the hidden faces they left.
+  const { rows: old } = await d.db.query('SELECT face_id FROM faces WHERE merged_into IS NOT NULL');
+  for (const f of old) {
+    await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: faceThumbKey(f.face_id) }));
+    await d.db.query('DELETE FROM faces WHERE face_id = $1', [f.face_id]);
+  }
+
+  const { rows: dets } = await d.db.query('SELECT id FROM face_detections WHERE face_id = $1', [fromId]);
+  const moved = dets.map((r) => r.id as string);
+  // Audit first: if a later step fails, the row still says what was meant to move.
+  const { rows: audit } = await d.db.query(
+    'INSERT INTO face_merges (merged_from, merged_into, detection_ids, merged_by, merged_by_name) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+    [fromId, keptId, JSON.stringify(moved), who.oid, who.name ?? null]
+  );
+  await d.db.query('UPDATE face_detections SET face_id = $1 WHERE face_id = $2', [keptId, fromId]);
+  await d.db.query('UPDATE faces SET merged_into = $1 WHERE face_id = $2', [keptId, fromId]);
+  return { merge_id: audit[0].id, moved: moved.length };
+}
+
+/** The merge that Undo would reverse, if it is still undoable: the newest one, not undone, whose hidden face is still there. */
+export async function lastMerge(d: FaceDeps): Promise<{ id: string; merged_from: string; merged_into: string; detection_ids: string[]; merged_by_name: string | null; merged_at: string } | null> {
+  const { rows } = await d.db.query('SELECT id, merged_from, merged_into, detection_ids, merged_by_name, merged_at FROM face_merges WHERE undone_at IS NULL ORDER BY merged_at DESC LIMIT 1');
+  const m = rows[0];
+  if (!m) return null;
+  const { rows: hidden } = await d.db.query('SELECT face_id FROM faces WHERE face_id = $1 AND merged_into = $2', [m.merged_from, m.merged_into]);
+  return hidden[0] ? { ...m, detection_ids: Array.isArray(m.detection_ids) ? m.detection_ids : [] } : null;
+}
+
+/** Undoes the last merge, when it was into `keptId`. Only the detections that merge moved go back. */
+export async function undoMerge(d: FaceDeps, keptId: string): Promise<{ moved: number } | Failure> {
+  const m = await lastMerge(d);
+  if (!m || m.merged_into !== keptId) return failure('NOTHING_TO_UNDO', 'The last merge can no longer be undone.');
+  let moved = 0;
+  if (m.detection_ids.length) {
+    // Skip detections that left the kept face since (their photo was deleted, or they were split off).
+    const { rows } = await d.db.query(`SELECT id FROM face_detections WHERE face_id = $1 AND id IN (${ids(m.detection_ids.length, 2)})`, [keptId, ...m.detection_ids]);
+    const back = rows.map((r) => r.id as string);
+    if (back.length) await d.db.query(`UPDATE face_detections SET face_id = $1 WHERE id IN (${ids(back.length, 2)})`, [m.merged_from, ...back]);
+    moved = back.length;
+  }
+  await d.db.query('UPDATE faces SET merged_into = NULL WHERE face_id = $1', [m.merged_from]);
+  await d.db.query('UPDATE face_merges SET undone_at = NOW() WHERE id = $1', [m.id]);
+  return { moved };
+}
+
+/**
+ * "Not the same person": takes this face's appearance in one photo out into a face ID of its own, with a new picture.
+ * The Rekognition face keeps its row, so later matches follow the new ID. To put it back, merge the two faces.
+ */
+export async function splitFace(d: FaceDeps, faceId: string, assetId: string): Promise<{ face_id: string } | Failure> {
+  const { rows: dets } = await d.db.query('SELECT id, bbox FROM face_detections WHERE face_id = $1 AND asset_id = $2', [faceId, assetId]);
+  if (!dets[0]) return failure('NOT_FOUND', 'That photo does not have this face.');
+  const { rows: all } = await d.db.query('SELECT 1 FROM face_detections WHERE face_id = $1 AND asset_id <> $2 LIMIT 1', [faceId, assetId]);
+  if (!all[0]) return failure('ONLY_PHOTO', 'This is the only photo with this face, so there is nothing to split off.');
+  const { rows: a } = await d.db.query("SELECT storage_key FROM media_assets WHERE id = $1 AND status = 'active'", [assetId]);
+  if (!a[0]) return failure('NOT_FOUND', 'That photo is not in the Library.');
+
+  const src = await loadSource(d.s3, d.bucket, a[0].storage_key);
+  const newId = randomUUID();
+  const key = faceThumbKey(newId);
+  await putJpeg(d.s3, d.bucket, key, await renderFaceThumb(src, dets[0].bbox as Bbox));
+  await d.db.query('INSERT INTO faces (face_id, thumb_key) VALUES ($1, $2)', [newId, key]);
+  const moving = dets.map((r) => r.id as string);
+  await d.db.query(`UPDATE face_detections SET face_id = $1 WHERE id IN (${ids(moving.length, 2)})`, [newId, ...moving]);
+  return { face_id: newId };
 }

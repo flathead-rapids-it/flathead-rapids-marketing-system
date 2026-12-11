@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { requireAuth } from '@frys/auth-middleware';
-import { deleteFace, type FaceDeps } from '../faces.js';
+import { deleteFace, lastMerge, mergeFaces, splitFace, undoMerge, type Failure, type FaceDeps } from '../faces.js';
 import type { Deps } from './variants.js';
 
 /** Seconds a face picture link works. Short: these are photos of children. */
@@ -11,6 +11,8 @@ export const FACE_LIST_LIMIT = 500;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const bad = (res: Response, status: number, code: string, message: string) => res.status(status).json({ code, message });
+const isFailure = (r: object): r is Failure => 'error' in r;
+const failed = (res: Response, f: Failure) => bad(res, f.error === 'NOT_FOUND' ? 404 : 409, f.error, f.message);
 
 /**
  * Face IDs. Only the marketing team (and admins) may see or delete them.
@@ -18,6 +20,9 @@ const bad = (res: Response, status: number, code: string, message: string) => re
  *   GET    /faces/:id          one face and the photos it is in
  *   GET    /assets/:id/faces   the faces in one photo
  *   DELETE /faces/:id          remove the face everywhere (Rekognition, rows, picture)
+ *   POST   /faces/:id/merge    fold another face ({from}) into this one; keeps an audit row
+ *   POST   /faces/:id/merge/undo  undo the last merge, when it was into this face
+ *   POST   /faces/:id/split    "not the same person": take one photo ({asset_id}) out into a new face
  * No names are stored or accepted.
  */
 export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Router {
@@ -26,7 +31,7 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
   const link = (key: string | null | undefined) => (key ? d.sign(d.bucket, key, FACE_LINK_SECONDS) : Promise.resolve(null));
 
   // A browser preflight carries no sign-in: answer it before any auth, so it can never be a 401.
-  router.options(['/faces', '/faces/:id', '/assets/:id/faces'], (_req, res) => res.sendStatus(204));
+  router.options(['/faces', '/faces/:id', '/faces/:id/merge', '/faces/:id/merge/undo', '/faces/:id/split', '/assets/:id/faces'], (_req, res) => res.sendStatus(204));
 
   const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) =>
     fn(req, res).catch((err) => {
@@ -51,8 +56,10 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
   router.get('/faces/:id', team, wrap(async (req, res) => {
     const id = req.params.id;
     if (!UUID.test(id)) return bad(res, 404, 'NOT_FOUND', 'Face not found');
-    const { rows: face } = await d.db.query('SELECT face_id, thumb_key, created_at FROM faces WHERE face_id = $1', [id]);
+    const { rows: face } = await d.db.query('SELECT face_id, thumb_key, created_at, merged_into FROM faces WHERE face_id = $1', [id]);
     if (!face[0]) return bad(res, 404, 'NOT_FOUND', 'Face not found');
+    // An ID that was merged away still opens: the page follows it to the face it became.
+    if (face[0].merged_into) return res.json({ data: { face_id: id, merged_into: face[0].merged_into } });
     const { rows } = await d.db.query(
       `SELECT x.asset_id, x.bbox, a.title, a.original_name, a.storage_key, a.sort_at, t.storage_key AS thumb_key
          FROM face_detections x
@@ -65,7 +72,9 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
     const photos = await Promise.all(
       rows.map(async (r) => ({ asset_id: r.asset_id, name: r.title ?? r.original_name, bbox: r.bbox, thumb_url: await link(r.thumb_key ?? r.storage_key) }))
     );
-    res.json({ data: { face_id: face[0].face_id, created_at: face[0].created_at, thumb_url: await link(face[0].thumb_key), photos } });
+    const m = await lastMerge(d);
+    const undo = m && m.merged_into === id ? { merged_from: m.merged_from, merged_at: m.merged_at, merged_by_name: m.merged_by_name, moved: m.detection_ids.length } : null;
+    res.json({ data: { face_id: face[0].face_id, created_at: face[0].created_at, thumb_url: await link(face[0].thumb_key), photos, last_merge: undo } });
   }));
 
   router.get('/assets/:id/faces', team, wrap(async (req, res) => {
@@ -88,6 +97,32 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
     if (!UUID.test(id)) return bad(res, 404, 'NOT_FOUND', 'Face not found');
     if (!(await deleteFace(d, id))) return bad(res, 404, 'NOT_FOUND', 'Face not found');
     res.status(204).end();
+  }));
+
+  router.post('/faces/:id/merge', team, wrap(async (req: any, res) => {
+    const from = req.body?.from;
+    if (!UUID.test(req.params.id) || typeof from !== 'string' || !UUID.test(from)) return bad(res, 400, 'BAD_REQUEST', 'Say which face to merge in.');
+    const r = await mergeFaces(d, req.params.id, from, { oid: req.user.oid, name: req.user.name });
+    if (isFailure(r)) return failed(res, r);
+    console.log('studio faces: merged', { from, into: req.params.id, by: req.user.oid, moved: r.moved });
+    res.status(201).json({ data: { merge_id: r.merge_id, merged_from: from, merged_into: req.params.id, moved: r.moved } });
+  }));
+
+  router.post('/faces/:id/merge/undo', team, wrap(async (req: any, res) => {
+    if (!UUID.test(req.params.id)) return bad(res, 404, 'NOT_FOUND', 'Face not found');
+    const r = await undoMerge(d, req.params.id);
+    if (isFailure(r)) return failed(res, r);
+    console.log('studio faces: merge undone', { into: req.params.id, by: req.user.oid, moved: r.moved });
+    res.json({ data: r });
+  }));
+
+  router.post('/faces/:id/split', team, wrap(async (req: any, res) => {
+    const asset = req.body?.asset_id;
+    if (!UUID.test(req.params.id) || typeof asset !== 'string' || !UUID.test(asset)) return bad(res, 400, 'BAD_REQUEST', 'Say which photo to split off.');
+    const r = await splitFace(d, req.params.id, asset);
+    if (isFailure(r)) return failed(res, r);
+    console.log('studio faces: split', { from: req.params.id, asset, into: r.face_id, by: req.user.oid });
+    res.status(201).json({ data: r });
   }));
 
   return router;

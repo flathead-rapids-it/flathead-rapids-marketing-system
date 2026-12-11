@@ -151,7 +151,16 @@ export type CursorPage<T> = { data: T[]; next_cursor: string | null };
 
 export type FaceSummary = { face_id: string; created_at: string; photo_count: number; thumb_url: string | null };
 export type PhotoFace = { face_id: string; bbox: { left: number; top: number; width: number; height: number }; thumb_url: string | null };
-export type FaceDetail = { face_id: string; created_at: string; thumb_url: string | null; photos: { asset_id: string; name: string; thumb_url: string | null }[] };
+/** `merged_into` is set (and nothing else but face_id) when this ID was merged into another face: open that one instead. */
+export type FaceDetail = {
+  face_id: string;
+  merged_into?: string;
+  created_at: string;
+  thumb_url: string | null;
+  photos: { asset_id: string; name: string; thumb_url: string | null }[];
+  /** The last merge into this face, while it can still be undone. */
+  last_merge: { merged_from: string; merged_at: string; merged_by_name: string | null; moved: number } | null;
+};
 export type Preset = 'facebook_feed' | 'square' | 'ig_portrait' | 'story';
 
 export type Variant = {
@@ -500,6 +509,12 @@ export function createApi(
     faces: () => call<{ data: FaceSummary[] }>('GET', '/studio/v1/faces'),
     face: (id: string) => call<{ data: FaceDetail }>('GET', `/studio/v1/faces/${encodeURIComponent(id)}`),
     assetFaces: (assetId: string) => call<{ data: PhotoFace[]; scanned: boolean }>('GET', `/studio/v1/assets/${encodeURIComponent(assetId)}/faces`),
+    /** Folds face `from` into face `id`: its photos get this ID. Keeps an audit row. */
+    mergeFace: (id: string, from: string) => call<{ data: { merge_id: string; moved: number } }>('POST', `/studio/v1/faces/${encodeURIComponent(id)}/merge`, { from }),
+    /** Undoes the last merge, when it was into `id`. */
+    undoFaceMerge: (id: string) => call<{ data: { moved: number } }>('POST', `/studio/v1/faces/${encodeURIComponent(id)}/merge/undo`),
+    /** "Not the same person": the photo gets a face ID of its own. */
+    splitFace: (id: string, assetId: string) => call<{ data: { face_id: string } }>('POST', `/studio/v1/faces/${encodeURIComponent(id)}/split`, { asset_id: assetId }),
     /** Removes the face everywhere: Rekognition, the database and the picture. */
     deleteFace: (id: string) => call<unknown>('DELETE', `/studio/v1/faces/${encodeURIComponent(id)}`),
 
