@@ -168,7 +168,8 @@ export function planRequest(grid: BeatGridData, variantIds: string[], style: Sty
     snap: { unit: PLAN_SNAP[snap.unit] },
     ...(targetMs ? { length: { target_ms: targetMs } } : {}),
     photos: variantIds.map((id) => ({ id })),
-    allow_reuse: false,
+    // Fast moods may show a photo again to fill the length (the planner never puts the same photo twice in a row). Calm shortens the Reel instead.
+    allow_reuse: style !== 'calm',
     emphasize_drops: true,
   };
 }

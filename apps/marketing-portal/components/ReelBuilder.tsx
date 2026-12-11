@@ -19,11 +19,13 @@ import { gridSummary } from '../lib/beat-grid';
 import { readParam, setParams } from '../lib/deeplink';
 import { setEditorMode } from '../lib/nav';
 import { STEP_ORDER, draftHasPicks, listDrafts, loadDraft, newDraftId, parseReturn, parseStep, reachableStep, returnQuery, saveDraft, savedAgo, type ReelDraft, type Step } from '../lib/reel-draft';
-import { moodStyleFor, planMessages } from '../lib/beat-plan';
+import { pacingFor, planMessages } from '../lib/beat-plan';
 import { MOOD_LABEL } from '../lib/music-filter';
+import { sizingLengthMs } from '@frys/reel-plan';
+import { paceText } from '../lib/reel-suggest';
 import { assetIdFromKey, parseReopen } from '../lib/reel-reopen';
 import { gridUrl } from '../lib/library';
-import { BEATS_POLL_MS, MIN_PHOTOS, SECOND_POLL_MS, beatsStep, secondPending, clampVolume, planToClips, reelMeta, slideshowSpec, trackLabel, videoReelBody, type Photo } from '../lib/reels';
+import { BEATS_POLL_MS, MIN_PHOTOS, SECOND_POLL_MS, STYLE_LABEL, beatsStep, secondPending, clampVolume, planToClips, reelMeta, slideshowSpec, trackLabel, videoReelBody, type Photo } from '../lib/reels';
 
 const STEPS: { id: Step; label: string }[] = [
   { id: 'music', label: '1 Music' },
@@ -247,9 +249,10 @@ export default function ReelBuilder() {
   }, [api, trackId, beatTry]);
 
   const grid = beats.state === 'ready' ? beats.grid : null;
-  // "Mood style": the song's mood picks the default style and cut rate. Off until the owner's ratings show the mood is right.
-  const [moodOn, setMoodOn] = useState(false);
-  const moodStyle = useMemo(() => (grid ? moodStyleFor(grid) : null), [grid]);
+  // "Mood style": the song's mood sets the pace (style, cut rate and how many photos). ON by default, for pacing only: the mood label
+  // still reads "unchecked". When the mood is not known the pace follows the tempo alone. A person can switch it off.
+  const [moodOn, setMoodOn] = useState(true);
+  const moodStyle = useMemo(() => (grid ? pacingFor(grid) : null), [grid]);
   const appliedMood = moodOn ? moodStyle : null;
 
   // A speed plan belongs to one song, one start offset and one video. The page keeps it while the person moves between steps
@@ -518,7 +521,11 @@ export default function ReelBuilder() {
               {moodStyle && (
                 <label className="flex min-h-11 items-center gap-3 text-sm">
                   <input type="checkbox" checked={moodOn} onChange={(e) => setMoodOn(e.target.checked)} className="size-6" />
-                  <span>Mood style: {MOOD_LABEL[moodStyle.mood]} song, so {moodStyle.style} style. Not checked yet, so it is off by default. It only sets the style and cut rate; you can still change them.</span>
+                  <span>
+                    Pace from the song: {STYLE_LABEL[moodStyle.style]} style, {paceText(moodStyle.style, moodStyle.bpm)}.{' '}
+                    {moodStyle.mood ? `The mood reads ${MOOD_LABEL[moodStyle.mood]} (unchecked).` : `The mood is not known, so the pace follows the tempo (${Math.round(moodStyle.bpm)} BPM).`}{' '}
+                    It sets the cut rate and the number of photos, nothing else. Untick it to set them yourself.
+                  </span>
                 </label>
               )}
               <Wait active={copy === 'pending' && beats.state !== 'pending'} message="Saving the song for the preview" usually="A few seconds." error={copy === 'failed' ? 'The song could not be saved, so the finished Reel page has no one-file preview with music. The Reel itself is not affected.' : null} onRetry={() => setBeatTry((n) => n + 1)} scroll={false} />
@@ -549,7 +556,7 @@ export default function ReelBuilder() {
               </label>
             ))}
           </fieldset>
-          {kind === 'slideshow' && <ReelSuggest onUse={setPickedPhotos} />}
+          {kind === 'slideshow' && <ReelSuggest onUse={setPickedPhotos} pace={appliedMood ? { style: appliedMood.style, bpm: appliedMood.bpm, lengthMs: sizingLengthMs(track?.duration_ms) } : null} lengthMs={sizingLengthMs(track?.duration_ms)} />}
           {kind === 'slideshow' ? <ReelMediaPicker key="p" mode="photo" selected={pickedPhotos} onChange={setPickedPhotos} /> : <ReelMediaPicker key="v" mode="video" selected={pickedVideo} onChange={setPickedVideo} />}
           <Wait active={!!prep} message={prep ?? ''} usually="New photos take longer the first time." />
         </>

@@ -8,7 +8,8 @@ import IdChip from './IdChip';
 import CopyLink from './CopyLink';
 import { ApiError, type Asset, type PhotoSuggestions } from '../lib/api';
 import { readParam, setParams } from '../lib/deeplink';
-import { DEFAULT_SUGGEST, SHOT_LABEL, SUGGEST_MOODS, droppedNote, parseMood, parseSuggestCount } from '../lib/reel-suggest';
+import { DEFAULT_SUGGEST, SHOT_LABEL, SUGGEST_MOODS, derivedCount, droppedNote, fewPhotosNote, paceText, parseMood, parseManualCount, type SuggestPace } from '../lib/reel-suggest';
+import { STYLE_LABEL } from '../lib/reels';
 import { MAX_PHOTOS, MIN_PHOTOS } from '../lib/reels';
 
 const btn = 'min-h-11 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700';
@@ -19,10 +20,11 @@ const primary = 'min-h-11 rounded-lg bg-brand px-5 font-semibold text-white disa
  * It only suggests. The person checks every photo (consent is not checked) and approves with the Use button.
  * Mood and count live in the address (?photo_mood=, ?photo_count=), so a link opens the same box.
  */
-export default function ReelSuggest({ onUse }: { onUse: (assets: Asset[]) => void }) {
+export default function ReelSuggest({ onUse, pace, lengthMs }: { onUse: (assets: Asset[]) => void; /** The song's pace (style, tempo, length), or null when there is no song or the mood style switch is off. */ pace: SuggestPace | null; /** Reel length to size for when there is no song pace. */ lengthMs: number }) {
   const api = useApi();
   const [mood, setMood] = useState<string | null>(null);
-  const [count, setCount] = useState(DEFAULT_SUGGEST);
+  // null = follow the pace (song mood, length). A number = the person chose it.
+  const [manual, setManual] = useState<number | null>(null);
   const [result, setResult] = useState<PhotoSuggestions | null>(null);
   const [kept, setKept] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -36,17 +38,19 @@ export default function ReelSuggest({ onUse }: { onUse: (assets: Asset[]) => voi
   useEffect(() => {
     const q = window.location.search;
     setMood(parseMood(readParam(q, 'photo_mood')));
-    setCount(parseSuggestCount(readParam(q, 'photo_count')));
+    setManual(parseManualCount(readParam(q, 'photo_count')));
   }, []);
 
   function chooseMood(m: string) {
     setMood(m);
     setParams({ photo_mood: m });
   }
-  function chooseCount(n: number) {
-    setCount(n);
-    setParams({ photo_count: n === DEFAULT_SUGGEST ? null : String(n) });
+  function chooseCount(n: number | null) {
+    setManual(n);
+    setParams({ photo_count: n === null ? null : String(n) });
   }
+  const derived = derivedCount(pace, parseMood(mood), lengthMs);
+  const count = manual ?? derived?.count ?? DEFAULT_SUGGEST;
 
   async function suggest() {
     const m = parseMood(mood);
@@ -84,6 +88,7 @@ export default function ReelSuggest({ onUse }: { onUse: (assets: Asset[]) => voi
 
   const shown = result ? result.picks.filter((p) => kept.includes(p.asset_id)) : [];
   const note = result ? droppedNote(result.dropped) : null;
+  const few = result && derived ? fewPhotosNote(result.picks.length, count, derived.style) : null;
 
   return (
     <section aria-label="Suggest photos" className="grid w-full gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
@@ -104,11 +109,25 @@ export default function ReelSuggest({ onUse }: { onUse: (assets: Asset[]) => voi
         How many photos: {count}
         <input type="range" min={MIN_PHOTOS} max={MAX_PHOTOS} value={count} onChange={(e) => chooseCount(Number(e.target.value))} className="h-11 w-full" />
       </label>
+      {derived && (
+        <div className="grid gap-1 text-sm text-neutral-700 dark:text-neutral-300" role="note">
+          <p>
+            {pace ? `Song pace (${STYLE_LABEL[derived.style]}): ` : `${STYLE_LABEL[derived.style]} pace (no song pace yet): `}
+            {paceText(derived.style, derived.bpm)}. For {Math.round((derived.wanted * derived.holdMs) / 1000)} s that is {derived.wanted} {derived.wanted === 1 ? 'photo' : 'photos'}
+            {derived.repeats ? `. A Reel uses at most ${MAX_PHOTOS} different photos, so ${MAX_PHOTOS} are asked for and the Reel shows them again, never twice in a row.` : '.'}
+          </p>
+          {manual !== null && manual !== derived.count && (
+            <button type="button" className={`${btn} justify-self-start text-sm`} onClick={() => chooseCount(null)}>
+              Use the pace&apos;s number ({derived.count})
+            </button>
+          )}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={primary} disabled={!parseMood(mood) || busy} onClick={() => void suggest()}>
           {result ? 'Suggest again' : 'Suggest photos'}
         </button>
-        <CopyLink params={{ step: 'media', photo_mood: mood, photo_count: count === DEFAULT_SUGGEST ? null : String(count) }} />
+        <CopyLink params={{ step: 'media', photo_mood: mood, photo_count: manual === null ? null : String(manual) }} />
       </div>
 
       <Wait active={busy} message="Choosing photos" usually="This takes a few seconds." error={error} onRetry={() => void suggest()} />
@@ -120,6 +139,7 @@ export default function ReelSuggest({ onUse }: { onUse: (assets: Asset[]) => voi
             <p key={w} role="status" className="text-sm">{w}</p>
           ))}
           {note && <p className="text-sm text-neutral-700 dark:text-neutral-300">{note}</p>}
+          {few && <p role="status" className="text-sm font-medium">{few}</p>}
           {shown.length === 0 && <p className="text-sm">No photos to show. Try another mood, or finish scanning and measuring the Library first.</p>}
           <ol aria-label="Suggested photos in order" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
             {shown.map((p, i) => (
