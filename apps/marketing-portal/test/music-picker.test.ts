@@ -1,0 +1,81 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import type { CatalogRow } from '../lib/api';
+import { bpmLabel, filterActive, filterCatalog, moodLabel, trackInfo } from '../lib/music-filter';
+
+const row = (o: Partial<CatalogRow> = {}): CatalogRow => ({
+  audio_id: '1', title: 'Go Go', artist: 'Dhruv', duration_ms: 100000, bpm: '128.40', bpm_person: null, half_double_risk: false,
+  energy_mean: 70, energy_p90: 85, onset_density: '4.20', confidence_label: 'good', mood_tag: null, ...o,
+});
+
+describe('trackInfo', () => {
+  it('reads NUMERIC text, labels the BPM as auto and the rule mood as unchecked', () => {
+    const i = trackInfo(row());
+    expect(i.bpm).toBe(128.4);
+    expect(bpmLabel(i)).toBe('BPM 128 (auto)');
+    expect(i.mood).toBe('hype');
+    expect(moodLabel(i)).toBe('Hype (unchecked)');
+  });
+
+  it('a half/double doubt shows "unsure" and the mood is not offered', () => {
+    const i = trackInfo(row({ half_double_risk: true }));
+    expect(bpmLabel(i)).toBe('BPM 128 (unsure)');
+    expect(i.mood).toBe('unsure');
+    expect(moodLabel(i)).toBe('Not sure');
+  });
+
+  it('a person BPM is shown as given (not folded), marked checked, and clears the doubt', () => {
+    const i = trackInfo(row({ bpm: '140', bpm_person: '64', half_double_risk: true, energy_mean: 50, onset_density: 1.2 }));
+    expect(i.bpm).toBe(64);
+    expect(bpmLabel(i)).toBe('BPM 64 (checked)');
+    expect(i.mood).toBe('calm');
+  });
+
+  it('a person mood is not "unchecked"; an old row without numbers has no BPM label', () => {
+    expect(moodLabel(trackInfo(row({ mood_tag: 'calm' })))).toBe('Calm');
+    const old = trackInfo(row({ bpm: null, energy_mean: null, energy_p90: null, onset_density: null }));
+    expect(bpmLabel(old)).toBe('');
+    expect(old.mood).toBe('unsure');
+  });
+
+  it('folds the analyzer BPM into 80-160', () => {
+    expect(trackInfo(row({ bpm: 64 })).bpm).toBe(128);
+  });
+});
+
+describe('filterCatalog', () => {
+  const rows = [
+    row({ audio_id: '1', title: 'Fast one' }),
+    row({ audio_id: '2', title: 'Slow one', bpm: 90, energy_mean: 40, onset_density: 1, energy_p90: 50 }),
+    row({ audio_id: '3', title: 'Doubtful', half_double_risk: true }),
+  ];
+  const ids = (f: Parameters<typeof filterCatalog>[1], q = '') => filterCatalog(rows, f, q).map((r) => r.audio_id);
+
+  it('no filter keeps everything; filterActive says so', () => {
+    expect(filterActive({ mood: null, band: null })).toBe(false);
+    expect(ids({ mood: null, band: null })).toEqual(['1', '2', '3']);
+  });
+  it('by mood, by tempo band, and by text', () => {
+    expect(ids({ mood: 'hype', band: null })).toEqual(['1']);
+    expect(ids({ mood: 'calm', band: null })).toEqual(['2']);
+    expect(ids({ mood: null, band: 'slow' })).toEqual(['2']);
+    expect(ids({ mood: null, band: 'fast' })).toEqual(['1', '3']);
+    expect(ids({ mood: null, band: null }, 'doubt')).toEqual(['3']);
+  });
+  it('a track with an unsure mood never matches a mood chip', () => {
+    for (const m of ['calm', 'steady', 'upbeat', 'hype'] as const) expect(ids({ mood: m, band: null })).not.toContain('3');
+  });
+});
+
+describe('MusicFilters', () => {
+  const src = readFileSync(join(__dirname, '..', 'components/MusicFilters.tsx'), 'utf8');
+  it('chips are 44 px tall toggles', () => {
+    expect(src).toContain('min-h-11');
+    expect(src).toContain('aria-pressed');
+  });
+  it('the picker shows the unchecked note and asks Meta for a fresh link, never stores one', () => {
+    const p = readFileSync(join(__dirname, '..', 'components/MusicPicker.tsx'), 'utf8');
+    expect(p).toContain('MOOD_RULE_CHECKED');
+    expect(p).toContain('api.audioTrack(');
+  });
+});

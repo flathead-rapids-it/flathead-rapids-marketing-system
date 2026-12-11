@@ -375,6 +375,22 @@ export type AudioTrack = {
   beats_status?: 'none' | 'pending' | 'ready' | 'failed';
 };
 
+/** One row of GET /audio/catalog. Postgres sends NUMERIC columns as text, so numbers may be strings. */
+export type CatalogRow = {
+  audio_id: string;
+  title: string | null;
+  artist: string | null;
+  duration_ms: number | null;
+  bpm: number | string | null;
+  bpm_person: number | string | null;
+  half_double_risk: boolean | null;
+  energy_mean: number | null;
+  energy_p90: number | null;
+  onset_density: number | string | null;
+  confidence_label: string | null;
+  mood_tag: string | null;
+};
+
 /** beat-grid/1. Times are milliseconds in preview-file time. */
 export type BeatGridData = {
   schema: 'beat-grid/1';
@@ -638,6 +654,8 @@ export function createApi(
     consentRecord: (id: string) => call<ConsentRecord>('GET', `/consent/v1/consent/${encodeURIComponent(id)}`),
     /** One Library item (photo or video), with a fresh view link. */
     asset: (id: string) => call<Asset>('GET', `/catalog/v1/assets/${encodeURIComponent(id)}`),
+    /** Tracks we already analyzed (our own table, no Meta call). Numbers can arrive as text. */
+    audioCatalog: () => call<{ data: CatalogRow[] }>('GET', '/publisher/v1/audio/catalog?analyzed=true'),
     /** Music search. An empty q gives the trending list. Meta may refuse (502) or be off (503). */
     audioSearch: (q: string) => call<{ data: AudioTrack[] }>('GET', `/publisher/v1/audio/search${q ? `?q=${encodeURIComponent(q)}` : ''}`),
     /** One track with a fresh preview link. */
