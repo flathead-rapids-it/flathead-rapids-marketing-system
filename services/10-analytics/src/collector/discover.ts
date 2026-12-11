@@ -163,6 +163,14 @@ export async function discoverPlatforms(d: PlatformDiscoverDeps, now: Date, scop
     const stories = scope === 'stories';
     const first = !stories && !(await d.db.query(`SELECT 1 FROM meas_run WHERE kind = 'discover' AND errors = 0 AND note LIKE $1 LIMIT 1`, [`${acc.platform}:%`])).rows.length;
     const days = stories ? STORY_DAYS : first ? backfillDays(d.env) : INCREMENTAL_DAYS;
+    // The account itself is measured too (whole-account reach, once a day). No Meta call here; the tick reads it.
+    if (!stories) {
+      await d.db.query(
+        `INSERT INTO meas_object (account_id, platform, platform_object_id, object_type, title, published_at, attrs, next_fetch_at)
+         VALUES ($1,$2,$3,'account',$4,$5,$6,$5) ON CONFLICT (platform, platform_object_id) DO NOTHING`,
+        [acc.id, acc.platform, acc.platform_account_id, `${acc.platform} account`, now, JSON.stringify({ source: 'account' })]
+      );
+    }
     const g = createGraph({ fetch: d.fetch, systemToken: d.token, version: d.version });
     const res: PlatformDiscoverResult = { found: 0, created: 0, linked: 0 };
     result[acc.platform] = res;

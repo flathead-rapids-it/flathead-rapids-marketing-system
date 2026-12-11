@@ -6,6 +6,7 @@ import {
   BarRows, Banners, Chips, Crumbs, CARD, Empty, H2, InfoIcon, KpiCard, Load, MetricLabel, PAGE, RangeControls, TrendSection, useParams, Value,
 } from './parts';
 import OpenOnPlatform from './OpenOnPlatform';
+import ReachPerPost from './ReachPerPost';
 import {
   ageText, breadcrumb, rangeSettling, freshnessView, isSettling, measureHref, objectTypeName, platformName, qs, resolveRange, shown, shownScope,
   type Freshness, type Overview as OverviewData,
@@ -13,6 +14,7 @@ import {
 
 const TREND_METRICS = [
   { value: 'views', label: 'Views' },
+  { value: 'reach', label: 'Reach' },
   { value: 'interactions_std', label: 'Interactions' },
   { value: 'net_follows', label: 'Followers' },
   { value: 'link_clicks', label: 'Link clicks' },
@@ -77,6 +79,8 @@ export default function Overview() {
           </div>
         )}
       </Load>
+
+      <ReachPerPost from={range.from} to={range.to} platform={platform} keep={keep} />
 
       <TrendSection
         metrics={TREND_METRICS} metric={trend} onMetric={(v) => set('trend', v === 'views' ? null : v)} range={range} platform={platform}

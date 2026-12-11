@@ -98,6 +98,7 @@ describe('discovery of every post on the account', () => {
     // ours (found by M2 from published_posts) were created before: only the others are new
     const types = (await db.query<any>(`SELECT platform_object_id AS id, object_type AS t FROM meas_object ORDER BY platform_object_id`)).rows;
     expect(Object.fromEntries(types.map((x) => [x.id, x.t]))).toEqual({
+      '1000': 'account', '2000': 'account', // each enabled platform's own account, read for whole-account reach
       '1000_55': 'image', '1000_56': 'carousel', '1000_57': 'post', r700: 'short_video', v900: 'video',
       ig1: 'image', ig2: 'carousel', ig3: 'short_video', st1: 'story',
     });
@@ -114,7 +115,7 @@ describe('discovery of every post on the account', () => {
     const other = (await db.query<any>(`SELECT attrs, title, permalink, published_at FROM meas_object WHERE platform_object_id = 'r700'`)).rows[0];
     expect(other.attrs.source).toBe('platform');
     expect(other.permalink).toBe('https://www.facebook.com/reel/r700/');
-    expect(await count('meas_object')).toBe(9);
+    expect(await count('meas_object')).toBe(11); // 9 posts and 2 accounts
     expect((await db.query<any>(`SELECT platform_object_id AS id FROM meas_object WHERE next_fetch_at IS NULL`)).rows).toEqual([]);
   });
 

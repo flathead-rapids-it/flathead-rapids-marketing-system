@@ -27,7 +27,7 @@ const BASE: Record<string, MetricHelp> = {
     means: 'How many different people saw your post. One person counts once, however often they saw it.',
     matters: 'It is your real audience size for a post. Reach tells you how many families you touched.',
     influence: 'Get people to share and save the post, use Reels, tag partners and the club page, and post when followers are online.',
-    note: 'Reach from different posts cannot be added up, because the same person may have seen both. Totals over many posts are therefore not shown. Meta marks reach as an estimate.',
+    note: 'Reach of the page: one number Meta counts for the chosen 7 or 28 days, so each person counts once. Reach of single posts cannot be added up, because the same person may have seen both, so no total over posts is shown. Facebook and Instagram are counted apart, since one person can be on both. Meta marks reach as an estimate.',
   },
   signups: {
     means: 'How many people signed up. It is a count that staff type in, with where it came from (by hand for now).',
@@ -254,6 +254,12 @@ BASE.plays = {
   influence: 'Open with action or a face, keep it short, add captions, and post when families are online.',
   note: 'Instagram and Facebook call this "views". Use Views when you compare with other numbers.',
 };
+BASE.reach_per_post = {
+  means: 'How many people a typical post reached. It is the middle post: half of your posts reached more, half reached fewer.',
+  matters: 'It shows what one post usually earns, so you can tell a normal post from a winner. A single huge post does not distort it, the way an average would.',
+  influence: 'Copy what your best posts do (format, first second, who is in it), post when followers are online, and ask people to share. Reels often reach people who do not follow you yet.',
+  note: 'We never add the reach of posts into a total, because the same person may have seen several. Posts under 48 hours old are still being counted by Meta.',
+};
 BASE.watch_time = {
   means: 'The total time people spent watching a video, added up over everyone.',
   matters: 'Platforms favor videos people keep watching. Long total watch time usually means the video works.',
@@ -263,6 +269,8 @@ BASE.watch_time = {
 const IG = 'https://developers.facebook.com/docs/instagram-platform/reference/instagram-media/insights';
 const FB_CHANGELOG = 'https://developers.facebook.com/documentation/pages-api/changelog';
 const FB_BLOG = 'https://developers.facebook.com/blog/post/2025/08/15/page-insights-api-updates/';
+const IG_USER = 'https://developers.facebook.com/docs/instagram-platform/api-reference/instagram-user/insights';
+const FB_PAGE_INSIGHTS = 'https://developers.facebook.com/docs/graph-api/reference/page/insights/';
 const FB_DEPRECATED = 'https://developers.facebook.com/docs/platforminsights/page/deprecated-metrics/';
 
 /**
@@ -278,7 +286,8 @@ const META: Record<string, { label: string; platforms: string; source: string[];
   views: { label: 'Views', platforms: 'Instagram, Facebook', source: [IG, FB_BLOG, FB_DEPRECATED], check: 'verified', checkNote: 'Instagram: times the media was played. Facebook: post_media_view replaces post_impressions. The Instagram page marks views as "in development".' },
   video_views: { label: 'Video views', platforms: 'YouTube, Facebook (older)', source: [], check: 'not verified', checkNote: 'No current Meta page found for the threshold version.' },
   plays: { label: 'Plays', platforms: 'Instagram, Facebook, YouTube, TikTok', source: [IG], check: 'partly verified', checkNote: 'Instagram defines views as plays. Other platforms were not checked.' },
-  reach: { label: 'Reach', platforms: 'Instagram, Facebook', source: [IG, FB_DEPRECATED], check: 'verified', checkNote: 'Instagram: unique accounts that saw it at least once, an estimate. Facebook: post_total_media_view_unique replaces post_impressions_unique.' },
+  reach: { label: 'Reach', platforms: 'Instagram, Facebook', source: [IG, IG_USER, FB_PAGE_INSIGHTS, FB_DEPRECATED], check: 'verified', checkNote: 'Instagram: unique accounts that saw it at least once, an estimate; the account number can be asked for a date range. Facebook: post_total_media_view_unique (posts) and page_total_media_view_unique (Page, day, week or 28 days) replace the old impressions_unique names.' },
+  reach_per_post: { label: 'Typical reach per post', platforms: 'Instagram, Facebook', source: [IG, FB_BLOG], check: 'partly verified', checkNote: 'Built from the per-post reach Meta gives for each post. The median and the grouping are our own arithmetic.' },
   frequency: { label: 'Frequency', platforms: 'Paid ads', source: [], check: 'not verified', checkNote: 'Our own ratio (impressions divided by reach). Meta no longer reports impressions for organic posts.' },
   likes: { label: 'Likes', platforms: 'Instagram, Facebook', source: [IG], check: 'partly verified', checkNote: 'Instagram defines likes. The Facebook reaction total is our own sum of reaction types.' },
   dislikes: { label: 'Dislikes', platforms: 'YouTube', source: [], check: 'not verified', checkNote: 'Not a Meta metric.' },

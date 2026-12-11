@@ -2,7 +2,7 @@
 
 import type { ScheduleRow } from './schedule';
 import type { Baselines } from './kpiHelp';
-import type { BestTimes, Breakdown, CampaignView, Curves, Freshness, ObjectView, Overview, Series, Top, Trend } from './measure';
+import type { BestTimes, Breakdown, CampaignView, Curves, Freshness, ObjectView, Overview, ReachPerPost, Series, Top, Trend } from './measure';
 
 export class ApiError extends Error {
   constructor(
@@ -693,6 +693,7 @@ export function createApi(
     measureTrend: (q: string) => call<Trend>('GET', `/analytics/v1/trend?${q}`),
     measureBreakdown: (q: string) => call<Breakdown>('GET', `/analytics/v1/breakdown?${q}`),
     measureTop: (q: string) => call<Top>('GET', `/analytics/v1/top?${q}`),
+    measureReach: (q: string) => call<ReachPerPost>('GET', `/analytics/v1/reach?${q}`),
     measureBestTimes: (q: string) => call<BestTimes>('GET', `/analytics/v1/best-times${q ? `?${q}` : ''}`),
     measureBaselines: () => call<Baselines>('GET', '/analytics/v1/baselines'),
     measureFreshness: () => call<Freshness>('GET', '/analytics/v1/freshness'),

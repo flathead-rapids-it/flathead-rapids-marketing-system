@@ -12,5 +12,7 @@
 
   { "object_type": "short_video", "native_name": "ig_reels_avg_watch_time", "valid_from": "2026-01-01", "canonical": "avg_watch_time_s", "scale": 0.001, "quality": "exact", "status": "probe", "caveat": "Unit (milliseconds) not verified: no Reel existed at probe time." },
   { "object_type": "short_video", "native_name": "ig_reels_video_view_total_time", "valid_from": "2026-01-01", "canonical": "watch_time_s", "scale": 0.001, "quality": "exact", "status": "probe", "caveat": "Unit (milliseconds) not verified." },
-  { "object_type": "short_video", "native_name": "reels_skip_rate", "valid_from": "2026-01-01", "canonical": "skip_rate", "quality": "exact", "status": "probe", "caveat": "Scale (percent or ratio) not verified." }
+  { "object_type": "short_video", "native_name": "reels_skip_rate", "valid_from": "2026-01-01", "canonical": "skip_rate", "quality": "exact", "status": "probe", "caveat": "Scale (percent or ratio) not verified." },
+
+  { "object_type": "account", "native_name": "account_reach", "valid_from": "2026-01-01", "canonical": "reach", "dim_map": { "window": "$key" }, "quality": "close", "caveat": "Unique people over the window, computed by Meta (not a sum of days). Window edges can differ from Meta's own app by hours." }
 ]
