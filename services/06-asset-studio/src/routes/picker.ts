@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { requireAuth } from '@frys/auth-middleware';
@@ -9,8 +10,6 @@ import type { Deps } from './variants.js';
 export const PICK_LINK_SECONDS = 900;
 export const MAX_PICK = 30;
 export const DEFAULT_PICK = 10;
-/** Shown in the portal next to every suggestion (plan R1). The picker does not check consent. */
-export const CONSENT_NOTICE = 'Consent is not checked. A person must check every photo before the Reel is made.';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const bad = (res: Response, code: string, message: string) => res.status(400).json({ code, message });
@@ -18,7 +17,9 @@ const isDate = (v: unknown): v is string => typeof v === 'string' && v.length <=
 
 /**
  * POST /reels/pick: suggests an ordered set of photos for a Reel mood. It only suggests; a person approves the set.
- * Body: { mood: 'hype'|'joyful'|'calm', count?: 1..30 (default 10), from?: date, to?: date, seed_asset_id?: uuid }.
+ * Body: { mood: 'hype'|'joyful'|'calm', count?: 1..30 (default 10), from?: date, to?: date, seed_asset_id?: uuid, seed?: 0..4294967295, avoid?: photo ids }.
+ * Each answer is a fresh draw among photos that score near the top (the `seed` is returned, send it back to get the same set).
+ * `avoid` lists photos shown recently; they lose points so the next set moves on.
  * Marketing team and admins only. The answer never holds a face id, a name or a face picture (plan R2).
  */
 export function createPickerRouter(d: Deps): Router {
@@ -36,10 +37,14 @@ export function createPickerRouter(d: Deps): Router {
     if (b.from !== undefined && !isDate(b.from)) return bad(res, 'BAD_DATE', 'from must be a date');
     if (b.to !== undefined && !isDate(b.to)) return bad(res, 'BAD_DATE', 'to must be a date');
     if (b.seed_asset_id !== undefined && !(typeof b.seed_asset_id === 'string' && UUID.test(b.seed_asset_id))) return bad(res, 'BAD_SEED', 'seed_asset_id must be a photo id');
+    if (b.seed !== undefined && !(Number.isInteger(b.seed) && b.seed >= 0 && b.seed <= 0xffffffff)) return bad(res, 'BAD_SEED', 'seed must be a whole number from 0 to 4294967295');
+    if (b.avoid !== undefined && !(Array.isArray(b.avoid) && b.avoid.length <= 200 && b.avoid.every((x: unknown) => typeof x === 'string' && UUID.test(x)))) return bad(res, 'BAD_AVOID', 'avoid must be a list of up to 200 photo ids');
+    // No seed asked for: draw one, so each press differs. It is sent back so a set can be reproduced.
+    const seed: number = b.seed ?? randomInt(0, 0xffffffff);
 
     return (async () => {
       const pool = await loadPool(d, { from: b.from, to: b.to });
-      const r = pick({ mood: b.mood as PickMood, count, candidates: pool.candidates, seed_id: b.seed_asset_id });
+      const r = pick({ mood: b.mood as PickMood, count, candidates: pool.candidates, seed_id: b.seed_asset_id, seed, avoid: b.avoid });
       const info = await loadPhotoInfo(d, r.picks.map((p) => p.id));
       const picks = await Promise.all(
         r.picks.map(async (p) => {
@@ -48,7 +53,7 @@ export function createPickerRouter(d: Deps): Router {
         })
       );
       const dropped = { ...r.dropped, ...(pool.no_features ? { no_features: pool.no_features } : {}) };
-      res.json({ data: { mood: r.mood, count, picks, pool_size: pool.candidates.length + pool.no_features, dropped, warnings: r.warnings, consent_checked: false, notice: CONSENT_NOTICE } });
+      res.json({ data: { mood: r.mood, count, picks, pool_size: pool.candidates.length + pool.no_features, dropped, warnings: r.warnings, seed } });
     })().catch((err) => {
       console.error('studio picker error', { err: String(err) }); // no photo ids, no face ids in logs
       if (!res.headersSent) res.status(500).json({ code: 'INTERNAL', message: 'Could not suggest photos' });

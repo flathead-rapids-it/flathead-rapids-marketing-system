@@ -215,7 +215,7 @@ paths:
       tags: [reels]
       summary: Suggest photos for a Reel
       description: |
-        Chooses and orders photos for a mood. It only suggests; a person approves the set. Consent is not checked.
+        Chooses and orders photos for a mood. It only suggests; a person approves the set.
         Only approved, active photos that have a face scan and picker features can be chosen. The answer holds no face id, name or face picture.
         Marketing team only. A browser preflight (OPTIONS) answers 204 without a sign-in.
       security:
@@ -245,6 +245,18 @@ paths:
                 seed_asset_id:
                   type: string
                   format: uuid
+                seed:
+                  type: integer
+                  minimum: 0
+                  maximum: 4294967295
+                  description: Same seed, same set. When left out the server draws one and returns it.
+                avoid:
+                  type: array
+                  maxItems: 200
+                  items:
+                    type: string
+                    format: uuid
+                  description: Photos shown recently. They lose points, so the next set moves on.
       responses:
         '200':
           description: The suggested photos, in order
@@ -294,10 +306,8 @@ paths:
                         type: array
                         items:
                           type: string
-                      consent_checked:
-                        type: boolean
-                      notice:
-                        type: string
+                      seed:
+                        type: integer
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':

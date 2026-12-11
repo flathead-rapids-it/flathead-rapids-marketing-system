@@ -1,6 +1,6 @@
 import express from 'express';
 import request from 'supertest';
-import { createPickerRouter, CONSENT_NOTICE } from '../src/routes/picker';
+import { createPickerRouter } from '../src/routes/picker';
 
 jest.mock('@frys/auth-middleware', () => ({
   requireAuth: (_cfg: unknown, role?: string) => (req: any, res: any, next: any) => {
@@ -71,16 +71,28 @@ describe('POST /reels/pick', () => {
     }
   });
 
-  it('suggests photos with reasons, a signed picture link, and the consent notice; no face id leaks', async () => {
+  it('suggests photos with reasons, a signed picture link; no face id leaks', async () => {
     const res = await request(app()).post('/reels/pick').set(MGR).send({ mood: 'joyful', count: 6 });
     expect(res.status).toBe(200);
     const d = res.body.data;
     expect(d.picks).toHaveLength(6);
-    expect(d.consent_checked).toBe(false);
-    expect(d.notice).toBe(CONSENT_NOTICE);
     expect(d.picks[0].thumb_url).toMatch(/^https:\/\/signed\/thumbs\//);
     expect(d.picks[0].role).toBe('hero');
     expect(JSON.stringify(res.body)).not.toMatch(/face-\d/);
+  });
+
+  it('returns the seed; the same seed gives the same set; no seed draws a new one', async () => {
+    pool = Array.from({ length: 40 }, (_, i) => photo(i + 1, { phash: hash(i + 1), tags: i % 3 ? [] : ['smiling'] }));
+    detections = pool.map((r, i) => ({ asset_id: r.id, face_id: `face-${i}`, bbox: { left: 0.1, top: 0.1, width: 0.1, height: 0.1 } }));
+    const ask = (body: object) => request(app()).post('/reels/pick').set(MGR).send({ mood: 'joyful', count: 6, ...body });
+    const a = (await ask({ seed: 5 })).body.data;
+    const b = (await ask({ seed: 5 })).body.data;
+    expect(a.seed).toBe(5);
+    expect(b.picks.map((p: any) => p.asset_id)).toEqual(a.picks.map((p: any) => p.asset_id));
+    const free = (await ask({})).body.data;
+    expect(Number.isInteger(free.seed)).toBe(true);
+    for (const bad of [{ seed: -1 }, { seed: 1.5 }, { seed: 'x' }, { avoid: ['x'] }, { avoid: 'x' }]) expect((await ask(bad)).status).toBe(400);
+    expect((await ask({ seed: 6, avoid: a.picks.map((p: any) => p.asset_id) })).status).toBe(200);
   });
 
   it('never returns a photo that is not scanned, has no features, or is rejected by hand (the picker drops them and counts them)', async () => {

@@ -119,6 +119,55 @@ describe('pick', () => {
     expect(JSON.stringify(r)).not.toMatch(/"f\d+"/);
   });
 
+  describe('variety (seed and avoid)', () => {
+    const c = pool(40, (i) => ({ tags: i % 4 === 0 ? ['action shot'] : i % 3 === 0 ? ['smiling'] : [], faces: [`f${i % 25}`, ...(i % 5 === 0 ? [`g${i}`] : [])] }));
+    const ids = (r: ReturnType<typeof pick>) => r.picks.map((p) => p.id);
+
+    it('same seed gives the same set, in any input order', () => {
+      const a = pick({ mood: 'joyful', count: 10, candidates: c, seed: 7 });
+      expect(pick({ mood: 'joyful', count: 10, candidates: [...c].reverse(), seed: 7 })).toEqual(a);
+    });
+
+    it('different seeds give different sets', () => {
+      const sets = new Set(Array.from({ length: 12 }, (_, s) => ids(pick({ mood: 'joyful', count: 10, candidates: c, seed: s })).join()));
+      expect(sets.size).toBeGreaterThanOrEqual(6);
+    });
+
+    it('without a seed it is the old strict top-score pick', () => {
+      expect(ids(pick({ mood: 'hype', count: 10, candidates: c }))).toEqual(ids(pick({ mood: 'hype', count: 10, candidates: c })));
+    });
+
+    it('every seeded set still obeys the hard rules (face cap, no near-duplicates, no repeats, size)', () => {
+      for (let s = 0; s < 30; s++) {
+        const r = pick({ mood: 'hype', count: 10, candidates: c, seed: s });
+        const set = r.picks.map((p) => c.find((x) => x.id === p.id)!);
+        expect(set).toHaveLength(10);
+        expect(new Set(ids(r)).size).toBe(10);
+        const faces = new Map<string, number>();
+        for (const x of set) for (const f of x.faces) faces.set(f, (faces.get(f) ?? 0) + 1);
+        expect(Math.max(...faces.values())).toBeLessThanOrEqual(2);
+        for (let i = 0; i < set.length; i++) for (let j = i + 1; j < set.length; j++) expect(set[i].phash).not.toBe(set[j].phash);
+        // no photo back to back, also when the Reel loops
+        r.picks.forEach((p, i) => expect(p.id).not.toBe(r.picks[(i + 1) % r.picks.length].id));
+        // the event rule: at least 70% within 3 hours of the first chosen photo
+        const t0 = Math.min(...set.map((x) => x.captured_at!));
+        expect(set.filter((x) => x.captured_at! - t0 <= 3 * 3600_000).length).toBeGreaterThanOrEqual(7);
+      }
+    });
+
+    it('photos in `avoid` are left out when other good photos exist', () => {
+      const first = pick({ mood: 'joyful', count: 8, candidates: c, seed: 1 });
+      const next = pick({ mood: 'joyful', count: 8, candidates: c, seed: 2, avoid: ids(first) });
+      const shared = ids(next).filter((id) => ids(first).includes(id));
+      expect(shared.length).toBeLessThanOrEqual(2);
+    });
+
+    it('avoid is soft: a small pool still fills', () => {
+      const small = pool(6);
+      expect(pick({ mood: 'calm', count: 6, candidates: small, seed: 3, avoid: small.map((x) => x.id) }).picks).toHaveLength(6);
+    });
+  });
+
   it('handles an empty pool and zero count', () => {
     expect(pick({ mood: 'calm', count: 5, candidates: [] }).picks).toEqual([]);
     expect(pick({ mood: 'calm', count: 0, candidates: pool(3) }).picks).toEqual([]);

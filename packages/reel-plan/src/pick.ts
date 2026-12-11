@@ -1,4 +1,4 @@
-// Photo picker: filter, score, pick greedily with set rules, then order. Pure code: no I/O, no clock, no randomness.
+// Photo picker: filter, score, pick greedily with set rules, then order. Pure code: no I/O, no clock, no Math.random. Variety comes only from the optional `seed` number and `avoid` list.
 // The same input always gives the same output. It never returns a face id, a name or a thumbnail (plan R2).
 import { MOODS, PICK_RULES as R, TAGS, type Mood, type ShotType } from './moods.js';
 
@@ -35,6 +35,11 @@ export interface PickRequest {
   candidates: PickCandidate[];
   /** Start from this photo instead of the best scored one. */
   seed_id?: string;
+  /** Integer. With it, each choice is a weighted draw among photos scoring within `varietyBand` of the best, so other seeds give other sets.
+   *  The same seed gives the same set. Without it the pick is strict top score (old behaviour). */
+  seed?: number;
+  /** Photo ids shown recently. Each loses `avoidPenalty` points, so the next set moves on. A soft rule: they can still come back when the pool is small. */
+  avoid?: string[];
 }
 
 export interface PickedPhoto {
@@ -84,6 +89,18 @@ function overlap(a: number[], b: number[]): number {
   let s = 0;
   for (let i = 0; i < Math.min(a.length, b.length); i++) s += Math.min(a[i], b[i]);
   return s;
+}
+
+/** mulberry32: a tiny seeded generator, 0 <= x < 1. */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 /** Hard filters. Returns what is left, in id order, and a count per reason. */
@@ -186,25 +203,36 @@ export function pick(req: PickRequest): PickResult {
   const typeCount: Record<string, number> = {};
   let outside = 0;
   const pool = new Set(kept);
+  const rand = req.seed === undefined || !Number.isFinite(req.seed) ? null : rng(Math.floor(req.seed));
+  const avoid = new Set(req.avoid ?? []);
+  const adj = (c: PickCandidate): number => (avoid.has(c.id) ? -R.avoidPenalty : 0);
+  /** Strict best, or (with a seed) a weighted draw among entries within the band of the best. Ties break by id. */
+  const choose = <T extends { c: PickCandidate; sel: number }>(list: T[]): T | null => {
+    if (!list.length) return null;
+    const top = list.reduce((m, x) => (x.sel > m ? x.sel : m), -Infinity);
+    if (!rand) return list.reduce((b, x) => (x.sel > b.sel || (x.sel === b.sel && x.c.id < b.c.id) ? x : b));
+    const low = top - R.varietyBand;
+    const near = list.filter((x) => x.sel >= low).sort((a, b) => (a.c.id < b.c.id ? -1 : 1));
+    const w = near.map((x) => x.sel - low + 1);
+    let r = rand() * w.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < near.length; i++) {
+      r -= w[i];
+      if (r < 0) return near[i];
+    }
+    return near[near.length - 1];
+  };
 
   // Seed: the asked photo, or the best scored one.
   let seed: PickCandidate | undefined = req.seed_id ? kept.find((c) => c.id === req.seed_id) : undefined;
   if (req.seed_id && !seed) warnings.push('seed photo was filtered out; started from the best photo');
   if (!seed) {
-    let best = -1;
-    for (const c of kept) {
-      const s = baseScore(c, ctx).score;
-      if (s > best) {
-        best = s;
-        seed = c;
-      }
-    }
+    seed = choose(kept.map((c) => ({ c, sel: baseScore(c, ctx).score + adj(c) })))?.c;
   }
 
   while (n > 0 && chosen.length < n && pool.size) {
     ctx.hist = sumHist(chosen);
     const counts = faceCounts(chosen);
-    let best: { c: PickCandidate; score: number; reasons: string[] } | null = null;
+    const options: { c: PickCandidate; score: number; sel: number; reasons: string[] }[] = [];
     for (const c of pool) {
       if (c.faces.some((f) => (counts.get(f) ?? 0) >= cap)) continue;
       if (chosen.some((p) => hamming(p.phash, c.phash) <= R.dupDistance)) continue;
@@ -219,8 +247,9 @@ export function pick(req: PickRequest): PickResult {
       }
       const st = shotType(c);
       if ((typeCount[st] ?? 0) >= target(st) + 1) score -= R.mixPenalty;
-      if (!best || score > best.score || (score === best.score && c.id < best.c.id)) best = { c, score, reasons };
+      options.push({ c, score, sel: score + adj(c), reasons });
     }
+    const best = choose(options);
     if (!best) break;
     if (!ctx.seed) ctx.seed = best.c;
     else if (!inWindow(best.c, ctx.seed)) outside++;
