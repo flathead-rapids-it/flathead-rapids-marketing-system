@@ -8,6 +8,7 @@ import { log, scrub } from '../redact.js';
 import type { AnalyzerInvoker, TrackStore } from '../aws.js';
 import type { Queryable } from '../store.js';
 import * as beats from './store.js';
+import * as catalog from './catalog.js';
 
 export interface AudioDeps {
   db: Queryable;
@@ -44,6 +45,51 @@ function summarize(grid: any): Record<string, unknown> {
 
 export function createAudioRouter(d: AudioDeps): express.Router {
   const r = express.Router();
+  /** The catalog is a side record: a failed write must never break search, a pick or the beat grid. */
+  const keep = async (fn: () => Promise<unknown>) => {
+    try { await fn(); } catch (err) { log('catalog write failed', { error: scrub(err instanceof Error ? err.message : 'unknown') }); }
+  };
+
+  // A browser preflight carries no sign-in; API Gateway adds the CORS headers, this only has to answer 2xx before auth.
+  r.options(['/audio/catalog', '/audio/:audio_id/catalog'], (_req, res) => res.sendStatus(204));
+
+  // ---- catalog (reads our own table only: no Meta call) ------------------------------------------------------
+
+  r.get('/audio/catalog', d.team, ah(async (req, res) => {
+    const f: catalog.CatalogQuery = {};
+    for (const [qk, k] of [['bpm_min', 'bpmMin'], ['bpm_max', 'bpmMax']] as const) {
+      const v = req.query[qk];
+      if (v === undefined || v === '') continue;
+      const n = Number(v);
+      if (typeof v !== 'string' || !Number.isFinite(n) || n < 0 || n > 400) return bad(res, `${qk} must be a number from 0 to 400`);
+      f[k] = n;
+    }
+    if (req.query.q !== undefined) {
+      if (typeof req.query.q !== 'string' || req.query.q.length > 100) return bad(res, 'q must be text up to 100 characters');
+      f.q = req.query.q.trim();
+    }
+    f.analyzedOnly = req.query.analyzed === 'true';
+    res.json({ data: await catalog.listCatalog(d.db, f) });
+  }));
+
+  r.patch('/audio/:audio_id/catalog', d.team, ah(async (req, res) => {
+    if (!AUDIO_ID.test(req.params.audio_id)) return res.status(404).json({ code: 'NOT_FOUND', message: 'Track not found' });
+    const b = req.body ?? {};
+    const c: catalog.PersonCheck = {};
+    if ('bpm_person' in b) {
+      const v = b.bpm_person;
+      if (v !== null && (typeof v !== 'number' || !Number.isFinite(v) || v < 30 || v > 300)) return bad(res, 'bpm_person must be a number from 30 to 300, or null');
+      c.bpm = v === null ? null : Math.round(v * 100) / 100;
+    }
+    if ('mood_tag' in b) {
+      if (b.mood_tag !== null && !(catalog.MOODS as readonly string[]).includes(b.mood_tag)) return bad(res, `mood_tag must be one of ${catalog.MOODS.join(', ')}, or null`);
+      c.mood = b.mood_tag;
+    }
+    if (c.bpm === undefined && c.mood === undefined) return bad(res, 'Send bpm_person or mood_tag');
+    const row = await catalog.setPersonCheck(d.db, req.params.audio_id, c);
+    if (!row) return res.status(404).json({ code: 'NOT_FOUND', message: 'This track is not in the catalog yet. Search for it first.' });
+    res.json(row);
+  }));
 
   // ---- calibration (before /audio/:id so the words are not read as an id) ------------------------------------
 
@@ -81,7 +127,9 @@ export function createAudioRouter(d: AudioDeps): express.Router {
     const g = d.graph();
     if (!g) return res.status(503).json({ code: 'NOT_CONFIGURED', message: 'Meta is not configured' });
     try {
-      res.json({ data: await g.searchAudio(q || undefined) });
+      const data = await g.searchAudio(q || undefined);
+      await keep(() => catalog.upsertTracks(d.db, data));
+      res.json({ data });
     } catch (err) { return metaError(res, err); }
   }));
 
@@ -92,7 +140,11 @@ export function createAudioRouter(d: AudioDeps): express.Router {
     let track;
     try {
       track = await g.audioMeta(req.params.audio_id);
-    } catch (err) { return metaError(res, err); }
+    } catch (err) {
+      if (err instanceof GraphError && err.status === 404) await keep(() => catalog.markGone(d.db, req.params.audio_id));
+      return metaError(res, err);
+    }
+    await keep(() => catalog.upsertTracks(d.db, [track]));
     const row = await beats.getGrid(d.db, req.params.audio_id);
     const beats_status = !row ? 'none' : row.status === 'pending' && row.stale ? 'failed' : row.status;
     res.json({ ...track, beats_status });
@@ -180,6 +232,7 @@ export function createAudioRouter(d: AudioDeps): express.Router {
       return res.status(404).json({ code: 'NOT_FOUND', message: 'The analysis expired. Analyze the track again.' });
     }
     await beats.touch(d.db, audioId);
+    await keep(() => catalog.upsertAnalysis(d.db, audioId, row.grid, row.analyzer_version));
     const grid = { ...row.grid, status: 'ready', audio_id: audioId };
     res.json(req.query.summary === 'true' ? summarize(grid) : grid);
   }));

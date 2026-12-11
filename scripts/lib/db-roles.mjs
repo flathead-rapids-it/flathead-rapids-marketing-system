@@ -40,8 +40,8 @@ export const SERVICE_GRANTS = {
   // Studio also owns asset_playback (video playback copies). Its separate playback Lambda signs in as frys_studio too.
   studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, faces: RWD, face_detections: RWD, face_scans: RWD, face_merges: RWD, asset_playback: RWD, reel_renders: RWD, media_assets: ['SELECT'], media_items: ['SELECT'], media_item_reels: ['SELECT'], objectives: ['SELECT'], published_posts: ['SELECT'] }, extraRoles: ['playback-lambda', 'reel-render-lambda'] },
   planner: { tables: { objectives: RWD, objective_kpis: RWD, media_items: RWD, media_item_assets: RWD, media_item_reels: RWD, media_item_schedules: RW, media_item_events: ['SELECT', 'INSERT'], published_posts: ['SELECT'] } },
-  // The Publisher also owns reel_jobs and audio_beat_grids (migrations 003 and 004). Its Reel poller Lambda signs in as frys_publisher.
-  publisher: { tables: { published_posts: RW, publish_attempts: RW, reel_jobs: RW, audio_beat_grids: RW, audio_offset_calibrations: RW }, extraRoles: ['reel-poller-lambda'] },
+  // The Publisher also owns reel_jobs, audio_beat_grids and music_catalog (migrations 003, 004 and 007). Its Reel poller Lambda signs in as frys_publisher.
+  publisher: { tables: { published_posts: RW, publish_attempts: RW, reel_jobs: RW, audio_beat_grids: RW, audio_offset_calibrations: RW, music_catalog: RW }, extraRoles: ['reel-poller-lambda'] },
   // Analytics owns the meas_* tables (migration 001) and only reads what it measures: our campaigns, Reels and posts.
   // Its collector Lambda (infra/terraform/analytics-collector.tf) signs in as frys_analytics too.
   analytics: {

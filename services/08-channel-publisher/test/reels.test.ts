@@ -134,7 +134,7 @@ beforeEach(async () => {
     'GET /ig_audio': (c) => json({ audio: [{ audio_id: '555', title: 'Go Go Go', display_artist: 'Dhruv', duration_in_ms: 118000, download_url: PREVIEW, cover_art_url: 'https://cdn.test/c.jpg' }, { audio_id: 'bad/id', title: 'x' }], q: new URL(c.url).searchParams.get('search_query') }),
     'GET /555': () => json({ title: 'Go Go Go', display_artist: 'Dhruv', duration_in_ms: 118000, download_url: PREVIEW }),
   };
-  await db.exec('DELETE FROM reel_jobs; DELETE FROM published_posts; DELETE FROM publish_attempts; DELETE FROM audio_beat_grids; DELETE FROM audio_offset_calibrations;');
+  await db.exec('DELETE FROM reel_jobs; DELETE FROM published_posts; DELETE FROM publish_attempts; DELETE FROM audio_beat_grids; DELETE FROM audio_offset_calibrations; DELETE FROM music_catalog;');
 });
 afterEach(() => jest.restoreAllMocks());
 afterAll(() => db.close());
@@ -470,7 +470,7 @@ describe('audio proxy', () => {
 
 describe('beat analysis', () => {
   const grid = { schema: 'beat-grid/1', bpm: 99.4, analyzer_version: 1, beats_ms: [70, 530], strength: [60, 40], wave: { hop_ms: 20, peak_b64: 'AA' }, sections: [{ start_ms: 0 }], confidence: { overall: 0.9 } };
-  const makeReady = (v = 1) => db.query(`UPDATE audio_beat_grids SET status='ready', analyzer_version=$1, grid=$2, expires_at = NOW() + INTERVAL '90 days' WHERE audio_id='555'`, [v, JSON.stringify(grid)]);
+  const makeReady = (v = 2) => db.query(`UPDATE audio_beat_grids SET status='ready', analyzer_version=$1, grid=$2, expires_at = NOW() + INTERVAL '90 days' WHERE audio_id='555'`, [v, JSON.stringify(grid)]);
 
   it('a new track: claims a pending row, fetches the link from Meta, invokes the analyzer once', async () => {
     const r = await request(app).post('/audio/555/analyze').send({ download_url: 'https://evil.test/x' });
@@ -492,7 +492,7 @@ describe('beat analysis', () => {
     calls = []; invoked = [];
     const r = await request(app).post('/audio/555/analyze');
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ status: 'ready', analyzer_version: 1 });
+    expect(r.body).toEqual({ status: 'ready', analyzer_version: 2 });
     expect(metaCalls()).toHaveLength(0);
     expect(invoked).toHaveLength(0);
   });
@@ -642,5 +642,93 @@ describe('track copy', () => {
     handlers['GET /preview/abc.mp4'] = () => new Response('', { status: 200 });
     expect((await request(copyApp).post('/audio/555/copy')).status).toBe(502);
     expect(stored.size).toBe(0);
+  });
+});
+
+describe('music catalog', () => {
+  const grid = {
+    schema: 'beat-grid/1', bpm: 128.4, analyzer_version: 2, duration_ms: 118000, first_stable_beat_idx: 2, beats_ms: [70, 530],
+    bpm_alternates: [{ bpm: 256.8, relation: 'double' }, { bpm: 64.2, relation: 'half' }],
+    mood_features: { energy_mean: 62, energy_p90: 80, low_band_share: 31, onset_density: 3.4 },
+    confidence: { overall: 0.9, label: 'good', half_double_risk: false },
+  };
+  const ready = async (g: unknown = grid, v = 2) => {
+    await request(app).post('/audio/555/analyze');
+    await db.query(`UPDATE audio_beat_grids SET status='ready', analyzer_version=$1, grid=$2, expires_at = NOW() + INTERVAL '90 days' WHERE audio_id='555'`, [v, JSON.stringify(g)]);
+  };
+
+  it('answers a preflight with 204 and no sign-in', async () => {
+    roles = [];
+    expect((await request(app).options('/audio/catalog')).status).toBe(204);
+    expect((await request(app).options('/audio/555/catalog')).status).toBe(204);
+  });
+
+  it('search stores text only; no preview link reaches the table', async () => {
+    await request(app).get('/audio/search?q=go');
+    const rows = await q('SELECT * FROM music_catalog');
+    expect(rows).toHaveLength(1); // the 'bad/id' row is dropped by the Graph client
+    expect(rows[0]).toMatchObject({ audio_id: '555', title: 'Go Go Go', artist: 'Dhruv', duration_ms: 118000, bpm: null });
+    expect(JSON.stringify(rows)).not.toContain('SECRETSIGNATURE');
+    expect(JSON.stringify(rows)).not.toContain('cdn.test');
+  });
+
+  it('reading a ready grid stores the numbers; a version 1 grid without mood_features still works', async () => {
+    await request(app).get('/audio/search');
+    await ready();
+    expect((await request(app).get('/audio/555/beats')).status).toBe(200);
+    let row = (await q('SELECT * FROM music_catalog'))[0];
+    expect(row).toMatchObject({ bpm: '128.40', bpm_alt_double: '256.80', bpm_alt_half: '64.20', energy_mean: 62, low_band_share: 31, onset_density: '3.40', confidence_label: 'good', analyzer_version: 2, half_double_risk: false });
+    const { mood_features, ...old } = grid;
+    await ready(old, 1);
+    expect((await request(app).get('/audio/555/beats')).status).toBe(200);
+    row = (await q('SELECT * FROM music_catalog'))[0];
+    expect(row).toMatchObject({ energy_mean: null, analyzer_version: 1 });
+  });
+
+  it('lists summary rows, filters by BPM and text, never returns beat times, and hides gone tracks', async () => {
+    await request(app).get('/audio/search');
+    await ready();
+    await request(app).get('/audio/555/beats');
+    const all = await request(app).get('/audio/catalog');
+    expect(all.status).toBe(200);
+    expect(all.body.data).toHaveLength(1);
+    expect(all.body.data[0]).not.toHaveProperty('beats_ms');
+    expect((await request(app).get('/audio/catalog?bpm_min=120&bpm_max=130&q=go%20go')).body.data).toHaveLength(1);
+    expect((await request(app).get('/audio/catalog?bpm_min=140')).body.data).toHaveLength(0);
+    expect((await request(app).get('/audio/catalog?q=%25')).body.data).toHaveLength(0); // % is not a wildcard
+    expect((await request(app).get('/audio/catalog?bpm_min=abc')).status).toBe(400);
+    await db.query(`UPDATE music_catalog SET gone_at = NOW()`);
+    expect((await request(app).get('/audio/catalog')).body.data).toHaveLength(0);
+    await request(app).get('/audio/search'); // Meta returns it again
+    expect((await request(app).get('/audio/catalog')).body.data).toHaveLength(1);
+  });
+
+  it('a person BPM and mood are saved, win the BPM filter, and can be cleared', async () => {
+    await request(app).get('/audio/search');
+    await ready();
+    await request(app).get('/audio/555/beats');
+    const r = await request(app).patch('/audio/555/catalog').send({ bpm_person: 64, mood_tag: 'calm' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ bpm_person: '64.00', bpm_checked_by: 'person', mood_tag: 'calm', mood_source: 'person' });
+    expect((await request(app).get('/audio/catalog?bpm_max=70')).body.data).toHaveLength(1);
+    const c = await request(app).patch('/audio/555/catalog').send({ bpm_person: null, mood_tag: null });
+    expect(c.body).toMatchObject({ bpm_person: null, bpm_checked_by: null, mood_tag: null, mood_source: null });
+  });
+
+  it('refuses bad input and a track that is not in the catalog', async () => {
+    expect((await request(app).patch('/audio/555/catalog').send({ bpm_person: 64 })).status).toBe(404);
+    expect((await request(app).patch('/audio/12ab/catalog').send({ bpm_person: 64 })).status).toBe(404);
+    expect((await request(app).patch('/audio/555/catalog').send({})).status).toBe(400);
+    expect((await request(app).patch('/audio/555/catalog').send({ bpm_person: 5 })).status).toBe(400);
+    expect((await request(app).patch('/audio/555/catalog').send({ bpm_person: '120' })).status).toBe(400);
+    expect((await request(app).patch('/audio/555/catalog').send({ mood_tag: 'sad' })).status).toBe(400);
+  });
+
+  it('a catalog write that fails does not break search', async () => {
+    await db.exec('ALTER TABLE music_catalog RENAME TO music_catalog_x');
+    try {
+      expect((await request(app).get('/audio/search')).status).toBe(200);
+      expect(logged).toContain('catalog write failed');
+    } finally { await db.exec('ALTER TABLE music_catalog_x RENAME TO music_catalog'); }
   });
 });
