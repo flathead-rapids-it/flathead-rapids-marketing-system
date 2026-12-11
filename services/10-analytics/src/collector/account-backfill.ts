@@ -1,5 +1,5 @@
 // One-off: fills the account numbers of the days before today through the collector's own code path (event { action: 'account_backfill', platform, days }).
-// GET only, a handful of calls (Instagram 6, Facebook 4). Idempotent: every row uses one fixed slot, so a second run hits the keys and writes nothing new.
+// GET only, a handful of calls (Instagram 6 + 6 for today's read, Facebook 4 + 4). Idempotent: every row uses one fixed slot, so a second run hits the keys and writes nothing new.
 // Follower history exists only where Meta gives it (Facebook page_follows). Instagram has no past totals, so its followers start the day the daily read first ran.
 import { facebookHistory, instagramReachHistory } from '../adapters/account-history.js';
 import { createGraph, type FetchFn } from '../adapters/graph.js';
@@ -42,8 +42,15 @@ export async function accountBackfill(d: AccountBackfillDeps, ev: AccountBackfil
       ? await instagramReachHistory(acc.platform_object_id, token, g, now, days, raw)
       : await facebookHistory(acc.platform_object_id, token, g, now, days, raw);
     if (g.usagePct >= ACCOUNT_BACKFILL_STOP_PCT) note = `usage ${g.usagePct}% reached the ${ACCOUNT_BACKFILL_STOP_PCT}% limit; `;
-    await writeFetch(d.db, { objectId: acc.id, platform, objectType: 'account', publishedAt: null }, { obs }, ACCOUNT_BACKFILL_SLOT, now, runId);
+    const target = { objectId: acc.id, platform, objectType: 'account', publishedAt: null };
+    await writeFetch(d.db, target, { obs }, ACCOUNT_BACKFILL_SLOT, now, runId);
     rows = obs.length;
+    // Today's read through the adapter's own account read (followers now, the reach windows, the Instagram split), so the page does not wait for the daily schedule.
+    if (g.usagePct < ACCOUNT_BACKFILL_STOP_PCT) {
+      const today = await adapter.fetchObject({ id: acc.id, platformObjectId: acc.platform_object_id, objectType: 'account', publishedAt: null, fetchStage: 0 }, g);
+      await writeFetch(d.db, target, today, ACCOUNT_BACKFILL_SLOT + 1, now, runId);
+      rows += today.obs.length;
+    }
   } catch (err) {
     status = 'stopped';
     const c = adapter.classify(err);

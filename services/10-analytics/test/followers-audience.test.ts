@@ -106,7 +106,8 @@ describe('account backfill (one-off, through the collector code)', () => {
   const count = async (t: string, where = 'TRUE') => (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${t} WHERE ${where}`)).rows[0].n;
   const series = (vals: [number, string][]) => ({ data: [{ values: vals.map(([value, end_time]) => ({ value, end_time })) }] });
   const route = (p: string, q: Record<string, string>): Reply => {
-    if (p === '/1000') return { body: pageToken };
+    if (p === '/1000') return { body: { ...pageToken, followers_count: 650 } };
+    if (p === '/555') return { body: { followers_count: 1234 } };
     if (p === '/555/insights') return { body: q.metric_type === 'time_series' ? series([[30, '2026-12-09T08:00:00+0000'], [40, '2026-12-10T08:00:00+0000']]) : { data: [{ total_value: { value: 200 } }] } };
     if (p === '/1000/insights') {
       if (q.metric === 'page_follows') return { body: series([[600, '2026-12-09T08:00:00+0000'], [605, '2026-12-10T08:00:00+0000']]) };
@@ -141,12 +142,12 @@ describe('account backfill (one-off, through the collector code)', () => {
 
   it('Instagram: stores daily reach and the older windows with GET only, and a second run adds nothing', async () => {
     const r: any = await accountBackfill(deps(), { platform: 'instagram', days: 28 });
-    expect(r).toMatchObject({ status: 'done', calls: 7 }); // page token + 1 series + 4 weeks + 1 month
+    expect(r).toMatchObject({ status: 'done', calls: 13 }); // page token, 1 series, 4 weeks, 1 month, then today's read (3 windows, followers, 2 split)
     expect(calls.every((c) => !c.method || c.method === 'GET')).toBe(true);
     const days = (await db.query<{ day: string }>(`SELECT to_char(day,'YYYY-MM-DD') AS day FROM meas_obs_daily WHERE metric='reach' AND dim_key='window=1' ORDER BY day`)).rows.map((x) => x.day);
-    expect(days).toEqual(['2026-12-08', '2026-12-09']);
-    expect(await count('meas_obs_daily', `metric='reach' AND dim_key='window=7'`)).toBe(4);
-    expect(await count('meas_obs_daily', `metric='reach' AND dim_key='window=28'`)).toBe(1);
+    expect(days).toEqual(['2026-12-08', '2026-12-09', '2026-12-10']); // the last one is today's own read of yesterday
+    expect(await count('meas_obs_daily', `metric='reach' AND dim_key='window=7'`)).toBe(5);
+    expect(await count('meas_obs_daily', `metric='reach' AND dim_key='window=28'`)).toBe(2);
     const before = await count('meas_obs');
     await accountBackfill(deps(), { platform: 'instagram', days: 28 });
     expect(await count('meas_obs')).toBe(before);
@@ -154,8 +155,9 @@ describe('account backfill (one-off, through the collector code)', () => {
 
   it('Facebook: one call per window and one for follower history; a value from the future is skipped', async () => {
     const r: any = await accountBackfill(deps(), { platform: 'facebook', days: 28 });
-    expect(r).toMatchObject({ status: 'done', calls: 5 }); // page token + 3 windows + page_follows
+    expect(r).toMatchObject({ status: 'done', calls: 9 }); // page token, 3 windows, page_follows, then today's read (3 windows, followers)
     expect(await count('meas_obs_daily', `metric='reach' AND dim_key='window=28' AND value=28`)).toBe(1);
+    expect(await count('meas_obs_daily', `metric='followers' AND day='2026-12-11' AND value=650`)).toBe(1);
     expect(await count('meas_obs_daily', `metric='followers' AND value IN (600, 605)`)).toBe(2);
     expect(await count('meas_obs_daily', `day > '2026-12-11'`)).toBe(0);
   });
