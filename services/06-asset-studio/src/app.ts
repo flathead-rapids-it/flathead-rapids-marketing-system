@@ -10,6 +10,7 @@ import { createReelsRouter } from './routes/reels.js';
 import { createVariantsRouter } from './routes/variants.js';
 import { createPlanRouter } from './routes/plan.js';
 import { createFacesRouter } from './routes/faces.js';
+import { createPickerRouter } from './routes/picker.js';
 
 const region = process.env.AWS_REGION;
 const s3 = new S3Client({ region });
@@ -30,6 +31,7 @@ const auth = { tenantId: process.env.ENTRA_TENANT_ID!, clientId: process.env.ENT
 
 app.use(createVariantsRouter({ db, s3, rekognition, bucket, sign, auth }));
 app.use(createFacesRouter({ db, s3, rekognition, bucket, sign, auth }));
+app.use(createPickerRouter({ db, s3, rekognition, bucket, sign, auth }));
 
 const events = new EventBridgeClient({ region });
 app.use(
