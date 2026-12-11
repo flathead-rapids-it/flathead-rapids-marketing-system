@@ -1,4 +1,5 @@
 // Slideshow planner: dynamic programming over beat indexes (design 3.3, "Algorithm (slideshow)").
+import { octaveFactor, workingBpm } from './mood.js';
 import { planMotion, pulseStrength } from './motion.js';
 import { endCandidates, type Timeline } from './timeline.js';
 import { MAX_CLIPS, MAX_FLASH, MAX_HOLD_MS, MIN_FRAMES, STYLES } from './styles.js';
@@ -27,8 +28,13 @@ export function planSlideshow(req: PlanRequest, tl: Timeline): Draft {
   const bpm = req.grid.bpm;
   const minHold = Math.max(rules.minHoldMs, frameToMs(MIN_FRAMES));
   const unit = req.snap?.unit ?? 'auto';
-  const snapBeats = unit === 'bar' ? tl.bpb : SNAP_BEATS[unit];
-  const baseBeats = snapBeats ?? (req.style === 'calm' ? (bpm > 120 ? 8 : 4) : req.style === 'punchy' ? 2 : 1);
+  // The cut rate is set in beats of the working tempo (one octave, 80 to 160), so a grid found at half or double
+  // the real tempo gives the same cut rate in seconds. k grid beats make one working beat.
+  const k = octaveFactor(bpm);
+  const inGrid = (n: number): number => Math.max(1, Math.round(n * k));
+  const unitBeats = SNAP_BEATS[unit];
+  const snapBeats = unit === 'bar' ? tl.bpb : unitBeats === undefined ? undefined : inGrid(unitBeats);
+  const baseBeats = snapBeats ?? inGrid(req.style === 'calm' ? (workingBpm(bpm) > 120 ? 8 : 4) : req.style === 'punchy' ? 2 : 1);
 
   if (tl.L <= tl.s || tl.maxEndMs < tl.minEndMs) return empty(msg('track_too_short', 'The track is too short for a Reel of at least 3 seconds.'));
 
@@ -67,8 +73,8 @@ export function planSlideshow(req: PlanRequest, tl: Timeline): Draft {
   const targetBeats = (k: number, a: number, b: number, forced: Set<number>): number => {
     let want = baseBeats;
     if (snapBeats === undefined) {
-      if (req.style === 'punchy' && (tl.secStart[a] || photoAt(k).role === 'hero')) want = 4;
-      if (req.style === 'hype' && tl.secStart[a]) want = 2;
+      if (req.style === 'punchy' && (tl.secStart[a] || photoAt(k).role === 'hero')) want = inGrid(4);
+      if (req.style === 'hype' && tl.secStart[a]) want = inGrid(2);
     }
     if (req.style !== 'calm' && forced.has(b)) want = Math.max(want, tl.bpb);
     return want;

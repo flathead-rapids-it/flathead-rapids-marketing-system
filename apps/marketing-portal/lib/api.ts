@@ -384,6 +384,9 @@ export type CatalogRow = {
   bpm: number | string | null;
   bpm_person: number | string | null;
   half_double_risk: boolean | null;
+  /** Second, independent finder (analyzer version 3). null on older rows. */
+  bpm_second?: number | string | null;
+  bpm_agree?: boolean | null;
   energy_mean: number | null;
   energy_p90: number | null;
   onset_density: number | string | null;
@@ -412,6 +415,8 @@ export type BeatGridData = {
   drops: { t_ms: number; beat_idx: number; kind: 'drop' | 'break' | 'build_start'; strength: number }[];
   /** Analyzer version 2 and later. */
   mood_features?: { energy_mean: number; energy_p90: number; low_band_share: number; onset_density: number };
+  /** Analyzer version 3 and later. bpm is null when the second finder failed; agree is null then. */
+  second_finder?: { name: string; bpm: number | null; agree: boolean | null };
   wave?: { hop_ms: number; peak_b64: string; low_b64: string };
   confidence: { overall: number; label: 'good' | 'ok' | 'low'; half_double_risk: boolean; tempo_stability?: number; downbeat?: number };
 };

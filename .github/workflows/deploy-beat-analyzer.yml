@@ -48,6 +48,8 @@ jobs:
         working-directory: services/11-beat-analyzer
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          # CPU wheels first: the default Linux wheel pulls about 2 GB of CUDA libraries the tests never use.
+          pip install torch==2.15.0 torchaudio==2.11.1 --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt -r requirements-dev.txt
           python -m pytest -q
 

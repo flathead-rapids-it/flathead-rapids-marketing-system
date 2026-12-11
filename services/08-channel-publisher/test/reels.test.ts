@@ -470,7 +470,7 @@ describe('audio proxy', () => {
 
 describe('beat analysis', () => {
   const grid = { schema: 'beat-grid/1', bpm: 99.4, analyzer_version: 1, beats_ms: [70, 530], strength: [60, 40], wave: { hop_ms: 20, peak_b64: 'AA' }, sections: [{ start_ms: 0 }], confidence: { overall: 0.9 } };
-  const makeReady = (v = 2) => db.query(`UPDATE audio_beat_grids SET status='ready', analyzer_version=$1, grid=$2, expires_at = NOW() + INTERVAL '90 days' WHERE audio_id='555'`, [v, JSON.stringify(grid)]);
+  const makeReady = (v = 3) => db.query(`UPDATE audio_beat_grids SET status='ready', analyzer_version=$1, grid=$2, expires_at = NOW() + INTERVAL '90 days' WHERE audio_id='555'`, [v, JSON.stringify(grid)]);
 
   it('a new track: claims a pending row, fetches the link from Meta, invokes the analyzer once', async () => {
     const r = await request(app).post('/audio/555/analyze').send({ download_url: 'https://evil.test/x' });
@@ -492,7 +492,7 @@ describe('beat analysis', () => {
     calls = []; invoked = [];
     const r = await request(app).post('/audio/555/analyze');
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ status: 'ready', analyzer_version: 2 });
+    expect(r.body).toEqual({ status: 'ready', analyzer_version: 3 });
     expect(metaCalls()).toHaveLength(0);
     expect(invoked).toHaveLength(0);
   });
@@ -651,8 +651,9 @@ describe('music catalog', () => {
     bpm_alternates: [{ bpm: 256.8, relation: 'double' }, { bpm: 64.2, relation: 'half' }],
     mood_features: { energy_mean: 62, energy_p90: 80, low_band_share: 31, onset_density: 3.4 },
     confidence: { overall: 0.9, label: 'good', half_double_risk: false },
+    second_finder: { name: 'beat_this/final0', bpm: 64.1, agree: true },
   };
-  const ready = async (g: unknown = grid, v = 2) => {
+  const ready = async (g: unknown = grid, v = 3) => {
     await request(app).post('/audio/555/analyze');
     await db.query(`UPDATE audio_beat_grids SET status='ready', analyzer_version=$1, grid=$2, expires_at = NOW() + INTERVAL '90 days' WHERE audio_id='555'`, [v, JSON.stringify(g)]);
   };
@@ -677,12 +678,13 @@ describe('music catalog', () => {
     await ready();
     expect((await request(app).get('/audio/555/beats')).status).toBe(200);
     let row = (await q('SELECT * FROM music_catalog'))[0];
-    expect(row).toMatchObject({ bpm: '128.40', bpm_alt_double: '256.80', bpm_alt_half: '64.20', energy_mean: 62, low_band_share: 31, onset_density: '3.40', confidence_label: 'good', analyzer_version: 2, half_double_risk: false });
-    const { mood_features, ...old } = grid;
+    expect(row).toMatchObject({ bpm: '128.40', bpm_alt_double: '256.80', bpm_alt_half: '64.20', energy_mean: 62, low_band_share: 31, onset_density: '3.40', confidence_label: 'good', analyzer_version: 3, half_double_risk: false, bpm_second: '64.10', bpm_agree: true, second_finder: 'beat_this/final0' });
+    const { mood_features, second_finder, ...old } = grid;
+    void second_finder;
     await ready(old, 1);
     expect((await request(app).get('/audio/555/beats')).status).toBe(200);
     row = (await q('SELECT * FROM music_catalog'))[0];
-    expect(row).toMatchObject({ energy_mean: null, analyzer_version: 1 });
+    expect(row).toMatchObject({ energy_mean: null, analyzer_version: 1, bpm_second: null, bpm_agree: null });
   });
 
   it('lists summary rows, filters by BPM and text, never returns beat times, and hides gone tracks', async () => {

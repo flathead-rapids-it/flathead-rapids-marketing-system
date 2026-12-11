@@ -220,3 +220,22 @@ describe('request that validates', () => {
     expect(validate(requestSchema, video('hype') as PlanRequest)).toEqual([]);
   });
 });
+
+describe('half and double tempo do not change the cut rate', () => {
+  // The same song found at its real tempo (85 BPM) or at double time (170 BPM): the cuts must land about as far apart in seconds.
+  const holdMs = (bpm: number, style: 'calm' | 'punchy' | 'hype') => {
+    const p = plan(slideshow(style, {}, makeGrid({ bpm })));
+    const d = p.clips.map((c: any) => c.end_ms - c.start_ms).sort((a: number, b: number) => a - b);
+    return d[0]; // the shortest hold is the cut rate; longer ones come from drops and section starts
+  };
+  it.each(['calm', 'punchy', 'hype'] as const)('%s: 170 BPM grid cuts like the 85 BPM grid', (style) => {
+    const real = holdMs(85, style);
+    const dbl = holdMs(170, style);
+    expect(Math.abs(dbl - real) / real).toBeLessThanOrEqual(0.2);
+  });
+  it('a 60 BPM grid cuts like the 120 BPM grid', () => {
+    const real = holdMs(120, 'punchy');
+    const half = holdMs(60, 'punchy');
+    expect(Math.abs(half - real) / real).toBeLessThanOrEqual(0.5);
+  });
+});

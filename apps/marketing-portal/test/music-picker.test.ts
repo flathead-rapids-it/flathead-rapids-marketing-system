@@ -5,7 +5,7 @@ import { bpmLabel, filterActive, filterCatalog, moodLabel, trackInfo } from '../
 
 const row = (o: Partial<CatalogRow> = {}): CatalogRow => ({
   audio_id: '1', title: 'Go Go', artist: 'Dhruv', duration_ms: 100000, bpm: '128.40', bpm_person: null, half_double_risk: false,
-  energy_mean: 70, energy_p90: 85, onset_density: '4.20', confidence_label: 'good', mood_tag: null, ...o,
+  energy_mean: 70, energy_p90: 85, onset_density: '5.20', confidence_label: 'good', mood_tag: null, ...o,
 });
 
 describe('trackInfo', () => {
@@ -24,8 +24,31 @@ describe('trackInfo', () => {
     expect(moodLabel(i)).toBe('Not sure');
   });
 
+  it('two finders that agree: one folded number, mood offered', () => {
+    const i = trackInfo(row({ bpm: 64, bpm_second: 129.2, bpm_agree: true, half_double_risk: true }));
+    expect(i.bpm).toBe(128);
+    expect(bpmLabel(i)).toBe('BPM 128 (2 finders agree)');
+    expect(i.mood).toBe('hype'); // the old half/double doubt is settled by the second finder
+  });
+
+  it('finders that disagree: a BPM range, no mood, still "unchecked"', () => {
+    const i = trackInfo(row({ bpm: 93.67, bpm_second: 142.86, bpm_agree: false }));
+    expect(bpmLabel(i)).toBe('BPM 94 to 143 (finders differ)');
+    expect(i.mood).toBe('unsure');
+    expect(moodLabel(i)).toBe('Not sure (unchecked)');
+  });
+
+  it('a range matches a tempo band when it touches it, and a mood chip never', () => {
+    const rows = [row({ audio_id: 'r', bpm: 93.67, bpm_second: 142.86, bpm_agree: false })];
+    const ids = (f: Parameters<typeof filterCatalog>[1]) => filterCatalog(rows, f, '').map((x) => x.audio_id);
+    expect(ids({ mood: null, band: 'slow' })).toEqual(['r']);
+    expect(ids({ mood: null, band: 'mid' })).toEqual(['r']);
+    expect(ids({ mood: null, band: 'fast' })).toEqual(['r']);
+    expect(ids({ mood: 'hype', band: null })).toEqual([]);
+  });
+
   it('a person BPM is shown as given (not folded), marked checked, and clears the doubt', () => {
-    const i = trackInfo(row({ bpm: '140', bpm_person: '64', half_double_risk: true, energy_mean: 50, onset_density: 1.2 }));
+    const i = trackInfo(row({ bpm: '140', bpm_person: '64', half_double_risk: true, energy_mean: 30, onset_density: 1.2 }));
     expect(i.bpm).toBe(64);
     expect(bpmLabel(i)).toBe('BPM 64 (checked)');
     expect(i.mood).toBe('calm');

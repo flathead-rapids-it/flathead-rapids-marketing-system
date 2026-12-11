@@ -7,7 +7,7 @@ export const MOODS = ['calm', 'steady', 'upbeat', 'hype'] as const;
 export const MAX_CATALOG_ROWS = 200;
 
 const SUMMARY_COLS = `audio_id, title, artist, duration_ms, bpm, bpm_alt_double, bpm_alt_half, half_double_risk,
-  bpm_person, bpm_checked_by, energy_mean, energy_p90, low_band_share, onset_density, mood_tag, mood_source,
+  bpm_second, bpm_agree, second_finder, bpm_person, bpm_checked_by, energy_mean, energy_p90, low_band_share, onset_density, mood_tag, mood_source,
   confidence, confidence_label, analyzer_version, analyzed_at, last_seen_at`;
 
 /** Search results and picks: text only. A track Meta returns again is not gone. */
@@ -31,19 +31,23 @@ export async function upsertAnalysis(db: Queryable, audioId: string, grid: any, 
   const alt = (rel: string) => num((Array.isArray(grid?.bpm_alternates) ? grid.bpm_alternates : []).find((a: any) => a?.relation === rel)?.bpm);
   const mf = grid?.mood_features ?? {};
   const c = grid?.confidence ?? {};
+  const sf = grid?.second_finder ?? {};
   await db.query(
     `INSERT INTO music_catalog (audio_id, duration_ms, bpm, bpm_alt_double, bpm_alt_half, half_double_risk, first_stable_beat_idx,
-        energy_mean, energy_p90, low_band_share, onset_density, confidence, confidence_label, analyzer_version, analyzed_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
+        energy_mean, energy_p90, low_band_share, onset_density, confidence, confidence_label, analyzer_version,
+        bpm_second, bpm_agree, second_finder, analyzed_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW())
      ON CONFLICT (audio_id) DO UPDATE SET duration_ms = COALESCE(EXCLUDED.duration_ms, music_catalog.duration_ms),
         bpm = EXCLUDED.bpm, bpm_alt_double = EXCLUDED.bpm_alt_double, bpm_alt_half = EXCLUDED.bpm_alt_half,
         half_double_risk = EXCLUDED.half_double_risk, first_stable_beat_idx = EXCLUDED.first_stable_beat_idx,
         energy_mean = EXCLUDED.energy_mean, energy_p90 = EXCLUDED.energy_p90, low_band_share = EXCLUDED.low_band_share,
         onset_density = EXCLUDED.onset_density, confidence = EXCLUDED.confidence, confidence_label = EXCLUDED.confidence_label,
-        analyzer_version = EXCLUDED.analyzer_version, analyzed_at = NOW(), last_seen_at = NOW()`,
+        analyzer_version = EXCLUDED.analyzer_version, bpm_second = EXCLUDED.bpm_second, bpm_agree = EXCLUDED.bpm_agree,
+        second_finder = EXCLUDED.second_finder, analyzed_at = NOW(), last_seen_at = NOW()`,
     [audioId, num(grid?.duration_ms), num(grid?.bpm), alt('double'), alt('half'), typeof c.half_double_risk === 'boolean' ? c.half_double_risk : null,
       num(grid?.first_stable_beat_idx), pct(mf.energy_mean), pct(mf.energy_p90), pct(mf.low_band_share), num(mf.onset_density),
-      num(c.overall), typeof c.label === 'string' ? c.label : null, analyzerVersion]
+      num(c.overall), typeof c.label === 'string' ? c.label : null, analyzerVersion,
+      num(sf.bpm), typeof sf.agree === 'boolean' ? sf.agree : null, typeof sf.name === 'string' ? sf.name.slice(0, 40) : null]
   );
 }
 

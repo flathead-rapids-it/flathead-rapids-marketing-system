@@ -57,7 +57,7 @@ def test_mood_features_present_and_in_range():
     y, _ = synth.click_track(128, 40)
     g = analysis.analyze(y)
     mf = g["mood_features"]
-    assert g["analyzer_version"] == 2
+    assert g["analyzer_version"] == 3
     assert set(mf) == {"energy_mean", "energy_p90", "low_band_share", "onset_density"}
     assert 0 <= mf["energy_mean"] <= mf["energy_p90"] <= 100
     assert 0 <= mf["low_band_share"] <= 100 and mf["onset_density"] > 0

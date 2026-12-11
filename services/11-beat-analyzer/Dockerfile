@@ -12,6 +12,12 @@ RUN dnf install -y tar xz && \
 COPY requirements.txt ${LAMBDA_TASK_ROOT}/
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Beat This! weights ("final0", MIT licence) are fetched once, here, and checked against a known SHA-256.
+# The function downloads nothing at run time. Same TORCH_HOME at build and run.
+ENV TORCH_HOME=/opt/torch
+RUN python -c "from beat_this.inference import load_checkpoint; load_checkpoint('final0')" && \
+    echo "8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331  /opt/torch/hub/checkpoints/beat_this-final0.ckpt" | sha256sum -c -
+
 COPY beat ${LAMBDA_TASK_ROOT}/beat
 COPY handler.py warm.py ${LAMBDA_TASK_ROOT}/
 
