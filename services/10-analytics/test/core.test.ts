@@ -19,8 +19,8 @@ describe('registry', () => {
       else expect(m.agg_weight).toBeNull();
     }
   });
-  it('has the 19 dimensions and a stable hash', () => {
-    expect(DIMS).toHaveLength(19);
+  it('has the 20 dimensions and a stable hash', () => {
+    expect(DIMS).toHaveLength(20);
     expect(registryHash()).toMatch(/^[0-9a-f]{16}$/);
   });
 });

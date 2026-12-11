@@ -1,7 +1,7 @@
 // Facebook Page posts and Reels. Metric names are the ones the read-only probe of 2026-12-04 got answers for
 // (design section 2.1). Removed names (all *impressions*) are not asked for.
 import type { NativeObs } from '../core/types.js';
-import { accountSchedule, facebookAccountReach } from './account-reach.js';
+import { accountSchedule, facebookAccountReach, facebookFollowers } from './account-reach.js';
 import { classifyMeta, fetchMetrics, listPaged, nextFetch, parseDate, readItem, SETTLING_HOURS } from './meta-common.js';
 import type { DiscoveredObject, PlatformAdapter } from './types.js';
 
@@ -77,7 +77,7 @@ export const facebook: PlatformAdapter = {
     const pageId = process.env.META_PAGE_ID ?? '';
     const token = await g.pageToken(pageId);
     const raw: unknown[] = [];
-    if (obj.objectType === 'account') return { obs: await facebookAccountReach(obj.platformObjectId, token, g, raw), raw };
+    if (obj.objectType === 'account') return { obs: [...(await facebookAccountReach(obj.platformObjectId, token, g, raw)), await facebookFollowers(obj.platformObjectId, token, g, new Date(), raw)], raw };
     const curves: { curve: string; points: [number, number][] }[] = [];
     const read = (item: any) => readItem(item, g, { totalNames: TOTALS, curveNames: CURVES, curves });
     let obs: NativeObs[];

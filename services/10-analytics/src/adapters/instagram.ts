@@ -1,7 +1,7 @@
 // Instagram feed posts and Reels. `impressions` is gone since Graph v22 (error 100), so it is not asked for.
 // Reel-only metrics were never probed (no Reel existed): the batch-then-split call turns a bad name into an 'na' row.
 import type { NativeObs } from '../core/types.js';
-import { accountSchedule, instagramAccountReach } from './account-reach.js';
+import { accountSchedule, instagramAccountReach, instagramFollowers, instagramReachSplit } from './account-reach.js';
 import { classifyMeta, fetchMetrics, listPaged, nextFetch, parseDate, readItem, SETTLING_HOURS } from './meta-common.js';
 import type { DiscoveredObject, PlatformAdapter } from './types.js';
 
@@ -48,7 +48,11 @@ export const instagram: PlatformAdapter = {
   async fetchObject(obj, g) {
     const token = await g.pageToken(process.env.META_PAGE_ID ?? '');
     const raw: unknown[] = [];
-    if (obj.objectType === 'account') return { obs: await instagramAccountReach(obj.platformObjectId, token, g, new Date(), raw), raw };
+    if (obj.objectType === 'account') {
+      const now = new Date();
+      const id = obj.platformObjectId;
+      return { obs: [...(await instagramAccountReach(id, token, g, now, raw)), await instagramFollowers(id, token, g, now, raw), ...(await instagramReachSplit(id, token, g, now, raw))], raw };
+    }
     const read = (item: any) => readItem(item, g);
     const path = `/${obj.platformObjectId}/insights`;
     const reel = obj.objectType === 'short_video';

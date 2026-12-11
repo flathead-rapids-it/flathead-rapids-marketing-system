@@ -1,6 +1,7 @@
 // SQL for the read API. Parameterized only. Rows are read as they are stored; the math lives in rollup/.
 import type { Queryable } from '../app.js';
 import type { DayRow } from '../rollup/index.js';
+import { splitOf, type SplitRow } from '../rollup/audience.js';
 import { windowOf, type WindowRow } from '../rollup/reach.js';
 
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
@@ -92,6 +93,22 @@ export async function loadAccountReach(db: Queryable, f: { from: string; to: str
     p,
   );
   return rows.map((r) => ({ platform: r.platform, day: r.day, window: windowOf(r.dim_key), value: num(r.value), availability: r.availability })).filter((r) => r.window > 0);
+}
+
+/** Reach split by follower or not (Instagram), stored on the account objects as dim_key follow_type=...;window=N. */
+export async function loadReachSplit(db: Queryable, f: { from: string; to: string; platform?: string }): Promise<SplitRow[]> {
+  const p: unknown[] = [f.from, f.to];
+  const plat = f.platform ? (p.push(f.platform), ` AND o.platform = $${p.length}`) : '';
+  const { rows } = await db.query(
+    `SELECT o.platform, d.dim_key, to_char(d.day, 'YYYY-MM-DD') AS day, d.value, d.availability
+       FROM meas_obs_daily d JOIN meas_object o ON o.id = d.object_id
+      WHERE o.object_type = 'account' AND d.metric = 'reach' AND d.dim_key LIKE 'follow_type=%' AND d.day >= $1 AND d.day <= $2${plat}`,
+    p,
+  );
+  return rows.flatMap((r) => {
+    const s = splitOf(r.dim_key);
+    return s ? [{ platform: r.platform, day: r.day, window: s.window, part: s.part, value: num(r.value), availability: r.availability }] : [];
+  });
 }
 
 /** object id -> objective id (first by id when an object is linked to several). Objects with no link are absent. Old 'campaign' links are not read: the old campaigns are gone. */

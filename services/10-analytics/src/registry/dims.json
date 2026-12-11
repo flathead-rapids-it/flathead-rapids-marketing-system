@@ -141,5 +141,11 @@
     "label": "Window (days)",
     "domain": "closed",
     "values_json": ["1", "7", "28"]
+  },
+  {
+    "dim": "follow_type",
+    "label": "Follower or not",
+    "domain": "closed",
+    "values_json": ["follower", "non_follower", "unknown"]
   }
 ]

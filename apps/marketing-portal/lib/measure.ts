@@ -39,6 +39,14 @@ export type ReachPerPost = {
   range: Range; filters: { platform: string | null }; empty: boolean; n_posts: number; without: number; n_settling: number;
   median: number | null; average: number | null; best: ReachPost | null; by_type: ReachGroup[]; by_platform: ReachGroup[];
 };
+/** GET /audience: per channel, reach for the range, followers, reach rate, and (Instagram) followers vs new people. Never added across channels. */
+export type AudienceRow = {
+  platform: string; window: number | null; reach: Scope;
+  followers: { value: number; as_of: string } | null; reach_rate: number | null;
+  split: { followers: number; new_people: number; unknown: number; share_followers: number; share_new_people: number; as_of: string } | null;
+  split_reason: 'facebook_views_only' | 'no_window' | 'no_data' | null;
+};
+export type Audience = { range: Range; filters: { platform: string | null }; empty: boolean; platforms: AudienceRow[] };
 export type Overview = {
   range: Range; previous: Range | null; filters: { platform: string | null; side: string | null };
   empty: boolean; objects: { total: number; settling: number }; unlinked_objects: number; cards: Card[];

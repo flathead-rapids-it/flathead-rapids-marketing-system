@@ -47,7 +47,7 @@ describe('analytics API skeleton', () => {
     const res = await request(app).get('/registry');
     expect(res.status).toBe(200);
     expect(res.body.metrics).toHaveLength(38);
-    expect(res.body.dimensions).toHaveLength(19);
+    expect(res.body.dimensions).toHaveLength(20);
     expect(res.body.platforms[0].accounts).toHaveLength(1);
     expect(JSON.stringify(res.body)).not.toMatch(/credential_ref/);
     expect(res.headers['cache-control']).toBe('private, max-age=60');

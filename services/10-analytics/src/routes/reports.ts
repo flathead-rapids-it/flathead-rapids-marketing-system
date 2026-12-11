@@ -3,12 +3,13 @@
 import express from 'express';
 import type { AppDeps } from '../app.js';
 import { INTERACTION_PARTS } from '../core/derive.js';
-import { countUnlinked, loadAccountReach, loadCampaign, loadItemLinks, loadSignupTotals, loadCampaignLinks, loadCampaignNames, loadDaily, loadFreshness, type DailyRowX } from '../queries/index.js';
+import { countUnlinked, loadAccountReach, loadReachSplit, loadCampaign, loadItemLinks, loadSignupTotals, loadCampaignLinks, loadCampaignNames, loadDaily, loadFreshness, type DailyRowX } from '../queries/index.js';
 import { addDays, eachDay, previousRange, todayDenver, weekStart } from '../rollup/dates.js';
 import {
   asScope, bucketSeries, buildObjects, DEFS, delta, followersGaugeNet, median, scopeFor, scopeForObjective,
   type DayRow, type Grain, type ObjScope, type Scope,
 } from '../rollup/index.js';
+import { audience } from '../rollup/audience.js';
 import { accountReach, dailyReach, reachPerPost, reachSeries, type PostReach, type WindowRow } from '../rollup/reach.js';
 import { ah, bad, cacheable, qenum, qlimit, qmetric, qname, qrange, qstr, uuidParam, HttpError } from './http.js';
 
@@ -210,6 +211,22 @@ export function reportRoutes(deps: AppDeps): express.Router {
     }
     cacheable(res);
     res.json({ range, filters: { platform: platform ?? null }, empty: posts.length === 0, ...reachPerPost(withReach, posts.length - withReach.length) });
+  }));
+
+  // Who we reached: per channel, reach for 1, 7 or 28 days, followers, reach rate, and (Instagram) followers vs new people. Never added across channels.
+  r.get('/audience', ah(async (req, res) => {
+    const range = qrange(req);
+    const platform = platformOf(req);
+    const from = addDays(range.from, -3);
+    const [windows, split, fol] = await Promise.all([
+      loadAccountReach(db, { from, to: range.to, platform }),
+      loadReachSplit(db, { from, to: range.to, platform }),
+      loadDaily(db, { from, to: range.to, platform, objectType: 'account', metrics: ['followers'] }),
+    ]);
+    const followers = fol.map((x) => ({ platform: x.platform, day: x.day, value: x.value, availability: x.availability }));
+    const rows = audience(windows, split, followers, range.from, range.to);
+    cacheable(res);
+    res.json({ range, filters: { platform: platform ?? null }, empty: rows.length === 0, platforms: rows });
   }));
 
   r.get('/top', ah(async (req, res) => {

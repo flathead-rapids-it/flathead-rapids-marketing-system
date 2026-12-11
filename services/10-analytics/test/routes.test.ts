@@ -40,7 +40,7 @@ beforeEach(() => { roles = ['marketing_manager']; tables = {}; calls.length = 0;
 
 const RANGE = 'from=2026-12-01&to=2026-12-07';
 const GETS = [
-  `/overview?${RANGE}`, `/trend?metric=views&${RANGE}`, `/breakdown?by=platform&${RANGE}`, `/top?metric=views&${RANGE}`, `/reach?${RANGE}`,
+  `/overview?${RANGE}`, `/trend?metric=views&${RANGE}`, `/breakdown?by=platform&${RANGE}`, `/top?metric=views&${RANGE}`, `/reach?${RANGE}`, `/audience?${RANGE}`,
   `/campaigns/${CAMP}`, `/objectives/${CAMP}`, `/objectives/${CAMP}/items`, `/objectives/${CAMP}/signups`, '/best-times', '/baselines', '/freshness', `/objects/${ID}`, `/objects/${ID}/series?metric=views`, `/objects/${ID}/curves`,
 ];
 
@@ -382,6 +382,21 @@ describe('whole-account reach and reach per post', () => {
     tables = { [WINDOWS]: [win({})] };
     const res = await request(app).get('/overview?from=2026-09-09&to=2026-12-07');
     expect(res.body.cards.find((c: any) => c.metric === 'reach').current).toMatchObject({ value: null, reason: 'no_window' });
+  });
+
+  it('audience: reach rate and followers vs new people per channel, Facebook without a split', async () => {
+    const part = (p: string, value: string) => ({ platform: 'instagram', dim_key: `follow_type=${p};window=7`, day: '2026-12-06', value, availability: 'ok' });
+    const fol = (platform: string, value: string) => ({ metric: 'followers', object_type: 'account', platform, day: '2026-12-07', value, availability: 'ok', object_id: platform });
+    tables = {
+      [WINDOWS]: [win({}), win({ platform: 'facebook', value: '90' })],
+      "dim_key LIKE 'follow_type=%'": [part('follower', '50'), part('non_follower', '150')],
+      "d.dim_key = ''": [fol('instagram', '1000'), fol('facebook', '600')],
+    };
+    const res = await request(app).get(`/audience?${RANGE}`);
+    const by = Object.fromEntries(res.body.platforms.map((p: any) => [p.platform, p]));
+    expect(by.instagram).toMatchObject({ window: 7, reach_rate: 20, followers: { value: 1000 }, split: { followers: 50, new_people: 150, share_followers: 25 } });
+    expect(by.facebook).toMatchObject({ reach_rate: 15, split: null, split_reason: 'facebook_views_only' });
+    expect(res.body).not.toHaveProperty('total');
   });
 
   it('trend of reach: one line per platform, each day its own number', async () => {
