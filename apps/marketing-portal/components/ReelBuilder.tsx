@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import MusicPicker from './MusicPicker';
 import Wait from './Wait';
@@ -19,7 +19,8 @@ import { gridSummary } from '../lib/beat-grid';
 import { readParam, setParams } from '../lib/deeplink';
 import { setEditorMode } from '../lib/nav';
 import { STEP_ORDER, draftHasPicks, listDrafts, loadDraft, newDraftId, parseReturn, parseStep, reachableStep, returnQuery, saveDraft, savedAgo, type ReelDraft, type Step } from '../lib/reel-draft';
-import { planMessages } from '../lib/beat-plan';
+import { moodStyleFor, planMessages } from '../lib/beat-plan';
+import { MOOD_LABEL } from '../lib/music-filter';
 import { assetIdFromKey, parseReopen } from '../lib/reel-reopen';
 import { gridUrl } from '../lib/library';
 import { BEATS_POLL_MS, MIN_PHOTOS, beatsStep, clampVolume, planToClips, reelMeta, slideshowSpec, trackLabel, videoReelBody, type Photo } from '../lib/reels';
@@ -236,6 +237,10 @@ export default function ReelBuilder() {
   }, [api, trackId, beatTry]);
 
   const grid = beats.state === 'ready' ? beats.grid : null;
+  // "Mood style": the song's mood picks the default style and cut rate. Off until the owner's ratings show the mood is right.
+  const [moodOn, setMoodOn] = useState(false);
+  const moodStyle = useMemo(() => (grid ? moodStyleFor(grid) : null), [grid]);
+  const appliedMood = moodOn ? moodStyle : null;
 
   // A speed plan belongs to one song, one start offset and one video. The page keeps it while the person moves between steps
   // (it used to be dropped when the Timing step closed, so the Reel was made with the plain trim and no speed changes).
@@ -500,6 +505,12 @@ export default function ReelBuilder() {
               <p className="text-sm font-medium">Picked: {trackLabel(track)}</p>
               <Wait active={beats.state === 'pending'} message="Finding the beats" usually="About 15-20 s. You can keep choosing meanwhile." error={beats.state === 'failed' ? `Could not read the beat: ${beats.error} You can still go on and set seconds per photo.` : null} onRetry={() => setBeatTry((n) => n + 1)} />
               {beats.state === 'ready' && <p role="status" className="text-sm">{`Beat found: ${gridSummary(beats.grid)}.`}</p>}
+              {moodStyle && (
+                <label className="flex min-h-11 items-center gap-3 text-sm">
+                  <input type="checkbox" checked={moodOn} onChange={(e) => setMoodOn(e.target.checked)} className="size-6" />
+                  <span>Mood style: {MOOD_LABEL[moodStyle.mood]} song, so {moodStyle.style} style. Not checked yet, so it is off by default. It only sets the style and cut rate; you can still change them.</span>
+                </label>
+              )}
               <Wait active={copy === 'pending' && beats.state !== 'pending'} message="Saving the song for the preview" usually="A few seconds." error={copy === 'failed' ? 'The song could not be saved, so the finished Reel page has no one-file preview with music. The Reel itself is not affected.' : null} onRetry={() => setBeatTry((n) => n + 1)} scroll={false} />
               <label className="grid gap-1 text-sm">
                 Music volume: {musicVol}
@@ -539,7 +550,7 @@ export default function ReelBuilder() {
           {!grid && <p className="text-sm text-neutral-700 dark:text-neutral-300">{track ? 'No beat data for this song, so set seconds per photo.' : 'No song picked: set seconds per photo.'}</p>}
           <Wait active={beats.state === 'pending'} message="Still finding the beats" usually="About 15-20 s." />
           {beats.state !== 'pending' && (
-            <SlideshowTimeline key={`${trackId}-${grid ? 'g' : 'f'}-${photos.map((p) => p.variantId).join(',')}`} photos={photos} grid={grid} offsetMs={offsetMs} songUrl={songUrl} volume={musicVol / 100} initial={initial} onResult={onSlide} onEditorMode={setEditorOn} />
+            <SlideshowTimeline key={`${trackId}-${grid ? 'g' : 'f'}-${photos.map((p) => p.variantId).join(',')}`} photos={photos} grid={grid} offsetMs={offsetMs} songUrl={songUrl} volume={musicVol / 100} initial={initial} onResult={onSlide} onEditorMode={setEditorOn} moodStyle={appliedMood} />
           )}
           {grid && offsetMs === 0 && !editor && <p className="text-xs text-neutral-600 dark:text-neutral-400">Instagram start not yet checked. Timing may be off by a fraction of a second.</p>}
         </>
@@ -548,7 +559,7 @@ export default function ReelBuilder() {
       {step === 'timing' && kind === 'video' && pickedVideo[0] && (
         <>
           <ReelTrim asset={pickedVideo[0]} onResult={onTrim} />
-          {grid && trim?.durationMs ? <VideoBeatPlan grid={grid} offsetMs={offsetMs} durationMs={trim.durationMs} value={videoBeat} onPlan={setVideoBeat} videoUrl={pickedVideo[0].view_url ?? null} crop={trim.crop} songUrl={songUrl} volume={musicVol / 100} /> : null}
+          {grid && trim?.durationMs ? <VideoBeatPlan grid={grid} offsetMs={offsetMs} durationMs={trim.durationMs} value={videoBeat} onPlan={setVideoBeat} videoUrl={pickedVideo[0].view_url ?? null} crop={trim.crop} songUrl={songUrl} volume={musicVol / 100} moodStyle={appliedMood?.style ?? null} /> : null}
         </>
       )}
 

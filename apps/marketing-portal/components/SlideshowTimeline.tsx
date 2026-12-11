@@ -29,7 +29,7 @@ type PhoneSheet = 'photos' | 'list' | 'motion' | 'more' | 'fit' | null;
  * Step 3 for photos. With a beat grid: the beat timeline (snap, Auto-fit, List view, undo).
  * Without a track: a list with seconds per photo. Reports the order and times upward.
  */
-export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, volume, initial, onResult, onEditorMode }: { photos: Photo[]; grid: BeatGridData | null; offsetMs: number; /** Preview link of the song, or null. */ songUrl: string | null; /** 0 to 1. */ volume: number; initial?: SlideshowInitial | null; onResult: (r: SlideshowResult) => void; /** Told when the phone editor (pinned stage, timeline, bottom toolbar) is on, so the page can hide its own bars. */ onEditorMode?: (on: boolean) => void }) {
+export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, volume, initial, onResult, onEditorMode, moodStyle }: { /** Style and cut rate from the song's mood. Only set while the "mood style" switch is on. */ moodStyle?: { style: Style; snap: SnapUnit } | null; photos: Photo[]; grid: BeatGridData | null; offsetMs: number; /** Preview link of the song, or null. */ songUrl: string | null; /** 0 to 1. */ volume: number; initial?: SlideshowInitial | null; onResult: (r: SlideshowResult) => void; /** Told when the phone editor (pinned stage, timeline, bottom toolbar) is on, so the page can hide its own bars. */ onEditorMode?: (on: boolean) => void }) {
   const api = useApi();
   const byId = useMemo(() => Object.fromEntries(photos.map((p) => [p.variantId, p])), [photos]);
   const ids = useMemo(() => photos.map((p) => p.variantId), [photos]);
@@ -40,6 +40,12 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const [fadeMs, setFadeMs] = useState(() => initial?.fadeMs ?? defaultFadeMs(medianBeatMs(grid?.beats_ms ?? [])));
   const [motion, setMotion] = useState<Motion>(initial?.motion ?? 'zoom_in');
   const [style, setStyle] = useState<Style>('calm');
+  // Mood style only sets the two controls. It never moves a clip, so a switch flipped mid-edit loses nothing.
+  useEffect(() => {
+    if (!moodStyle) return;
+    setStyle(moodStyle.style);
+    setSnapUnit(moodStyle.snap);
+  }, [moodStyle?.style, moodStyle?.snap]); // eslint-disable-line react-hooks/exhaustive-deps
   const [target, setTarget] = useState('');
   const [fitOpen, setFitOpen] = useState(false);
   const [planning, setPlanning] = useState(false);
