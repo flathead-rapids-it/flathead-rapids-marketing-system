@@ -51,10 +51,12 @@ const dayOf = (d: Date | string) => new Date(d).toISOString().slice(0, 10);
  * Rebuilds meas_obs_daily for every object read in the last `days` days. An object with no daily rows yet gets its whole
  * history; one that has rows only gets its last `days` days rewritten (older days cannot change).
  */
-export async function buildDaily(db: Db, now: Date, days = REREAD_DAYS): Promise<{ objects: number; rows: number }> {
+export async function buildDaily(db: Db, now: Date, days = REREAD_DAYS, only?: string[]): Promise<{ objects: number; rows: number }> {
   const since = new Date(now.getTime() - days * 86_400_000);
   const cutoff = dayOf(since);
   const touched = await db.query(`SELECT DISTINCT object_id FROM meas_obs WHERE fetched_at >= $1 LIMIT 500`, [since]);
+  // `only` limits the rebuild to those objects (the one-off account backfill).
+  if (only) touched.rows = touched.rows.filter((t) => only.includes(t.object_id));
   let rows = 0;
   for (const t of touched.rows) {
     const id = t.object_id;

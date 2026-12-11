@@ -157,6 +157,22 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /audience:
+    get:
+      tags: [reports]
+      summary: Who we reached, per channel. Reach for a 1, 7 or 28 day range, followers, reach rate, and (Instagram) followers vs new people. Never added across channels.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Platform'
+      responses:
+        '200': { $ref: '#/components/responses/Report' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /campaigns/{id}:
     get:
       tags: [reports]
@@ -357,6 +373,7 @@ components:
         /trend: metric, grain, range, empty, series[{key, points[{period, ...Scope}]}].
         /breakdown: by, range, metrics, empty, rows[{key, label, n_objects, metrics{name: Scope}}].
         /reach: range, filters, empty, n_posts, without, n_settling, median, average, best, by_type[{key, n, median, average}], by_platform[].
+        /audience: range, filters, empty, platforms[{platform, window, reach (Scope), followers{value, as_of}, reach_rate (percent), split{followers, new_people, unknown, share_followers, as_of}, split_reason}].
         /overview card reach: whole-account reach, Meta's own number for a 1, 7 or 28 day range; reason by_platform (no total across platforms) or no_window.
         /top: metric, range, empty, unavailable, items[{object_id, title, platform, object_type, permalink, published_at, age_s, thumbnail, value, availability}].
         /campaigns/{id}: campaign, range, previous, empty, objects_summary, cards, platforms[], objects[].

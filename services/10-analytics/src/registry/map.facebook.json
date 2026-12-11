@@ -16,5 +16,6 @@
   { "object_type": "short_video", "native_name": "post_video_likes_by_reaction_type", "valid_from": "2026-01-01", "canonical": null, "status": "probe" },
   { "object_type": "short_video", "native_name": "post_video_retention_graph", "valid_from": "2026-01-01", "canonical": null, "caveat": "Stored as a curve (meas_curve), not as numbers." },
 
-  { "object_type": "account", "native_name": "account_reach", "valid_from": "2026-01-01", "canonical": "reach", "dim_map": { "window": "$key" }, "quality": "close", "caveat": "Unique people over the window, computed by Meta (not a sum of days). Window edges can differ from Meta's own app by hours." }
+  { "object_type": "account", "native_name": "account_reach", "valid_from": "2026-01-01", "canonical": "reach", "dim_map": { "window": "$key" }, "quality": "close", "caveat": "Unique people over the window, computed by Meta (not a sum of days). Window edges can differ from Meta's own app by hours." },
+  { "object_type": "account", "native_name": "account_followers", "valid_from": "2026-01-01", "canonical": "followers", "quality": "exact", "caveat": "Page followers_count read once a day; the value is the count at the time of the read." }
 ]

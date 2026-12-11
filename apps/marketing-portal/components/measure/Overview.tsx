@@ -6,6 +6,7 @@ import {
   BarRows, Banners, Chips, Crumbs, CARD, Empty, H2, InfoIcon, KpiCard, Load, MetricLabel, PAGE, RangeControls, TrendSection, useParams, Value,
 } from './parts';
 import OpenOnPlatform from './OpenOnPlatform';
+import AudienceSection from './AudienceSection';
 import ReachPerPost from './ReachPerPost';
 import {
   ageText, breadcrumb, rangeSettling, freshnessView, isSettling, measureHref, objectTypeName, platformName, qs, resolveRange, shown, shownScope,
@@ -79,6 +80,8 @@ export default function Overview() {
           </div>
         )}
       </Load>
+
+      <AudienceSection from={range.from} to={range.to} platform={platform} />
 
       <ReachPerPost from={range.from} to={range.to} platform={platform} keep={keep} />
 

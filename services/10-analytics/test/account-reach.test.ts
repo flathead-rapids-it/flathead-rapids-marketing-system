@@ -31,8 +31,8 @@ describe('instagram account reach', () => {
       return { body: { data: [{ name: 'reach', period: 'day', total_value: { value } }] } };
     });
     const r = await instagram.fetchObject(acct(), g);
-    expect(r.obs.map((o) => [o.dimKey, o.value, o.period])).toEqual([['window=1', 40, 'window'], ['window=7', 200, 'window'], ['window=28', 500, 'window']]);
-    const ask = calls.filter((c) => c.path === '/555/insights');
+    expect(r.obs.filter((o) => o.nativeName === 'account_reach').map((o) => [o.dimKey, o.value, o.period])).toEqual([['window=1', 40, 'window'], ['window=7', 200, 'window'], ['window=28', 500, 'window']]);
+    const ask = calls.filter((c) => c.path === '/555/insights' && !c.query.has('breakdown'));
     expect(ask).toHaveLength(3);
     expect(ask[0].query.get('metric')).toBe('reach');
     expect(ask[0].query.get('metric_type')).toBe('total_value');
@@ -69,7 +69,7 @@ describe('facebook account reach', () => {
   it('reads day, week and days_28 and puts each number on the last day of its window', async () => {
     const { g, calls } = fakeGraph((path, q) => (path === '/1000' ? { body: pageToken } : { body: val({ day: 11, week: 70, days_28: 280 }[q.get('period')!]!, '2026-12-10T08:00:00+0000') }));
     const r = await facebook.fetchObject(acct('account', '1000'), g);
-    expect(r.obs.map((o) => [o.dimKey, o.value, o.periodStart])).toEqual([['window=1', 11, '2026-12-09'], ['window=7', 70, '2026-12-09'], ['window=28', 280, '2026-12-09']]);
+    expect(r.obs.filter((o) => o.nativeName === 'account_reach').map((o) => [o.dimKey, o.value, o.periodStart])).toEqual([['window=1', 11, '2026-12-09'], ['window=7', 70, '2026-12-09'], ['window=28', 280, '2026-12-09']]);
     expect(calls.filter((c) => c.path === '/1000/insights').map((c) => c.query.get('metric'))).toEqual(Array(3).fill('page_total_media_view_unique'));
   });
 

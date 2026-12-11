@@ -260,6 +260,18 @@ BASE.reach_per_post = {
   influence: 'Copy what your best posts do (format, first second, who is in it), post when followers are online, and ask people to share. Reels often reach people who do not follow you yet.',
   note: 'We never add the reach of posts into a total, because the same person may have seen several. Posts under 48 hours old are still being counted by Meta.',
 };
+BASE.reach_split = {
+  means: 'Of the people Instagram says saw our posts in these days, how many already follow us (Followers) and how many do not (New people).',
+  matters: 'New people are families who have not found us yet. A high share of Followers means we mostly talk to people who already know us. A growing share of New people means we are being found.',
+  influence: 'Reels, tags and shares reach New people. Posts made for people who already follow (behind the scenes, club news) reach Followers. Mix both, and watch which share grows.',
+  note: 'Instagram only. Facebook does not give reach split this way: its follower split exists for views, not reach, so we show none for Facebook.',
+};
+BASE.reach_rate = {
+  means: 'People reached in the chosen days, divided by the followers we have. 20% means the reach was one fifth the size of the audience.',
+  matters: 'It lets you compare Facebook and Instagram, and this month with last month, even when the audience grew. Over 100% means we reached more people than follow us.',
+  influence: 'Raise reach with Reels, shares and good posting times, or lift the rate by posting more often. Growing followers alone lowers the rate unless reach grows too.',
+  note: 'This is a ratio of two numbers, not a count of people. We never add Facebook and Instagram together.',
+};
 BASE.watch_time = {
   means: 'The total time people spent watching a video, added up over everyone.',
   matters: 'Platforms favor videos people keep watching. Long total watch time usually means the video works.',
@@ -288,6 +300,8 @@ const META: Record<string, { label: string; platforms: string; source: string[];
   plays: { label: 'Plays', platforms: 'Instagram, Facebook, YouTube, TikTok', source: [IG], check: 'partly verified', checkNote: 'Instagram defines views as plays. Other platforms were not checked.' },
   reach: { label: 'Reach', platforms: 'Instagram, Facebook', source: [IG, IG_USER, FB_PAGE_INSIGHTS, FB_DEPRECATED], check: 'verified', checkNote: 'Instagram: unique accounts that saw it at least once, an estimate; the account number can be asked for a date range. Facebook: post_total_media_view_unique (posts) and page_total_media_view_unique (Page, day, week or 28 days) replace the old impressions_unique names.' },
   reach_per_post: { label: 'Typical reach per post', platforms: 'Instagram, Facebook', source: [IG, FB_BLOG], check: 'partly verified', checkNote: 'Built from the per-post reach Meta gives for each post. The median and the grouping are our own arithmetic.' },
+  reach_split: { label: 'Followers / New people', platforms: 'Instagram', source: [IG_USER], check: 'verified', checkNote: 'Instagram account insights: reach with breakdown follow_type (FOLLOWER, NON_FOLLOWER, UNKNOWN), total_value. Facebook has is_from_followers on views only (page_media_view).' },
+  reach_rate: { label: 'Reach rate', platforms: 'Instagram, Facebook', source: [IG_USER, FB_PAGE_INSIGHTS], check: 'partly verified', checkNote: 'Our own ratio: Meta reach for the days divided by followers_count read once a day. The two numbers can be read on different days.' },
   frequency: { label: 'Frequency', platforms: 'Paid ads', source: [], check: 'not verified', checkNote: 'Our own ratio (impressions divided by reach). Meta no longer reports impressions for organic posts.' },
   likes: { label: 'Likes', platforms: 'Instagram, Facebook', source: [IG], check: 'partly verified', checkNote: 'Instagram defines likes. The Facebook reaction total is our own sum of reaction types.' },
   dislikes: { label: 'Dislikes', platforms: 'YouTube', source: [], check: 'not verified', checkNote: 'Not a Meta metric.' },
@@ -302,7 +316,7 @@ const META: Record<string, { label: string; platforms: string; source: string[];
   engaged_accounts: { label: 'Engaged accounts', platforms: 'Instagram', source: [], check: 'not verified', checkNote: 'Not found on the Instagram media insights page.' },
   follows: { label: 'Follows', platforms: 'Instagram, Facebook, YouTube', source: [IG], check: 'partly verified', checkNote: 'Instagram lists follows for posts and stories. Per-post attribution is not explained, so treat it as a hint.' },
   unfollows: { label: 'Unfollows', platforms: 'Instagram, YouTube', source: [], check: 'not verified', checkNote: 'Not checked.' },
-  followers: { label: 'Followers', platforms: 'Instagram, Facebook, YouTube', source: [FB_CHANGELOG], check: 'not verified', checkNote: 'Meta ended Facebook page_fans on 15 November 2025 (page_follows replaces it). Followers here are a snapshot we read ourselves.' },
+  followers: { label: 'Followers', platforms: 'Instagram, Facebook, YouTube', source: [FB_CHANGELOG, FB_PAGE_INSIGHTS], check: 'partly verified', checkNote: 'Instagram and Facebook: the followers_count field on the account or Page, read once a day by us. Facebook also has page_follows (followers over the Page life) for past days. Meta ended Facebook page_fans on 15 November 2025. Instagram gives no totals for past days, so its history starts the day we first read it.' },
   watch_time_s: { label: 'Watch time', platforms: 'Instagram Reels, Facebook Reels, YouTube', source: [IG], check: 'partly verified', checkNote: 'Instagram: ig_reels_video_view_total_time, marked in development. Unit (ms) not yet confirmed on a live Reel.' },
   watch_time: { label: 'Watch time', platforms: 'Instagram Reels, Facebook Reels, YouTube', source: [IG], check: 'partly verified', checkNote: 'Same as the Watch time number: Instagram marks it in development.' },
   avg_watch_time_s: { label: 'Average watch time', platforms: 'Instagram Reels, Facebook, YouTube', source: [IG], check: 'verified', checkNote: 'Instagram: ig_reels_avg_watch_time, the average time spent playing the reel.' },

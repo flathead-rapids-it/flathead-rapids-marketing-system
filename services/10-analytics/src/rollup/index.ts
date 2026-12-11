@@ -200,10 +200,17 @@ export function scopeFor(metric: string, objs: ObjScope[]): Scope {
 /** Net followers over the period when there is no per-day follows data: followers at the end minus at the start, one account only. */
 export function followersGaugeNet(rows: DayRow[]): Derived {
   const f = rows.filter((r) => r.metric === 'followers' && r.objectType === 'account' && r.availability === 'ok' && r.value !== null);
-  if (new Set(f.map((r) => r.objectId)).size !== 1) return { value: null, status: 'na', reason: f.length ? 'followers on more than one account' : 'followers not available' };
-  const days = f.map((r) => r.day).sort();
-  const at = (d: string) => f.find((r) => r.day === d)!.value;
-  return netFollowsFromGauge(at(days[0]), at(days[days.length - 1]));
+  if (!f.length) return { value: null, status: 'na', reason: 'followers not available' };
+  // Each account's own end minus start, then added: follows are events (not unique people), so channels can be added.
+  // An account with a single day of data has no change yet; then there is no number rather than a partial one.
+  let net = 0;
+  for (const id of new Set(f.map((r) => r.objectId))) {
+    const mine = f.filter((r) => r.objectId === id).sort((a, b) => (a.day < b.day ? -1 : 1));
+    const g = netFollowsFromGauge(mine[0].value, mine[mine.length - 1].value);
+    if (g.status !== 'ok' || mine.length < 2) return { value: null, status: 'na', reason: 'followers need two days of readings' };
+    net += g.value as number;
+  }
+  return { value: net, status: 'ok' };
 }
 
 export const asScope = (d: Derived, n: number): Scope => ({

@@ -27,7 +27,7 @@ function pick(rules: MapRule[], nativeName: string, ctx: MapContext): MapRule | 
 
 /**
  * dim_map values: a literal ("14d"), or "$key" for the native observation's one dimension value
- * (native dim_key `type=love` gives "love"). Native dimensions not named in dim_map are dropped.
+ * (native dim_key `type=love` gives "love"), or "$name" for the native dimension called name. Native dimensions not named in dim_map are dropped.
  */
 function resolveDims(rule: MapRule, native: NativeObs): string {
   const dm = rule.dim_map ?? {};
@@ -37,6 +37,11 @@ function resolveDims(rule: MapRule, native: NativeObs): string {
       const vals = Object.values(parseDimKey(native.dimKey));
       if (vals.length !== 1) throw new Error(`${native.nativeName}: $key needs exactly one native dimension`);
       out[dim] = vals[0];
+    } else if (v.startsWith('$')) {
+      // "$window": the native dimension of that name (a native key with two dimensions).
+      const x = parseDimKey(native.dimKey)[v.slice(1)];
+      if (x === undefined) throw new Error(`${native.nativeName}: native key has no dimension ${v.slice(1)}`);
+      out[dim] = x;
     } else out[dim] = v;
   }
   return dimKey(out);
