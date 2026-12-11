@@ -38,7 +38,7 @@ export const SERVICE_GRANTS = {
   // Studio reads media_assets (read-only) to find the original and check it is approved.
   // Studio reads media_item_reels, media_items and objectives to refuse deleting a Reel that a post uses, and published_posts (SELECT only) for a Reel's post summary and usage.
   // Studio also owns asset_playback (video playback copies). Its separate playback Lambda signs in as frys_studio too.
-  studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, faces: RWD, face_detections: RWD, face_scans: RWD, asset_playback: RWD, reel_renders: RWD, media_assets: ['SELECT'], media_items: ['SELECT'], media_item_reels: ['SELECT'], objectives: ['SELECT'], published_posts: ['SELECT'] }, extraRoles: ['playback-lambda', 'reel-render-lambda'] },
+  studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, faces: RWD, face_detections: RWD, face_scans: RWD, face_merges: RWD, asset_playback: RWD, reel_renders: RWD, media_assets: ['SELECT'], media_items: ['SELECT'], media_item_reels: ['SELECT'], objectives: ['SELECT'], published_posts: ['SELECT'] }, extraRoles: ['playback-lambda', 'reel-render-lambda'] },
   planner: { tables: { objectives: RWD, objective_kpis: RWD, media_items: RWD, media_item_assets: RWD, media_item_reels: RWD, media_item_schedules: RW, media_item_events: ['SELECT', 'INSERT'], published_posts: ['SELECT'] } },
   // The Publisher also owns reel_jobs and audio_beat_grids (migrations 003 and 004). Its Reel poller Lambda signs in as frys_publisher.
   publisher: { tables: { published_posts: RW, publish_attempts: RW, reel_jobs: RW, audio_beat_grids: RW, audio_offset_calibrations: RW }, extraRoles: ['reel-poller-lambda'] },
