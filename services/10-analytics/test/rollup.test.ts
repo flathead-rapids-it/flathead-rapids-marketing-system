@@ -49,6 +49,11 @@ describe('rollup: unique and non-additive metrics are never summed', () => {
     expect(scope('reach', rows)).toMatchObject({ value: 520, n_ok: 1, as_of: '2026-12-02' });
   });
 
+  it('says why when only posts report reach and no account total exists', () => {
+    const rows = [row({ metric: 'reach', day: '2026-12-01', value: 40, objectId: 'p1' }), row({ metric: 'reach', day: '2026-12-01', value: 60, objectId: 'p2' })];
+    expect(scope('reach', rows)).toMatchObject({ value: null, availability: 'na', reason: 'no_account_total' });
+  });
+
   it('gives null when two accounts are mixed', () => {
     const rows = [
       row({ metric: 'reach', day: '2026-12-01', value: 500, objectId: 'a1', objectType: 'account' }),

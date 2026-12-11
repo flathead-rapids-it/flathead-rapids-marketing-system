@@ -32,6 +32,7 @@ describe('shown: never 0 for a missing number', () => {
   it('a scope with no ok data is a dash', () => {
     expect(shownScope(scope({ reason: 'no_data' }), 'count').text).toBe('—');
     expect(shownScope(null, 'count').text).toBe('—');
+    expect(shownScope(scope({ reason: 'no_account_total' }), 'count').note).toMatch(/for each post, not for the whole page/);
     expect(shownScope(scope({ value: 7, availability: 'ok', n_ok: 1, n_na: 0 }), 'count').text).toBe('7');
   });
   it('explains pending, restricted and unknown reasons in words', () => {

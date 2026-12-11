@@ -97,6 +97,7 @@ const REASON: Record<string, string> = {
   settling: 'Meta can take up to 48 hours to finish counting.',
   not_available: 'This platform does not report it.',
   partial: 'Some posts do not report it, so only the ones that do are counted.',
+  no_account_total: 'Meta gives reach for each post, not for the whole page. Adding posts would count a person twice, so no total is shown. Open a post to see its reach.',
   not_additive: 'Reach from different posts cannot be added up, so no total is shown.',
   mixed_currency: 'Money in more than one currency cannot be added up.',
   not_rollable: 'This number cannot be added across posts.',
