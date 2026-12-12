@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { primary, secondary } from './ui';
 import IdChip from './IdChip';
 import CopyLink from './CopyLink';
 import { ApiError, type Collection, type createApi } from '../lib/api';
@@ -8,7 +9,7 @@ import { cleanCollectionName } from '../lib/collections';
 
 type Api = ReturnType<typeof createApi>;
 
-const btn = 'min-h-11 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700';
+const btn = secondary;
 
 /**
  * The header shown above the grid while one collection is open (?collection=<id>): name, description, how many
@@ -52,7 +53,7 @@ export default function CollectionPage({ collection, api, onChanged, onDelete, o
           <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Collection name" className="min-h-11 rounded-md border border-neutral-300 px-3 dark:border-neutral-700 dark:bg-neutral-900" />
           <textarea value={description} onChange={(e) => setDescription(e.target.value.slice(0, 500))} aria-label="Description" rows={2} className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900" />
           <div className="flex gap-2">
-            <button type="submit" disabled={busy} className={`${btn} bg-brand font-semibold text-white`}>
+            <button type="submit" disabled={busy} className={`${primary}`}>
               Save
             </button>
             <button type="button" onClick={() => (setEditing(false), setName(collection.name), setDescription(collection.description))} className={btn}>

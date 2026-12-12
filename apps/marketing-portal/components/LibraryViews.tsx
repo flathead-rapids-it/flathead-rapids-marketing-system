@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { primary, secondary } from './ui';
 import { useApi } from './Shell';
 import IdChip from './IdChip';
 import CopyLink from './CopyLink';
@@ -14,7 +15,7 @@ import { MAX_VIEW_NAME, canSaveView, droppedNote, sanitizeViewQuery, viewLabel }
 /** `query` is the current address-bar query string (filters only). `onLoad` applies a saved query string. */
 export type LibraryViewsProps = { query: string; onLoad: (query: string) => void; admin: boolean };
 
-const btn = 'min-h-11 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700';
+const btn = secondary;
 
 /**
  * Saved views: a name plus the filters in the address bar. Loading one sets the filters, so the address bar
@@ -130,7 +131,7 @@ export default function LibraryViews({ query, onLoad, admin }: LibraryViewsProps
               <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} className="size-5" />
               Share with the team
             </label>
-            <button type="submit" disabled={busy || !name.trim() || !canSaveView(query)} className={`${btn} bg-brand font-semibold text-white`}>
+            <button type="submit" disabled={busy || !name.trim() || !canSaveView(query)} className={`${primary}`}>
               Save view
             </button>
           </form>

@@ -1,0 +1,23 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+/** Site-wide rules kept by grep: buttons come from components/ui.tsx. Reels, beat and InfoIcon files are still on their own plan. */
+const ROOT = join(__dirname, '..', 'components');
+const SKIP = /^(Reel|SlideshowTimeline|MusicPicker|InfoIcon|ui\.tsx)|^beat\//;
+
+function files(dir: string, base = ''): string[] {
+  return readdirSync(dir).flatMap((f) => {
+    const full = join(dir, f);
+    const rel = base ? `${base}/${f}` : f;
+    return statSync(full).isDirectory() ? files(full, rel) : /\.tsx$/.test(f) ? [rel] : [];
+  });
+}
+
+describe('site-wide button rules', () => {
+  const list = files(ROOT).filter((f) => !SKIP.test(f));
+  it('scans some files', () => expect(list.length).toBeGreaterThan(40));
+  it('no local btn/primary class-string copies', () => {
+    const bad = list.filter((f) => /^const (btn|primary|secondary) = '/m.test(readFileSync(join(ROOT, f), 'utf8')));
+    expect(bad).toEqual([]);
+  });
+});
