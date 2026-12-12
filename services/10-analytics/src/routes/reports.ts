@@ -3,15 +3,15 @@
 import express from 'express';
 import type { AppDeps } from '../app.js';
 import { INTERACTION_PARTS } from '../core/derive.js';
-import { countUnlinked, loadAccountReach, loadReachSplit, loadCampaign, loadItemLinks, loadSignupTotals, loadCampaignLinks, loadCampaignNames, loadDaily, loadFreshness, type DailyRowX } from '../queries/index.js';
-import { addDays, eachDay, previousRange, todayDenver, weekStart } from '../rollup/dates.js';
+import { countUnlinked, loadAccountReach, loadFirstDays, loadReachSplit, loadCampaign, loadItemLinks, loadSignupTotals, loadCampaignLinks, loadCampaignNames, loadDaily, loadFreshness, type DailyRowX } from '../queries/index.js';
+import { addDays, eachDay, previousRange, todayDenver, weekStart, yoyRange } from '../rollup/dates.js';
 import {
   asScope, bucketSeries, buildObjects, DEFS, delta, followersGaugeNet, median, scopeFor, scopeForObjective,
   type DayRow, type Grain, type ObjScope, type Scope,
 } from '../rollup/index.js';
 import { audience } from '../rollup/audience.js';
 import { accountReach, dailyReach, reachPerPost, reachSeries, type PostReach, type WindowRow } from '../rollup/reach.js';
-import { ah, bad, cacheable, qenum, qlimit, qmetric, qname, qrange, qstr, uuidParam, HttpError } from './http.js';
+import { ah, bad, cacheable, qcompare, qenum, qlimit, qmetric, qname, qrange, qstr, uuidParam, HttpError } from './http.js';
 
 const DERIVED_LABEL: Record<string, { label: string; unit: string; direction: 'up' | 'down' | 'neutral' }> = {
   engagement_rate: { label: 'Engagement rate', unit: 'percent', direction: 'up' },
@@ -100,6 +100,11 @@ function reachCard(card: ReturnType<typeof cards>[number], rows: WindowRow[], cu
   };
 }
 
+/** Adds the same days a year ago to each card: its value, and the change from it. `y` holds cards computed over the year-ago days. */
+function withYoy(main: ReturnType<typeof cards>, y: ReturnType<typeof cards>) {
+  return main.map((c, i) => ({ ...c, yoy: y[i].current, yoy_delta: delta(c.current, y[i].current, c.direction) }));
+}
+
 const OVERVIEW = ['views', 'reach', 'engagement_rate', 'net_follows', 'link_clicks'];
 const OVERVIEW_INPUTS = ['views', 'reach', 'interactions_std', ...INTERACTION_PARTS, 'follows', 'unfollows', 'followers', 'link_clicks', 'spend'];
 
@@ -116,21 +121,28 @@ export function reportRoutes(deps: AppDeps): express.Router {
 
   r.get('/overview', ah(async (req, res) => {
     const range = qrange(req);
-    const compare = qenum(req, 'compare', ['prev', 'none'] as const, 'prev');
-    const prev = compare === 'prev' ? previousRange(range.from, range.to) : null;
+    const compare = qcompare(req, { prev: true, yoy: false });
+    const prev = compare.prev ? previousRange(range.from, range.to) : null;
+    const yoy = compare.yoy ? yoyRange(range.from, range.to) : null;
     const platform = platformOf(req);
     const side = sideOf(req);
     const rows = await loadDaily(db, { from: prev?.from ?? range.from, to: range.to, platform, side, metrics: OVERVIEW_INPUTS });
     const curRows = rows.filter((x) => x.day >= range.from);
     const metrics = curRows.some((x) => x.side === 'paid') ? [...OVERVIEW, 'spend'] : OVERVIEW;
     const windows = await loadAccountReach(db, { from: prev?.from ?? range.from, to: range.to, platform });
+    let outCards = cards(metrics, stripInfo(rows), range, prev).map((c) => (c.metric === 'reach' ? reachCard(c, windows, range, prev, platform) : c));
+    if (yoy) {
+      const yRows = await loadDaily(db, { from: yoy.from, to: yoy.to, platform, side, metrics: OVERVIEW_INPUTS });
+      const yWindows = await loadAccountReach(db, { from: yoy.from, to: yoy.to, platform });
+      outCards = withYoy(outCards, cards(metrics, stripInfo(yRows), yoy, null).map((c) => (c.metric === 'reach' ? reachCard(c, yWindows, yoy, null, platform) : c)));
+    }
     cacheable(res);
     res.json({
-      range, previous: prev, filters: { platform: platform ?? null, side: side ?? null },
+      range, previous: prev, yoy, first_days: yoy ? await loadFirstDays(db) : null, filters: { platform: platform ?? null, side: side ?? null },
       empty: curRows.length === 0,
       objects: summary(curRows),
       unlinked_objects: await countUnlinked(db),
-      cards: cards(metrics, stripInfo(rows), range, prev).map((c) => (c.metric === 'reach' ? reachCard(c, windows, range, prev, platform) : c)),
+      cards: outCards,
     });
   }));
 
@@ -267,8 +279,9 @@ export function reportRoutes(deps: AppDeps): express.Router {
     const today = todayDenver();
     const flightTo = objective.flight_end < today ? objective.flight_end : today;
     const range = qrange(req, objective.flight_start <= flightTo ? { from: objective.flight_start, to: flightTo } : undefined);
-    const compare = qenum(req, 'compare', ['prev', 'none'] as const, 'none');
-    const prev = compare === 'prev' ? previousRange(range.from, range.to) : null;
+    const compare = qcompare(req, { prev: false, yoy: false });
+    const prev = compare.prev ? previousRange(range.from, range.to) : null;
+    const yoy = compare.yoy ? yoyRange(range.from, range.to) : null;
     const asked = (qstr(req, 'metrics', 500) ?? '').split(',').map((m) => m.trim()).filter(Boolean);
     if (asked.length > 10) throw bad('metrics must list at most 10 names');
     for (const m of asked) if (!/^[a-z0-9_]+$/.test(m) || (!DEFS.has(m) && !DERIVED_LABEL[m])) throw bad(`Unknown metric: ${m}`);
@@ -277,10 +290,16 @@ export function reportRoutes(deps: AppDeps): express.Router {
     const curRows = rows.filter((x) => x.day >= range.from);
     const objs = buildObjects(curRows).filter((o) => o.objectType !== 'account');
     const info = new Map(curRows.map((x) => [x.objectId, x]));
+    const cardMetrics = !asked.length && curRows.some((x) => x.side === 'paid') ? [...wanted, 'spend'] : wanted;
+    let outCards = cards(cardMetrics, stripInfo(rows), range, prev, scopeForObjective);
+    if (yoy) {
+      const yRows = await loadDaily(db, { from: yoy.from, to: yoy.to, campaignId: id, metrics: [...new Set([...OVERVIEW_INPUTS, ...(inputsFor(wanted) ?? [])])] });
+      outCards = withYoy(outCards, cards(cardMetrics, stripInfo(yRows), yoy, null, scopeForObjective));
+    }
     cacheable(res);
     res.json({
-      campaign: objective, objective, range, previous: prev, empty: curRows.length === 0, objects_summary: summary(curRows),
-      cards: cards(!asked.length && curRows.some((x) => x.side === 'paid') ? [...wanted, 'spend'] : wanted, stripInfo(rows), range, prev, scopeForObjective),
+      campaign: objective, objective, range, previous: prev, yoy, first_days: yoy ? await loadFirstDays(db) : null, empty: curRows.length === 0, objects_summary: summary(curRows),
+      cards: outCards,
       signups: await loadSignupTotals(db, id, range),
       platforms: [...groupBy(objs, (o) => o.platform).entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([platform, os]) => ({
         platform, n_objects: os.length,

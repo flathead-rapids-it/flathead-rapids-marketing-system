@@ -26,3 +26,16 @@ export function previousRange(from: string, to: string): { from: string; to: str
   const n = daysBetween(from, to) + 1;
   return { from: addDays(from, -n), to: addDays(from, -1) };
 }
+
+/** The same calendar date one year earlier. 29 February becomes 28 February. */
+export function yearAgo(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const last = new Date(Date.UTC(y - 1, m, 0)).getUTCDate(); // days in that month last year
+  return `${String(y - 1).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+}
+
+/** The same days one year earlier: starts on the same date a year back and has the same number of days. */
+export function yoyRange(from: string, to: string): { from: string; to: string } {
+  const start = yearAgo(from);
+  return { from: start, to: addDays(start, daysBetween(from, to)) };
+}

@@ -34,6 +34,16 @@ export function qenum<T extends string>(req: express.Request, name: string, allo
   return v as T;
 }
 
+/** ?compare= is "none" or a comma list of prev and yoy (previous period, same days a year ago). Anything else is a 400. */
+export function qcompare(req: express.Request, dflt: { prev: boolean; yoy: boolean }): { prev: boolean; yoy: boolean } {
+  const v = qstr(req, 'compare');
+  if (v === undefined) return dflt;
+  if (v === 'none') return { prev: false, yoy: false };
+  const parts = v.split(',');
+  if (!parts.every((p) => p === 'prev' || p === 'yoy')) throw bad('compare must be none, or prev and yoy separated by a comma');
+  return { prev: parts.includes('prev'), yoy: parts.includes('yoy') };
+}
+
 const NAME = /^[a-z0-9_]+$/;
 export function qname(req: express.Request, name: string): string | undefined {
   const v = qstr(req, name, 64);

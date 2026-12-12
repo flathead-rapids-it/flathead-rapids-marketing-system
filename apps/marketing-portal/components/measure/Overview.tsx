@@ -3,13 +3,13 @@
 import Link from 'next/link';
 import { useApi } from '../Shell';
 import {
-  BarRows, Banners, Chips, Crumbs, CARD, Empty, H2, InfoIcon, KpiCard, Load, MetricLabel, PAGE, RangeControls, TrendSection, useParams, Value,
+  BarRows, Banners, Chips, CompareCaption, CompareToggles, Crumbs, CARD, Empty, H2, InfoIcon, KpiCard, Load, MetricLabel, PAGE, RangeControls, TrendSection, useParams, Value,
 } from './parts';
 import OpenOnPlatform from './OpenOnPlatform';
 import AudienceSection from './AudienceSection';
 import ReachPerPost from './ReachPerPost';
 import {
-  ageText, breadcrumb, rangeSettling, freshnessView, isSettling, measureHref, objectTypeName, platformName, qs, resolveRange, shown, shownScope,
+  ageText, breadcrumb, compareValue, parseCompare, rangeSettling, freshnessView, isSettling, measureHref, objectTypeName, platformName, qs, resolveRange, shown, shownScope,
   type Freshness, type Overview as OverviewData,
 } from '../../lib/measure';
 
@@ -33,8 +33,8 @@ export default function Overview() {
   if (!params) return <main className={PAGE}><h1 className="text-xl font-semibold">Measure</h1></main>;
 
   const { range, days, custom } = resolveRange({ days: params.get('days'), from: params.get('from'), to: params.get('to') });
-  const trendPrev = params.get('trendprev') !== 'off';
-  const compare = params.get('compare') === 'none' ? 'none' : 'prev';
+  const compare = parseCompare(params.get('compare'));
+  const cmp = compareValue(compare);
   const platform = params.get('platform') || '';
   const side = params.get('side') || '';
   const trend = params.get('trend') || 'views';
@@ -51,17 +51,15 @@ export default function Overview() {
         <Crumbs items={breadcrumb({ platform: platform || null }, {})} />
         <h1 className="text-xl font-semibold">Measure</h1>
         <RangeControls params={params} set={set} setMany={setMany} range={range} days={days} custom={custom} today={today} />
-        <label className="flex min-h-11 items-center gap-2 text-sm">
-          <input type="checkbox" checked={compare === 'prev'} onChange={(e) => set('compare', e.target.checked ? null : 'none')} className="size-5" />
-          Compare with the days before
-        </label>
+        <CompareToggles compare={compare} onChange={(c) => set('compare', compareValue(c))} />
+        <CompareCaption range={range} compare={compare} />
       </div>
 
       <Load label="Loading your numbers" deps="fresh" minH="min-h-16" fn={() => api.measureFreshness()}>
         {(f: Freshness) => <FreshnessBlock f={f} platform={platform} onPlatform={(p) => set('platform', p || null)} />}
       </Load>
 
-      <Load label="Loading your numbers" deps={key + compare} minH="min-h-[22rem]" fn={() => api.measureOverview(qs({ ...base, compare }))}>
+      <Load label="Loading your numbers" deps={key + cmp} minH="min-h-[22rem]" fn={() => api.measureOverview(qs({ ...base, compare: cmp }))}>
         {(o: OverviewData) => (
           <div className="grid gap-4">
             {o.cards.some((c) => c.metric === 'spend') && (
@@ -74,7 +72,7 @@ export default function Overview() {
             )}
             {o.objects.settling > 0 && <Banners items={[{ tone: 'info', text: `Numbers still settling for ${o.objects.settling} ${o.objects.settling === 1 ? 'post' : 'posts'}. Meta can take up to 48 hours to finish counting.` }]} />}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-              {o.cards.map((c) => <KpiCard key={c.metric} card={c} settling={rangeSettling(o.range.to)} />)}
+              {o.cards.map((c) => <KpiCard key={c.metric} card={c} settling={rangeSettling(o.range.to)} compare={compare} range={o.range} firstDay={o.first_days?.[c.metric] ?? (o.first_days ? Object.values(o.first_days).sort()[0] : null)} />)}
             </div>
             {o.unlinked_objects > 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">{o.unlinked_objects} other {o.unlinked_objects === 1 ? 'post was' : 'posts were'} not made in this system. They are listed under Other posts.</p>}
           </div>
@@ -87,7 +85,7 @@ export default function Overview() {
 
       <TrendSection
         metrics={TREND_METRICS} metric={trend} onMetric={(v) => set('trend', v === 'views' ? null : v)} range={range} platform={platform}
-        compare={trendPrev} onCompare={(on) => set('trendprev', on ? null : 'off')} settle={rangeSettling(range.to)}
+        compare={compare} onCompare={(c) => set('compare', compareValue(c))} settle={rangeSettling(range.to)}
       />
 
       {!platform && (

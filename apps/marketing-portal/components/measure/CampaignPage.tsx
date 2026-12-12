@@ -2,12 +2,12 @@
 
 import Link from 'next/link';
 import { useApi } from '../Shell';
-import { Banners, CARD, Chips, Crumbs, Empty, KpiCard, Load, PAGE, RangeControls, TrendSection, useParams, Value } from './parts';
+import { Banners, CARD, Chips, CompareCaption, CompareToggles, Crumbs, Empty, KpiCard, Load, PAGE, RangeControls, TrendSection, useParams, Value } from './parts';
 import OpenOnPlatform from './OpenOnPlatform';
 import IdChip from '../IdChip';
 import CopyLink from '../CopyLink';
 import { notFoundFor } from './parts';
-import { breadcrumb, isSettling, measureHref, objectTypeName, platformName, qs, rangeSettling, resolveRange, shownScope, type CampaignView } from '../../lib/measure';
+import { breadcrumb, compareValue, isSettling, parseCompare, measureHref, objectTypeName, platformName, qs, rangeSettling, resolveRange, shownScope, type CampaignView } from '../../lib/measure';
 
 const TREND_METRICS = [
   { value: 'views', label: 'Views' },
@@ -30,7 +30,7 @@ export default function CampaignPage() {
   return (
     <main className={PAGE}>
       <RangeControls params={params} set={set} setMany={setMany} range={range} days={days} custom={custom} today={today} flight />
-      <Load label="Loading the campaign" deps={id + (chosen ? `${range.from}|${range.to}` : 'flight')} minH="min-h-[30rem]" fn={() => api.measureCampaign(id, qs({ compare: 'prev', from: chosen ? range.from : null, to: chosen ? range.to : null }))}
+      <Load label="Loading the campaign" deps={id + compareValue(parseCompare(params.get('compare'))) + (chosen ? `${range.from}|${range.to}` : 'flight')} minH="min-h-[30rem]" fn={() => api.measureCampaign(id, qs({ compare: compareValue(parseCompare(params.get('compare'))), from: chosen ? range.from : null, to: chosen ? range.to : null }))}
         onError={(e) => notFoundFor('campaign', id, e)}>
         {(c) => <Body c={c} keep={keep} params={params} set={set} />}
       </Load>
@@ -42,6 +42,7 @@ function Body({ c, keep, params, set }: { c: CampaignView; keep: Record<string, 
   const tab = params.get('platform') ?? '';
   const setTab = (v: string) => set('platform', v || null);
   const platforms = c.platforms.map((p) => p.platform);
+  const compare = parseCompare(params.get('compare'));
   const objects = c.objects.filter((o) => !tab || o.platform === tab);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
@@ -52,13 +53,15 @@ function Body({ c, keep, params, set }: { c: CampaignView; keep: Record<string, 
         <CopyLink params={Object.fromEntries(params)} />
       </div>
       <p className="text-sm text-neutral-600 dark:text-neutral-400">{c.range.from} to {c.range.to}</p>
+      <CompareToggles compare={compare} onChange={(n) => set('compare', compareValue(n))} />
+      <CompareCaption range={c.range} compare={compare} />
       {c.objects_summary.settling > 0 && <Banners items={[{ tone: 'info', text: `Numbers still settling for ${c.objects_summary.settling} ${c.objects_summary.settling === 1 ? 'post' : 'posts'}. Meta can take up to 48 hours to finish counting.` }]} />}
       {c.empty && <Empty title="No numbers yet">The first ones appear about an hour after a post goes live.</Empty>}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">{c.cards.map((k) => <KpiCard key={k.metric} card={k} settling={rangeSettling(c.range.to)} />)}</div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">{c.cards.map((k) => <KpiCard key={k.metric} card={k} settling={rangeSettling(c.range.to)} compare={compare} range={c.range} firstDay={c.first_days?.[k.metric] ?? (c.first_days ? Object.values(c.first_days).sort()[0] : null)} />)}</div>
       {platforms.length > 0 && <Chips label="Platform" value={tab} options={[{ value: '', label: 'All' }, ...platforms.map((p) => ({ value: p, label: platformName(p) }))]} onPick={setTab} />}
       <TrendSection
         metrics={TREND_METRICS} metric={params.get('trend') || 'views'} onMetric={(v) => set('trend', v === 'views' ? null : v)} range={c.range} platform={tab} campaignId={c.campaign.id}
-        compare={params.get('trendprev') !== 'off'} onCompare={(on) => set('trendprev', on ? null : 'off')} settle={rangeSettling(c.range.to)}
+        compare={compare} onCompare={(n) => set('compare', compareValue(n))} settle={rangeSettling(c.range.to)}
       />
       <section aria-label="Posts and Reels" className="grid gap-2">
         <h2 className="text-base font-semibold">Posts and Reels</h2>

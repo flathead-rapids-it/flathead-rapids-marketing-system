@@ -260,3 +260,9 @@ export async function loadSignupTotals(db: Queryable, objectiveId: string, range
   const by_source = Object.fromEntries(rows.map((r) => [String(r.source), Number(r.n)]));
   return { total: Object.values(by_source).reduce((a, b) => a + b, 0), by_source };
 }
+
+/** The first day each metric has a stored number (any object, any dimension). Tells "no data a year ago" from "tracking had not begun". */
+export async function loadFirstDays(db: Queryable): Promise<Record<string, string>> {
+  const { rows } = await db.query(`SELECT metric, to_char(min(day), 'YYYY-MM-DD') AS first_day FROM meas_obs_daily GROUP BY metric`);
+  return Object.fromEntries(rows.filter((r) => typeof r.metric === 'string' && typeof r.first_day === 'string').map((r) => [r.metric, r.first_day]));
+}

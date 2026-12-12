@@ -117,6 +117,9 @@ describe('account backfill (one-off, through the collector code)', () => {
   };
   const deps = () => ({ db, fetch: fetchFor(route), token: 'TOKEN_FIXTURE', version: 'v23.0', now: () => NOW });
 
+  // The adapters read the real clock for "today"; pin only Date so these day-exact checks do not break when the UTC day changes.
+  beforeAll(() => { jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'performance', 'hrtime'] }); });
+  afterAll(() => { jest.useRealTimers(); });
   beforeAll(async () => {
     db = new PGlite();
     const dir = path.join(__dirname, '../src/db/migrations');

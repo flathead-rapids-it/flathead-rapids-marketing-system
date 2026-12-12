@@ -72,7 +72,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/From'
         - $ref: '#/components/parameters/To'
-        - { name: compare, in: query, schema: { type: string, enum: [prev, none], default: prev } }
+        - { name: compare, in: query, description: 'none, or prev and yoy separated by a comma. yoy = the same days one year earlier (same number of days); adds yoy, yoy_delta on each card and first_days.', schema: { type: string, example: 'prev,yoy', default: prev } }
         - $ref: '#/components/parameters/Platform'
         - $ref: '#/components/parameters/Side'
       responses:
