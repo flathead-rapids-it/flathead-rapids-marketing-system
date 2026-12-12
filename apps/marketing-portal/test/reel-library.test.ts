@@ -105,3 +105,24 @@ describe('clock', () => {
     expect(clock(-3)).toBe('0:00');
   });
 });
+
+import { parseFilter, emptyMessage, RENDER_LABEL } from '../lib/reel-library';
+describe('list URL and empty state', () => {
+  it('reads ?filter= and ignores unknown values', () => {
+    expect(parseFilter('failed')).toBe('failed');
+    expect(parseFilter('posted')).toBe('posted');
+    expect(parseFilter('nope')).toBe('all');
+    expect(parseFilter(null)).toBe('all');
+  });
+  it('says none yet, no match, or look further when older pages remain', () => {
+    expect(emptyMessage(0, 0, false, 20)).toMatch(/No Reels yet/);
+    expect(emptyMessage(0, 0, true, 20)).toBeNull();
+    expect(emptyMessage(20, 0, false, 20)).toBe('No Reels match this filter.');
+    expect(emptyMessage(20, 0, true, 20)).toMatch(/None in the newest 20\. Show older Reels/);
+    expect(emptyMessage(40, 0, true, 20)).toMatch(/newest 40/);
+    expect(emptyMessage(20, 3, true, 20)).toBeNull();
+  });
+  it('has one label for a failed make', () => {
+    expect(RENDER_LABEL.failed).toBe('Failed to make');
+  });
+});

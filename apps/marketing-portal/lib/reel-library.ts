@@ -11,6 +11,16 @@ export const FILTERS: { id: LibraryFilter; label: string }[] = [
 /** One word set for a Reel's make state, used by the grid badge and the Drafts rows. */
 export const RENDER_LABEL = { failed: 'Failed to make', making: 'Making now', stuck: 'Stuck while making' } as const;
 
+/** The ?filter= value, or 'all' when it is missing or unknown. */
+export const parseFilter = (v: string | null): LibraryFilter => FILTERS.find((f) => f.id === v)?.id ?? 'all';
+
+/** What to say when nothing is shown. Null when something is. Filters run on loaded pages only, so with older pages left it says so. */
+export function emptyMessage(loaded: number, shown: number, hasMore: boolean, pageSize: number): string | null {
+  if (shown > 0) return null;
+  if (loaded === 0) return hasMore ? null : 'No Reels yet. Make the first one.';
+  return hasMore ? `None in the newest ${loaded > pageSize ? loaded : pageSize}. Show older Reels to look further.` : 'No Reels match this filter.';
+}
+
 export const CHANNEL_NAME: Record<Channel, string> = { facebook: 'Facebook', instagram: 'Instagram' };
 
 export type Badges = {
