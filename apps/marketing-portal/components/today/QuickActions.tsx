@@ -1,13 +1,14 @@
 'use client';
 
 import { useState } from 'react';
+import { BusyButton, secondary } from '../ui';
 import ModeChip from '../objective/ModeChip';
 import { useObjApi, useRoles } from '../objective/useObjApi';
 import { pushToast } from '../../lib/toast';
 import { objErrorText, type ObjectiveStatus, type TodayView } from '../../lib/objectives';
 import { PRACTICE_NOTE, controlsFor, heldCheck, heldWas, pauseToastText, rescheduleTimes, type TodayPost } from '../../lib/today';
 
-const btn = 'min-h-11 rounded-lg border border-neutral-400 px-4 text-sm font-medium disabled:opacity-50';
+const btn = secondary;
 
 /**
  * Pause and Resume for each live objective. The action happens at once; the toast stays until closed and has a
@@ -54,9 +55,9 @@ export function ObjectiveControls({ objectives, view, objectiveId, onChanged }: 
               <ModeChip mode={o.mode} />
             </div>
             {canWrite && (
-              <button type="button" disabled={busy === o.id} onClick={() => void move(o.id, o.name, o.status === 'paused' ? 'active' : 'paused', o.live)} className={btn}>
-                {busy === o.id ? 'Working…' : o.status === 'paused' ? 'Resume' : 'Pause'}
-              </button>
+              <BusyButton variant="secondary" busy={busy === o.id} busyLabel={o.status === 'paused' ? 'Resuming…' : 'Pausing…'} onClick={() => void move(o.id, o.name, o.status === 'paused' ? 'active' : 'paused', o.live)}>
+                {o.status === 'paused' ? 'Resume' : 'Pause'}
+              </BusyButton>
             )}
           </li>
         ))}
@@ -99,7 +100,7 @@ export function ClearAction({ post, kind, onChanged }: { post: TodayPost; kind: 
   };
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" disabled={busy} onClick={clear} className={btn}>{kind === 'unknown' ? 'It did not post. Clear it' : 'Clear it'}</button>
+      <BusyButton variant="secondary" busy={busy} busyLabel="Clearing…" onClick={clear}>{kind === 'unknown' ? 'It did not post. Clear it' : 'Clear it'}</BusyButton>
       {error && <p role="alert" className="text-sm font-medium text-red-800 dark:text-red-300">{error}</p>}
     </div>
   );

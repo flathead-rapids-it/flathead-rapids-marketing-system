@@ -1,5 +1,6 @@
 'use client';
 
+import { primary, secondary } from './ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AddToCollection from './AddToCollection';
 import BulkConfirm from './BulkConfirm';
@@ -11,7 +12,7 @@ import { UNDO_MS, addable, bulkTags, outcomeText, runChunks, whyDisabled } from 
 type Api = ReturnType<typeof createApi>;
 type Panel = null | 'add_tags' | 'remove_tags' | 'rating' | 'flag';
 
-const btn = 'min-h-11 shrink-0 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700';
+const btn = `${secondary} shrink-0`;
 
 /**
  * The bar at the bottom while photos are selected. Tag, rating and flag changes apply at once and show an
@@ -193,7 +194,7 @@ export default function BulkBar({ assets, api, canHide, hiddenView, collection =
               }}
             >
               <input value={typed} onChange={(e) => setTyped(e.target.value)} aria-label={panel === 'add_tags' ? 'Tags to add' : 'Tags to remove'} placeholder="goal, spring 2026" autoCapitalize="none" className="min-h-11 min-w-0 flex-1 rounded-md border border-neutral-300 px-3 dark:border-neutral-700 dark:bg-neutral-900" />
-              <button type="submit" disabled={busy || !bulkTags(typed).length} className={`${btn} bg-brand font-semibold text-white`}>
+              <button type="submit" disabled={busy || !bulkTags(typed).length} className={`${primary}`}>
                 Apply
               </button>
             </form>

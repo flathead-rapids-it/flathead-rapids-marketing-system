@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { secondary } from './ui';
 import { ApiError, type Collection, type createApi } from '../lib/api';
 import { addToCollectionText, cleanCollectionName, collectionLabel, findCollection, removeFromCollectionText } from '../lib/collections';
 import { outcomeText, runChunks } from '../lib/selection';
 
 type Api = ReturnType<typeof createApi>;
 
-const btn = 'min-h-11 shrink-0 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700';
+const btn = `${secondary} shrink-0`;
 
 /**
  * "Add to collection" for the selected photos (and "Remove from this collection" while one is open).

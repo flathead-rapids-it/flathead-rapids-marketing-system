@@ -10,7 +10,7 @@ import { CHANNEL_LABEL, KIND_LABEL, objErrorText, type Channel, type Item, type 
 import { useObjApi } from './useObjApi';
 
 type Panel = null | 'edit' | 'shift' | 'submit' | 'delete';
-const btn = 'min-h-11 shrink-0 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700';
+const btn = `${secondary} shrink-0`;
 const fail = (e: unknown, fallback: string): never => {
   throw new Error(objErrorText(e, fallback));
 };
