@@ -136,6 +136,6 @@ describe('MusicRow busy and error', () => {
 describe('Wait reserve', () => {
   it('idle renders nothing by default and a 48 px spacer with reserve', () => {
     expect(renderToStaticMarkup(createElement(Wait, { active: false, message: 'x' }))).toBe('');
-    expect(renderToStaticMarkup(createElement(Wait, { active: false, message: 'x', reserve: true }))).toContain('min-h-12');
+    expect(renderToStaticMarkup(createElement(Wait, { active: false, message: 'x', reserve: true }))).toContain('min-h-[4.5rem]');
   });
 });

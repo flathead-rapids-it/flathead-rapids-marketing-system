@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import Wait from './Wait';
+import { BusyButton } from './ui';
 import { MOOD_RULE_CHECKED } from '@frys/reel-plan';
 import MusicFilters from './MusicFilters';
 import { ApiError, type AudioTrack, type CatalogRow } from '../lib/api';
@@ -154,7 +155,7 @@ export default function MusicPicker({ selectedId, onPick, disabled = false, init
             on={playing === t.audio_id}
             busy={busy?.id === t.audio_id}
             busyKind={busy?.kind}
-            disabled={disabled}
+            disabled={disabled || !!busy} // one song at a time: a second tap waits for the first answer
             error={rowError?.id === t.audio_id ? rowError.text : undefined}
             picked={selectedId === t.audio_id}
             onToggle={() => void toggle(t)}
@@ -190,16 +191,9 @@ export function MusicRow({ t, info, on, busy = false, busyKind, disabled = false
       >
         {busy && busyKind === 'play' ? <Spin /> : on ? '❚❚' : '▶'}
       </button>
-      <button
-        type="button"
-        disabled={busy || disabled}
-        aria-busy={(busy && busyKind === 'use') || undefined}
-        onClick={onPick}
-        aria-pressed={picked}
-        className={`min-h-11 min-w-24 shrink-0 rounded-lg px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${picked ? 'bg-brand text-white' : 'border border-neutral-300 dark:border-neutral-700'}`}
-      >
-        {busy && busyKind === 'use' ? <span className="inline-flex items-center gap-2"><Spin />Loading…</span> : picked ? 'Picked ✓' : 'Use'}
-      </button>
+      <BusyButton variant={picked ? 'primary' : 'secondary'} busy={busy && busyKind === 'use'} busyLabel="Loading…" disabled={busy || disabled} onClick={onPick} aria-pressed={picked} className="min-w-28 shrink-0">
+        {picked ? 'Picked ✓' : 'Use'}
+      </BusyButton>
       {error && <p id={`music-err-${t.audio_id}`} role="alert" className="basis-full text-sm text-red-700 dark:text-red-300">{error}</p>}
     </li>
   );

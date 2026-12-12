@@ -101,8 +101,8 @@ export function deletePlan(r: Pick<DraftRow, 'type' | 'where'>): { local: boolea
   return { local: true, remote: r.where !== 'device' };
 }
 
-/** A server answer that means "nothing to delete here": gone (404) or no such route on an older Studio (405). */
-export const isAlreadyGone = (status: number | undefined): boolean => status === 404 || status === 405;
+/** A server answer that means "nothing to delete here": gone (404), or for a draft also no such route on an older Studio (405). For a Reel, 405 means it was NOT deleted. */
+export const isAlreadyGone = (status: number | undefined, type: 'draft' | 'render' = 'draft'): boolean => status === 404 || (type === 'draft' && status === 405);
 
 /** The progress line while deleting. */
 export const deleteProgress = (done: number, total: number): string => `Deleting ${Math.min(done + 1, total)} of ${total}`;

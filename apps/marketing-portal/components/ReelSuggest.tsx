@@ -51,7 +51,7 @@ export default function ReelSuggest({ onUse, pace, lengthMs, current = [] }: { o
   const [kept, setKept] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [using, setUsing] = useState(false);
-  const [used, setUsed] = useState<{ n: number; replaced: Asset[] } | null>(null);
+  const [used, setUsed] = useState<{ n: number; replaced: Asset[]; ids: string } | null>(null);
   const [removed, setRemoved] = useState<string[]>([]);
   const [resultAt, setResultAt] = useState(0);
   const [usedAt, setUsedAt] = useState(0);
@@ -61,6 +61,9 @@ export default function ReelSuggest({ onUse, pace, lengthMs, current = [] }: { o
   useEffect(() => {
     if (usedAt) revealSection(document.getElementById(PICKED_STRIP_ID), { block: 'start' });
   }, [usedAt]);
+  // Undo puts the old set back. Once the person adds or removes a photo by hand it would drop those edits, so it goes away.
+  const currentIds = current.map((a) => a.id).join(',');
+  useEffect(() => { if (used && used.ids !== currentIds) setUsed(null); }, [used, currentIds]);
   const [error, setError] = useState<string | null>(null);
   const [useError, setUseError] = useState<string | null>(null);
   const run = useRef(0);
@@ -113,7 +116,7 @@ export default function ReelSuggest({ onUse, pace, lengthMs, current = [] }: { o
       const assets = await Promise.all(kept.map((id) => api.asset(id)));
       const replaced = current;
       onUse(assets);
-      setUsed({ n: assets.length, replaced });
+      setUsed({ n: assets.length, replaced, ids: assets.map((a) => a.id).join(',') });
       setUsedAt((n) => n + 1);
     } catch (e) {
       setUseError(e instanceof ApiError ? e.message : 'Could not open one of the photos.');

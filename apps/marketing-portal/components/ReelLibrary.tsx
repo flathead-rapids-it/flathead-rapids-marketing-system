@@ -9,7 +9,7 @@ import { PAGE_SHELL } from './PageShell';
 import { BusyButton, msg, primary, secondary } from './ui';
 import type { ReelRenderSummary } from '../lib/api';
 import { FILTERS, RENDER_LABEL, badgesFor, emptyMessage, parseFilter, reelMusic, reelTitle, reelsRedirect, visibleReels } from '../lib/reel-library';
-import { draftRows, isMade } from '../lib/reel-drafts-list';
+import { draftRows, isMade, renderRows } from '../lib/reel-drafts-list';
 import { listDrafts } from '../lib/reel-draft';
 import { reelLength } from '../lib/reels';
 import LoadingImage from './LoadingImage';
@@ -45,7 +45,8 @@ export default function ReelLibrary() {
   const [filterParam, setFilterParam] = useQueryParam('filter');
   const filter = parseFilter(filterParam);
   const setFilter = (f: string) => setFilterParam(f === 'all' ? null : f);
-  const [draftCount, setDraftCount] = useState<number | null>(null);
+  const [draftOnly, setDraftOnly] = useState<number | null>(null);
+  const [draftFailed, setDraftFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [view, setView] = useQueryParam('view');
@@ -87,9 +88,9 @@ export default function ReelLibrary() {
       .then((r) => {
         let local: ReturnType<typeof listDrafts> = [];
         try { local = listDrafts(window.localStorage); } catch { /* storage blocked */ }
-        if (live) setDraftCount(draftRows(r.data, local).filter((d) => !isMade(d)).length);
+        if (live) setDraftOnly(draftRows(r.data, local).filter((d) => !isMade(d)).length);
       })
-      .catch(() => {});
+      .catch(() => live && setDraftFailed(true)); // no number, and no reserved line either
     return () => {
       live = false;
     };
@@ -111,6 +112,8 @@ export default function ReelLibrary() {
 
   if (moving) return <main className={PAGE_SHELL}><Wait active message="Opening" /></main>;
   const shown = visibleReels(rows ?? [], filter);
+  // The Drafts view lists drafts plus Reels still making or failed, so the number counts both (the first page of Reels).
+  const draftCount = draftOnly === null ? null : draftOnly + renderRows(rows ?? []).length;
   const noPostData = !!rows?.length && rows.every((r) => !r.posts);
 
   return (
@@ -127,7 +130,8 @@ export default function ReelLibrary() {
         ))}
       </nav>
       {view === 'drafts' ? <><div aria-hidden className="min-h-11" /><ReelDrafts /></> : <>
-      {!!draftCount && <p className="text-sm text-neutral-600 dark:text-neutral-400">{draftCount} unfinished. <button type="button" className="min-h-11 font-medium underline" onClick={() => setView('drafts')}>See Drafts</button></p>}
+      {/* The line is reserved while the count loads, so the filters do not move down when it arrives. */}
+      {draftCount === null ? (draftFailed ? null : <div aria-hidden className="min-h-11" />) : !!draftCount && <p className="text-sm text-neutral-600 dark:text-neutral-400">{draftCount} unfinished. <button type="button" className="min-h-11 font-medium underline" onClick={() => setView('drafts')}>See Drafts</button></p>}
       <div role="group" aria-label="Filter Reels" className="flex flex-wrap gap-2">
         {FILTERS.map((f) => (
           <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)} className={`${secondary} px-3 text-sm ${filter === f.id ? 'border-neutral-900 dark:border-neutral-100' : ''}`}>

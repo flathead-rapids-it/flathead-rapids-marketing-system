@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { scrollBehavior } from '../lib/scroll';
+import { REVEAL_MARGIN } from '../lib/scroll';
 import { waitView, type WaitState } from '../lib/wait';
 
 /**
@@ -21,17 +22,17 @@ export default function Wait(props: WaitState & { onRetry?: () => void; scroll?:
   }, [shown, scroll, view.kind]);
 
   // `reserve`: keep the 48 px box when idle so the list below does not jump under a tap.
-  if (view.kind === 'idle') return reserve ? <div aria-hidden className="min-h-12" /> : null;
+  if (view.kind === 'idle') return reserve ? <div aria-hidden className="min-h-[4.5rem]" /> : null;
   if (view.kind === 'error') {
     return (
-      <div ref={box} role="alert" className={`flex min-h-12 flex-wrap items-center gap-3 rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200 ${className}`}>
+      <div ref={box} role="alert" className={`${REVEAL_MARGIN} flex ${reserve ? 'min-h-[4.5rem]' : 'min-h-12'} flex-wrap items-center gap-3 rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200 ${className}`}>
         <span className="min-w-0 flex-1 break-words">{view.text}</span>
         {onRetry && <button type="button" onClick={onRetry} className="min-h-11 rounded-lg border border-red-700 px-4 font-semibold">Try again</button>}
       </div>
     );
   }
   return (
-    <div ref={box} role="status" aria-live="polite" className={`grid min-h-12 gap-2 rounded-md border border-neutral-300 p-3 text-sm dark:border-neutral-700 ${className}`}>
+    <div ref={box} role="status" aria-live="polite" className={`${REVEAL_MARGIN} grid ${reserve ? 'min-h-[4.5rem]' : 'min-h-12'} gap-2 rounded-md border border-neutral-300 p-3 text-sm dark:border-neutral-700 ${className}`}>
       <div className="flex items-center gap-3">
         <span aria-hidden className="size-5 shrink-0 rounded-full border-2 border-neutral-300 border-t-brand motion-safe:animate-spin dark:border-neutral-700 dark:border-t-brand" />
         <span className="min-w-0 flex-1">{view.text}</span>

@@ -8,7 +8,7 @@ import { useApi } from './Shell';
 import PostLog from './PostLog';
 import CopyButton from './CopyButton';
 import Wait from './Wait';
-import { PAGE_SHELL } from './PageShell';
+import { PAGE_SHELL, PAGE_SHELL_FILL } from './PageShell';
 import { Alert, BusyButton, input, msg, primary, secondary } from './ui';
 import ActionBar from './ActionBar';
 import { useReveal } from './useReveal';
@@ -256,7 +256,7 @@ export default function ReelDetail() {
   }
 
   return (
-    <main className={PAGE_SHELL}>
+    <main className={PAGE_SHELL_FILL}>
       <Link href="/reels/" className="hit text-sm underline">‹ Reels</Link>
       {!render && !error && <Wait active message="Opening the Reel" usually="This takes a few seconds." />}
       {error && !render && <Wait active={false} message="" error={error} onRetry={error.includes('could not be found') ? undefined : () => setReload((n) => n + 1)} />}
