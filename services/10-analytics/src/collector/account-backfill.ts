@@ -2,6 +2,7 @@
 // GET only, a handful of calls (Instagram 6 + 6 for today's read, Facebook 4 + 4). Idempotent: every row uses one fixed slot, so a second run hits the keys and writes nothing new.
 // Follower history exists only where Meta gives it (Facebook page_follows). Instagram has no past totals, so its followers start the day the daily read first ran.
 import { facebookHistory, instagramReachHistory } from '../adapters/account-history.js';
+import { accountRange } from './account-range.js';
 import { createGraph, type FetchFn } from '../adapters/graph.js';
 import { ADAPTERS } from '../adapters/index.js';
 import { buildDaily } from './daily.js';
@@ -12,7 +13,7 @@ import { writeFetch } from './observations.js';
 export const ACCOUNT_BACKFILL_SLOT = 900_000;
 export const ACCOUNT_BACKFILL_STOP_PCT = 40;
 
-export interface AccountBackfillEvent { platform?: string; days?: number }
+export interface AccountBackfillEvent { platform?: string; days?: number; from?: string; to?: string; dry_run?: boolean; max_calls?: number }
 export interface AccountBackfillDeps { db: Db; fetch: FetchFn; token: string | undefined; version: string; now?: () => Date }
 
 export async function accountBackfill(d: AccountBackfillDeps, ev: AccountBackfillEvent) {
@@ -28,6 +29,8 @@ export async function accountBackfill(d: AccountBackfillDeps, ev: AccountBackfil
       WHERE o.platform = $1 AND o.object_type = 'account' AND p.enabled = TRUE AND a.status = 'active' LIMIT 1`, [platform])).rows[0];
   if (!acc) throw new Error(`${platform} has no account object yet (run account_daily first)`);
   if (acc.blocked_until && new Date(acc.blocked_until) > now) return { platform, status: 'blocked', until: new Date(acc.blocked_until).toISOString() };
+
+  if (ev.from || ev.to) return accountRange(d, ev, acc, now);
 
   const runId: string = (await d.db.query(`INSERT INTO meas_run (kind, started_at) VALUES ('account_backfill', $1) RETURNING id`, [now])).rows[0].id;
   const g = createGraph({ fetch: d.fetch, systemToken: d.token, version: d.version });

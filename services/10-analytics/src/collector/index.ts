@@ -8,7 +8,7 @@ import { remapPlatform } from './observations.js';
 import { syncRegistry } from './sync.js';
 import { runTick, type TickDeps } from './tick.js';
 
-export type CollectorEvent = { action?: 'tick' | 'account_daily' | 'discover' | 'remap' | 'daily' | 'backfill' | 'account_backfill' | 'link_published'; post_id?: string; days?: number; platform?: string; scope?: 'all' | 'stories' | 'posts' } & BackfillEvent;
+export type CollectorEvent = { action?: 'tick' | 'account_daily' | 'discover' | 'remap' | 'daily' | 'backfill' | 'account_backfill' | 'link_published'; post_id?: string; days?: number; platform?: string; scope?: 'all' | 'stories' | 'posts'; from?: string; to?: string; dry_run?: boolean; max_calls?: number } & BackfillEvent;
 
 /** The daily step never fails a tick or the daily run: its error is returned and the next run rebuilds the same rows. */
 async function dailySafe(db: Db, now: Date) {

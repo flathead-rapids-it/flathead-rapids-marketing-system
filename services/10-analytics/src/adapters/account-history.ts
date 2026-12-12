@@ -58,6 +58,73 @@ export async function instagramReachHistory(accountId: string, token: string, g:
   return out;
 }
 
+// ---- a date range (action account_backfill with from/to). GET only, only days that have no stored row. ----
+// shortcut: Instagram time_series is asked in 28 day pieces and Facebook in 80 day pieces. Meta's page states no span for Instagram
+// and 90 days for Pages; if Instagram refuses a piece, that piece is skipped and shows as missing (never as 0).
+
+const DAY_MS = DAY_S * 1000;
+const FB_PIECE_DAYS = 80;
+const IG_PIECE_DAYS = 28;
+const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
+/** Stored day rows to skip: `${kind}|${day}` where kind is window=N or followers. */
+export type Have = Set<string>;
+
+export interface RangeCtx { g: Graph; now: Date; raw: unknown[]; have: Have; maxCalls: number; deadline: number; pause: () => Promise<void> }
+
+const stop = (c: RangeCtx) => c.g.calls >= c.maxCalls || Date.now() > c.deadline;
+
+/** Instagram: each day's own reach (time_series, pieces), then the 7 and 28 day number ending on each day of the range. */
+export async function instagramRange(accountId: string, token: string, from: string, to: string, c: RangeCtx): Promise<{ obs: NativeObs[]; stopped?: string }> {
+  const obs: NativeObs[] = [];
+  const { g } = c;
+  for (let a = dayMs(from); a <= dayMs(to); a += IG_PIECE_DAYS * DAY_MS) {
+    if (stop(c)) return { obs, stopped: 'call or time ceiling' };
+    const b = Math.min(a + (IG_PIECE_DAYS - 1) * DAY_MS, dayMs(to));
+    const query = { metric: 'reach', period: 'day', metric_type: 'time_series', since: String(a / 1000), until: String(b / 1000 + DAY_S - 1) };
+    try {
+      const j = await g.get(`/${accountId}/insights`, query, token);
+      c.raw.push({ path: `/${accountId}/insights`, query, response: j });
+      for (const p of points(j, c.now.getTime())) if (p.day >= from && p.day <= to && !c.have.has(`window=1|${p.day}`)) obs.push(okRow(NATIVE, windowKey(1), 'window', p.day, p.value, g.version));
+    } catch (err) { guard(err); }
+    await c.pause();
+  }
+  for (const win of [7, 28]) {
+    for (let e = dayMs(from); e <= dayMs(to); e += DAY_MS) {
+      const day = iso(e);
+      if (c.have.has(`window=${win}|${day}`)) continue;
+      if (stop(c)) return { obs, stopped: 'call or time ceiling' };
+      const o = await instagramWindow(accountId, token, g, e, win, c.raw);
+      if (o.availability === 'ok') obs.push(o);
+      await c.pause();
+    }
+  }
+  return { obs };
+}
+
+/** Facebook: windows 1, 7, 28 and followers, each in pieces of 80 days (Meta allows 90 per call). */
+export async function facebookRange(pageId: string, token: string, from: string, to: string, c: RangeCtx): Promise<{ obs: NativeObs[]; stopped?: string }> {
+  const obs: NativeObs[] = [];
+  const { g } = c;
+  const series: { metric: string; period: string; kind: string; native: string; dim: string; per: string }[] = [
+    ...Object.entries(FB_PERIOD).map(([win, period]) => ({ metric: 'page_total_media_view_unique', period, kind: `window=${win}`, native: NATIVE, dim: windowKey(Number(win)), per: 'window' })),
+    { metric: 'page_follows', period: 'day', kind: 'followers', native: FOLLOWERS, dim: dimKey({}), per: 'day' },
+  ];
+  for (const s of series) {
+    for (let a = dayMs(from); a <= dayMs(to); a += FB_PIECE_DAYS * DAY_MS) {
+      if (stop(c)) return { obs, stopped: 'call or time ceiling' };
+      const b = Math.min(a + (FB_PIECE_DAYS - 1) * DAY_MS, dayMs(to));
+      const query = { metric: s.metric, period: s.period, since: String(a / 1000), until: String(b / 1000 + 2 * DAY_S) };
+      try {
+        const j = await g.get(`/${pageId}/insights`, query, token);
+        c.raw.push({ path: `/${pageId}/insights`, query, response: j });
+        for (const p of points(j, c.now.getTime())) if (p.day >= from && p.day <= to && !c.have.has(`${s.kind}|${p.day}`)) obs.push(okRow(s.native, s.dim, s.per, p.day, p.value, g.version));
+      } catch (err) { guard(err); }
+      await c.pause();
+    }
+  }
+  return { obs };
+}
+
 /** Facebook: one call per window length (1, 7, 28), each returning a rolling value for every day in the range. Plus follower history from page_follows. */
 export async function facebookHistory(pageId: string, token: string, g: Graph, now: Date, days: number, raw: unknown[]): Promise<NativeObs[]> {
   const out: NativeObs[] = [];
