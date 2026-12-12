@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Wait from './Wait';
+import { secondary } from './ui';
 import type { Asset } from '../lib/api';
 import { MAX_REEL_MS, MIN_REEL_MS, centeredCrop, videoProblems } from '../lib/reels';
 
@@ -81,9 +82,10 @@ export default function ReelTrim({ asset, onResult }: { asset: Asset; onResult: 
       </div>
       <div className="grid content-start gap-3">
         {loadError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">This browser could not load the video.</p>}
-        <button type="button" onClick={toggle} disabled={!durationMs} className="min-h-11 justify-self-start rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700">
+        <button type="button" onClick={toggle} disabled={!durationMs} className={`${secondary} min-w-52 justify-self-start`}>
           {playing ? 'Pause' : 'Play the trimmed part'}
         </button>
+        <p className="text-xs text-neutral-600 dark:text-neutral-400">This player has no sound. To hear the song with your video, use Suggest speed changes below.</p>
         <label className="grid gap-1 text-sm">
           Start: {secs(startMs)} s
           <input type="range" className={sliderCls} min={0} max={durationMs ?? 0} step={100} value={startMs} disabled={!durationMs} onChange={(e) => setStart(Number(e.target.value))} />
@@ -93,7 +95,7 @@ export default function ReelTrim({ asset, onResult }: { asset: Asset; onResult: 
           <input type="range" className={sliderCls} min={0} max={durationMs ?? 0} step={100} value={endMs} disabled={!durationMs} onChange={(e) => setEnd(Number(e.target.value))} />
         </label>
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <button type="button" className="min-h-11 rounded-lg border border-neutral-300 px-3 dark:border-neutral-700" onClick={() => setEnd(Math.min(startMs + MAX_REEL_MS, durationMs ?? 0))}>Use up to 90 s</button>
+          <button type="button" className={secondary} onClick={() => setEnd(Math.min(startMs + MAX_REEL_MS, durationMs ?? 0))}>Use up to 90 s</button>
           <span aria-live="polite" className={result.problems.length ? 'font-medium text-red-700 dark:text-red-300' : ''}>
             Length {secs(endMs - startMs)} s{durationMs ? ` of ${secs(durationMs)} s` : ''}
           </span>
