@@ -29,6 +29,9 @@ export type Card = {
   delta: Delta | null;
   sparkline: { day: string; value: number | null }[];
   by_platform: Record<string, Scope>;
+  /** The same days one year earlier. Only when the page asked for compare=...yoy. */
+  yoy?: Scope | null;
+  yoy_delta?: Delta | null;
 };
 
 export type Range = { from: string; to: string };
@@ -48,7 +51,7 @@ export type AudienceRow = {
 };
 export type Audience = { range: Range; filters: { platform: string | null }; empty: boolean; platforms: AudienceRow[] };
 export type Overview = {
-  range: Range; previous: Range | null; filters: { platform: string | null; side: string | null };
+  range: Range; previous: Range | null; yoy?: Range | null; first_days?: Record<string, string> | null; filters: { platform: string | null; side: string | null };
   empty: boolean; objects: { total: number; settling: number }; unlinked_objects: number; cards: Card[];
 };
 export type TrendSeries = { key: string; points: ({ period: string } & Scope)[] };
@@ -66,7 +69,7 @@ export type CampaignObject = {
 };
 export type CampaignView = {
   campaign: { id: string; name: string; flight_start: string; flight_end: string };
-  range: Range; empty: boolean; objects_summary: { total: number; settling: number }; cards: Card[];
+  range: Range; previous?: Range | null; yoy?: Range | null; first_days?: Record<string, string> | null; empty: boolean; objects_summary: { total: number; settling: number }; cards: Card[];
   platforms: { platform: string; n_objects: number; metrics: Record<string, Scope> }[];
   objects: CampaignObject[];
 };
@@ -214,6 +217,87 @@ export function previousRange(r: Range): Range {
   return { from: addDays(r.from, -n), to: addDays(r.from, -1) };
 }
 
+/** The same date one year earlier. 29 February becomes 28 February. */
+export function yearAgo(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const last = new Date(Date.UTC(y - 1, m, 0)).getUTCDate(); // days in that month last year
+  return `${String(y - 1).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+}
+
+/** The same days one year earlier: it starts on the same date a year back and has the same number of days (same rule as the API). */
+export function yoyRange(r: Range): Range {
+  const start = yearAgo(r.from);
+  return { from: start, to: addDays(start, Math.round((Date.parse(r.to) - Date.parse(r.from)) / 86_400_000)) };
+}
+
+// ---------- compare choice (URL: ?compare=prev,yoy | prev | yoy | none) ----------
+
+export type Compare = { prev: boolean; yoy: boolean };
+/** No compare in the URL means both. "none" means neither. Unknown words are ignored; a list with none of them means both. */
+export function parseCompare(v: string | null | undefined): Compare {
+  if (v === null || v === undefined || v === '') return { prev: true, yoy: true };
+  if (v === 'none') return { prev: false, yoy: false };
+  const parts = v.split(',');
+  const prev = parts.includes('prev'), yoy = parts.includes('yoy');
+  return prev || yoy ? { prev, yoy } : { prev: true, yoy: true };
+}
+/** The value for the URL and for the API. Always written out, so a shared link says what it shows. */
+export const compareValue = (c: Compare): string => (c.prev && c.yoy ? 'prev,yoy' : c.prev ? 'prev' : c.yoy ? 'yoy' : 'none');
+
+/** Percent change from `base` to `cur`. null when either is missing or the base is 0 (the pages show a dash, never a made-up percent). */
+export function pctChange(cur: number | null | undefined, base: number | null | undefined): number | null {
+  if (cur === null || cur === undefined || base === null || base === undefined || !Number.isFinite(cur) || !Number.isFinite(base) || base === 0) return null;
+  return ((cur - base) / Math.abs(base)) * 100;
+}
+
+const DAY_FMT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const DAY_YEAR_FMT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+/** "Dec 5 to Dec 11, 2026" (one day: "Dec 5, 2026"). */
+export function rangeText(r: Range): string {
+  const a = new Date(`${r.from}T00:00:00Z`), b = new Date(`${r.to}T00:00:00Z`);
+  if (r.from === r.to) return DAY_YEAR_FMT.format(a);
+  return `${a.getUTCFullYear() === b.getUTCFullYear() ? DAY_FMT.format(a) : DAY_YEAR_FMT.format(a)} to ${DAY_YEAR_FMT.format(b)}`;
+}
+
+export type CompareLine = {
+  kind: 'prev' | 'yoy'; label: string; range: Range | null;
+  /** the older number, or "—" with a reason in `note` */
+  value: Shown;
+  /** null when there is no change to show (a missing number) */
+  change: null | { arrow: '▲' | '▼' | '='; text: string; pct: string; tone: 'good' | 'bad' | 'grey'; word: string };
+};
+
+function fmtChange(abs: number, unit: Unit, currency?: string | null): string {
+  const sign = abs > 0 ? '+' : abs < 0 ? '−' : '';
+  const a = Math.abs(abs);
+  if (unit === 'ratio') return `${sign}${(a * 100).toFixed(1)} pts`;
+  if (unit === 'percent') return `${sign}${a.toFixed(1)} pts`;
+  return `${sign}${fmtNum(a, unit, currency)}`;
+}
+
+/**
+ * One line under a card: the older number and how this period changed from it.
+ * A missing older number is "—" with a reason (for a year ago: no data yet, tracking began on a day). It never shows 0.
+ * The change has an arrow, a sign and a word (better, worse, no change), so colour is not the only signal. A base of 0 gives "—" for the percent.
+ */
+export function compareLine(kind: 'prev' | 'yoy', card: Pick<Card, 'metric' | 'unit' | 'current' | 'previous' | 'yoy' | 'delta' | 'yoy_delta'>, range: Range | null, firstDay?: string | null): CompareLine {
+  const base = kind === 'prev' ? card.previous : card.yoy ?? null;
+  const d = kind === 'prev' ? card.delta : card.yoy_delta ?? null;
+  const label = kind === 'prev' ? 'Days before' : 'Last year';
+  let value: Shown;
+  if (base && base.value !== null && base.availability === 'ok') value = shown(base.value, card.unit, 'ok', null, base.currency);
+  else if (kind === 'yoy' && range && firstDay && range.to < firstDay) value = { text: '—', na: true, note: `No data a year ago. Tracking began ${DAY_YEAR_FMT.format(new Date(`${firstDay}T00:00:00Z`))}.` };
+  else if (!base || (kind === 'yoy' && (!base.reason || base.reason === 'no_data'))) value = { text: '—', na: true, note: kind === 'yoy' ? 'No numbers for the same days last year.' : 'No numbers for those days.' };
+  else value = shown(null, card.unit, 'na', base.reason ?? (base.availability === 'pending' ? 'pending' : 'no_data'));
+  if (value.na || !d || base?.value === null || base?.value === undefined || card.current.value === null) return { kind, label, range, value, change: null };
+  const abs = d.abs;
+  const pct = pctChange(card.current.value, base.value);
+  const arrow = abs > 0 ? '▲' : abs < 0 ? '▼' : '=';
+  const tone = d.tone === 'good' ? 'good' : d.tone === 'bad' ? 'bad' : 'grey';
+  const word = abs === 0 ? 'no change' : d.tone === 'good' ? 'better' : d.tone === 'bad' ? 'worse' : abs > 0 ? 'up' : 'down';
+  return { kind, label, range, value, change: { arrow, text: fmtChange(abs, card.unit, card.current.currency), pct: pct === null ? '—' : `${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(pct).toFixed(Math.abs(pct) < 10 ? 1 : 0)}%`, tone, word } };
+}
+
 /** Where Tab or Shift+Tab lands inside a dialog with `count` focusable items: it wraps instead of leaving. `current` is -1 when focus is outside. */
 export function trapFocusIndex(count: number, current: number, shift: boolean): number {
   if (count <= 0) return -1;
@@ -298,7 +382,7 @@ export type ChartPoint = { period: string; value: number | null; na?: boolean; n
 export type ChartLine = { key: string; points: ChartPoint[] };
 export type PointState = 'ok' | 'gap' | 'none';
 /** One drawn piece of a line. `dataKey` names its values in `ChartRow.run`. */
-export type ChartRun = { dataKey: string; key: string; previous: boolean; dots: boolean };
+export type ChartRun = { dataKey: string; key: string; previous: boolean; yoy?: boolean; dots: boolean };
 export type ChartRow = { period: string; info: Record<string, { value: number | null; state: PointState; period: string }>; run: Record<string, number | null> };
 
 /**
@@ -316,20 +400,20 @@ export function pointState(p: ChartPoint | undefined): PointState {
  * (pieces between two gaps). Each run joins its real points even across 'none' days. Dots show on every real point
  * of a short chart, and always on a run of one point (a line cannot show it). `settle` = how many last periods are under 72 h.
  */
-export function chartModel(series: ChartLine[], previous: ChartLine[] | undefined, settle = 0, denseAbove = 45) {
-  const lines = [...series.map((l) => ({ l, prev: false })), ...(previous ?? []).map((l) => ({ l, prev: true }))];
+export function chartModel(series: ChartLine[], previous: ChartLine[] | undefined, settle = 0, denseAbove = 45, yoy?: ChartLine[]) {
+  const lines = [...series.map((l) => ({ l, prev: false, year: false })), ...(previous ?? []).map((l) => ({ l, prev: true, year: false })), ...(yoy ?? []).map((l) => ({ l, prev: true, year: true }))];
   const n = Math.max(0, ...series.map((s) => s.points.length));
   const rows: ChartRow[] = Array.from({ length: n }, (_, i) => ({ period: series.find((s) => s.points[i])?.points[i].period ?? '', info: {}, run: {} }));
   const runs: ChartRun[] = [];
   let okDays = 0, okTotal = 0;
-  for (const { l, prev } of lines) {
-    const id = prev ? `prev:${l.key}` : l.key;
+  for (const { l, prev, year } of lines) {
+    const id = year ? `yoy:${l.key}` : prev ? `prev:${l.key}` : l.key;
     let cur: number[] = [];
     const flush = () => {
       if (cur.length) {
         const dataKey = `${id}#${runs.length}`;
         cur.forEach((i) => { rows[i].run[dataKey] = l.points[i].value; });
-        runs.push({ dataKey, key: l.key, previous: prev, dots: cur.length === 1 });
+        runs.push({ dataKey, key: l.key, previous: prev, ...(year ? { yoy: true } : {}), dots: cur.length === 1 });
       }
       cur = [];
     };

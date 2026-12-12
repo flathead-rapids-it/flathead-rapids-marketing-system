@@ -11,8 +11,8 @@ import { ApiError } from '../../lib/api';
 import { InfoIcon, MetricLabel } from '../InfoIcon';
 import { setParams as setUrlParams, URL_EVENT } from '../../lib/deeplink';
 import {
-  barPct, deltaChip, loadPhase, platformName, previousRange, qs, shownScope, SLOW_MS, QUALITY, windowNote,
-  type Banner, type Card, type Crumb, type Range, type Scope, type Shown, type Trend, type Unit,
+  barPct, compareLine, compareValue, deltaChip, loadPhase, platformName, previousRange, qs, rangeText, shownScope, SLOW_MS, QUALITY, windowNote, yoyRange,
+  type Banner, type Card, type Compare, type Crumb, type Range, type Scope, type Shown, type Trend, type Unit,
 } from '../../lib/measure';
 
 // Same box in every state: one centered column, so the page does not jump when data arrives.
@@ -149,7 +149,53 @@ export function Empty({ title, children }: { title: string; children?: React.Rea
 
 const CHIP_TONE = { good: 'text-green-800 dark:text-green-300', bad: 'text-red-800 dark:text-red-300', grey: 'text-neutral-500' } as const;
 
-export function KpiCard({ card, basis, settling = false }: { card: Card; basis?: string; settling?: boolean }) {
+const WORD_TONE = { good: 'text-green-800 dark:text-green-300', bad: 'text-red-800 dark:text-red-300', grey: 'text-neutral-700 dark:text-neutral-300' } as const;
+
+/** Under a card: the days before and the same days last year, each with its number and how this period changed from it. */
+function CompareRows({ card, compare, prev, yoy, firstDay }: { card: Card; compare: Compare; prev: Range | null; yoy: Range | null; firstDay?: string | null }) {
+  if (card.current.value === null) return <p className="text-xs text-neutral-600 dark:text-neutral-400">No comparison: this number is not available.</p>;
+  const lines = [compare.prev && compareLine('prev', card, prev), compare.yoy && compareLine('yoy', card, yoy, firstDay)].filter((l) => l !== false);
+  if (!lines.length) return null;
+  return (
+    <ul className="grid gap-1 text-xs [overflow-wrap:anywhere]">
+      {lines.map((l) => (
+        <li key={l.kind} title={l.range ? rangeText(l.range) : undefined}>
+          <span className="text-neutral-600 dark:text-neutral-400">{l.label}: </span>
+          <Value s={l.value} className="font-medium" />
+          {l.change && (
+            <span className={`ml-1 font-medium ${WORD_TONE[l.change.tone]}`}>
+              <span aria-hidden>{l.change.arrow} </span>{l.change.text} ({l.change.pct}), {l.change.word}
+            </span>
+          )}
+          {l.value.na && l.value.note && <span className="block text-neutral-600 dark:text-neutral-400">{l.value.note}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Two check boxes for the compare choice. They write ?compare=prev,yoy (or prev, yoy, none) in the URL. */
+export function CompareToggles({ compare, onChange }: { compare: Compare; onChange: (c: Compare) => void }) {
+  return (
+    <fieldset className="flex flex-wrap gap-x-5">
+      <legend className="sr-only">Compare with</legend>
+      <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={compare.prev} onChange={(e) => onChange({ ...compare, prev: e.target.checked })} className="size-5" />Days before</label>
+      <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={compare.yoy} onChange={(e) => onChange({ ...compare, yoy: e.target.checked })} className="size-5" />Same days last year</label>
+    </fieldset>
+  );
+}
+
+/** The exact days that are compared, so a number can be checked. */
+export function CompareCaption({ range, compare }: { range: Range; compare: Compare }) {
+  if (!compare.prev && !compare.yoy) return null;
+  return (
+    <p className="text-xs text-neutral-600 dark:text-neutral-400 [overflow-wrap:anywhere]">
+      These days: {rangeText(range)}.{compare.prev && <> Days before: {rangeText(previousRange(range))}.</>}{compare.yoy && <> Last year: {rangeText(yoyRange(range))}.</>}
+    </p>
+  );
+}
+
+export function KpiCard({ card, basis, settling = false, compare, firstDay, range }: { card: Card; basis?: string; settling?: boolean; compare?: Compare; firstDay?: string | null; range?: Range }) {
   const v = shownScope(card.current, card.unit);
   const chip = deltaChip(card.delta);
   const q = card.current.basis ?? basis;
@@ -173,7 +219,9 @@ export function KpiCard({ card, basis, settling = false }: { card: Card; basis?:
         </p>
       </div>
       <div>
-        <p title={card.delta ? 'Compared with the days just before' : undefined} className={`text-xs font-medium ${CHIP_TONE[chip.tone]}`}>{chip.arrow} {chip.text}{card.delta && chip.tone !== 'grey' ? ' vs before' : ''}</p>
+        {compare && range
+          ? <CompareRows card={card} compare={compare} prev={previousRange(range)} yoy={yoyRange(range)} firstDay={firstDay} />
+          : <p title={card.delta ? 'Compared with the days just before' : undefined} className={`text-xs font-medium ${CHIP_TONE[chip.tone]}`}>{chip.arrow} {chip.text}{card.delta && chip.tone !== 'grey' ? ' vs before' : ''}</p>}
         <Sparkline values={card.sparkline.map((p) => p.value)} />
       </div>
     </div>
@@ -213,37 +261,43 @@ export function RangeControls({ params, set, setMany, range, days, custom, today
  */
 export function TrendSection({ metrics, metric, onMetric, range, platform, campaignId, compare, onCompare, settle, title, info }: {
   metrics: { value: string; label: string }[]; metric: string; onMetric: (v: string) => void; range: Range; platform?: string; campaignId?: string;
-  compare: boolean; onCompare: (on: boolean) => void; settle: boolean; title?: React.ReactNode; info?: React.ReactNode;
+  compare: Compare; onCompare: (c: Compare) => void; settle: boolean; title?: React.ReactNode; info?: React.ReactNode;
 }) {
   const api = useApi();
   const days = Math.round((Date.parse(range.to) - Date.parse(range.from)) / 86_400_000) + 1;
   const grain = days > 28 ? 'week' : 'day';
   const prev = previousRange(range);
+  const year = yoyRange(range);
   const q = (r: Range) => qs({ metric, from: r.from, to: r.to, platform, campaign_id: campaignId, grain, split: platform ? '' : 'platform' });
   const label = metrics.find((m) => m.value === metric)?.label ?? metric;
   return (
     <section aria-label="Trend">
       <H2>{title ?? 'Trend'} <InfoIcon metric={metric} label={label} />{info}</H2>
       <Chips label="Metric" value={metric} options={metrics} onPick={onMetric} />
-      <label className="flex min-h-11 items-center gap-2 text-sm">
-        <input type="checkbox" checked={compare} onChange={(e) => onCompare(e.target.checked)} className="size-5" />
-        Show the days before (dashed line)
-      </label>
+      <CompareToggles compare={compare} onChange={onCompare} />
       <div className="mt-1">
         <Load
-          label="Loading the trend" deps={`${q(range)}|${compare ? q(prev) : ''}`} minH="min-h-60"
+          label="Loading the trend" deps={`${q(range)}|${compare.prev ? q(prev) : ''}|${compare.yoy ? q(year) : ''}`} minH="min-h-60"
           fn={async () => {
             const cur = await api.measureTrend(q(range));
-            if (!compare) return { cur, prev: null as Trend | null, failed: false };
-            try { return { cur, prev: await api.measureTrend(q(prev)), failed: false }; } catch { return { cur, prev: null as Trend | null, failed: true }; }
+            // The extra lines are optional: if one request fails the chart still shows, with a note.
+            const more = async (on: boolean, r: Range): Promise<{ t: Trend | null; failed: boolean }> => {
+              if (!on) return { t: null, failed: false };
+              try { return { t: await api.measureTrend(q(r)), failed: false }; } catch { return { t: null, failed: true }; }
+            };
+            const [p, y] = await Promise.all([more(compare.prev, prev), more(compare.yoy, year)]);
+            return { cur, p, y };
           }}
         >
-          {({ cur, prev: p, failed }) => (cur.empty ? <Empty title="No numbers yet" /> : (
+          {({ cur, p, y }) => (cur.empty ? <Empty title="No numbers yet" /> : (
             <>
-              <TrendChart series={cur.series} previous={p && !p.empty ? p.series : undefined} unit={cur.unit} grain={cur.grain} settle={settle ? (cur.grain === 'day' ? 3 : 1) : 0} />
-              {compare && failed && <p role="status" className="text-xs text-amber-800 dark:text-amber-300">The days before could not be loaded, so only these days are shown.</p>}
-              {compare && !failed && p && p.empty && <p className="text-xs text-neutral-600 dark:text-neutral-400">No numbers for the days before ({prev.from} to {prev.to}).</p>}
-              {compare && p && !p.empty && <p className="text-xs text-neutral-600 dark:text-neutral-400">Solid line: {range.from} to {range.to}. Dashed line: {prev.from} to {prev.to}. A gap means the number is not available, not 0.</p>}
+              <TrendChart series={cur.series} previous={p.t && !p.t.empty ? p.t.series : undefined} yoy={y.t && !y.t.empty ? y.t.series : undefined} unit={cur.unit} grain={cur.grain} settle={settle ? (cur.grain === 'day' ? 3 : 1) : 0} />
+              {p.failed && <p role="status" className="text-xs text-amber-800 dark:text-amber-300">The days before could not be loaded, so that line is not shown.</p>}
+              {y.failed && <p role="status" className="text-xs text-amber-800 dark:text-amber-300">Last year could not be loaded, so that line is not shown.</p>}
+              {compare.prev && p.t && p.t.empty && <p className="text-xs text-neutral-600 dark:text-neutral-400">No numbers for the days before ({rangeText(prev)}).</p>}
+              {compare.yoy && y.t && y.t.empty && <p className="text-xs text-neutral-600 dark:text-neutral-400">No numbers for the same days last year ({rangeText(year)}).</p>}
+              <CompareCaption range={range} compare={compare} />
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">Solid line: these days. Dashed: days before. Dotted: last year. A gap means the number is not available, not 0.</p>
             </>
           ))}
         </Load>

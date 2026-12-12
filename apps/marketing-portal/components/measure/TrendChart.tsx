@@ -21,22 +21,24 @@ function cell(row: ChartRow, id: string, unit: Unit): string {
  * Line chart, 240 px high. Real points are dots; a line joins them, also across days nobody read. A day the platform could not
  * give breaks the line and is never drawn as 0. `settle` = how many of the last periods are under 72 h old; they are shaded.
  */
-export function TrendChart({ series, previous, unit, labels, settle = 0, grain = 'day' }: {
-  series: Line[]; previous?: Line[]; unit: Unit; labels?: Record<string, string>; settle?: number; grain?: 'day' | 'week';
+export function TrendChart({ series, previous, yoy, unit, labels, settle = 0, grain = 'day' }: {
+  series: Line[]; previous?: Line[]; yoy?: Line[]; unit: Unit; labels?: Record<string, string>; settle?: number; grain?: 'day' | 'week';
 }) {
   const prev = previous?.filter((s) => s.points.some((p) => p.value !== null));
-  const m = chartModel(series, prev, settle);
+  const lastYear = yoy?.filter((s) => s.points.some((p) => p.value !== null));
+  const m = chartModel(series, prev, settle, 45, lastYear);
   const name = (k: string) => labels?.[k] ?? (k === 'one' || k === 'all' ? 'This period' : platformName(k));
   const colorOf = (k: string) => LINE_COLORS[Math.max(0, series.findIndex((s) => s.key === k)) % LINE_COLORS.length];
   const values = m.rows.flatMap((r) => Object.values(r.run)).filter((v): v is number => v !== null);
   const max = values.length ? Math.max(...values) : 0;
   const bridged = series.some((s) => s.points.some((p) => p.value === null && !p.na && !(p.n_na ?? 0) && !(p.n_pending ?? 0)));
   const note = trendBuildNote(series);
-  const ids = [...series.map((s) => s.key), ...(prev ?? []).map((s) => `prev:${s.key}`)];
+  const ids = [...series.map((s) => s.key), ...(prev ?? []).map((s) => `prev:${s.key}`), ...(lastYear ?? []).map((s) => `yoy:${s.key}`)];
+  const idName = (id: string) => (id.startsWith('prev:') ? `${name(id.slice(5))}, days before` : id.startsWith('yoy:') ? `${name(id.slice(4))}, last year` : name(id));
   const wk = grain === 'week' ? 'Week of ' : '';
   return (
     <div className="min-w-0">
-      <div role="group" aria-label={prev ? 'Trend over the chosen days. The dashed line is the days before. Use the left and right arrow keys to move through the days. A table of the numbers follows.' : 'Trend over the chosen days. Use the left and right arrow keys to move through the days. A table of the numbers follows.'} className="h-60 w-full min-w-0 text-neutral-600 dark:text-neutral-400">
+      <div role="group" aria-label={prev || lastYear?.length ? 'Trend over the chosen days. The dashed line is the days before, the dotted line is the same days last year. Use the left and right arrow keys to move through the days. A table of the numbers follows.' : 'Trend over the chosen days. Use the left and right arrow keys to move through the days. A table of the numbers follows.'} className="h-60 w-full min-w-0 text-neutral-600 dark:text-neutral-400">
         <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{ width: 320, height: 240 }}>
           <LineChart data={m.rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }} accessibilityLayer>
             <CartesianGrid stroke="currentColor" strokeOpacity={0.15} vertical={false} />
@@ -53,9 +55,8 @@ export function TrendChart({ series, previous, unit, labels, settle = 0, grain =
                   <div className="max-w-[16rem] rounded-md border border-neutral-300 bg-white p-2 text-xs text-neutral-900 shadow [overflow-wrap:anywhere] dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100">
                     <p className="font-medium">{wk}{periodLabel(row.period)}{m.settleFrom && row.period >= m.settleFrom ? ' (settling)' : ''}</p>
                     {ids.map((id) => {
-                      const prevId = id.startsWith('prev:');
-                      const k = prevId ? id.slice(5) : id;
-                      return <p key={id}>{prevId ? `${name(k)}, days before (${periodLabel(row.info[id]?.period ?? '')})` : name(k)}: {cell(row, id, unit)}</p>;
+                      const old = id.startsWith('prev:') || id.startsWith('yoy:');
+                      return <p key={id}>{old ? `${idName(id)} (${periodLabel(row.info[id]?.period ?? '')}${id.startsWith('yoy:') ? ` ${(row.info[id]?.period ?? '').slice(0, 4)}` : ''})` : name(id)}: {cell(row, id, unit)}</p>;
                     })}
                   </div>
                 );
@@ -64,7 +65,7 @@ export function TrendChart({ series, previous, unit, labels, settle = 0, grain =
             {m.runs.map((r) => (
               <RLine
                 key={r.dataKey} type="linear" dataKey={(row: ChartRow) => row.run[r.dataKey] ?? null} name={name(r.key)} stroke={colorOf(r.key)} strokeWidth={2}
-                strokeOpacity={r.previous ? 0.7 : 1} strokeDasharray={r.previous ? '6 4' : undefined} connectNulls isAnimationActive={false}
+                strokeOpacity={r.previous ? 0.7 : 1} strokeDasharray={r.yoy ? '2 4' : r.previous ? '6 4' : undefined} connectNulls isAnimationActive={false}
                 dot={r.dots && !r.previous ? { r: 3, fill: colorOf(r.key), strokeWidth: 0 } : r.dots ? { r: 2.5, fill: colorOf(r.key), fillOpacity: 0.7, strokeWidth: 0 } : false}
                 activeDot={{ r: 5 }}
               />
@@ -81,13 +82,14 @@ export function TrendChart({ series, previous, unit, labels, settle = 0, grain =
       <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
         {series.map((s) => <li key={s.key} className="flex items-center gap-1"><span aria-hidden className="inline-block h-0.5 w-4" style={{ background: colorOf(s.key) }} />{name(s.key)}</li>)}
         {(prev ?? []).map((s) => <li key={`p-${s.key}`} className="flex items-center gap-1"><span aria-hidden className="inline-block w-4 border-t-2 border-dashed" style={{ borderColor: colorOf(s.key) }} />{name(s.key)}, days before</li>)}
+        {(lastYear ?? []).map((s) => <li key={`y-${s.key}`} className="flex items-center gap-1"><span aria-hidden className="inline-block w-4 border-t-2 border-dotted" style={{ borderColor: colorOf(s.key) }} />{name(s.key)}, last year</li>)}
       </ul>
       <details className="mt-1 text-xs">
         <summary className="min-h-11 cursor-pointer py-3 underline">Show the numbers as a table</summary>
         <div className="max-h-72 overflow-y-auto">
           <table className="w-full text-left [overflow-wrap:anywhere]">
             <caption className="sr-only">Numbers behind the trend chart</caption>
-            <thead><tr><th scope="col" className="py-1 pr-2 font-medium">{grain === 'week' ? 'Week of' : 'Day'}</th>{ids.map((id) => <th key={id} scope="col" className="py-1 pr-2 font-medium">{id.startsWith('prev:') ? `${name(id.slice(5))}, days before` : name(id)}</th>)}</tr></thead>
+            <thead><tr><th scope="col" className="py-1 pr-2 font-medium">{grain === 'week' ? 'Week of' : 'Day'}</th>{ids.map((id) => <th key={id} scope="col" className="py-1 pr-2 font-medium">{idName(id)}</th>)}</tr></thead>
             <tbody>
               {m.rows.map((r, i) => (
                 <tr key={i} className="border-t border-neutral-100 dark:border-neutral-900">
