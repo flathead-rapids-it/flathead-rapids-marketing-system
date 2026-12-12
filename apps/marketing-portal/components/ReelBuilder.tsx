@@ -522,7 +522,7 @@ export default function ReelBuilder() {
   const nextLabel = step === 'music' && !track ? 'Skip music' : 'Next';
   const mediaReady = kind === 'video' ? pickedVideo.length > 0 : pickedPhotos.length >= MIN_PHOTOS;
   const nextDisabled = !!prep || opening || (step === 'timing' && !timingOk) || (step === 'media' && !mediaReady);
-  const nextReason = firstReason([[opening, 'Opening your Reel…'], [step === 'media' && !mediaReady, kind === 'video' ? 'Pick a video to go on.' : pickedCounter(pickedPhotos.length, MIN_PHOTOS)], [step === 'timing' && !timingOk, 'Fix the timing problems above to go on.']]);
+  const nextReason = firstReason([[opening, 'Opening your Reel…'], [step === 'media' && !mediaReady, kind === 'video' ? 'Pick a video to go on.' : pickedCounter(pickedPhotos.length, MIN_PHOTOS)], [step === 'timing' && !timingOk && beats.state === 'pending', 'Wait for the beat to be read, or skip it.'], [step === 'timing' && !timingOk && kind === 'video' && !trim?.crop, 'Set the part of the video to use.'], [step === 'timing' && !timingOk, 'Fix the timing problems above to go on.']]);
 
   return (
     <main className={editor ? `${PAGE_SHELL_BASE} gap-2 px-4 pb-2` : PAGE_SHELL_FILL}>

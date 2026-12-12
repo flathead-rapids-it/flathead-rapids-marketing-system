@@ -43,4 +43,7 @@ describe('fresh-eyes fixes', () => {
     const d = read('components/ReelDrafts.tsx');
     expect(d.indexOf('await api.deleteReel(r.id)')).toBeLessThan(d.indexOf('dropDraft(window.localStorage, r.id)'));
   });
+  it('12: Next on Timing names the beat wait, not a problem above', () => {
+    expect(read('components/ReelBuilder.tsx')).toContain('Wait for the beat to be read, or skip it.');
+  });
 });
