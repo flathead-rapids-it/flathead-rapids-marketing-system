@@ -3,14 +3,13 @@
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { frameAt, type Plan } from '@frys/reel-plan';
-import ReelStage, { type ReelStageHandle } from './ReelStage';
+import ReelStage, { type ReelStageHandle, type SongState } from './ReelStage';
 import ReelCropEditor from './ReelCropEditor';
-import { useStagePhotos } from './useStagePhotos';
+import { previewWaitText, useStagePhotos } from './useStagePhotos';
+import { secondary as btn } from './ui';
 import { FPS } from '../lib/preview/clock';
 import type { Rect } from '../lib/crop';
 import type { Crop, Photo } from '../lib/reels';
-
-const btn = 'min-h-11 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700';
 
 /** Beat length in output frames, as the render computes it. Without a beat the render default (15) is used. */
 export const beatFramesOf = (beatMs: number | null | undefined) => (beatMs && beatMs > 0 ? Math.max(1, Math.round((beatMs * FPS) / 1000)) : 15);
@@ -29,9 +28,9 @@ export function editorLayoutFor(width: number, height: number): EditorLayout {
   return 'wide';
 }
 
-/** The layout for this window, updated on resize and rotate. 'wide' on the server and before the first measure. */
+/** The layout for this window, updated on resize and rotate. Read at the first render in the browser so a phone never shows the wide layout for a frame; 'wide' on the server. */
 export function useEditorLayout(): EditorLayout {
-  const [l, setL] = useState<EditorLayout>('wide');
+  const [l, setL] = useState<EditorLayout>(() => (typeof window === 'undefined' ? 'wide' : editorLayoutFor(window.innerWidth, window.innerHeight)));
   useEffect(() => {
     const read = () => setL(editorLayoutFor(window.innerWidth, window.innerHeight));
     read();
@@ -124,7 +123,10 @@ export default function ReelPreviewPane({
   const [ms, setMs] = useState(0);
   const [sel, setSel] = useState(0);
   const [editing, setEditing] = useState(false);
-  const { photos: sources, failed } = useStagePhotos(photos, crops);
+  const { photos: sources, failed, loading } = useStagePhotos(photos, crops);
+  const [songState, setSongState] = useState<SongState>('none');
+  const [muted, setMuted] = useState(false);
+  const wait = previewWaitText(loading, photos.length, Object.values(sources).some(Boolean), songState);
 
   const p = plan as Plan | null;
   const total = p?.total_frames ?? 0;
@@ -154,6 +156,7 @@ export default function ReelPreviewPane({
   const compact = layout !== 'wide';
 
   const stageEl = total > 0 ? (
+    <div className="relative size-full">
     <ReelStage
       ref={stage}
       frameAt={frame}
@@ -161,17 +164,31 @@ export default function ReelPreviewPane({
       photos={sources}
       audioUrl={audioUrl}
       songOffsetMs={songOffsetMs}
-      volume={volume}
+      volume={muted ? 0 : volume}
       width={540}
       onTime={onTime}
       onPlayingChange={onPlay}
+      onSongState={setSongState}
     />
+    {wait && (
+      <div role="status" className="absolute inset-0 grid place-items-center rounded-lg bg-black/60 p-2 text-center text-xs text-white">
+        <span className="grid justify-items-center gap-2">
+          <span aria-hidden className="size-5 rounded-full border-2 border-white border-t-transparent motion-safe:animate-spin" />
+          {wait}
+        </span>
+      </div>
+    )}
+    </div>
   ) : (
     <div className="grid aspect-[9/16] h-full w-full place-items-center rounded-lg bg-neutral-900 p-2 text-center text-xs text-white">Pick photos to see the Reel here.</div>
   );
 
+  const playBlocked = !total || !!wait;
+  const muteBtn = (
+    <button type="button" aria-pressed={muted} className={`${btn} min-w-24`} onClick={() => setMuted((m) => !m)}>{muted ? 'Unmute' : 'Mute'}</button>
+  );
   const playBtn = (
-    <button type="button" className={`${btn} ${compact ? 'min-h-14 w-full text-lg' : 'min-w-24'}`} disabled={!total} onClick={() => (playing ? stage.current?.pause() : void stage.current?.play())}>
+    <button type="button" className={`${btn} ${compact ? 'min-h-14 w-full text-lg' : 'min-w-24'}`} disabled={playBlocked} onClick={() => (playing ? stage.current?.pause() : void stage.current?.play())}>
       {playing ? 'Pause' : 'Play'}
     </button>
   );
@@ -237,12 +254,12 @@ export default function ReelPreviewPane({
       <div data-testid="editor-stage" className={land ? 'contents' : 'flex h-[min(35dvh,16rem)] shrink-0 gap-3'}>
         <div className={land ? 'row-span-2 h-full w-[calc((100dvh-var(--maker-chrome,7.5rem))*0.5625)] max-w-[40vw]' : 'aspect-[9/16] h-full shrink-0'}>{stageEl}</div>
         <div className={land ? 'col-start-2 flex min-w-0 flex-wrap items-center gap-1' : 'flex min-w-0 flex-1 flex-col justify-between gap-1'}>
-          {land ? <button type="button" className={`${btn} min-w-20`} disabled={!total} onClick={() => (playing ? stage.current?.pause() : void stage.current?.play())}>{playing ? 'Pause' : 'Play'}</button> : playBtn}
+          {land ? <button type="button" className={`${btn} min-w-20`} disabled={playBlocked} onClick={() => (playing ? stage.current?.pause() : void stage.current?.play())}>{playing ? 'Pause' : 'Play'}</button> : playBtn}
           <div className={`flex min-w-0 items-center gap-2 ${land ? 'flex-1 basis-40' : ''}`}>
             {scrub}
             <span className="w-14 shrink-0 text-right text-sm tabular-nums">{mmss(ms)}</span>
           </div>
-          {side && <div className="flex flex-wrap items-center gap-1">{side}</div>}
+          <div className="flex flex-wrap items-center gap-1">{muteBtn}{side}</div>
         </div>
         {photosOpen && (
           <Sheet label="Photos and crop" onClose={() => onPhotosClose?.()}>
@@ -262,6 +279,7 @@ export default function ReelPreviewPane({
         <div className="mx-auto w-full max-w-[11rem] md:max-w-none">{stageEl}</div>
         <div className="flex min-w-0 items-center gap-2">
           {playBtn}
+          {muteBtn}
           {scrub}
           <span className="w-16 shrink-0 text-right text-xs tabular-nums">{mmss(ms)}</span>
         </div>
