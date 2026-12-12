@@ -15,7 +15,7 @@ import {
   CONFIDENCE_TEXT, SNAP_LABEL, barBeat, clampCustom, clipTimes, gridSummary, nudgeCut, preciseClock, commit, cutOnDrop, dropTimes, lengthToReachDrop, reorderPhotos, redo, setLength, snapBeats, startHistory, totalMs, undo, type BeatClip, type SnapUnit,
 } from '../lib/beat-grid';
 import {
-  DEFAULT_PHOTO_MS, MAX_PHOTO_MS, MIN_PHOTO_MS, MOTION_LABEL, STYLE_LABEL, beatClipsToPhotoMs, cropsToSend, defaultFadeMs, fixedPlan, medianBeatMs, planRequest, planToClips, slideshowProblems,
+  DEFAULT_PHOTO_MS, FADE_CHOICES, MAX_PHOTO_MS, MIN_PHOTO_MS, MOTION_LABEL, STYLE_LABEL, beatClipsToPhotoMs, cropsToSend, defaultFadeMs, fixedPlan, medianBeatMs, planRequest, planToClips, slideshowProblems,
   slideshowTotalMs, totalOutOfRange, type Crop, type Motion, type Photo, type Style,
 } from '../lib/reels';
 
@@ -344,8 +344,11 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
         </select>
       </label>
       <label className="grid gap-1">
-        Fade (seconds)
-        <input type="number" min={0} max={1} step={0.05} value={String(fadeMs / 1000)} onChange={(e) => setFadeMs(Math.min(1000, Math.max(0, Math.round((Number(e.target.value) || 0) * 1000))))} className="min-h-11 w-24 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
+        Fade
+        <select value={fadeMs} onChange={(e) => setFadeMs(Number(e.target.value))} className="min-h-11 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900">
+          {FADE_CHOICES.every((c) => c.ms !== fadeMs) && <option value={fadeMs}>{`Custom (${fadeMs / 1000} s)`}</option>}
+          {FADE_CHOICES.map((c) => <option key={c.ms} value={c.ms}>{c.label}</option>)}
+        </select>
       </label>
     </div>
   );

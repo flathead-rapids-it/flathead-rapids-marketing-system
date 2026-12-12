@@ -259,6 +259,13 @@ export function resyncTarget(s: { audioSec: number; videoSec: number; offsetMs: 
 /** Fade between photos: 500 ms, but never more than half a beat (the plan engine's own rule). Without a beat length, 500. */
 export const defaultFadeMs = (beatMs: number | null | undefined) => (beatMs && beatMs > 0 ? Math.round(Math.min(DEFAULT_FADE_MS, beatMs * 0.5)) : DEFAULT_FADE_MS);
 
+/** The three fade choices the timing panel offers. A value from an old draft that matches none is kept and shown as its own option. */
+export const FADE_CHOICES: ReadonlyArray<{ ms: number; label: string }> = [
+  { ms: 0, label: 'None (hard cut)' },
+  { ms: 250, label: 'Quick (0.25 s)' },
+  { ms: 500, label: 'Smooth (0.5 s)' },
+];
+
 /** Median gap between beats in ms, or null with fewer than 2 beats. */
 export function medianBeatMs(beatsMs: number[]): number | null {
   if (beatsMs.length < 2) return null;

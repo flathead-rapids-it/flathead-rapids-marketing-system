@@ -502,6 +502,7 @@ export default function ReelBuilder() {
   const nextLabel = step === 'music' && !track ? 'Skip music' : 'Next';
   const mediaReady = kind === 'video' ? pickedVideo.length > 0 : pickedPhotos.length >= MIN_PHOTOS;
   const nextDisabled = !!prep || opening || (step === 'timing' && !timingOk) || (step === 'media' && !mediaReady);
+  const nextReason = firstReason([[opening, 'Opening your Reel…'], [step === 'media' && !mediaReady, kind === 'video' ? 'Pick a video to go on.' : pickedCounter(pickedPhotos.length, MIN_PHOTOS)], [step === 'timing' && !timingOk, 'Fix the timing problems above to go on.']]);
 
   return (
     <main className={editor ? `${PAGE_SHELL_BASE} gap-2 px-4 pb-2` : PAGE_SHELL}>
@@ -514,7 +515,9 @@ export default function ReelBuilder() {
           <h1 className="min-w-0 truncate text-base font-semibold">
             Timing <span className="font-normal text-neutral-600 dark:text-neutral-400">· step 3 of 4</span>
           </h1>
-          <button type="button" className={primary} disabled={nextDisabled} onClick={next}>{nextLabel}</button>
+          <button type="button" className={primary} disabled={nextDisabled} aria-describedby={nextDisabled && nextReason ? 'editor-next-reason' : undefined} onClick={next}>{nextLabel}</button>
+          {/* Floats under the bar, so the editor keeps its height. */}
+          {nextDisabled && nextReason && <p id="editor-next-reason" className="pointer-events-none absolute inset-x-0 top-full z-20 bg-white/95 px-3 py-1 text-right text-xs text-neutral-700 dark:bg-neutral-950/95 dark:text-neutral-300">{nextReason}</p>}
         </div>
       ) : (
         <>
@@ -641,7 +644,7 @@ export default function ReelBuilder() {
       {!editor && (
         <ActionBar
           back={{ onClick: back, disabled: idx === 0 || !!prep || starting }}
-          primary={step === 'render' ? makePrimary({ starting, timingOk, onMake: () => void startRender() }) : { label: nextLabel, onClick: next, busy: !!prep, busyLabel: 'Preparing photos…', disabled: nextDisabled, reason: firstReason([[opening, 'Opening your Reel…'], [step === 'media' && !mediaReady, kind === 'video' ? 'Pick a video to go on.' : pickedCounter(pickedPhotos.length, MIN_PHOTOS)], [step === 'timing' && !timingOk, 'Fix the timing problems above to go on.']]) }}
+          primary={step === 'render' ? makePrimary({ starting, timingOk, onMake: () => void startRender() }) : { label: nextLabel, onClick: next, busy: !!prep, busyLabel: 'Preparing photos…', disabled: nextDisabled, reason: nextReason }}
         >
           <Wait active={!!prep} message={prep ?? ''} usually="New photos take longer the first time." />
           {prep && <button type="button" className={`${secondary} justify-self-start`} onClick={() => { cancelPrep.current = true; }}>Cancel</button>}

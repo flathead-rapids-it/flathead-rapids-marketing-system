@@ -16,9 +16,11 @@ describe('Timing panel without a beat grid', () => {
     expect(h).toContain('>2 s<');
     expect(h).toContain('>5 s<');
   });
-  it('asks for the fade in seconds, not milliseconds', () => {
+  it('offers three fade choices, not a number box', () => {
     const h = html();
-    expect(h).toContain('Fade (seconds)');
+    expect(h).toContain('None (hard cut)');
+    expect(h).toContain('Quick (0.25 s)');
+    expect(h).toContain('Smooth (0.5 s)');
     expect(h).not.toContain('Fade (ms)');
   });
 });
