@@ -33,3 +33,9 @@ export function makePrimary(o: { starting: boolean; timingOk: boolean; onMake: (
     reason: firstReason([[!o.timingOk, 'Go back to Timing and fix the problems to make the Reel.']]),
   };
 }
+
+/** Why "Post this Reel" is not ready yet. Null when the Reel is complete. */
+export function postReason(status: string | undefined): string | null {
+  if (status === 'complete') return null;
+  return status === 'failed' ? 'This Reel could not be made, so it cannot be posted. Duplicate it to try again.' : 'Available when the Reel is ready.';
+}
