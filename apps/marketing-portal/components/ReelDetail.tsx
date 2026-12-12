@@ -9,7 +9,11 @@ import PostLog from './PostLog';
 import CopyButton from './CopyButton';
 import Wait from './Wait';
 import { PAGE_SHELL } from './PageShell';
-import { Alert, input, msg, primary, secondary } from './ui';
+import { Alert, BusyButton, input, msg, primary, secondary } from './ui';
+import ActionBar from './ActionBar';
+import { useReveal } from './useReveal';
+import { REVEAL_MARGIN } from '../lib/scroll';
+import { postReason } from '../lib/actionBar';
 import { findPreview } from '../lib/reelPreview';
 import { ApiError, type AudioTrack, type ReelRender, type ReelUsage, type ReelViewUrl } from '../lib/api';
 import { alreadyPosted, clock, deleteSheetText, reelLink, repostWarning, reelMusic, reelTitle, shortId } from '../lib/reel-library';
@@ -55,6 +59,12 @@ export default function ReelDetail() {
   const [previewing, setPreviewing] = useState(false);
   /** Without a way back, "Post this Reel" asks which Objective gets it. */
   const [choosing, setChoosing] = useState(false);
+  const choosingRef = useRef<HTMLDivElement>(null);
+  useReveal(choosingRef, choosing);
+  /** Which button started the running action, so its own button shows the spinner. */
+  const [acting, setActing] = useState<'post' | 'hide' | 'delete' | null>(null);
+  const [ready, setReady] = useState(false);
+  const wasMaking = useRef(false);
 
   /** Opened from a campaign post (?campaign=&post=): "Post this Reel" attaches it there instead of starting a new campaign. */
   const [ret, setRet] = useState<ReelReturn | null>(null);
@@ -87,6 +97,10 @@ export default function ReelDetail() {
   }, [api, id, reload]);
 
   const complete = render?.status === 'complete';
+  useEffect(() => {
+    if (render && !complete && render.status !== 'failed') wasMaking.current = true;
+    else if (complete && wasMaking.current) { wasMaking.current = false; setReady(true); }
+  }, [render, complete]);
   useEffect(() => {
     if (!id || !complete) return;
     let live = true;
@@ -157,6 +171,7 @@ export default function ReelDetail() {
 
   async function attach(reelId: string, to: ReelReturn) {
     setBusy(true);
+    setActing('post');
     setWorking('Adding the Reel to the post');
     setError(null);
     setSheet(null);
@@ -169,6 +184,7 @@ export default function ReelDetail() {
     } catch (e) {
       setError(msg(e, 'Could not add the Reel to the post.'));
       setBusy(false);
+      setActing(null);
       setWorking(null);
     }
   }
@@ -198,6 +214,7 @@ export default function ReelDetail() {
   async function hide(archived: boolean) {
     if (!render) return;
     setBusy(true);
+    setActing('hide');
     setWorking(archived ? 'Hiding the Reel' : 'Showing the Reel again');
     setError(null);
     try {
@@ -209,6 +226,7 @@ export default function ReelDetail() {
       setError(e instanceof ApiError && (e.status === 404 || e.status === 405) ? 'Hiding is not available yet.' : msg(e, 'Could not change the Reel.'));
     } finally {
       setBusy(false);
+      setActing(null);
       setWorking(null);
       setSheet(null);
     }
@@ -217,6 +235,7 @@ export default function ReelDetail() {
   async function remove() {
     if (!render) return;
     setBusy(true);
+    setActing('delete');
     setWorking('Deleting the Reel');
     setError(null);
     try {
@@ -226,6 +245,7 @@ export default function ReelDetail() {
       setError(msg(e, 'Could not delete the Reel.'));
       setSheet(null);
       setBusy(false);
+      setActing(null);
       setWorking(null);
     }
   }
@@ -238,6 +258,7 @@ export default function ReelDetail() {
       {error && render && <Alert>{error}</Alert>}
       <Wait active={!!working} message={working ?? ''} />
       {notice && <p role="status" className="text-sm">{notice}</p>}
+      {ready && <p role="status" className="text-sm font-medium">The Reel is ready.</p>}
       {render && (
         <>
           <header className="grid gap-1">
@@ -268,7 +289,7 @@ export default function ReelDetail() {
                   {render.status === 'failed' ? (
                     <Wait active={false} message="" error={renderText(render)} scroll={false} />
                   ) : (
-                    <Wait active message={complete ? 'Loading the video' : renderText(render)} usually={complete ? undefined : 'A Reel takes about 1 minute. This page updates by itself.'} error={viewError} onRetry={() => setViewTry((n) => n + 1)} />
+                    <Wait active message={complete ? 'Loading the video' : renderText(render)} usually={complete ? undefined : 'A Reel takes about 1 minute. This page updates by itself. You can leave: it shows as Rendering in the list.'} error={viewError} onRetry={() => setViewTry((n) => n + 1)} />
                   )}
                 </div>
               )}
@@ -291,8 +312,6 @@ export default function ReelDetail() {
                 {render.photo_count ? (<><dt className="text-neutral-600 dark:text-neutral-400">Photos</dt><dd>{render.photo_count}</dd></>) : null}
               </dl>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={primary} disabled={!complete || busy} onClick={() => (warning ? setSheet('post') : openPost(render.id))}>{ret ? 'Add to the post' : 'Post this Reel'}</button>
-                <Link href={`/reels/new/?from=${encodeURIComponent(render.id)}`} className={`${secondary} grid place-items-center`}>Duplicate</Link>
                 <button type="button" className={secondary} disabled={busy || usageState === 'loading'} onClick={() => setSheet('delete')}>{posted ? 'Hide from library' : 'Delete'}</button>
               </div>
               {usageState === 'unavailable' && <p className="text-xs text-neutral-600 dark:text-neutral-400">Earlier posts cannot be checked yet, so there is no repeat-post warning. Check the Post log below or Posts first.</p>}
@@ -305,20 +324,20 @@ export default function ReelDetail() {
                   </ul>
                   <p className="text-xs">A new post starts as a practice run and needs an admin to approve it, as always.</p>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" className={primary} onClick={() => openPost(render.id)}>Yes, post it again</button>
+                    <BusyButton busy={acting === 'post'} busyLabel="Adding…" onClick={() => openPost(render.id)}>Yes, post it again</BusyButton>
                     <button type="button" className={secondary} onClick={() => setSheet(null)}>Cancel</button>
                   </div>
                 </BottomSheet>
               )}
-              {choosing && render && <ReelToObjective reelId={render.id} onClose={() => setChoosing(false)} onDone={(href) => router.push(href)} />}
+              {choosing && render && <div ref={choosingRef} className={REVEAL_MARGIN}><ReelToObjective reelId={render.id} onClose={() => setChoosing(false)} onDone={(href) => router.push(href)} /></div>}
               {sheet === 'delete' && (
                 <BottomSheet label={posted ? 'Hide this Reel' : 'Delete this Reel'} onClose={() => setSheet(null)}>
                   <p>{deleteSheetText(title, posted, usage?.campaigns.length ?? 0)}</p>
                   <div className="flex flex-wrap gap-2">
                     {posted ? (
-                      <button type="button" className={primary} disabled={busy} onClick={() => void hide(true)}>Hide from library</button>
+                      <BusyButton busy={acting === 'hide'} busyLabel="Hiding…" onClick={() => void hide(true)}>Hide from library</BusyButton>
                     ) : (
-                      <button type="button" className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-50" disabled={busy} onClick={() => void remove()}>Delete for good</button>
+                      <BusyButton variant="danger" busy={acting === 'delete'} busyLabel="Deleting…" onClick={() => void remove()}>Delete for good</BusyButton>
                     )}
                     <button type="button" className={secondary} onClick={() => setSheet(null)}>Cancel</button>
                   </div>
@@ -327,6 +346,10 @@ export default function ReelDetail() {
             </div>
           </div>
           <PostLog usage={usage} state={usageState} onRetry={() => { setUsageState('loading'); loadUsage(); }} />
+          <ActionBar
+            back={{ label: 'Duplicate', onClick: () => router.push(`/reels/new/?from=${encodeURIComponent(render.id)}`) }}
+            primary={{ label: ret ? 'Add to the post' : 'Post this Reel', onClick: () => (warning ? setSheet('post') : openPost(render.id)), busy: acting === 'post', busyLabel: 'Adding…', disabled: !complete || busy, reason: postReason(render.status) }}
+          />
         </>
       )}
     </main>

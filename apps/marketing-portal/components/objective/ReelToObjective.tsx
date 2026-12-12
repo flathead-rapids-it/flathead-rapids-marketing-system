@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Alert, primary, secondary } from '../ui';
+import { Alert, BusyButton, primary } from '../ui';
+import Wait from '../Wait';
 import { returnHref } from '../../lib/reel-draft';
 import { objErrorText, type Objective } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
@@ -36,12 +37,12 @@ export default function ReelToObjective({ reelId, onClose, onDone }: { reelId: s
   return (
     <section aria-label="Choose an objective" className="grid gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
       <h3 className="font-semibold">Which objective is this Reel for?</h3>
-      {!list && <p aria-live="polite" className="text-sm">Loading…</p>}
+      <Wait active={!list} message="Loading your objectives" scroll={false} />
       {list?.length === 0 && !error && <p className="text-sm text-neutral-600 dark:text-neutral-400">There is no open objective yet. Make one on the Objectives page first.</p>}
       <ul className="grid gap-2">
         {list?.map((o) => (
           <li key={o.id}>
-            <button type="button" disabled={busy !== null} onClick={() => void pick(o)} className={`${secondary} w-full justify-start text-left`}>{busy === o.id ? 'Adding…' : o.name}</button>
+            <BusyButton variant="secondary" busy={busy === o.id} busyLabel="Adding…" disabled={busy !== null} onClick={() => void pick(o)} className="w-full justify-start text-left">{o.name}</BusyButton>
           </li>
         ))}
       </ul>
