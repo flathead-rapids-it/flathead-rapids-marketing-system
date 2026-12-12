@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import Wait from './Wait';
 import { PAGE_SHELL } from './PageShell';
 import { BusyButton, msg, primary, secondary } from './ui';
+import { useReveal } from './useReveal';
 import type { ReelRenderSummary } from '../lib/api';
 import { FILTERS, RENDER_LABEL, badgesFor, emptyMessage, parseFilter, reelMusic, reelTitle, reelsRedirect, visibleReels } from '../lib/reel-library';
 import { draftRows, isMade } from '../lib/reel-drafts-list';
@@ -52,6 +53,14 @@ export default function ReelLibrary() {
   const [moving, setMoving] = useState(false);
   const [tries, setTries] = useState(0);
   const [moreError, setMoreError] = useState<string | null>(null);
+  // Select mode: tap Reels to pick them, then Hide them from the library together (Undo puts them back).
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [hiding, setHiding] = useState(false);
+  const [hideNote, setHideNote] = useState<{ text: string; undo: ReelRenderSummary[] } | null>(null);
+  const [noteAt, setNoteAt] = useState(0);
+  const noteRef = useRef<HTMLDivElement>(null);
+  useReveal(noteRef, noteAt, { focus: true });
 
   useEffect(() => {
     const to = reelsRedirect(window.location.search);
@@ -109,6 +118,51 @@ export default function ReelLibrary() {
     }
   }
 
+  const toggle = (id: string) => setPicked((cur) => {
+    const n = new Set(cur);
+    if (!n.delete(id)) n.add(id);
+    return n;
+  });
+  const leaveSelect = () => { setSelecting(false); setPicked(new Set()); };
+
+  /** Hide the picked Reels one by one. Failed ones stay picked, so Retry is one tap. */
+  async function hidePicked() {
+    const list = (rows ?? []).filter((r) => picked.has(r.id));
+    setHiding(true);
+    const done: ReelRenderSummary[] = [];
+    const failed: string[] = [];
+    for (const r of list) {
+      try {
+        await api.patchReel(r.id, { archived: true });
+        done.push(r);
+      } catch (e) {
+        failed.push(`${reelTitle(r)}: ${msg(e, 'could not hide')}`);
+      }
+    }
+    const gone = new Set(done.map((r) => r.id));
+    setRows((cur) => (cur ? cur.filter((r) => !gone.has(r.id)) : cur));
+    setPicked(new Set(list.filter((r) => !gone.has(r.id)).map((r) => r.id)));
+    setHideNote({ text: `${done.length} hidden.${failed.length ? ` Not hidden: ${failed.join(' ')}` : ''}`, undo: done });
+    setNoteAt((x) => x + 1);
+    setHiding(false);
+    if (!failed.length) leaveSelect();
+  }
+
+  async function undoHide(list: ReelRenderSummary[]) {
+    setHiding(true);
+    const back: ReelRenderSummary[] = [];
+    for (const r of list) {
+      try {
+        await api.patchReel(r.id, { archived: false });
+        back.push(r);
+      } catch { /* stays hidden: the note says how many came back */ }
+    }
+    setRows((cur) => [...(cur ?? []), ...back].sort((a, b) => b.created_at.localeCompare(a.created_at)));
+    setHideNote({ text: `${back.length} of ${list.length} back in the library.`, undo: [] });
+    setNoteAt((x) => x + 1);
+    setHiding(false);
+  }
+
   if (moving) return <main className={PAGE_SHELL}><Wait active message="Opening" /></main>;
   const shown = visibleReels(rows ?? [], filter);
   const noPostData = !!rows?.length && rows.every((r) => !r.posts);
@@ -134,7 +188,14 @@ export default function ReelLibrary() {
             {f.label}
           </button>
         ))}
+        {!!shown.length && <button type="button" aria-pressed={selecting} onClick={() => (selecting ? leaveSelect() : setSelecting(true))} className={`${secondary} ml-auto px-3 text-sm`}>{selecting ? 'Done' : 'Select'}</button>}
       </div>
+      {hideNote && (
+        <div ref={noteRef} role="status" className="flex scroll-mt-16 flex-wrap items-center gap-3 rounded-md bg-neutral-100 p-3 text-sm dark:bg-neutral-900">
+          <span className="min-w-0 flex-1">{hideNote.text}</span>
+          {hideNote.undo.length > 0 && <BusyButton variant="secondary" busy={hiding} busyLabel="Restoring…" onClick={() => void undoHide(hideNote.undo)}>Undo</BusyButton>}
+        </div>
+      )}
       {error && !rows && <Wait active={false} message="" error={error} onRetry={() => setTries((n) => n + 1)} />}
       {noPostData && <p className="text-sm text-neutral-600 dark:text-neutral-400">Posted badges are not available yet, so every Reel shows as Not posted. Open a Reel to see its Post log.</p>}
       {!rows && !error && <Wait active message="Loading your Reels" usually="This takes a few seconds." scroll={false} />}
@@ -142,9 +203,8 @@ export default function ReelLibrary() {
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
         {shown.map((r) => {
           const music = reelMusic(r);
-          return (
-            <li key={r.id}>
-              <Link href={`/reels/view/?id=${encodeURIComponent(r.id)}`} className="grid gap-1 rounded-lg border border-neutral-200 p-2 text-sm hover:border-neutral-500 dark:border-neutral-800">
+          const card = (
+            <>
                 <span className="relative block aspect-[9/16] overflow-hidden rounded bg-neutral-200 dark:bg-neutral-800">
                   {r.poster_url ? (
                     <LoadingImage src={r.poster_url} alt="" className="size-full" compact />
@@ -159,11 +219,31 @@ export default function ReelLibrary() {
                 <span className="truncate font-medium">{reelTitle(r)}</span>
                 <span className="truncate text-xs text-neutral-600 dark:text-neutral-400">{music ? `♪ ${music}` : r.audio_id ? '♪ Music' : new Date(r.created_at).toLocaleDateString()}</span>
                 <PostedBadges r={r} />
+            </>
+          );
+          return (
+            <li key={r.id}>
+              {selecting ? (
+                <button type="button" aria-pressed={picked.has(r.id)} aria-label={`Select ${reelTitle(r)}`} disabled={hiding} onClick={() => toggle(r.id)} className={`grid w-full gap-1 rounded-lg border-2 p-2 text-left text-sm ${picked.has(r.id) ? 'border-brand' : 'border-neutral-200 dark:border-neutral-800'}`}>
+                  {card}
+                  <span className="text-xs font-medium">{picked.has(r.id) ? '✓ Selected' : 'Tap to select'}</span>
+                </button>
+              ) : (
+              <Link href={`/reels/view/?id=${encodeURIComponent(r.id)}`} className="grid gap-1 rounded-lg border border-neutral-200 p-2 text-sm hover:border-neutral-500 dark:border-neutral-800">
+                {card}
               </Link>
+              )}
             </li>
           );
         })}
       </ul>
+      {selecting && (
+        <div className="sticky bottom-[var(--tabbar-h)] z-10 -mx-4 flex items-center gap-2 border-t border-neutral-200 bg-white/95 px-4 py-2 md:bottom-0 md:pb-[max(0.5rem,env(safe-area-inset-bottom))] dark:border-neutral-800 dark:bg-neutral-950/95" data-bulk-bar>
+          <span className="min-w-0 flex-1 text-sm font-medium">{picked.size ? `${picked.size} selected` : 'Tap Reels to select them.'}</span>
+          <button type="button" className={secondary} disabled={hiding || !picked.size} onClick={() => setPicked(new Set())}>Clear</button>
+          <BusyButton busy={hiding} busyLabel="Hiding…" disabled={!picked.size} onClick={() => void hidePicked()}>{`Hide (${picked.size})`}</BusyButton>
+        </div>
+      )}
       {moreError && <Wait active={false} message="" error={moreError} onRetry={() => void more()} scroll={false} />}
       {cursor && <BusyButton variant="secondary" className="justify-self-start" busy={loadingMore} busyLabel="Loading older Reels…" onClick={() => void more()}>Show older Reels</BusyButton>}
       </>}
