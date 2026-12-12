@@ -6,9 +6,11 @@ import { useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import Wait from './Wait';
 import { PAGE_SHELL } from './PageShell';
-import { msg, primary, secondary } from './ui';
+import { BusyButton, msg, primary, secondary } from './ui';
 import type { ReelRenderSummary } from '../lib/api';
-import { FILTERS, badgesFor, reelMusic, reelTitle, reelsRedirect, visibleReels, type LibraryFilter } from '../lib/reel-library';
+import { FILTERS, RENDER_LABEL, badgesFor, emptyMessage, parseFilter, reelMusic, reelTitle, reelsRedirect, visibleReels } from '../lib/reel-library';
+import { draftRows, isMade } from '../lib/reel-drafts-list';
+import { listDrafts } from '../lib/reel-draft';
 import { reelLength } from '../lib/reels';
 import LoadingImage from './LoadingImage';
 import ReelDrafts from './ReelDrafts';
@@ -40,7 +42,10 @@ export default function ReelLibrary() {
   const router = useRouter();
   const [rows, setRows] = useState<ReelRenderSummary[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [filter, setFilter] = useState<LibraryFilter>('all');
+  const [filterParam, setFilterParam] = useQueryParam('filter');
+  const filter = parseFilter(filterParam);
+  const setFilter = (f: string) => setFilterParam(f === 'all' ? null : f);
+  const [draftCount, setDraftCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [view, setView] = useQueryParam('view');
@@ -73,6 +78,23 @@ export default function ReelLibrary() {
     };
   }, [api, moving, tries]);
 
+  // A cheap count for the Drafts tab: server drafts plus the ones only on this device. A failure just shows no number.
+  useEffect(() => {
+    if (moving) return;
+    let live = true;
+    api
+      .reelDrafts()
+      .then((r) => {
+        let local: ReturnType<typeof listDrafts> = [];
+        try { local = listDrafts(window.localStorage); } catch { /* storage blocked */ }
+        if (live) setDraftCount(draftRows(r.data, local).filter((d) => !isMade(d)).length);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [api, moving]);
+
   async function more() {
     setLoadingMore(true);
     setMoreError(null);
@@ -97,17 +119,18 @@ export default function ReelLibrary() {
         <h1 className="text-xl font-semibold">Reels</h1>
         <Link href="/reels/new/" className={`${primary} grid place-items-center`}>+ New Reel</Link>
       </header>
-      <div role="tablist" aria-label="Reels or drafts" className="flex gap-2">
-        {([['reels', 'Reels'], ['drafts', 'Drafts']] as const).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={(view ?? 'reels') === id} onClick={() => setView(id === 'drafts' ? 'drafts' : null)} className={`${secondary} flex-1 px-3 sm:flex-none ${(view ?? 'reels') === id ? 'border-neutral-900 dark:border-neutral-100' : ''}`}>
+      <nav aria-label="Reels or drafts" className="flex gap-2">
+        {([['reels', 'Reels'], ['drafts', draftCount ? `Drafts ${draftCount}` : 'Drafts']] as const).map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={(view ?? 'reels') === id} onClick={() => setView(id === 'drafts' ? 'drafts' : null)} className={`${secondary} flex-1 px-3 sm:flex-none ${(view ?? 'reels') === id ? 'border-neutral-900 dark:border-neutral-100' : ''}`}>
             {label}
           </button>
         ))}
-      </div>
-      {view === 'drafts' ? <ReelDrafts /> : <>
-      <div role="tablist" aria-label="Filter Reels" className="flex flex-wrap gap-2">
+      </nav>
+      {view === 'drafts' ? <><div aria-hidden className="min-h-11" /><ReelDrafts /></> : <>
+      {!!draftCount && <p className="text-sm text-neutral-600 dark:text-neutral-400">{draftCount} unfinished. <button type="button" className="min-h-11 font-medium underline" onClick={() => setView('drafts')}>See Drafts</button></p>}
+      <div role="group" aria-label="Filter Reels" className="flex flex-wrap gap-2">
         {FILTERS.map((f) => (
-          <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} onClick={() => setFilter(f.id)} className={`${secondary} px-3 text-sm ${filter === f.id ? 'border-neutral-900 dark:border-neutral-100' : ''}`}>
+          <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)} className={`${secondary} px-3 text-sm ${filter === f.id ? 'border-neutral-900 dark:border-neutral-100' : ''}`}>
             {f.label}
           </button>
         ))}
@@ -115,7 +138,7 @@ export default function ReelLibrary() {
       {error && !rows && <Wait active={false} message="" error={error} onRetry={() => setTries((n) => n + 1)} />}
       {noPostData && <p className="text-sm text-neutral-600 dark:text-neutral-400">Posted badges are not available yet, so every Reel shows as Not posted. Open a Reel to see its Post log.</p>}
       {!rows && !error && <Wait active message="Loading your Reels" usually="This takes a few seconds." scroll={false} />}
-      {rows && shown.length === 0 && <p className="text-neutral-600 dark:text-neutral-400">{rows.length === 0 ? 'No Reels yet. Make the first one.' : 'No Reels match this filter.'}</p>}
+      {rows && emptyMessage(rows.length, shown.length, !!cursor, PAGE) && <p className="text-neutral-600 dark:text-neutral-400">{emptyMessage(rows.length, shown.length, !!cursor, PAGE)}</p>}
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
         {shown.map((r) => {
           const music = reelMusic(r);
@@ -130,7 +153,7 @@ export default function ReelLibrary() {
                   )}
                   {r.duration_ms ? <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 text-xs text-white">{reelLength(r.duration_ms)}</span> : null}
                   {r.status !== 'complete' && (
-                    <span className={`absolute left-1 top-1 rounded px-1 text-xs text-white ${r.status === 'failed' ? 'bg-red-700' : 'bg-neutral-700'}`}>{r.status === 'failed' ? 'Failed to render' : 'Making…'}</span>
+                    <span className={`absolute left-1 top-1 rounded px-1 text-xs text-white ${r.status === 'failed' ? 'bg-red-700' : 'bg-neutral-700'}`}>{r.status === 'failed' ? RENDER_LABEL.failed : RENDER_LABEL.making}</span>
                   )}
                 </span>
                 <span className="truncate font-medium">{reelTitle(r)}</span>
@@ -141,8 +164,8 @@ export default function ReelLibrary() {
           );
         })}
       </ul>
-      <Wait active={loadingMore} message="Loading older Reels" error={moreError} onRetry={() => void more()} />
-      {cursor && !loadingMore && <button type="button" className={`${secondary} justify-self-start`} onClick={() => void more()}>Show older Reels</button>}
+      {moreError && <Wait active={false} message="" error={moreError} onRetry={() => void more()} scroll={false} />}
+      {cursor && <BusyButton variant="secondary" className="justify-self-start" busy={loadingMore} busyLabel="Loading older Reels…" onClick={() => void more()}>Show older Reels</BusyButton>}
       </>}
     </main>
   );
