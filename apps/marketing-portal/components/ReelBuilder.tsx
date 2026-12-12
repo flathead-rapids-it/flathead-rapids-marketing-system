@@ -22,6 +22,7 @@ import { useReveal } from './useReveal';
 import { REVEAL_MARGIN } from '../lib/scroll';
 import { pickedCounter } from '../lib/picked-photos';
 import { musicFromSearch } from '../lib/music-url';
+import { useElapsedSeconds } from '../lib/useElapsedSeconds';
 import { setEditorMode } from '../lib/nav';
 import { STEP_ORDER, asDraft, draftHasPicks, listDrafts, loadDraft, newDraftId, parseReturn, parseStep, reachableStep, returnQuery, saveDraft, savedAgo, type ReelDraft, type Step } from '../lib/reel-draft';
 import { pacingFor, planMessages } from '../lib/beat-plan';
@@ -32,7 +33,7 @@ import { assetIdFromKey, parseReopen } from '../lib/reel-reopen';
 import { gridUrl } from '../lib/library';
 import { firstReason, makePrimary } from '../lib/actionBar';
 import ActionBar from './ActionBar';
-import { BEATS_POLL_MS, MIN_PHOTOS, SECOND_POLL_MS, STYLE_LABEL, beatsStep, secondPending, clampVolume, planToClips, reelMeta, slideshowSpec, trackLabel, videoReelBody, type Photo } from '../lib/reels';
+import { BEATS_POLL_MS, BEAT_SKIPPED, MIN_PHOTOS, SECOND_POLL_MS, STYLE_LABEL, beatFailText, beatsStep, secondPending, clampVolume, planToClips, reelMeta, slideshowSpec, trackLabel, videoReelBody, type Photo } from '../lib/reels';
 
 const STEPS: { id: Step; label: string }[] = [
   { id: 'music', label: '1 Music' },
@@ -99,6 +100,11 @@ export default function ReelBuilder() {
   const [initial, setInitial] = useState<SlideshowInitial | null>(null);
   const [opening, setOpening] = useState(false);
   const [beatTry, setBeatTry] = useState(0);
+  // The person gave up waiting for the beat (the song it was for), and the song they just removed (for Undo).
+  const [beatSkipped, setBeatSkipped] = useState<string | null>(null);
+  const [removedTrack, setRemovedTrack] = useState<AudioTrack | null>(null);
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const beatSecs = useElapsedSeconds(beats.state === 'pending');
   const [copyTry, setCopyTry] = useState(0);
   // Counts song picks made by a click, so the Picked panel is scrolled in view for those and not on page load.
   const [pickedAt, setPickedAt] = useState(0);
@@ -225,12 +231,16 @@ export default function ReelBuilder() {
     api.audioOffset().then((r) => setOffsetMs(r.offset_ms)).catch(() => setOffsetMs(0));
   }, [api]);
 
+  // After Remove the song the button is gone: put focus on Undo so a keyboard or screen reader user is not dropped.
+  useEffect(() => { if (removedTrack && !track) undoRef.current?.focus(); }, [removedTrack, track]);
+
   // Read the beat of the picked track: start the analysis, then ask every 2 s for up to 90 s.
   const trackId = track?.audio_id ?? null;
   useEffect(() => {
     if (!trackId) {
       return setBeats({ state: 'idle' });
     }
+    if (beatSkipped === trackId) return setBeats({ state: 'failed', error: BEAT_SKIPPED });
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const t0 = Date.now();
@@ -265,7 +275,7 @@ export default function ReelBuilder() {
       live = false;
       clearTimeout(timer);
     };
-  }, [api, trackId, beatTry]);
+  }, [api, trackId, beatTry, beatSkipped]);
 
   // Keep our own copy of the song for the one-file preview. Best effort: the Reel is made without it, only the music preview file is skipped. Its own retry.
   useEffect(() => {
@@ -450,7 +460,7 @@ export default function ReelBuilder() {
   // With a video beat plan the plan sets the section and the length, so only the crop has to be valid.
   const timingOk = kind === 'video' ? !!trim?.crop && (!!videoBeat || trim.problems.length === 0) : !!slide && slide.problems.length === 0;
   const beatMode = kind === 'video' ? !!videoBeat : !!slide?.beat;
-  const plainNote = track && !grid && beats.state === 'failed' ? `Plain timing is used because the beat could not be read (${beats.error}).` : track && !grid && beats.state === 'pending' ? 'The beat is still being read.' : null;
+  const plainNote = track && !grid && beats.state === 'failed' ? (beats.error === BEAT_SKIPPED ? 'You skipped reading the beat.' : `Plain timing is used because the beat could not be read (${beats.error}).`) : track && !grid && beats.state === 'pending' ? 'The beat is still being read.' : null;
 
   async function startRender() {
     if (makingRef.current) return; // a double tap sends one request
@@ -554,11 +564,18 @@ export default function ReelBuilder() {
       {step === 'music' && (
         <>
           <p className="text-sm text-neutral-700 dark:text-neutral-300">Start with a song. The cuts will land on its beat. You can also skip music.</p>
-          <MusicPicker selectedId={trackId} onPick={(t) => { pickTrack(t); if (t) setPickedAt((n) => n + 1); }} initial={ready ? musicFromSearch(window.location.search) : undefined} onState={({ q, filter }) => setParams({ q: q || null, mood: filter.mood, band: filter.band }, 'replace')} />
+          {ready && <MusicPicker selectedId={trackId} onPick={(t) => { pickTrack(t); if (t) { setPickedAt((n) => n + 1); setRemovedTrack(null); } }} initial={musicFromSearch(window.location.search)} onState={({ q, filter }) => setParams({ q: q || null, mood: filter.mood, band: filter.band }, 'replace')} />}
+          {!track && removedTrack && (
+            <div role="status" className="flex flex-wrap items-center gap-3 rounded-md border border-neutral-300 p-3 text-sm dark:border-neutral-700">
+              <span className="min-w-0 flex-1">Song removed: {trackLabel(removedTrack)}.</span>
+              <button ref={undoRef} type="button" className={secondary} onClick={() => { pickTrack(removedTrack); setRemovedTrack(null); }}>Undo</button>
+            </div>
+          )}
           {track && (
             <div ref={pickedRef} className={`grid gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700 ${REVEAL_MARGIN}`}>
               <p className="text-sm font-medium">Picked: {trackLabel(track)}</p>
-              <Wait active={beats.state === 'pending'} message="Finding the beats" usually="About 15-20 s. You can keep choosing meanwhile." error={beats.state === 'failed' ? `Could not read the beat: ${beats.error} You can still go on and set seconds per photo.` : null} onRetry={() => setBeatTry((n) => n + 1)} />
+              <Wait active={beats.state === 'pending'} message={`Finding the beats (${beatSecs} s)`} usually="About 15-20 s. You can keep choosing meanwhile." error={beats.state === 'failed' ? beatFailText(beats.error) : null} onRetry={() => { setBeatSkipped(null); setBeatTry((n) => n + 1); }} />
+              {beats.state === 'pending' && <button type="button" className={`${secondary} justify-self-start`} onClick={() => trackId && setBeatSkipped(trackId)}>Skip the beats</button>}
               {beats.state === 'ready' && <p role="status" className="text-sm">{`Beat found: ${gridSummary(beats.grid)}.`}</p>}
               {moodStyle && (
                 <label className="flex min-h-11 items-center gap-3 text-sm">
@@ -581,7 +598,7 @@ export default function ReelBuilder() {
                   <input type="range" min={1} max={100} value={origVol} onChange={(e) => setOrigVol(clampVolume(Number(e.target.value)))} className="h-11" />
                 </label>
               )}
-              <button type="button" className={`${secondary} justify-self-start`} onClick={() => pickTrack(null)}>Remove the song</button>
+              <button type="button" className={`${secondary} justify-self-start`} onClick={() => { setRemovedTrack(track); pickTrack(null); }}>Remove the song</button>
             </div>
           )}
         </>
