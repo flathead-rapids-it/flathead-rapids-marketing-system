@@ -4,16 +4,20 @@ import { useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import Media from './Media';
 import Wait from './Wait';
+import { BusyButton, secondary } from './ui';
+import { PICKED_STRIP_ID } from './ReelPickedStrip';
+import { useReveal } from './useReveal';
+import { revealSection, REVEAL_MARGIN } from '../lib/scroll';
 import IdChip from './IdChip';
 import CopyLink from './CopyLink';
 import { ApiError, type Asset, type PhotoSuggestions } from '../lib/api';
 import { readParam, setParams } from '../lib/deeplink';
 import { DEFAULT_SUGGEST, SHOT_LABEL, SUGGEST_MOODS, derivedCount, droppedNote, fewPhotosNote, paceText, parseMood, parseManualCount, type SuggestPace } from '../lib/reel-suggest';
 import { STYLE_LABEL } from '../lib/reels';
+import { shortPaceLine, usedText } from '../lib/picked-photos';
 import { MAX_PHOTOS, MIN_PHOTOS } from '../lib/reels';
 
-const btn = 'min-h-11 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700';
-const primary = 'min-h-11 rounded-lg bg-brand px-5 font-semibold text-white disabled:opacity-40';
+const btn = secondary;
 
 /** Photos shown in this browser session, newest last. They are sent as `avoid` so the next press moves on. */
 const RECENT_KEY = 'reel-suggest-recent';
@@ -38,7 +42,7 @@ function writeRecent(ids: string[]) {
  * It only suggests; the person approves with the Use button. Every press gives a new set (server seed + recent photos list).
  * Mood and count live in the address (?photo_mood=, ?photo_count=), so a link opens the same box.
  */
-export default function ReelSuggest({ onUse, pace, lengthMs }: { onUse: (assets: Asset[]) => void; /** The song's pace (style, tempo, length), or null when there is no song or the mood style switch is off. */ pace: SuggestPace | null; /** Reel length to size for when there is no song pace. */ lengthMs: number }) {
+export default function ReelSuggest({ onUse, pace, lengthMs, current = [] }: { onUse: (assets: Asset[]) => void; /** The photos already picked by hand (for the Replace warning and Undo). Optional. */ current?: Asset[]; /** The song's pace (style, tempo, length), or null when there is no song or the mood style switch is off. */ pace: SuggestPace | null; /** Reel length to size for when there is no song pace. */ lengthMs: number }) {
   const api = useApi();
   const [mood, setMood] = useState<string | null>(null);
   // null = follow the pace (song mood, length). A number = the person chose it.
@@ -47,7 +51,16 @@ export default function ReelSuggest({ onUse, pace, lengthMs }: { onUse: (assets:
   const [kept, setKept] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [using, setUsing] = useState(false);
-  const [used, setUsed] = useState<number | null>(null);
+  const [used, setUsed] = useState<{ n: number; replaced: Asset[] } | null>(null);
+  const [removed, setRemoved] = useState<string[]>([]);
+  const [resultAt, setResultAt] = useState(0);
+  const [usedAt, setUsedAt] = useState(0);
+  const resultHead = useRef<HTMLHeadingElement>(null);
+  // A click brought a new set: show it. A click used it: show the strip that holds the photos.
+  useReveal(resultHead, resultAt, { block: 'start' });
+  useEffect(() => {
+    if (usedAt) revealSection(document.getElementById(PICKED_STRIP_ID), { block: 'start' });
+  }, [usedAt]);
   const [error, setError] = useState<string | null>(null);
   const [useError, setUseError] = useState<string | null>(null);
   const run = useRef(0);
@@ -83,6 +96,8 @@ export default function ReelSuggest({ onUse, pace, lengthMs }: { onUse: (assets:
       writeRecent(r.picks.map((p) => p.asset_id));
       setResult(r);
       setKept(r.picks.map((p) => p.asset_id));
+      setRemoved([]);
+      setResultAt((n) => n + 1);
     } catch (e) {
       if (mine === run.current) setError(e instanceof ApiError ? e.message : 'Could not suggest photos.');
     } finally {
@@ -96,8 +111,10 @@ export default function ReelSuggest({ onUse, pace, lengthMs }: { onUse: (assets:
     setUseError(null);
     try {
       const assets = await Promise.all(kept.map((id) => api.asset(id)));
+      const replaced = current;
       onUse(assets);
-      setUsed(assets.length);
+      setUsed({ n: assets.length, replaced });
+      setUsedAt((n) => n + 1);
     } catch (e) {
       setUseError(e instanceof ApiError ? e.message : 'Could not open one of the photos.');
     } finally {
@@ -130,11 +147,15 @@ export default function ReelSuggest({ onUse, pace, lengthMs }: { onUse: (assets:
       </label>
       {derived && (
         <div className="grid gap-1 text-sm text-neutral-700 dark:text-neutral-300" role="note">
-          <p>
+          <p>{shortPaceLine(derived.wanted, derived.holdMs)}.</p>
+          <details>
+            <summary className="min-h-11 cursor-pointer py-2">Why this number?</summary>
+            <p>
             {pace ? `Song pace (${STYLE_LABEL[derived.style]}): ` : `${STYLE_LABEL[derived.style]} pace (no song pace yet): `}
             {paceText(derived.style, derived.bpm)}. For {Math.round((derived.wanted * derived.holdMs) / 1000)} s that is {derived.wanted} {derived.wanted === 1 ? 'photo' : 'photos'}
             {derived.repeats ? `. A Reel uses at most ${MAX_PHOTOS} different photos, so ${MAX_PHOTOS} are asked for and the Reel shows them again, never twice in a row.` : '.'}
-          </p>
+            </p>
+          </details>
           {manual !== null && manual !== derived.count && (
             <button type="button" className={`${btn} justify-self-start text-sm`} onClick={() => chooseCount(null)}>
               Use the pace&apos;s number ({derived.count})
@@ -143,9 +164,10 @@ export default function ReelSuggest({ onUse, pace, lengthMs }: { onUse: (assets:
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={primary} disabled={!parseMood(mood) || busy} onClick={() => void suggest()}>
+        <BusyButton variant={result ? 'secondary' : 'primary'} busy={busy} busyLabel="Choosing photos…" disabled={!parseMood(mood)} aria-describedby={parseMood(mood) ? undefined : 'suggest-why'} onClick={() => void suggest()}>
           {result ? 'Suggest again' : 'Suggest photos'}
-        </button>
+        </BusyButton>
+        {!parseMood(mood) && <span id="suggest-why" className="text-sm text-neutral-700 dark:text-neutral-300">Pick a mood first.</span>}
         <CopyLink params={{ step: 'media', photo_mood: mood, photo_count: manual === null ? null : String(manual) }} />
       </div>
 
@@ -153,12 +175,33 @@ export default function ReelSuggest({ onUse, pace, lengthMs }: { onUse: (assets:
 
       {result && !busy && (
         <>
+          <div className={`flex min-h-11 flex-wrap items-center justify-between gap-2 ${REVEAL_MARGIN}`}>
+            <h3 ref={resultHead} tabIndex={-1} className="text-sm font-semibold">Suggested: {shown.length} {shown.length === 1 ? 'photo' : 'photos'}</h3>
+            <BusyButton busy={using} busyLabel="Opening photos…" disabled={shown.length < MIN_PHOTOS} onClick={() => void use()}>
+              {`Use ${shown.length} photos`}
+            </BusyButton>
+          </div>
+          {current.length > 0 && <p className="text-sm text-neutral-700 dark:text-neutral-300">This replaces the {current.length} {current.length === 1 ? 'photo' : 'photos'} you picked.</p>}
+          {shown.length < MIN_PHOTOS && <p className="text-sm">A Reel needs at least {MIN_PHOTOS} photos.</p>}
+          {useError && <p role="alert" className="text-sm text-red-800 dark:text-red-200">{useError}</p>}
+          {used !== null && (
+            <p role="status" className="flex flex-wrap items-center gap-2 text-sm">
+              {usedText(used.n, used.replaced.length)}
+              {used.replaced.length > 0 && <button type="button" className={`${btn} text-sm`} onClick={() => { onUse(used.replaced); setUsed(null); }}>Undo</button>}
+            </p>
+          )}
           {result.warnings.map((w) => (
             <p key={w} role="status" className="text-sm">{w}</p>
           ))}
           {note && <p className="text-sm text-neutral-700 dark:text-neutral-300">{note}</p>}
           {few && <p role="status" className="text-sm font-medium">{few}</p>}
           {shown.length === 0 && <p className="text-sm">No photos to show. Try another mood, or finish scanning and measuring the Library first.</p>}
+          {removed.length > 0 && (
+            <p className="flex flex-wrap items-center gap-2 text-sm">
+              Removed {removed.length}.
+              <button type="button" className={`${btn} text-sm`} onClick={() => { setKept(result.picks.map((p) => p.asset_id)); setRemoved([]); }}>Put back</button>
+            </p>
+          )}
           <ol aria-label="Suggested photos in order" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
             {shown.map((p, i) => (
               <li key={p.asset_id} className="grid content-start gap-1 rounded-lg border border-neutral-300 p-1 dark:border-neutral-700">
@@ -176,21 +219,13 @@ export default function ReelSuggest({ onUse, pace, lengthMs }: { onUse: (assets:
                 </ul>
                 <div className="flex flex-wrap items-center gap-1">
                   <IdChip id={p.asset_id} label="Photo ID" />
-                  <button type="button" className={`${btn} px-3 text-sm`} onClick={() => setKept((k) => k.filter((x) => x !== p.asset_id))} aria-label={`Remove ${p.name ?? 'photo'} ${i + 1} from the set`}>
+                  <button type="button" className={`${btn} text-sm`} onClick={() => { setKept((k) => k.filter((x) => x !== p.asset_id)); setRemoved((x) => [...x, p.asset_id]); }} aria-label={`Remove ${p.name ?? 'photo'} ${i + 1} from the set`}>
                     Remove
                   </button>
                 </div>
               </li>
             ))}
           </ol>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={primary} disabled={using || shown.length < MIN_PHOTOS} onClick={() => void use()}>
-              {using ? 'Opening photos…' : `Use ${shown.length} photos`}
-            </button>
-            {shown.length < MIN_PHOTOS && <span className="text-sm">A Reel needs at least {MIN_PHOTOS} photos.</span>}
-            {useError && <span role="alert" className="text-sm text-red-800 dark:text-red-200">{useError}</span>}
-            {used !== null && <span role="status" className="text-sm">{used} photos picked. Change them in the Library grid below.</span>}
-          </div>
         </>
       )}
     </section>

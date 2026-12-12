@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import Media from './Media';
 import Wait from './Wait';
+import ReelPickedStrip from './ReelPickedStrip';
+import { BusyButton } from './ui';
 import { ApiError, type Asset } from '../lib/api';
 import { NO_FILTERS, appendUnique, gridUrl, toQuery } from '../lib/library';
 import { MAX_PHOTOS } from '../lib/reels';
@@ -65,10 +67,13 @@ export default function ReelMediaPicker({ mode, selected, onChange }: { mode: 'p
 
   return (
     <section aria-label={mode === 'photo' ? 'Pick photos' : 'Pick a video'} className="grid gap-3">
-      <p aria-live="polite" className="text-sm text-neutral-600 dark:text-neutral-400">
-        {mode === 'photo' ? `${selected.length} of ${MAX_PHOTOS} photos picked (at least 3).` : selected.length ? 'Video picked.' : 'Pick one video.'}
-      </p>
-      <Wait active={loading || more} message={more ? 'Loading more' : 'Loading the Library'} usually="This takes a few seconds." error={error} onRetry={() => (assets.length ? void loadMore() : void first())} />
+      {mode === 'photo' ? (
+        <ReelPickedStrip selected={selected} onChange={onChange} />
+      ) : (
+        <p aria-live="polite" className="text-sm text-neutral-600 dark:text-neutral-400">{selected.length ? 'Video picked.' : 'Pick one video.'}</p>
+      )}
+      {/* Load more shows its wait inside the button, so the page stays where the person is. */}
+      <Wait active={loading} message="Loading the Library" usually="This takes a few seconds." error={error} onRetry={() => (assets.length ? void loadMore() : void first())} scroll={!more && assets.length === 0} />
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         {assets.map((a) => {
           const i = order(a.id);
@@ -92,9 +97,9 @@ export default function ReelMediaPicker({ mode, selected, onChange }: { mode: 'p
         })}
       </ul>
       {cursor && (
-        <button type="button" disabled={more} onClick={() => void loadMore()} className="min-h-11 justify-self-center rounded-lg border border-neutral-300 px-6 font-medium disabled:opacity-40 dark:border-neutral-700">
+        <BusyButton variant="secondary" busy={more} busyLabel="Loading…" onClick={() => void loadMore()} className="justify-self-center px-6">
           Load more
-        </button>
+        </BusyButton>
       )}
       {!loading && !error && assets.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">Nothing here.</p>}
     </section>
