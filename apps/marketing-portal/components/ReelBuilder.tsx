@@ -17,6 +17,7 @@ import SlideshowTimeline, { type SlideshowInitial, type SlideshowResult } from '
 import { ApiError, type Asset, type AudioTrack, type BeatBody, type BeatGridData, type ReelCreate, type ReelPlan, type Variant } from '../lib/api';
 import { gridSummary } from '../lib/beat-grid';
 import { readParam, setParams } from '../lib/deeplink';
+import { musicFromSearch } from '../lib/music-url';
 import { setEditorMode } from '../lib/nav';
 import { STEP_ORDER, asDraft, draftHasPicks, listDrafts, loadDraft, newDraftId, parseReturn, parseStep, reachableStep, returnQuery, saveDraft, savedAgo, type ReelDraft, type Step } from '../lib/reel-draft';
 import { pacingFor, planMessages } from '../lib/beat-plan';
@@ -532,7 +533,7 @@ export default function ReelBuilder() {
       {step === 'music' && (
         <>
           <p className="text-sm text-neutral-700 dark:text-neutral-300">Start with a song. The cuts will land on its beat. You can also skip music.</p>
-          <MusicPicker selectedId={trackId} onPick={pickTrack} />
+          <MusicPicker selectedId={trackId} onPick={pickTrack} initial={ready ? musicFromSearch(window.location.search) : undefined} onState={({ q, filter }) => setParams({ q: q || null, mood: filter.mood, band: filter.band }, 'replace')} />
           {track && (
             <div className="grid gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
               <p className="text-sm font-medium">Picked: {trackLabel(track)}</p>
