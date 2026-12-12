@@ -4,6 +4,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import Wait from './Wait';
+import { BusyButton } from './ui';
+import { useReveal } from './useReveal';
+import { REVEAL_MARGIN } from '../lib/scroll';
 import BeatTimeline from './beat/BeatTimeline';
 import ReelPreviewPane, { Sheet, useEditorLayout, type PreviewPaneHandle } from './ReelPreviewPane';
 import { beatSlideshowProblems, pacedClips, slideshowBeatBody } from '../lib/beat-plan';
@@ -49,6 +52,12 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const [target, setTarget] = useState('');
   const [fitOpen, setFitOpen] = useState(false);
   const [planning, setPlanning] = useState(false);
+  /** Which button started the slow fit: 'cuts' or 'd<ms>' for a drop button. Only that one shows the spinner. */
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  /** Counts finished suggestions; a click sets it, so the timeline is scrolled into view (never on first render). */
+  const [ghostTick, setGhostTick] = useState(0);
+  const timelineRef = useRef<HTMLDivElement>(null);
+  useReveal(timelineRef, ghostTick, { focus: false });
   const [ghost, setGhost] = useState<BeatClip[] | null>(null);
   const [planNotes, setPlanNotes] = useState<string[]>([]);
   const [message, setMessage] = useState('');
@@ -100,6 +109,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   async function fit(secs?: number, dropMs?: number) {
     if (!grid) return;
     setPlanning(true);
+    setBusyKey(dropMs != null ? `d${dropMs}` : 'cuts');
     setMessage('');
     setPlanNotes([]);
     try {
@@ -110,6 +120,9 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
       else {
         const sug = planToClips(plan, ids);
         setGhost(sug);
+        setGhostTick((t) => t + 1);
+        // On a phone the sheet covers the timeline: close it so the dashed row shows, with Accept and Discard in a strip.
+        setSheet(null);
         if (dropMs != null) notes.push(cutOnDrop(clipTimes(sug, beats, offsetMs), dropMs) ? 'A cut lands on the drop.' : 'No cut landed on the drop. Move a cut onto it by hand, or try another style.');
       }
       setPlanNotes(notes);
@@ -118,6 +131,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
       setMessage(e instanceof ApiError ? e.message : 'Auto-fit did not work. You can still set the cuts by hand.');
     } finally {
       setPlanning(false);
+      setBusyKey(null);
     }
   }
 
@@ -190,14 +204,14 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
           Length in seconds (empty = use all photos)
           <input inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value.replace(/[^\d]/g, '').slice(0, 2))} className="min-h-11 w-24 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
         </label>
-        <button type="button" disabled={planning} onClick={() => void fit()} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-50">{planning ? 'Working…' : 'Suggest cuts'}</button>
+        <BusyButton busy={busyKey === 'cuts'} disabled={planning} onClick={() => void fit()}>Suggest cuts</BusyButton>
       </div>
       {drops.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           {drops.slice(0, 2).map((d, n) => (
-            <button key={d} type="button" disabled={planning} onClick={() => { const secs = lengthToReachDrop(d); setTarget(String(secs)); void fit(secs, d); }} className={btn}>
+            <BusyButton key={d} variant="secondary" busy={busyKey === `d${d}`} disabled={planning} onClick={() => { const secs = lengthToReachDrop(d); setTarget(String(secs)); void fit(secs, d); }}>
               Reach the {n === 0 ? 'first' : 'second'} drop ({(d / 1000).toFixed(1)} s)
-            </button>
+            </BusyButton>
           ))}
           <span className="text-xs text-neutral-600 dark:text-neutral-400">Sets the length so a cut lands on the drop, then suggests cuts.</span>
         </div>
@@ -256,6 +270,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   );
 
   const timelineEl = grid && (
+    <div ref={timelineRef} className={REVEAL_MARGIN}>
     <BeatTimeline
       playheadMs={head}
       playing={playing}
@@ -271,9 +286,26 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
       onBlocked={setMessage}
       {...(phone ? { onSeek: (ms: number) => pane.current?.seek(ms), selected: selIdx, onSelect: setSel } : {})}
     />
+    </div>
   );
 
+  const allPhotos = !grid && fixed.length > 1 && (
+    <label className="flex flex-wrap items-center gap-2 text-sm">
+      All photos
+      <select
+        aria-label="Set every photo to the same length"
+        value=""
+        onChange={(e) => { const ms = Number(e.target.value); if (ms) setFixed((f) => f.map((x) => ({ ...x, ms }))); }}
+        className="min-h-11 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900"
+      >
+        <option value="">Set all to…</option>
+        {[2000, 2500, 3000, 4000, 5000].map((ms) => <option key={ms} value={ms}>{ms / 1000} s</option>)}
+      </select>
+    </label>
+  );
   const listEl = (
+    <div className="grid gap-2">
+    {allPhotos}
     <ol className="grid gap-2">
       {(grid ? clips.map((c) => ({ id: c.photoId })) : fixed).map((row, i) => {
         const p = byId[row.id];
@@ -300,6 +332,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
         );
       })}
     </ol>
+    </div>
   );
 
   const motionRow = (
@@ -311,8 +344,8 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
         </select>
       </label>
       <label className="grid gap-1">
-        Fade (ms)
-        <input type="number" min={0} max={1000} step={10} value={fadeMs} onChange={(e) => setFadeMs(Math.min(1000, Math.max(0, Math.round(Number(e.target.value) || 0))))} className="min-h-11 w-24 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
+        Fade (seconds)
+        <input type="number" min={0} max={1} step={0.05} value={String(fadeMs / 1000)} onChange={(e) => setFadeMs(Math.min(1000, Math.max(0, Math.round((Number(e.target.value) || 0) * 1000))))} className="min-h-11 w-24 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
       </label>
     </div>
   );
@@ -357,12 +390,23 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
             {problemsEl}
             {grid ? timelineEl : listEl}
           </div>
+          {ghost && (
+            <div role="region" aria-label="Suggested cuts" className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border-2 border-brand p-2">
+              <span className="min-w-0 flex-1 text-sm font-medium">Suggested cuts (dashed row)</span>
+              <button type="button" onClick={accept} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white">Accept</button>
+              <button type="button" onClick={() => setGhost(null)} className={btn}>Discard</button>
+            </div>
+          )}
+          <div className={`flex shrink-0 flex-col justify-end ${layout === 'phone' && grid ? 'min-h-36' : ''}`}>
           {selIdx != null && grid ? (
             <div role="region" aria-label={`Cut ${selIdx}`} data-testid="clip-sheet" className="grid shrink-0 gap-2 rounded-t-xl border-2 border-amber-500 bg-white p-2 dark:bg-neutral-950">
-              <p className={`${layout === 'landscape' ? 'text-sm' : 'text-base'} font-semibold tabular-nums`}>
-                Cut {selIdx}: {preciseClock(clipTimes(clips, beats, offsetMs)[selIdx].startMs)} · bar {where(selIdx).bar} beat {where(selIdx).beat}
-              </p>
-              <div className={`grid gap-1 ${layout === 'landscape' ? 'grid-cols-8' : 'grid-cols-4'}`}>
+              <div className="flex items-center justify-between gap-2">
+                <p className={`${layout === 'landscape' ? 'text-sm' : 'text-base'} font-semibold tabular-nums`}>
+                  Cut {selIdx}: {preciseClock(clipTimes(clips, beats, offsetMs)[selIdx].startMs)} · bar {where(selIdx).bar} beat {where(selIdx).beat}
+                </p>
+                <button type="button" className={`${tight} bg-brand px-4 text-white`} onClick={() => setSel(null)}>Done</button>
+              </div>
+              <div className={`grid gap-1 ${layout === 'landscape' ? 'grid-cols-7' : 'grid-cols-4'}`}>
                 <button type="button" className={tight} onClick={() => nudge(-barStep)}><span aria-hidden>◀◀ </span>bar<span className="sr-only"> earlier</span></button>
                 <button type="button" className={tight} onClick={() => nudge(-1)}><span aria-hidden>◀ </span>beat<span className="sr-only"> earlier</span></button>
                 <button type="button" className={tight} onClick={() => nudge(1)}>beat<span className="sr-only"> later</span><span aria-hidden> ▶</span></button>
@@ -370,7 +414,6 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
                 <button type="button" className={tight} disabled={!cutPhoto?.originalUrl || !cutPhoto.storyCrop} onClick={() => pane.current?.openCrop(selIdx)}>Crop<span className="sr-only"> photo {selIdx + 1}</span></button>
                 <button type="button" className={tight} onClick={() => shorten(selIdx, -1)}>Shorter</button>
                 <button type="button" className={tight} onClick={() => shorten(selIdx, 1)}>Longer</button>
-                <button type="button" className={`${tight} bg-brand text-white`} onClick={() => setSel(null)}>Done</button>
               </div>
             </div>
           ) : (
@@ -381,6 +424,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
               {tool('more', 'More', '⋯')}
             </nav>
           )}
+          </div>
         </div>
         {sheet === 'list' && <Sheet label="Photos in order" onClose={() => setSheet(null)}>{listEl}</Sheet>}
         {sheet === 'motion' && <Sheet label="Motion and fade" onClose={() => setSheet(null)}>{motionRow}</Sheet>}
