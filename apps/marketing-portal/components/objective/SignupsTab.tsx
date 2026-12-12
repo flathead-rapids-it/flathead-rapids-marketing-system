@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Wait from '../Wait';
-import { Alert, input, primary } from '../ui';
+import { Alert, BusyButton, input } from '../ui';
 import { KIND_LABEL, objErrorText, todayISO, valueText, type Item, type Objective, type SignupsView } from '../../lib/objectives';
 import { signupProblem } from '../../lib/signups';
 import { useObjApi, useRoles } from './useObjApi';
@@ -98,7 +98,7 @@ export default function SignupsTab({ objective, onChanged }: { objective: Object
           </label>
           {formError && <Alert>{formError}</Alert>}
           {saved && !formError && <p role="status" className="text-green-800 dark:text-green-300">{saved}</p>}
-          <button type="submit" disabled={busy} className={`${primary} self-start`}>{busy ? 'Saving…' : 'Add'}</button>
+          <BusyButton type="submit" busy={busy} busyLabel="Saving…" className="self-start">Add</BusyButton>
         </form>
       )}
 

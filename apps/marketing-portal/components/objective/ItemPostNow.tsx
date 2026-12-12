@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, primary, secondary } from '../ui';
+import { Alert, BusyButton, danger, secondary } from '../ui';
 import { DEFAULT_DRY_RUN, REAL_POST_WARNING } from '../../lib/campaigns';
 import { objErrorText, type Item } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
@@ -45,9 +45,9 @@ export default function ItemPostNow({ item, onDone }: { item: Item; onDone: () =
       <ModeChip mode={dryRun ? 'practice' : 'live'} band />
       <ModeSwitch dryRun={dryRun} onChange={setDryRun} />
       {item.kind === 'reel' && <p className="text-sm text-neutral-600 dark:text-neutral-400">Reel: music plays on Instagram only. Facebook posts the video with no music track.</p>}
-      <button type="button" disabled={busy} onClick={() => (dryRun ? void run() : setConfirming(true))} className={dryRun ? primary : 'min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-50'}>
-        {busy ? 'Working…' : dryRun ? 'Run practice post' : 'Post for real…'}
-      </button>
+      <BusyButton variant={dryRun ? 'primary' : 'danger'} busy={busy} busyLabel="Posting…" onClick={() => (dryRun ? void run() : setConfirming(true))}>
+        {dryRun ? 'Run practice post' : 'Post for real…'}
+      </BusyButton>
       {error && <Alert>{error}</Alert>}
       {done && (
         <div aria-live="polite" className="rounded-md bg-neutral-50 p-3 text-sm dark:bg-neutral-900">
@@ -62,7 +62,7 @@ export default function ItemPostNow({ item, onDone }: { item: Item; onDone: () =
             <p><strong>{REAL_POST_WARNING}</strong> It cannot be taken back from here.</p>
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" autoFocus onClick={() => setConfirming(false)} className={secondary}>Cancel</button>
-              <button type="button" onClick={() => void run()} className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white">Post publicly</button>
+              <button type="button" onClick={() => void run()} className={danger}>Post publicly</button>
             </div>
           </div>
         </div>

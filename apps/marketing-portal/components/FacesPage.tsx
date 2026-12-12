@@ -11,7 +11,7 @@ import NotFound from './NotFound';
 import FaceMerge from './FaceMerge';
 import PageLoading from './PageLoading';
 import { useQueryParam } from './useQueryParam';
-import { Alert, msg, secondary } from './ui';
+import { Alert, BusyButton, msg, secondary } from './ui';
 import { ApiError, type FaceDetail, type FaceSummary } from '../lib/api';
 import { shortId } from '../lib/deeplink';
 
@@ -218,9 +218,7 @@ function FaceView({ id, onBack, onGo }: { id: string; onBack: () => void; onGo: 
           <div role="alertdialog" aria-label="Delete this face" className="grid gap-2 rounded-lg border border-red-700 p-3 dark:border-red-300">
             <p>Delete this face for good? It is removed from the face index, the database and the picture store. The photos stay. This cannot be undone.</p>
             <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy} onClick={() => void remove()} className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-50">
-                {busy ? 'Deleting…' : 'Yes, delete this face'}
-              </button>
+              <BusyButton variant="danger" busy={busy} busyLabel="Deleting…" onClick={() => void remove()}>Yes, delete this face</BusyButton>
               <button type="button" disabled={busy} onClick={() => setConfirming(false)} className={secondary}>
                 Cancel
               </button>

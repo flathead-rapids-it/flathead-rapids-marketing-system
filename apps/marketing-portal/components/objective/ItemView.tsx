@@ -7,7 +7,7 @@ import IdChip from '../IdChip';
 import NotFound from '../NotFound';
 import VariantThumb from '../VariantThumb';
 import Wait from '../Wait';
-import { Alert, input, primary, secondary } from '../ui';
+import { Alert, BusyButton, input, primary, secondary } from '../ui';
 import { isRenderId, loadErrorKind } from '../../lib/campaigns';
 import { setParams } from '../../lib/deeplink';
 import { clearBackup, createAutosaver, isDirty, isStale, patchOf, readBackup, restorable, writeBackup, type Autosaver, type Backup, type Fields, type SaveState } from '../../lib/autosave';
@@ -220,7 +220,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
             <input type="url" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" className={`${input} w-full`} />
           </label>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" disabled={busy || saving || !dirty || saveState.kind === 'stale'} onClick={() => void saver.flush()} className={primary}>{saving ? 'Saving…' : 'Save changes'}</button>
+            <BusyButton busy={saving} busyLabel="Saving…" disabled={busy || !dirty || saveState.kind === 'stale'} onClick={() => void saver.flush()}>Save changes</BusyButton>
             <SaveChip state={saveState} />
           </div>
         </div>

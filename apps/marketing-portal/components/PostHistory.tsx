@@ -1,5 +1,6 @@
 'use client';
 
+import { BusyButton } from './ui';
 import { useCallback, useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import VariantThumb from './VariantThumb';
@@ -76,9 +77,7 @@ function Actions({ post, onDeleted }: { post: PublishedPost; onDeleted: () => vo
         <div role="alertdialog" aria-label="Confirm delete" className="grid gap-3 rounded-lg border border-red-700 p-3 text-sm">
           <p>{deleteConfirmText(post)}</p>
           <div className="flex gap-2">
-            <button type="button" disabled={busy} onClick={remove} autoFocus className="min-h-12 flex-1 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-50">
-              {busy ? 'Deleting…' : 'Delete'}
-            </button>
+            <BusyButton variant="danger" busy={busy} busyLabel="Deleting…" onClick={remove} autoFocus className="min-h-12 flex-1">Delete</BusyButton>
             <button type="button" disabled={busy} onClick={() => setAsking(false)} className="min-h-12 px-4 font-medium underline">Keep post</button>
           </div>
         </div>

@@ -6,7 +6,7 @@ import IdChip from '../IdChip';
 import NotFound from '../NotFound';
 import Wait from '../Wait';
 import { useQueryParam } from '../useQueryParam';
-import { Alert, primary, secondary } from '../ui';
+import { Alert, BusyButton, primary, secondary } from '../ui';
 import { setParams } from '../../lib/deeplink';
 import { loadErrorKind } from '../../lib/campaigns';
 import { objErrorText, statusActions, type Objective, type ObjectiveStatus } from '../../lib/objectives';
@@ -128,7 +128,7 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
             <div role="alertdialog" aria-label={`Confirm: ${confirm}`} className="grid gap-2 rounded-md border border-amber-300 p-3 text-sm dark:border-amber-700">
               <p>{confirm === 'ended' ? 'End this objective? It cannot get new posts and every post that has not gone out is cancelled. Numbers keep being measured.' : 'Archive this objective? You can still read it.'}</p>
               <div className="flex gap-2">
-                <button type="button" disabled={busy} onClick={() => void move(confirm)} className={primary}>{busy ? 'Working…' : confirm === 'ended' ? 'Yes, end it' : 'Yes, archive it'}</button>
+                <BusyButton busy={busy} busyLabel={confirm === 'ended' ? 'Ending…' : 'Archiving…'} onClick={() => void move(confirm)}>{confirm === 'ended' ? 'Yes, end it' : 'Yes, archive it'}</BusyButton>
                 <button type="button" onClick={() => setConfirm(null)} className="min-h-11 px-3 font-medium underline">Keep it</button>
               </div>
             </div>

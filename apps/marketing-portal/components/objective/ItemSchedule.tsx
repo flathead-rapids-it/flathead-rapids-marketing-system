@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, input, primary, secondary } from '../ui';
+import { Alert, BusyButton, input, primary, secondary } from '../ui';
 import { DEFAULT_DRY_RUN, POST_POLL_MS, modeOf, REAL_POST_WARNING } from '../../lib/campaigns';
 import {
   STATE_LABEL, TIME_ZONE, activeRows, canCancel, channelLabel, checkSchedule, defaultInput, formatDenver, sameTimes, toDenverInput, type ScheduleRow,
@@ -142,7 +142,7 @@ export default function ItemSchedule({ item, onChanged }: { item: Item; onChange
           {item.kind === 'reel' && <p className="text-sm text-neutral-600 dark:text-neutral-400">Reel: music plays on Instagram only. Meta needs a few minutes to make the Reel, so it goes live a little after this time.</p>}
           {error && <Alert>{error}</Alert>}
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={busy} className={primary}>{busy ? 'Working…' : shown.length ? 'Save new time' : 'Schedule'}</button>
+            <BusyButton type="submit" busy={busy} busyLabel="Saving…">{shown.length ? 'Save new time' : 'Schedule'}</BusyButton>
             <button type="button" disabled={busy} onClick={() => { setEditing(false); setError(null); }} className="min-h-11 px-3 font-medium underline">Close</button>
           </div>
         </form>

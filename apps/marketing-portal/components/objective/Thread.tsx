@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, input, primary } from '../ui';
+import { Alert, BusyButton, input } from '../ui';
 import { useApi } from '../Shell';
 import { NOTE_MAX, noteLeft, noteToSend } from '../../lib/thread';
 import { objErrorText } from '../../lib/objectives';
@@ -47,7 +47,7 @@ export default function Thread({ id, itemId, refresh }: { id: string; itemId: st
           </label>
           <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={handoff} onChange={(e) => setHandoff(e.target.checked)} className="size-5" />Leave this for the next person</label>
           {error && <Alert>{error}</Alert>}
-          <button type="submit" disabled={busy || !text.trim()} className={`${primary} self-start`}>{busy ? 'Saving…' : handoff ? 'Leave the note' : 'Add note'}</button>
+          <BusyButton type="submit" busy={busy} busyLabel="Saving…" disabled={!text.trim()} className="self-start">{handoff ? 'Leave the note' : 'Add note'}</BusyButton>
         </form>
       )}
     </div>

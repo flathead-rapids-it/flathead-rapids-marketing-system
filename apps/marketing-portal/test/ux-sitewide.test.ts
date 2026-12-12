@@ -21,3 +21,16 @@ describe('site-wide button rules', () => {
     expect(bad).toEqual([]);
   });
 });
+
+describe('slow buttons show a spinner', () => {
+  const list = files(ROOT).filter((f) => !SKIP.test(f));
+  it("no button only swaps its label to 'Working…'", () => {
+    const bad = list.filter((f) => /\? 'Working…'/.test(readFileSync(join(ROOT, f), 'utf8')));
+    expect(bad).toEqual([]);
+  });
+  it('no red-700 button class copies outside ui.tsx for the delete buttons we moved', () => {
+    const moved = ['FacesPage.tsx', 'BulkConfirm.tsx', 'PostHistory.tsx', 'objective/ItemPostNow.tsx'];
+    const bad = moved.filter((f) => /bg-red-700 px-4/.test(readFileSync(join(ROOT, f), 'utf8')));
+    expect(bad).toEqual([]);
+  });
+});

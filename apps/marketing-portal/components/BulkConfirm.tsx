@@ -1,5 +1,6 @@
 'use client';
 
+import { BusyButton } from './ui';
 import { useState } from 'react';
 import Media from './Media';
 import type { Asset } from '../lib/api';
@@ -32,9 +33,7 @@ export default function BulkConfirm({ count, preview, busy, onCancel, onConfirm 
           <input value={typed} onChange={(e) => setTyped(e.target.value)} inputMode="numeric" autoComplete="off" className="min-h-11 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
         </label>
         <div className="flex gap-2">
-          <button type="button" disabled={busy || !hideAllowed(typed, count)} onClick={onConfirm} className="min-h-11 flex-1 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-40">
-            {busy ? 'Deleting…' : `Delete ${count}`}
-          </button>
+          <BusyButton variant="danger" busy={busy} busyLabel="Deleting…" disabled={!hideAllowed(typed, count)} onClick={onConfirm} className="flex-1">{`Delete ${count}`}</BusyButton>
           <button type="button" disabled={busy} onClick={onCancel} className="min-h-11 px-4 font-medium underline">
             Cancel
           </button>

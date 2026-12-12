@@ -1,5 +1,6 @@
 'use client';
 
+import { BusyButton } from './ui';
 import { useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import CropEditor from './CropEditor';
@@ -54,9 +55,7 @@ export default function PostImages({ asset }: { asset: Asset }) {
     <section aria-label="Post images" className="grid gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
       <h3 className="text-lg font-semibold">Post images</h3>
 
-      <button type="button" onClick={create} disabled={busy} className="min-h-11 self-start rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-50">
-        {busy ? 'Creating…' : variants?.length ? 'Create post images again' : 'Create post images'}
-      </button>
+      <BusyButton onClick={create} busy={busy} busyLabel="Creating…" className="self-start">{variants?.length ? 'Create post images again' : 'Create post images'}</BusyButton>
       {variants?.length ? <p className="text-xs text-neutral-500">Creating again redoes the automatic crops.</p> : null}
 
       {error && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
