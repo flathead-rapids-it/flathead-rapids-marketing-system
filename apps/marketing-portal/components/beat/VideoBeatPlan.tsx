@@ -1,16 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Wait from '../Wait';
 import { useApi } from '../Shell';
 import BeatTimeline from './BeatTimeline';
 import ReelVideoStage from '../ReelVideoStage';
+import { BusyButton, secondary as btn } from '../ui';
+import { useReveal } from '../useReveal';
+import { REVEAL_MARGIN } from '../../lib/scroll';
 import { ApiError, type BeatBody, type BeatGridData, type FullPlan } from '../../lib/api';
 import { laneRamps, planMessages, sourceText, videoPlanRequest } from '../../lib/beat-plan';
 import { STYLE_LABEL, medianBeatMs, type Style } from '../../lib/reels';
 import type { CropBox } from '../../lib/preview/video';
 
-const btn = 'min-h-11 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700';
 const noop = () => undefined;
 
 /**
@@ -26,6 +28,10 @@ export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPla
   }, [moodStyle]);
   const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
+  /** Counts finished suggestions. A click sets it, so the result is scrolled into view (never on first render). */
+  const [doneTick, setDoneTick] = useState(0);
+  const resultRef = useRef<HTMLDivElement>(null);
+  useReveal(resultRef, doneTick, { focus: false });
   const plan = (value?.plan as FullPlan | undefined) ?? null;
   const [message, setMessage] = useState('');
   const [head, setHead] = useState(0);
@@ -43,7 +49,10 @@ export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPla
       const p = await api.planReel(request);
       setHead(0);
       if (p.errors.length) setMessage(p.errors[0].message);
-      else onPlan({ request, plan: p });
+      else {
+        onPlan({ request, plan: p });
+        setDoneTick((t) => t + 1);
+      }
     } catch (e) {
       setMessage(e instanceof ApiError ? e.message : 'The speed plan did not work. The plain trim is used.');
     } finally {
@@ -68,20 +77,20 @@ export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPla
           Length in seconds (empty = automatic)
           <input inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value.replace(/[^\d]/g, '').slice(0, 2))} className="min-h-11 w-24 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
         </label>
-        <button type="button" disabled={busy || !durationMs} onClick={() => void suggest()} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-50">{busy ? 'Working…' : plan ? 'Suggest again' : 'Suggest speed changes'}</button>
+        <BusyButton busy={busy} disabled={!durationMs} onClick={() => void suggest()} className="min-w-48">{plan ? 'Suggest again' : 'Suggest speed changes'}</BusyButton>
         {plan && <button type="button" onClick={() => { setMessage(''); onPlan(null); }} className={btn}>Use my plain trim</button>}
       </div>
       <Wait active={busy} message="Working out the speed changes" usually="About 5 s." />
       {message && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{message}</p>}
       {usable && plan && (
-        <>
+        <div ref={resultRef} className={`grid gap-3 ${REVEAL_MARGIN}`}>
           <p aria-live="polite" className="text-sm font-medium">
             {(plan.total_ms / 1000).toFixed(1)} s with {plan.speed_ramps.length} speed {plan.speed_ramps.length === 1 ? 'change' : 'changes'}. {sourceText(plan)}
           </p>
           {notes.length > 0 && <ul className="list-disc pl-5 text-sm text-amber-900 dark:text-amber-100">{notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
           {videoUrl && crop && <ReelVideoStage videoUrl={videoUrl} crop={crop} plan={plan} beatMs={medianBeatMs(grid.beats_ms)} audioUrl={songUrl} songOffsetMs={offsetMs} volume={volume} onHead={setHead} onPlaying={setPlayingCb} />}
           <BeatTimeline grid={grid} offsetMs={offsetMs} clips={[]} photos={{}} snap={{ unit: 'bar', custom: 4 }} ripple={false} onChange={noop} onBlocked={noop} playheadMs={head} playing={playing} ramps={laneRamps(plan)} />
-        </>
+        </div>
       )}
     </section>
   );
