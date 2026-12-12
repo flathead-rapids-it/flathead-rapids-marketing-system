@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useApi } from './Shell';
-import { Alert, input, msg, secondary } from './ui';
+import { Alert, BusyButton, input, msg } from './ui';
 import type { Channel, CampaignReel, ReelRender } from '../lib/api';
 import {
   RENDER_POLL_MS, attachProblem, buildReelInput, isRenderId, reelCardState,
@@ -76,7 +76,7 @@ export function AttachReel({ campaignId, keep, onAttached, postId }: { campaignI
       {render && <p aria-live="polite">{problem ?? 'This Reel is ready.'}</p>}
       {checkError && <Alert>{checkError}</Alert>}
       {error && <Alert>{error}</Alert>}
-      <button type="submit" disabled={busy || !render || !!problem} className={secondary}>{busy ? 'Saving…' : keep ? 'Use this Reel' : 'Attach Reel'}</button>
+      <BusyButton type="submit" variant="secondary" busy={busy} busyLabel="Saving…" disabled={!render || !!problem}>{keep ? 'Use this Reel' : 'Attach Reel'}</BusyButton>
     </form>
   );
 }

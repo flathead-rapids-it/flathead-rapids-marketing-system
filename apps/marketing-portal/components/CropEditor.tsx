@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
 'use client';
 
+import { BusyButton } from './ui';
 import { useEffect, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import { ApiError, type Variant } from '../lib/api';
@@ -201,12 +202,8 @@ export default function CropEditor({
       {error && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
 
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={save} disabled={!dirty || busy !== null} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-40">
-          {busy === 'save' ? 'Saving…' : 'Save crop'}
-        </button>
-        <button type="button" onClick={resetToAuto} disabled={busy !== null} className="min-h-11 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700">
-          {busy === 'reset' ? 'Resetting…' : 'Reset to auto'}
-        </button>
+        <BusyButton onClick={save} busy={busy === 'save'} busyLabel="Saving…" disabled={!dirty || busy !== null}>Save crop</BusyButton>
+        <BusyButton variant="secondary" onClick={resetToAuto} busy={busy === 'reset'} busyLabel="Resetting…" disabled={busy !== null}>Reset to auto</BusyButton>
         <button type="button" onClick={onClose} className="min-h-11 px-3 font-medium underline">
           Done
         </button>

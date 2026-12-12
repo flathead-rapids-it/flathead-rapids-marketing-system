@@ -1,5 +1,6 @@
 'use client';
 
+import { BusyButton } from './ui';
 import Link from 'next/link';
 import { useState } from 'react';
 import Media from './Media';
@@ -143,9 +144,7 @@ export default function LibraryDetail({
         )}
         {hiddenView && admin && (
           <div className="grid gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
-            <button type="button" disabled={busy} onClick={() => act(() => api.restoreAsset(asset.id), 'Could not restore the photo.')} className="min-h-11 self-start rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-40">
-              {busy ? 'Working…' : 'Restore'}
-            </button>
+            <BusyButton busy={busy} busyLabel="Restoring…" onClick={() => act(() => api.restoreAsset(asset.id), 'Could not restore the photo.')} className="self-start">Restore</BusyButton>
             <label className="grid gap-1 text-sm">
               Delete forever removes the file and its post images. It cannot be undone. Type {PURGE_WORD} to turn the button on.
               <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" className={input} />

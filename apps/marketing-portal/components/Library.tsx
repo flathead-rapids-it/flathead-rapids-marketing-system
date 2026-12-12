@@ -1,5 +1,6 @@
 'use client';
 
+import { BusyButton } from './ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import { useAuth } from './AuthProvider';
@@ -326,9 +327,7 @@ function LibraryPage() {
 
         {nextCursor && (
           <div ref={sentinel} className="mt-4 flex justify-center">
-            <button type="button" disabled={loading || loadingMore} onClick={() => void loadMore()} className="min-h-11 rounded-lg border border-neutral-300 px-6 font-medium disabled:opacity-40 dark:border-neutral-700">
-              {loadingMore ? 'Loading…' : 'Load more'}
-            </button>
+            <BusyButton variant="secondary" busy={loadingMore} busyLabel="Loading…" disabled={loading} onClick={() => void loadMore()} className="px-6">Load more</BusyButton>
           </div>
         )}
         {!loading && !nextCursor && shown.length === 0 && !error && <LibraryEmpty kind={emptyKind(filters)} onClear={() => apply(NO_FILTERS)} />}
