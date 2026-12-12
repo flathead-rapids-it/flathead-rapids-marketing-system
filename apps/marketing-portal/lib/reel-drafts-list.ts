@@ -3,7 +3,7 @@
 
 import type { ReelDraftSummary, ReelRenderSummary } from './api';
 import type { ReelDraft, Step } from './reel-draft';
-import { reelTitle } from './reel-library';
+import { RENDER_LABEL, reelTitle } from './reel-library';
 
 /** Same limit as Studio's delete: a render that has not moved for this long is stuck and may be deleted. */
 export const STUCK_MS = 20 * 60_000;
@@ -35,6 +35,12 @@ const STEP_WORDS: Record<Step, string> = {
 export const draftStatus = (step: string | null | undefined, madeId?: string | null): string =>
   madeId ? 'Made into a Reel' : STEP_WORDS[step as Step] ?? 'Draft';
 
+/** Untitled draft: the day and the pick count tell drafts apart. */
+export function draftTitle(picks: number | null, iso: string): string {
+  const day = new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return `Draft of ${day}, ${picks ? `${picks} pick${picks === 1 ? '' : 's'}` : 'no picks yet'}`;
+}
+
 /** The key a row has in the list and in a selection: the type is part of it, so a draft and a Reel never share one. */
 export const rowKey = (r: Pick<DraftRow, 'type' | 'id'>) => `${r.type}:${r.id}`;
 
@@ -43,7 +49,7 @@ export function draftRows(server: ReelDraftSummary[], local: [string, ReelDraft]
   const out = new Map<string, DraftRow>();
   for (const s of server) {
     out.set(s.id, {
-      type: 'draft', id: s.id, title: s.title?.trim() || `${s.photo_count ? `${s.photo_count} picks` : 'No picks yet'}`,
+      type: 'draft', id: s.id, title: s.title?.trim() || draftTitle(s.photo_count, s.updated_at),
       status: draftStatus(s.step, s.made_id), tone: s.made_id ? 'good' : 'grey', note: null, cover: s.cover_url,
       at: Date.parse(s.updated_at) || 0, href: s.made_id ? `/reels/view/?id=${encodeURIComponent(s.made_id)}` : `/reels/new/?draft=${encodeURIComponent(s.id)}`, where: 'server',
     });
@@ -57,7 +63,7 @@ export function draftRows(server: ReelDraftSummary[], local: [string, ReelDraft]
     }
     const first = d.pickedPhotos[0] ?? d.pickedVideo[0];
     out.set(id, {
-      type: 'draft', id, title: d.title?.trim() || `${d.pickedPhotos.length + d.pickedVideo.length} picks`,
+      type: 'draft', id, title: d.title?.trim() || draftTitle(d.pickedPhotos.length + d.pickedVideo.length, new Date(d.savedAt).toISOString()),
       status: draftStatus(d.step, d.madeId), tone: d.madeId ? 'good' : 'grey', note: 'Only on this device', cover: first?.thumb_url ?? null,
       at: d.savedAt, href: d.madeId ? `/reels/view/?id=${encodeURIComponent(d.madeId)}` : `/reels/new/?draft=${encodeURIComponent(id)}`, where: 'device',
     });
@@ -75,18 +81,34 @@ export function renderRows(renders: ReelRenderSummary[], now = Date.now()): Draf
     const stuck = !failed && now - at > STUCK_MS;
     out.push({
       type: 'render', id: r.id, title: reelTitle(r),
-      status: failed ? 'Failed to make' : stuck ? 'Stuck while making' : 'Making now',
-      tone: failed || stuck ? 'bad' : 'wait', note: failed ? r.error ?? null : null, cover: null, at, href: `/reels/view/?id=${encodeURIComponent(r.id)}`,
+      status: failed ? RENDER_LABEL.failed : stuck ? RENDER_LABEL.stuck : RENDER_LABEL.making,
+      tone: failed || stuck ? 'bad' : 'wait', note: failed ? r.error ?? null : null, cover: r.poster_url ?? null, at, href: `/reels/view/?id=${encodeURIComponent(r.id)}`,
     });
   }
   return out;
 }
 
-/** Newest change first. */
-export const sortRows = (rows: DraftRow[]): DraftRow[] => [...rows].sort((a, b) => b.at - a.at);
+/** A draft that already became a Reel. */
+export const isMade = (r: DraftRow): boolean => r.status === 'Made into a Reel';
+
+/** Unfinished first, newest change first. Drafts that are already made go last. */
+export const sortRows = (rows: DraftRow[]): DraftRow[] =>
+  [...rows].sort((a, b) => Number(isMade(a)) - Number(isMade(b)) || b.at - a.at);
+
+/** What a delete must do. Device-only drafts never call the server (an older Studio has no drafts route, and the call could fail for good). */
+export function deletePlan(r: Pick<DraftRow, 'type' | 'where'>): { local: boolean; remote: boolean } {
+  if (r.type === 'render') return { local: false, remote: true };
+  return { local: true, remote: r.where !== 'device' };
+}
+
+/** A server answer that means "nothing to delete here": gone (404) or no such route on an older Studio (405). */
+export const isAlreadyGone = (status: number | undefined): boolean => status === 404 || status === 405;
+
+/** The progress line while deleting. */
+export const deleteProgress = (done: number, total: number): string => `Deleting ${Math.min(done + 1, total)} of ${total}`;
 
 /** A Reel that is still making cannot be deleted until it is stuck (Studio answers 409). */
-export const canDelete = (r: DraftRow): boolean => r.type === 'draft' || r.status !== 'Making now';
+export const canDelete = (r: DraftRow): boolean => r.type === 'draft' || r.status !== RENDER_LABEL.making;
 
 /** The sentence on the confirm sheet. */
 export function deleteText(rows: DraftRow[]): string {

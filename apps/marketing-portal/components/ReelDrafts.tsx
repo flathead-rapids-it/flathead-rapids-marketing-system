@@ -1,16 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import Wait from './Wait';
 import IdChip from './IdChip';
 import LoadingImage from './LoadingImage';
-import { BottomSheet } from './ReelDetail';
-import { Alert, msg, primary, secondary } from './ui';
+import { BottomSheet } from './BottomSheet';
+import { useReveal } from './useReveal';
+import { BusyButton, danger, msg, primary, secondary } from './ui';
 import { ApiError, type ReelDraftSummary, type ReelRenderSummary } from '../lib/api';
 import { dropDraft, listDrafts, savedAgo } from '../lib/reel-draft';
-import { canDelete, deleteText, draftRows, renderRows, rowKey, sortRows, type DraftRow } from '../lib/reel-drafts-list';
+import { canDelete, deletePlan, deleteProgress, deleteText, draftRows, isAlreadyGone, renderRows, rowKey, sortRows, type DraftRow } from '../lib/reel-drafts-list';
 
 const TONE: Record<DraftRow['tone'], string> = {
   wait: 'bg-neutral-100 text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100',
@@ -39,6 +40,11 @@ export default function ReelDrafts() {
   const [confirm, setConfirm] = useState<DraftRow[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [tries, setTries] = useState(0);
+  const [progress, setProgress] = useState(0);
+  const [noteAt, setNoteAt] = useState(0);
+  const noteRef = useRef<HTMLDivElement>(null);
+  // The result of a delete can be far above the list the person is looking at: bring it into view and focus it.
+  useReveal(noteRef, noteAt, { focus: true });
 
   useEffect(() => {
     let live = true;
@@ -78,23 +84,36 @@ export default function ReelDrafts() {
 
   const remove = useCallback(async (list: DraftRow[]) => {
     setBusy(true);
-    const failed: string[] = [];
+    setProgress(0);
+    const failed: DraftRow[] = [];
+    const reasons: string[] = [];
+    let n = 0;
     for (const r of list) {
+      const plan = deletePlan(r);
       try {
-        if (r.type === 'draft') {
-          await api.deleteReelDraft(r.id);
+        if (plan.local) {
           try { dropDraft(window.localStorage, r.id); } catch { /* storage blocked: nothing to drop */ }
-        } else await api.deleteReel(r.id);
+        }
+        if (plan.remote) {
+          if (r.type === 'draft') await api.deleteReelDraft(r.id);
+          else await api.deleteReel(r.id);
+        }
       } catch (e) {
-        if (e instanceof ApiError && e.status === 404) continue; // already gone
-        failed.push(`${r.title}: ${msg(e, 'could not delete')}`);
+        if (!(e instanceof ApiError && isAlreadyGone(e.status))) {
+          failed.push(r);
+          reasons.push(`${r.title}: ${msg(e, 'could not delete')}`);
+        }
       }
+      setProgress(++n);
     }
+    // Take the deleted rows out at once. No reload: it would show old rows again and hide the result.
+    const gone = new Set(list.filter((r) => !failed.includes(r)).map(rowKey));
+    setRows((cur) => (cur ? cur.filter((r) => !gone.has(rowKey(r))) : cur));
     setBusy(false);
     setConfirm(null);
-    setPicked(new Set());
-    setNote(failed.length ? `${list.length - failed.length} deleted. Not deleted: ${failed.join(' ')}` : `${list.length} deleted.`);
-    setTries((n) => n + 1);
+    setPicked(new Set(failed.map(rowKey))); // failed rows stay selected: Retry is one tap
+    setNote(failed.length ? `${list.length - failed.length} deleted. Not deleted: ${reasons.join(' ')}` : `${list.length} deleted.`);
+    setNoteAt((x) => x + 1);
   }, [api]);
 
   if (error && !rows) return <Wait active={false} message="" error={error} onRetry={() => setTries((n) => n + 1)} />;
@@ -103,19 +122,17 @@ export default function ReelDrafts() {
   return (
     <section aria-label="Drafts" className="grid gap-3">
       <p className="text-sm text-neutral-600 dark:text-neutral-400">Reels you started but did not finish, Reels still making, and Reels that failed.</p>
-      {note && <div role="status" className="rounded-md bg-neutral-100 p-3 text-sm dark:bg-neutral-900">{note}</div>}
+      {error && <Wait active={false} message="" error={error} onRetry={() => setTries((n) => n + 1)} />}
+      {note && <div ref={noteRef} role="status" className="scroll-mt-16 rounded-md bg-neutral-100 p-3 text-sm dark:bg-neutral-900">{note}</div>}
       {rows.length === 0 && <p className="text-neutral-600 dark:text-neutral-400">No drafts. Start a Reel and it is saved here as you go.</p>}
       {rows.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={secondary} onClick={() => setPicked(new Set(picked.size === allKeys.length ? [] : allKeys))} disabled={!allKeys.length}>
             {picked.size === allKeys.length && allKeys.length ? 'Clear selection' : 'Select all'}
           </button>
-          <button type="button" className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-40" disabled={!chosen.length || busy} onClick={() => setConfirm(chosen)}>
-            Delete selected{chosen.length ? ` (${chosen.length})` : ''}
-          </button>
         </div>
       )}
-      <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <ul className="grid gap-3 pb-2 md:grid-cols-2 xl:grid-cols-3">
         {rows.map((r) => {
           const k = rowKey(r);
           const can = canDelete(r);
@@ -132,26 +149,33 @@ export default function ReelDrafts() {
                   <span className="font-medium [overflow-wrap:anywhere]">{r.title}</span>
                   <span className={`w-fit rounded px-2 py-0.5 text-xs font-medium ${TONE[r.tone]}`}>{r.status}</span>
                   {r.note && <span className="text-xs text-neutral-600 [overflow-wrap:anywhere] dark:text-neutral-400">{r.note}</span>}
-                  <span className="text-xs text-neutral-600 dark:text-neutral-400">Last edited {savedAgo(r.at)}</span>
+                  <span className="text-xs text-neutral-600 dark:text-neutral-400">{r.type === 'draft' ? 'Last edited' : 'Started'} {savedAgo(r.at)}</span>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <IdChip id={r.id} label={r.type === 'draft' ? 'Draft ID' : 'Reel ID'} />
                 <Link href={r.href} className={`${primary} grid flex-1 place-items-center sm:flex-none`}>Open</Link>
-                <button type="button" className={`${secondary} flex-1 sm:flex-none`} disabled={!can || busy} onClick={() => setConfirm([r])}>Delete</button>
+                <button type="button" className={`${secondary} flex-1 sm:flex-none`} disabled={!can || busy} aria-describedby={can ? undefined : `why-${k}`} onClick={() => setConfirm([r])}>Delete</button>
               </div>
-              {!can && <p className="text-xs text-neutral-600 dark:text-neutral-400">Still being made. It can be deleted when it finishes or after 20 minutes.</p>}
+              {!can && <p id={`why-${k}`} className="text-xs text-neutral-600 dark:text-neutral-400">Still being made. It can be deleted when it finishes or after 20 minutes.</p>}
             </li>
           );
         })}
       </ul>
+      {chosen.length > 0 && (
+        <div className="sticky bottom-[var(--tabbar-h)] z-10 -mx-4 flex items-center gap-2 border-t border-neutral-200 bg-white/95 px-4 py-2 md:bottom-0 md:pb-[max(0.5rem,env(safe-area-inset-bottom))] dark:border-neutral-800 dark:bg-neutral-950/95" data-bulk-bar>
+          <span className="min-w-0 flex-1 text-sm font-medium">{chosen.length} selected</span>
+          <button type="button" className={secondary} onClick={() => setPicked(new Set())} disabled={busy}>Clear</button>
+          <button type="button" className={danger} disabled={busy} onClick={() => setConfirm(chosen)}>Delete ({chosen.length})</button>
+        </div>
+      )}
       {confirm && (
-        <BottomSheet label="Delete" onClose={() => !busy && setConfirm(null)}>
+        <BottomSheet label="Delete" initialFocus="last" onClose={() => !busy && setConfirm(null)}>
           <h2 className="text-lg font-semibold">Delete {confirm.length === 1 ? 'this item' : `${confirm.length} items`}?</h2>
           <p>{deleteText(confirm)}</p>
-          {busy && <Alert>Deleting…</Alert>}
+          {busy && <p role="status" className="text-sm font-medium">{deleteProgress(progress, confirm.length)}</p>}
           <div className="flex gap-2">
-            <button type="button" className="min-h-11 flex-1 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-50" disabled={busy} onClick={() => void remove(confirm)}>{busy ? 'Deleting…' : 'Delete for good'}</button>
+            <BusyButton variant="danger" className="flex-1" busy={busy} busyLabel="Deleting…" onClick={() => void remove(confirm)}>Delete for good</BusyButton>
             <button type="button" className={secondary} disabled={busy} onClick={() => setConfirm(null)}>Cancel</button>
           </div>
         </BottomSheet>
