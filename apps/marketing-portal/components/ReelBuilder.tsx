@@ -25,7 +25,7 @@ import { sizingLengthMs } from '@frys/reel-plan';
 import { paceText } from '../lib/reel-suggest';
 import { assetIdFromKey, parseReopen } from '../lib/reel-reopen';
 import { gridUrl } from '../lib/library';
-import { firstReason } from '../lib/actionBar';
+import { firstReason, makePrimary } from '../lib/actionBar';
 import ActionBar from './ActionBar';
 import { BEATS_POLL_MS, MIN_PHOTOS, SECOND_POLL_MS, STYLE_LABEL, beatsStep, secondPending, clampVolume, planToClips, reelMeta, slideshowSpec, trackLabel, videoReelBody, type Photo } from '../lib/reels';
 
@@ -124,6 +124,7 @@ export default function ReelBuilder() {
   }, []);
 
   const madeRef = useRef<string | null>(null);
+  const makingRef = useRef(false);
   const applyDraft = useCallback((d: ReelDraft) => {
     madeRef.current = d.madeId ?? null;
     setKind(d.kind);
@@ -434,6 +435,8 @@ export default function ReelBuilder() {
   const plainNote = track && !grid && beats.state === 'failed' ? `Plain timing is used because the beat could not be read (${beats.error}).` : track && !grid && beats.state === 'pending' ? 'The beat is still being read.' : null;
 
   async function startRender() {
+    if (makingRef.current) return; // a double tap sends one request
+    makingRef.current = true;
     setError(null);
     setStarting(true);
     setNotes([]);
@@ -461,6 +464,7 @@ export default function ReelBuilder() {
     } catch (e) {
       setError(errText(e, 'Could not start making the Reel.'));
     } finally {
+      makingRef.current = false;
       setStarting(false);
     }
   }
@@ -523,7 +527,7 @@ export default function ReelBuilder() {
       )}
 
       <Wait active={opening} message="Opening your Reel" usually="This takes a few seconds." scroll={false} />
-      <Wait active={false} message="" error={error} />
+      {step !== 'render' && <Wait active={false} message="" error={error} />}
 
       {step === 'music' && (
         <>
@@ -610,11 +614,8 @@ export default function ReelBuilder() {
             <input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} className="min-h-11 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
           </label>
           {track && <p className="text-xs text-neutral-600 dark:text-neutral-400">The music is added by Instagram when you post. Facebook gets no Meta music.</p>}
-          <button type="button" className={`${primary} justify-self-start`} disabled={starting || !timingOk} onClick={() => void startRender()}>
-            Make the Reel
-          </button>
           <Wait active={starting} message="Sending your Reel to be made" usually="Its page opens next." />
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">The file is made on the server. Its page opens next, with the progress, the finished Reel and the button to post it.</p>
+          <Wait active={false} message="" error={error ? `${error} Nothing was made. Your choices are kept.` : null} onRetry={() => void startRender()} />
         </section>
       )}
 
@@ -622,7 +623,7 @@ export default function ReelBuilder() {
       {!editor && (
         <ActionBar
           back={{ onClick: back, disabled: idx === 0 || !!prep || starting }}
-          primary={step === 'render' ? undefined : { label: nextLabel, onClick: next, busy: !!prep, busyLabel: 'Preparing photos…', disabled: nextDisabled, reason: firstReason([[opening, 'Opening your Reel…'], [step === 'timing' && !timingOk, 'Fix the timing problems above to go on.']]) }}
+          primary={step === 'render' ? makePrimary({ starting, timingOk, onMake: () => void startRender() }) : { label: nextLabel, onClick: next, busy: !!prep, busyLabel: 'Preparing photos…', disabled: nextDisabled, reason: firstReason([[opening, 'Opening your Reel…'], [step === 'timing' && !timingOk, 'Fix the timing problems above to go on.']]) }}
         />
       )}
     </main>

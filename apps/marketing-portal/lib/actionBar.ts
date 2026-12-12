@@ -21,3 +21,15 @@ export function primaryState(p: { busy?: boolean; disabled?: boolean; reason?: s
   const disabled = busy || !!p.disabled;
   return { disabled, busy, reason: !busy && p.disabled && p.reason ? p.reason : null };
 }
+
+/** The Make step's primary button: same slot as Next, busy while the Reel is sent, a reason when the timing is not valid. */
+export function makePrimary(o: { starting: boolean; timingOk: boolean; onMake: () => void }) {
+  return {
+    label: 'Make the Reel',
+    onClick: o.onMake,
+    busy: o.starting,
+    busyLabel: 'Making…',
+    disabled: !o.timingOk,
+    reason: firstReason([[!o.timingOk, 'Go back to Timing and fix the problems to make the Reel.']]),
+  };
+}
