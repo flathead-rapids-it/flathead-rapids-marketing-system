@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, BusyButton, input, primary, secondary } from '../ui';
+import RevealAlert from '../RevealAlert';
 import { DEFAULT_DRY_RUN, POST_POLL_MS, modeOf, REAL_POST_WARNING } from '../../lib/campaigns';
 import {
   STATE_LABEL, TIME_ZONE, activeRows, canCancel, channelLabel, checkSchedule, defaultInput, formatDenver, sameTimes, toDenverInput, type ScheduleRow,
@@ -140,7 +141,7 @@ export default function ItemSchedule({ item, onChanged }: { item: Item; onChange
           <ModeSwitch dryRun={dryRun} onChange={setDryRun} />
           <p className="text-sm text-neutral-600 dark:text-neutral-400">At least 5 minutes from now. Times are Denver time.</p>
           {item.kind === 'reel' && <p className="text-sm text-neutral-600 dark:text-neutral-400">Reel: music plays on Instagram only. Meta needs a few minutes to make the Reel, so it goes live a little after this time.</p>}
-          {error && <Alert>{error}</Alert>}
+          {error && <RevealAlert>{error}</RevealAlert>}
           <div className="flex flex-wrap gap-2">
             <BusyButton type="submit" busy={busy} busyLabel="Saving…">{shown.length ? 'Save new time' : 'Schedule'}</BusyButton>
             <button type="button" disabled={busy} onClick={() => { setEditing(false); setError(null); }} className="min-h-11 px-3 font-medium underline">Close</button>
@@ -148,7 +149,7 @@ export default function ItemSchedule({ item, onChanged }: { item: Item; onChange
         </form>
       )}
       {shown.some((r) => r.state === 'unknown') && <p className="text-sm">It is not known if a post went out. Check the Facebook and Instagram pages before you try again.</p>}
-      {!editing && error && <Alert>{error}</Alert>}
+      {!editing && error && <RevealAlert>{error}</RevealAlert>}
       {confirming && (
         <div role="alertdialog" aria-modal="true" aria-labelledby="sched-title" className="fixed inset-0 z-20 flex items-center justify-center bg-black/60 p-4" onKeyDown={(e) => e.key === 'Escape' && setConfirming(false)}>
           <div className="grid max-w-md gap-4 rounded-lg bg-white p-5 dark:bg-neutral-950">

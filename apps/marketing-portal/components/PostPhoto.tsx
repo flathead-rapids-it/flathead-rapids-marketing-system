@@ -2,6 +2,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Wait from './Wait';
 import { useApi } from './Shell';
 import VariantThumb from './VariantThumb';
 import { Alert, msg } from './ui';
@@ -69,7 +70,7 @@ export default function PostPhoto({ campaignId, postId, replace, onChosen }: { c
       ) : (
         <div className="grid gap-2">
           <button type="button" onClick={() => setAsset(null)} className="min-h-11 self-start font-medium underline">← Other photos</button>
-          {variants === null && <p aria-live="polite">Loading…</p>}
+          {variants === null && <Wait active message="Loading the photo" scroll={false} />}
           {variants?.length === 0 && <p>This photo has no post images yet. Make them from a new campaign or the Library first.</p>}
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {variants?.map((v) => (

@@ -75,7 +75,7 @@ export default function SignupsTab({ objective, onChanged }: { objective: Object
   return (
     <section aria-label="Signups" className="grid grid-cols-[minmax(0,1fr)] gap-4">
       {error && <Wait active={false} message="" error={error} onRetry={() => void load()} scroll={false} />}
-      {!view && !error && <p aria-busy="true" role="status" className="text-sm">Loading…</p>}
+      {!view && !error && <Wait active message="Loading sign-ups" scroll={false} />}
       {view && (
         <div className="grid gap-1 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
           <p className="text-sm text-neutral-600 dark:text-neutral-400"><MetricLabel metric="signups" label="Signups" /> from {view.range.from} to {view.range.to}</p>

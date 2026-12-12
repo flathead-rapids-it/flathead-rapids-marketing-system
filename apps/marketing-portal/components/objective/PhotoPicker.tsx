@@ -2,6 +2,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Wait from '../Wait';
 import { useApi } from '../Shell';
 import CropPreview from '../CropPreview';
 import { Alert, msg, primary } from '../ui';
@@ -78,7 +79,7 @@ export default function PhotoPicker({ channels, onPick, onCancel }: { channels: 
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
           <button type="button" onClick={() => { setAsset(null); setError(null); }} className="min-h-11 self-start font-medium underline">← Other photos</button>
-          {variants === null && <p aria-live="polite" className="text-sm">Loading…</p>}
+          {variants === null && <Wait active message="Loading the photos" scroll={false} />}
           {variants?.length === 0 && (
             <div className="grid gap-2 rounded-md border border-neutral-200 p-3 text-sm dark:border-neutral-800">
               <p>This photo has no post images yet.</p>

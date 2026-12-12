@@ -49,7 +49,7 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
         </div>
       )}
       {error && <Wait active={false} message="" error={error} onRetry={() => void load()} scroll={false} />}
-      {!items && !error && <p aria-live="polite" className="text-sm">Loading…</p>}
+      {!items && !error && <Wait active message="Loading the posts" scroll={false} />}
       {items?.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">{canWrite && !closed ? 'Add your first post.' : 'No posts yet.'}</p>}
       <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
         {items?.map((i) => (
