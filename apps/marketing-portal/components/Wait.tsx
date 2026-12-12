@@ -10,8 +10,8 @@ import { waitView, type WaitState } from '../lib/wait';
  * reason and a Try again button. It scrolls itself into view when it appears, so nobody has to hunt for it.
  * Its box is the same size in every state, so the page does not jump.
  */
-export default function Wait(props: WaitState & { onRetry?: () => void; scroll?: boolean; className?: string }) {
-  const { onRetry, scroll = true, className = '', ...state } = props;
+export default function Wait(props: WaitState & { onRetry?: () => void; scroll?: boolean; className?: string; reserve?: boolean }) {
+  const { onRetry, scroll = true, className = '', reserve = false, ...state } = props;
   const view = waitView(state);
   const box = useRef<HTMLDivElement>(null);
   const shown = view.kind !== 'idle';
@@ -20,7 +20,8 @@ export default function Wait(props: WaitState & { onRetry?: () => void; scroll?:
     box.current?.scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() });
   }, [shown, scroll, view.kind]);
 
-  if (view.kind === 'idle') return null;
+  // `reserve`: keep the 48 px box when idle so the list below does not jump under a tap.
+  if (view.kind === 'idle') return reserve ? <div aria-hidden className="min-h-12" /> : null;
   if (view.kind === 'error') {
     return (
       <div ref={box} role="alert" className={`flex min-h-12 flex-wrap items-center gap-3 rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200 ${className}`}>
