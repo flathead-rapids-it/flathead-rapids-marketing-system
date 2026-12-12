@@ -100,6 +100,9 @@ function isDraft(x: unknown): x is ReelDraft {
   return !!d && d.v === 1 && typeof d.savedAt === 'number' && parseStep(d.step) !== null && Array.isArray(d.photos) && Array.isArray(d.pickedPhotos) && Array.isArray(d.pickedVideo);
 }
 
+/** A draft that came from the server, or null when it is not one. No age limit: server drafts stay until someone deletes them. */
+export const asDraft = (x: unknown): ReelDraft | null => (isDraft(x) ? x : null);
+
 /** The saved draft, or null when there is none, it is broken, or it is too old. */
 export function loadDraft(store: Store, id: string, now = Date.now()): ReelDraft | null {
   if (!validDraftId(id)) return null;

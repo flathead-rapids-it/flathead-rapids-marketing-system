@@ -257,6 +257,19 @@ export type ReelRenderSummary = Pick<ReelRender, 'id' | 'kind' | 'status' | 'err
     posts?: ReelPostsSummary;
   };
 
+/** One row of GET /studio/v1/reel-drafts. */
+export type ReelDraftSummary = {
+  id: string;
+  title: string | null;
+  step: string | null;
+  photo_count: number | null;
+  made_id: string | null;
+  created_at: string;
+  updated_at: string;
+  /** Fifteen-minute link to the first picked photo's small copy. */
+  cover_url: string | null;
+};
+
 /** GET /studio/v1/reels/:id/usage (Studio PR 1). */
 export type ReelUsage = {
   campaigns: { id: string; name: string; status: string; created_at: string }[];
@@ -610,6 +623,12 @@ export function createApi(
       call<{ data: ReelRenderSummary[]; next_cursor?: string | null }>('GET', `/studio/v1/reels?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ''}`),
     /** Answers 204. 409 while it renders or while a campaign uses it. */
     deleteReel: (id: string) => call<unknown>('DELETE', `/studio/v1/reels/${encodeURIComponent(id)}`),
+    /** Reel drafts kept on the server, so they show on every device. */
+    reelDrafts: () => call<{ data: ReelDraftSummary[] }>('GET', '/studio/v1/reel-drafts'),
+    reelDraft: (id: string) => call<{ data: { id: string; state: unknown; updated_at: string } }>('GET', `/studio/v1/reel-drafts/${encodeURIComponent(id)}`),
+    saveReelDraft: (id: string, state: unknown) => call<{ data: { id: string } }>('PUT', `/studio/v1/reel-drafts/${encodeURIComponent(id)}`, { state }),
+    /** Answers 204, also when it is already gone. */
+    deleteReelDraft: (id: string) => call<unknown>('DELETE', `/studio/v1/reel-drafts/${encodeURIComponent(id)}`),
     /** Studio PR 1. 404 on an older Studio. */
     reelUsage: (id: string) => call<{ data: ReelUsage }>('GET', `/studio/v1/reels/${encodeURIComponent(id)}/usage`),
     /** Studio PR 1. title null clears it; archived true hides the Reel from the library, false shows it again. */
