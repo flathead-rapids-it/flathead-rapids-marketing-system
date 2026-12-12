@@ -80,7 +80,7 @@ export async function instagramRange(accountId: string, token: string, from: str
   for (let a = dayMs(from); a <= dayMs(to); a += IG_PIECE_DAYS * DAY_MS) {
     if (stop(c)) return { obs, stopped: 'call or time ceiling' };
     const b = Math.min(a + (IG_PIECE_DAYS - 1) * DAY_MS, dayMs(to));
-    const query = { metric: 'reach', period: 'day', metric_type: 'time_series', since: String(a / 1000), until: String(b / 1000 + DAY_S - 1) };
+    const query = { metric: 'reach', period: 'day', metric_type: 'time_series', since: String(a / 1000), until: String(Math.min(b / 1000 + 2 * DAY_S, Math.floor(c.now.getTime() / 1000))) }; // a day's value ends the next morning, so ask one day past it; days outside from..to are dropped below
     try {
       const j = await g.get(`/${accountId}/insights`, query, token);
       c.raw.push({ path: `/${accountId}/insights`, query, response: j });
@@ -113,7 +113,7 @@ export async function facebookRange(pageId: string, token: string, from: string,
     for (let a = dayMs(from); a <= dayMs(to); a += FB_PIECE_DAYS * DAY_MS) {
       if (stop(c)) return { obs, stopped: 'call or time ceiling' };
       const b = Math.min(a + (FB_PIECE_DAYS - 1) * DAY_MS, dayMs(to));
-      const query = { metric: s.metric, period: s.period, since: String(a / 1000), until: String(b / 1000 + 2 * DAY_S) };
+      const query = { metric: s.metric, period: s.period, since: String(a / 1000), until: String(Math.min(b / 1000 + 2 * DAY_S, Math.floor(c.now.getTime() / 1000))) };
       try {
         const j = await g.get(`/${pageId}/insights`, query, token);
         c.raw.push({ path: `/${pageId}/insights`, query, response: j });
