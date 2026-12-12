@@ -11,6 +11,9 @@ import type { ReactNode } from 'react';
 export const PAGE_SHELL_BASE = 'grid w-full min-w-0 grid-cols-[minmax(0,1fr)] content-start [overflow-wrap:anywhere]';
 export const PAGE_SHELL = `${PAGE_SHELL_BASE} gap-4 p-4`;
 
+/** A page whose action bar must stay at the bottom of the screen even when the content is short (the Reel maker, the Reel page). The bar has mt-auto. */
+export const PAGE_SHELL_FILL = 'flex w-full min-w-0 flex-col gap-4 p-4 min-h-[calc(100dvh-var(--tabbar-space))] md:min-h-dvh [overflow-wrap:anywhere] [&>*]:min-w-0';
+
 export default function PageShell({ children, className = '', ...rest }: { children?: ReactNode; className?: string } & React.HTMLAttributes<HTMLElement>) {
   return <main {...rest} className={`${PAGE_SHELL} ${className}`.trim()}>{children}</main>;
 }

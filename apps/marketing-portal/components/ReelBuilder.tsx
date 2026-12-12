@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from './Shell';
 import MusicPicker from './MusicPicker';
 import Wait from './Wait';
-import { PAGE_SHELL, PAGE_SHELL_BASE } from './PageShell';
+import { PAGE_SHELL, PAGE_SHELL_BASE, PAGE_SHELL_FILL } from './PageShell';
 import ReelMediaPicker from './ReelMediaPicker';
 import ReelSuggest from './ReelSuggest';
 import ReelTrim, { type TrimResult } from './ReelTrim';
@@ -109,7 +109,11 @@ export default function ReelBuilder() {
   // Counts song picks made by a click, so the Picked panel is scrolled in view for those and not on page load.
   const [pickedAt, setPickedAt] = useState(0);
   const pickedRef = useRef<HTMLDivElement>(null);
-  useReveal(pickedRef, pickedAt);
+  useReveal(pickedRef, pickedAt, { focus: false }); // a keyboard user keeps their place in the song list
+  // A new step: the heading is scrolled to and focused, so the person does not land halfway down the next step.
+  const headRef = useRef<HTMLHeadingElement>(null);
+  const [stepAt, setStepAt] = useState(0);
+  useReveal(headRef, stepAt, { block: 'start' });
   // Saving our own copy of the song. The Reel can be made without it, so a failure only warns.
   const [copy, setCopy] = useState<'idle' | 'pending' | 'done' | 'failed'>('idle');
   // The draft on this device (?draft=), a bad link's Not found, a draft to offer back, and the phone editor (no page bars).
@@ -129,6 +133,7 @@ export default function ReelBuilder() {
   const goTo = useCallback((s: Step, mode: 'push' | 'replace' = 'push') => {
     if (mode === 'push' && s !== stepRef.current) pushed.current += 1;
     setStep(s);
+    setStepAt((n) => n + 1);
     setParams({ step: s }, mode);
   }, []);
   /** The song, also kept in the address (?track=), so a reload or a shared link opens it again. */
@@ -428,6 +433,7 @@ export default function ReelBuilder() {
         if (!story || story.status !== 'complete') throw new Error(`“${a.title ?? a.original_name}” is still being prepared. Try again in a moment.`);
         out.push(toPhoto(a, story));
       }
+      if (cancelPrep.current) return; // Cancel on the last photo
       setPhotos(out);
       setInitial(null);
       setSlide(null);
@@ -465,6 +471,7 @@ export default function ReelBuilder() {
   async function startRender() {
     if (makingRef.current) return; // a double tap sends one request
     makingRef.current = true;
+    let went = false;
     setError(null);
     setStarting(true);
     setNotes([]);
@@ -488,12 +495,15 @@ export default function ReelBuilder() {
       madeRef.current = made.id;
       if (kept && store && draftId) saveDraft(store, draftId, { ...kept, madeId: made.id });
       // The Reel's page shows the progress and the finished file.
+      went = true; // stays busy until the page changes: router.push returns at once, and a second tap would make a second Reel
       router.push(`/reels/view/?id=${encodeURIComponent(made.id)}${returnQuery(parseReturn(window.location.search))}`); // keeps ?campaign=&post= when the maker was opened from a post
     } catch (e) {
       setError(errText(e, 'Could not start making the Reel.'));
     } finally {
-      makingRef.current = false;
-      setStarting(false);
+      if (!went) {
+        makingRef.current = false;
+        setStarting(false);
+      }
     }
   }
 
@@ -512,10 +522,10 @@ export default function ReelBuilder() {
   const nextLabel = step === 'music' && !track ? 'Skip music' : 'Next';
   const mediaReady = kind === 'video' ? pickedVideo.length > 0 : pickedPhotos.length >= MIN_PHOTOS;
   const nextDisabled = !!prep || opening || (step === 'timing' && !timingOk) || (step === 'media' && !mediaReady);
-  const nextReason = firstReason([[opening, 'Opening your Reel…'], [step === 'media' && !mediaReady, kind === 'video' ? 'Pick a video to go on.' : pickedCounter(pickedPhotos.length, MIN_PHOTOS)], [step === 'timing' && !timingOk, 'Fix the timing problems above to go on.']]);
+  const nextReason = firstReason([[opening, 'Opening your Reel…'], [step === 'media' && !mediaReady, kind === 'video' ? 'Pick a video to go on.' : pickedCounter(pickedPhotos.length, MIN_PHOTOS)], [step === 'timing' && !timingOk && beats.state === 'pending', 'Wait for the beat to be read, or skip it.'], [step === 'timing' && !timingOk && kind === 'video' && !trim?.crop, 'Set the part of the video to use.'], [step === 'timing' && !timingOk, 'Fix the timing problems above to go on.']]);
 
   return (
-    <main className={editor ? `${PAGE_SHELL_BASE} gap-2 px-4 pb-2` : PAGE_SHELL}>
+    <main className={editor ? `${PAGE_SHELL_BASE} gap-2 px-4 pb-2` : PAGE_SHELL_FILL}>
       {editor ? (
         // Phone editor: one top bar instead of the title, the step list, the Back/Next row and the tab bar.
         <div className="sticky top-0 z-20 -mx-4 flex min-h-14 items-center justify-between gap-2 border-b border-neutral-200 bg-white px-2 pt-[env(safe-area-inset-top)] dark:border-neutral-800 dark:bg-neutral-950">
@@ -531,7 +541,7 @@ export default function ReelBuilder() {
         </div>
       ) : (
         <>
-          <h1 className="text-xl font-semibold">Make a Reel</h1>
+          <h1 ref={headRef} className={`text-xl font-semibold ${REVEAL_MARGIN}`}>Make a Reel</h1>
           <ol className="flex flex-wrap gap-1" aria-label="Steps">
             {STEPS.map((s, i) => (
               <li key={s.id}>

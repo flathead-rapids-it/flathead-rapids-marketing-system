@@ -91,15 +91,20 @@ export default function ReelDrafts() {
     for (const r of list) {
       const plan = deletePlan(r);
       try {
-        if (plan.local) {
-          try { dropDraft(window.localStorage, r.id); } catch { /* storage blocked: nothing to drop */ }
-        }
+        // The server first: if it fails the row stays, so the copy on this device must stay too.
         if (plan.remote) {
           if (r.type === 'draft') await api.deleteReelDraft(r.id);
           else await api.deleteReel(r.id);
         }
+        if (plan.local) {
+          try { dropDraft(window.localStorage, r.id); } catch { /* storage blocked: nothing to drop */ }
+        }
       } catch (e) {
-        if (!(e instanceof ApiError && isAlreadyGone(e.status))) {
+        if (e instanceof ApiError && isAlreadyGone(e.status, r.type)) {
+          if (plan.local) {
+            try { dropDraft(window.localStorage, r.id); } catch { /* storage blocked */ }
+          }
+        } else {
           failed.push(r);
           reasons.push(`${r.title}: ${msg(e, 'could not delete')}`);
         }

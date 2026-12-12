@@ -66,7 +66,9 @@ describe('Drafts delete rules', () => {
     expect(deletePlan({ type: 'render' })).toEqual({ local: false, remote: true });
   });
   it('treats 404 and 405 as already gone', () => {
-    expect([404, 405, 500, undefined].map(isAlreadyGone)).toEqual([true, true, false, false]);
+    expect([404, 405, 500, undefined].map((c) => isAlreadyGone(c))).toEqual([true, true, false, false]);
+    // For a Reel, 405 means it was not deleted.
+    expect([404, 405].map((c) => isAlreadyGone(c, 'render'))).toEqual([true, false]);
   });
   it('counts progress from 1 and never passes the total', () => {
     expect(deleteProgress(0, 12)).toBe('Deleting 1 of 12');
