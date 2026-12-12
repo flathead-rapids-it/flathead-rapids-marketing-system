@@ -12,7 +12,13 @@ locals {
   }
 
   service_env = {
-    identity = {}
+    # Settings > Users and roles (docs/users-and-roles.md). All empty or off until the owner has made the separate
+    # Entra app registration, so the screen says "Not connected" and nothing else changes.
+    identity = {
+      GRAPH_CLIENT_ID     = var.roles_graph_client_id
+      GRAPH_AUTH          = var.roles_graph_auth
+      ROLES_WRITE_ENABLED = tostring(var.roles_write_enabled)
+    }
     ingest = {
       AWS_S3_QUARANTINE_BUCKET = aws_s3_bucket.this["quarantine"].bucket
       AWS_S3_STAGING_BUCKET    = aws_s3_bucket.this["staging"].bucket
@@ -60,7 +66,10 @@ locals {
   }
 
   service_secrets = {
-    identity = {}
+    # Only read when roles_graph_auth = "secret". Empty until the owner stores the value (docs/users-and-roles.md).
+    identity = {
+      GRAPH_CLIENT_SECRET = aws_secretsmanager_secret.graph_client_secret.arn
+    }
     ingest = {
       INGEST_WEBHOOK_SECRET  = aws_secretsmanager_secret.ingest_webhook.arn
       UPLOAD_IDENTITY_SECRET = aws_secretsmanager_secret.upload_identity.arn

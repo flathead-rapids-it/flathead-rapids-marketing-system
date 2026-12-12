@@ -64,3 +64,11 @@ resource "aws_secretsmanager_secret" "meta_token" {
   description             = "Meta system user token for organic Facebook and Instagram posts"
   recovery_window_in_days = 7
 }
+
+# Client secret of the separate Entra app behind Settings > Users and roles. Only used when roles_graph_auth = "secret".
+# Terraform makes the empty secret; the owner stores the value from their own terminal (docs/users-and-roles.md).
+resource "aws_secretsmanager_secret" "graph_client_secret" {
+  name                    = "${local.name}/graph/roles-app-client-secret"
+  description             = "Client secret of the Entra app that manages portal roles (secret mode only)"
+  recovery_window_in_days = 7
+}

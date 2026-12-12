@@ -51,6 +51,29 @@ variable "entra_client_id" {
   type        = string
 }
 
+# Settings > Users and roles (docs/users-and-roles.md). A SEPARATE Entra app registration from entra_client_id.
+variable "roles_graph_client_id" {
+  description = "Client ID of the separate Entra app that reads and changes who holds a portal role. Empty = screen shows Not connected."
+  type        = string
+  default     = ""
+}
+
+variable "roles_graph_auth" {
+  description = "How that app proves who it is: federated (AWS signs a token, no secret), secret (client secret in Secrets Manager), or empty (off)."
+  type        = string
+  default     = ""
+  validation {
+    condition     = contains(["", "federated", "secret"], var.roles_graph_auth)
+    error_message = "roles_graph_auth must be empty, federated or secret."
+  }
+}
+
+variable "roles_write_enabled" {
+  description = "Let admins CHANGE roles from the portal. Off = the screen is read-only even when connected."
+  type        = bool
+  default     = false
+}
+
 variable "allowed_redirect_uris" {
   description = "Comma-separated list of web addresses the portals run at. Browsers on these addresses may call the API and upload to S3 (CORS)."
   type        = string

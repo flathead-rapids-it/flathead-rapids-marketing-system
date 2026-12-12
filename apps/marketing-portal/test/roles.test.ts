@@ -1,0 +1,54 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { applyRemove, applySet, canManage, confirmText, roleText, sortAssignments, viaText, ROLE_LABEL, ROLE_MEANS, ROLE_ORDER } from '../lib/roles';
+import type { RoleAssignment } from '../lib/api';
+
+const A = (id: string, name: string, role: RoleAssignment['role'], type: RoleAssignment['principal_type'] = 'User'): RoleAssignment => ({
+  id, principal_id: `p-${id}`, principal_type: type, name, upn: null, role, created_at: null,
+});
+
+describe('users and roles words and rules', () => {
+  it('has a label and a plain meaning for each of the three roles', () => {
+    expect(ROLE_ORDER).toEqual(['admin', 'marketing_manager', 'volunteer']);
+    for (const r of ROLE_ORDER) {
+      expect(ROLE_LABEL[r]).toBeTruthy();
+      expect(ROLE_MEANS[r].length).toBeGreaterThan(20);
+    }
+  });
+  it('says direct or group, and shows a group as a group only', () => {
+    expect(viaText(A('1', 'Ada', 'admin'))).toBe('Direct');
+    expect(viaText(A('2', 'Coaches', 'volunteer', 'Group'))).toBe('Group (members not listed)');
+  });
+  it('only people with one of our roles can be changed here', () => {
+    expect(canManage(A('1', 'Ada', 'admin'))).toBe(true);
+    expect(canManage(A('2', 'Coaches', 'volunteer', 'Group'))).toBe(false);
+    expect(canManage(A('3', 'Bob', null))).toBe(false);
+    expect(roleText(null)).toMatch(/default access/);
+  });
+  it('sorts admins first, then by name', () => {
+    const rows = [A('1', 'Zed', 'volunteer'), A('2', 'Bea', 'admin'), A('3', 'Al', 'volunteer'), A('4', 'Cy', null)];
+    expect(sortAssignments(rows).map((r) => r.name)).toEqual(['Bea', 'Al', 'Zed', 'Cy']);
+  });
+  it('warns hardest about admin and about removing', () => {
+    expect(confirmText('set', 'Ada', 'admin')).toMatch(/admin can change settings/i);
+    expect(confirmText('remove', 'Ada', null)).toMatch(/lose access/);
+    expect(confirmText('set', 'Ada', 'volunteer')).toMatch(/replaces any other role/);
+  });
+  it('applies a finished change to the list without a re-read', () => {
+    const rows = [A('1', 'Ada', 'volunteer'), A('2', 'Coaches', 'volunteer', 'Group')];
+    const next = applySet(rows, { ...A('9', 'Ada', 'admin'), principal_id: 'p-1' });
+    expect(next.map((r) => [r.name, r.role])).toEqual([['Coaches', 'volunteer'], ['Ada', 'admin']]);
+    expect(applyRemove(next, '9').map((r) => r.name)).toEqual(['Coaches']);
+  });
+});
+
+describe('the Users and roles screen', () => {
+  const src = readFileSync(join(__dirname, '../components/UsersRoles.tsx'), 'utf8');
+  it('holds every change 8 s with Undo and sends nothing to the browser but ids and names', () => {
+    expect(src).toMatch(/undo: \{ onUndo: done \}/);
+    expect(src).not.toMatch(/GRAPH_CLIENT_SECRET|client_secret|access_token/);
+  });
+  it('is on the Settings page', () => {
+    expect(readFileSync(join(__dirname, '../app/settings/page.tsx'), 'utf8')).toMatch(/<UsersRoles \/>/);
+  });
+});
