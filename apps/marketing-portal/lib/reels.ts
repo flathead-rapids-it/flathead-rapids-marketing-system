@@ -200,6 +200,14 @@ export function beatsStep(a: BeatsAnswer, elapsedMs: number): 'ready' | 'failed'
   return elapsedMs >= BEATS_GIVE_UP_MS ? 'timeout' : 'wait';
 }
 
+/** The error text kept when the person chose to stop waiting for the beat. */
+export const BEAT_SKIPPED = 'skipped';
+
+/** What the Wait notice says when the beat failed or was skipped. Both still let the person go on with plain timing. */
+export function beatFailText(error: string): string {
+  return error === BEAT_SKIPPED ? 'Beat reading skipped. Timing will be plain: set seconds per photo. Try again to read the beat.' : `Could not read the beat: ${error} You can still go on and set seconds per photo.`;
+}
+
 /** True while the second finder (Beat This!) is still running and it is worth asking again. Never blocks the person. */
 export function secondPending(a: BeatsAnswer, elapsedMs: number): boolean {
   const sf = (a as { second_finder?: { status?: string } }).second_finder;
