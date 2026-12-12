@@ -34,3 +34,11 @@ describe('slow buttons show a spinner', () => {
     expect(bad).toEqual([]);
   });
 });
+
+describe('no bare Loading text', () => {
+  it('moved files use Wait or PageLoading', () => {
+    const moved = ['today/Today.tsx', 'AddToCollection.tsx', 'objective/ItemsTab.tsx', 'objective/NewObjective.tsx', 'objective/SignupsTab.tsx', 'objective/HistoryList.tsx', 'objective/ReelSection.tsx', 'objective/ResultsTab.tsx', 'objective/PhotoPicker.tsx', 'PostImages.tsx', 'PostPhoto.tsx', 'ActivityList.tsx'];
+    const bad = moved.filter((f) => />Loading…</.test(readFileSync(join(ROOT, f), 'utf8')));
+    expect(bad).toEqual([]);
+  });
+});

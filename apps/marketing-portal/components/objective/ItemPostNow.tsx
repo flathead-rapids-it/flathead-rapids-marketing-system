@@ -1,7 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, BusyButton, danger, secondary } from '../ui';
+import RevealAlert from '../RevealAlert';
+import { useReveal } from '../useReveal';
+import { REVEAL_MARGIN } from '../../lib/scroll';
 import { DEFAULT_DRY_RUN, REAL_POST_WARNING } from '../../lib/campaigns';
 import { objErrorText, type Item } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
@@ -23,6 +26,8 @@ export default function ItemPostNow({ item, onDone }: { item: Item; onDone: () =
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ results: Record<string, string>; dry: boolean } | null>(null);
+  const doneRef = useRef<HTMLDivElement>(null);
+  useReveal(doneRef, done);
 
   async function run() {
     setConfirming(false);
@@ -48,9 +53,9 @@ export default function ItemPostNow({ item, onDone }: { item: Item; onDone: () =
       <BusyButton variant={dryRun ? 'primary' : 'danger'} busy={busy} busyLabel="Posting…" onClick={() => (dryRun ? void run() : setConfirming(true))}>
         {dryRun ? 'Run practice post' : 'Post for real…'}
       </BusyButton>
-      {error && <Alert>{error}</Alert>}
+      {error && <RevealAlert>{error}</RevealAlert>}
       {done && (
-        <div aria-live="polite" className="rounded-md bg-neutral-50 p-3 text-sm dark:bg-neutral-900">
+        <div ref={doneRef} aria-live="polite" className={`rounded-md bg-neutral-50 p-3 text-sm dark:bg-neutral-900 ${REVEAL_MARGIN}`}>
           <p>{done.dry ? 'Practice run done. Nothing was posted.' : 'Sent. See the result below and in Post history.'}</p>
           <ul className="mt-1 list-disc pl-5">{Object.entries(done.results).map(([c, o]) => <li key={c}>{c}: {OUTCOME_TEXT[o] ?? o}</li>)}</ul>
         </div>

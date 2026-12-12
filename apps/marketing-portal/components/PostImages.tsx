@@ -1,6 +1,7 @@
 'use client';
 
 import { BusyButton } from './ui';
+import Wait from './Wait';
 import { useEffect, useState } from 'react';
 import { useApi } from './Shell';
 import CropEditor from './CropEditor';
@@ -59,7 +60,7 @@ export default function PostImages({ asset }: { asset: Asset }) {
       {variants?.length ? <p className="text-xs text-neutral-500">Creating again redoes the automatic crops.</p> : null}
 
       {error && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
-      {variants === null && <p className="text-sm" aria-live="polite">Loading…</p>}
+      {variants === null && <Wait active message="Loading the post images" scroll={false} />}
       {variants?.length === 0 && !error && <p className="text-sm text-neutral-600 dark:text-neutral-400">No post images yet.</p>}
 
       {asset.view_url && (

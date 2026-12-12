@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import PageLoading from '../PageLoading';
 import CopyLink from '../CopyLink';
 import IdChip from '../IdChip';
 import NotFound from '../NotFound';
@@ -38,7 +39,7 @@ function useNow(ms = 15_000): number {
  */
 export default function Today() {
   const [param, , ready] = useQueryParam('objective');
-  if (!ready) return <PageShell aria-busy="true"><p role="status">Loading…</p></PageShell>;
+  if (!ready) return <PageLoading message="Loading Today" />;
   const id = objectiveIdOf(param);
   if (param && !id) return <PageShell><NotFound what="objective" id={param} backHref="/today/" backLabel="Back to Today" /></PageShell>;
   return <TodayBody key={id ?? 'all'} objectiveId={id} />;

@@ -88,7 +88,7 @@ export default function ResultsTab({ objective }: { objective: Objective }) {
 
       <section aria-label="Posts" className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <h3 className="font-semibold">Each post</h3>
-        {!items && <p className="text-sm">Loading…</p>}
+        {!items && <Wait active message="Loading the results" scroll={false} />}
         {itemsError && <p className="text-sm text-neutral-600 dark:text-neutral-400">The numbers of each post could not be loaded.</p>}
         {items?.length === 0 && !itemsError && <p className="text-sm text-neutral-600 dark:text-neutral-400">No posts yet.</p>}
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">

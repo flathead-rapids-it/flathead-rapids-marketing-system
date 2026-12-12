@@ -55,7 +55,7 @@ export default function ActivityList({ assetId, api, refreshKey }: { assetId: st
           ))}
         </ul>
       )}
-      {loading && <p className="text-sm text-neutral-600 dark:text-neutral-400">Loading…</p>}
+      {loading && <Wait active message="Loading the activity" scroll={false} />}
       {next && !loading && (
         <button type="button" onClick={() => void load(next)} className="min-h-11 self-start rounded-lg border border-neutral-300 px-4 font-medium dark:border-neutral-700">
           Show more

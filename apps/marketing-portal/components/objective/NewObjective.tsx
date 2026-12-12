@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Wait from '../Wait';
 import { Alert, BusyButton, input } from '../ui';
 import { newObjectiveProblem, objErrorText, parseTarget, todayISO, type Objective, type Template } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
@@ -62,7 +63,7 @@ export default function NewObjective({ onCreated, onCancel }: { onCreated: (o: O
       <h2 className="text-lg font-semibold">New objective</h2>
       <fieldset className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <legend className="mb-1 text-sm">What do you want to do?</legend>
-        {templates === null && <p aria-live="polite" className="text-sm">Loading…</p>}
+        {templates === null && <Wait active message="Loading the templates" scroll={false} />}
         <ul className="grid gap-2 sm:grid-cols-2">
           {templates?.map((t) => (
             <li key={t.key}>

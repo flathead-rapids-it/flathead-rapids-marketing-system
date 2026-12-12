@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Wait from './Wait';
 import { secondary } from './ui';
 import { ApiError, type Collection, type createApi } from '../lib/api';
 import { addToCollectionText, cleanCollectionName, collectionLabel, findCollection, removeFromCollectionText } from '../lib/collections';
@@ -109,7 +110,7 @@ export default function AddToCollection({
                 Close
               </button>
             </div>
-            {list === null && !error && <p className="text-sm">Loading…</p>}
+            {list === null && !error && <Wait active message="Loading your collections" scroll={false} />}
             {list && list.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">No collections yet. Make one below.</p>}
             {list && list.length > 0 && (
               <ul className="grid gap-2">

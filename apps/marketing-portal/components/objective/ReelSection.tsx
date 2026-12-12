@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Wait from '../Wait';
 import { useApi } from '../Shell';
 import { SyncedPlayer } from '../ReelDetail';
 import { useRender } from '../CampaignReel';
@@ -86,7 +87,7 @@ export default function ReelSection({ objectiveId, item, editable, isAdmin, onSa
         {state && <span role="status" className={`rounded px-2 py-0.5 text-xs font-medium ${tone[state]}`}>{REEL_CARD_LABEL[state]}</span>}
         {render?.duration_ms ? <span className="text-xs text-neutral-500">{formatDuration(render.duration_ms)}</span> : null}
       </div>
-      {!render && !error && <p aria-live="polite" className="text-sm">Loading…</p>}
+      {!render && !error && <Wait active message="Loading the Reel" scroll={false} />}
       {state === 'processing' && <p aria-live="polite" className="text-sm">The video is being made. This page checks again by itself.</p>}
       {state === 'failed' && <Alert>{render?.error || 'The Reel could not be made.'}</Alert>}
       {state === 'ready' && !view && !viewError && <p aria-live="polite" className="text-sm">Loading the video…</p>}
