@@ -11,6 +11,8 @@ import type { ReelRenderSummary } from '../lib/api';
 import { FILTERS, badgesFor, reelMusic, reelTitle, reelsRedirect, visibleReels, type LibraryFilter } from '../lib/reel-library';
 import { reelLength } from '../lib/reels';
 import LoadingImage from './LoadingImage';
+import ReelDrafts from './ReelDrafts';
+import { useQueryParam } from './useQueryParam';
 
 const PAGE = 20;
 const chip = 'rounded-full border px-2 py-0.5 text-xs';
@@ -41,6 +43,7 @@ export default function ReelLibrary() {
   const [filter, setFilter] = useState<LibraryFilter>('all');
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [view, setView] = useQueryParam('view');
   const [moving, setMoving] = useState(false);
   const [tries, setTries] = useState(0);
   const [moreError, setMoreError] = useState<string | null>(null);
@@ -94,6 +97,14 @@ export default function ReelLibrary() {
         <h1 className="text-xl font-semibold">Reels</h1>
         <Link href="/reels/new/" className={`${primary} grid place-items-center`}>+ New Reel</Link>
       </header>
+      <div role="tablist" aria-label="Reels or drafts" className="flex gap-2">
+        {([['reels', 'Reels'], ['drafts', 'Drafts']] as const).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={(view ?? 'reels') === id} onClick={() => setView(id === 'drafts' ? 'drafts' : null)} className={`${secondary} flex-1 px-3 sm:flex-none ${(view ?? 'reels') === id ? 'border-neutral-900 dark:border-neutral-100' : ''}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === 'drafts' ? <ReelDrafts /> : <>
       <div role="tablist" aria-label="Filter Reels" className="flex flex-wrap gap-2">
         {FILTERS.map((f) => (
           <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} onClick={() => setFilter(f.id)} className={`${secondary} px-3 text-sm ${filter === f.id ? 'border-neutral-900 dark:border-neutral-100' : ''}`}>
@@ -132,6 +143,7 @@ export default function ReelLibrary() {
       </ul>
       <Wait active={loadingMore} message="Loading older Reels" error={moreError} onRetry={() => void more()} />
       {cursor && !loadingMore && <button type="button" className={`${secondary} justify-self-start`} onClick={() => void more()}>Show older Reels</button>}
+      </>}
     </main>
   );
 }

@@ -11,6 +11,7 @@ import { createVariantsRouter } from './routes/variants.js';
 import { createPlanRouter } from './routes/plan.js';
 import { createFacesRouter } from './routes/faces.js';
 import { createPickerRouter } from './routes/picker.js';
+import { createReelDraftsRouter } from './routes/reel-drafts.js';
 
 const region = process.env.AWS_REGION;
 const s3 = new S3Client({ region });
@@ -22,6 +23,8 @@ const bucket = process.env.AWS_S3_ASSETS_BUCKET!;
 export const autoDeps = { db, s3, rekognition, bucket };
 
 const app = express();
+// A Reel draft is bigger than the 100 KB default; the parser that runs first wins, so this one comes before the general one.
+app.use('/reel-drafts', express.json({ limit: '1mb' }));
 app.use(express.json());
 
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'asset-studio' }));
@@ -32,6 +35,7 @@ const auth = { tenantId: process.env.ENTRA_TENANT_ID!, clientId: process.env.ENT
 app.use(createVariantsRouter({ db, s3, rekognition, bucket, sign, auth }));
 app.use(createFacesRouter({ db, s3, rekognition, bucket, sign, auth }));
 app.use(createPickerRouter({ db, s3, rekognition, bucket, sign, auth }));
+app.use(createReelDraftsRouter({ db, bucket, sign, auth }));
 
 const events = new EventBridgeClient({ region });
 app.use(

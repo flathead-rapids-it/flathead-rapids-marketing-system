@@ -18,7 +18,7 @@ import { ApiError, type Asset, type AudioTrack, type BeatBody, type BeatGridData
 import { gridSummary } from '../lib/beat-grid';
 import { readParam, setParams } from '../lib/deeplink';
 import { setEditorMode } from '../lib/nav';
-import { STEP_ORDER, draftHasPicks, listDrafts, loadDraft, newDraftId, parseReturn, parseStep, reachableStep, returnQuery, saveDraft, savedAgo, type ReelDraft, type Step } from '../lib/reel-draft';
+import { STEP_ORDER, asDraft, draftHasPicks, listDrafts, loadDraft, newDraftId, parseReturn, parseStep, reachableStep, returnQuery, saveDraft, savedAgo, type ReelDraft, type Step } from '../lib/reel-draft';
 import { pacingFor, planMessages } from '../lib/beat-plan';
 import { MOOD_LABEL } from '../lib/music-filter';
 import { sizingLengthMs } from '@frys/reel-plan';
@@ -103,6 +103,7 @@ export default function ReelBuilder() {
   const [resume, setResume] = useState<[string, ReelDraft] | null>(null);
   const [editorOn, setEditorOn] = useState(false);
   const pushed = useRef(0);
+  const serverPush = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stepRef = useRef<Step>('music');
   stepRef.current = step;
   const haveRef = useRef({ kind, photosReady: photos.length >= MIN_PHOTOS, hasVideo: pickedVideo.length > 0 });
@@ -147,7 +148,17 @@ export default function ReelBuilder() {
       if (d) {
         setDraftId(did);
         applyDraft(d);
-      } else setNotFound({ what: 'draft', id: did, note: 'A draft is kept only on the phone or computer that made it, for 7 days.', back: '/reels/new/', backLabel: 'Start a new Reel' });
+      } else {
+        // Not on this device: the server keeps every draft, so one made on another phone or computer opens here.
+        setReady(false);
+        api.reelDraft(did).then((r) => {
+          const s = asDraft(r.data.state);
+          if (!s) throw new ApiError('Broken draft', 404, 'NOT_FOUND');
+          setDraftId(did);
+          applyDraft(s);
+        }).catch(() => setNotFound({ what: 'draft', id: did, note: 'No draft with this ID. It may have been deleted.', back: '/reels/new/', backLabel: 'Start a new Reel' })).finally(() => setReady(true));
+        return;
+      }
     } else if (!readParam(q, 'from') && !readParam(q, 'photo') && !readParam(q, 'video')) {
       const t = readParam(q, 'track');
       if (t) {
@@ -286,6 +297,9 @@ export default function ReelBuilder() {
     const t = setTimeout(() => {
       const id = draftId ?? newDraftId();
       const store = deviceStore();
+      // Also on the server, a little later, so the draft shows on every device. A failure is silent: the device copy is the safe one.
+      if (serverPush.current) clearTimeout(serverPush.current);
+      serverPush.current = setTimeout(() => void api.saveReelDraft(id, d).catch(() => undefined), 2000);
       if (!store || !saveDraft(store, id, d)) return; // private mode or storage full: the maker still works, only without autosave
       if (!draftId) {
         setDraftId(id);
@@ -294,7 +308,7 @@ export default function ReelBuilder() {
       }
     }, 400);
     return () => clearTimeout(t);
-  }, [ready, notFound, step, kind, track, pickedPhotos, pickedVideo, photos, slide, initial, title, musicVol, origVol, draftId]);
+  }, [ready, notFound, step, kind, track, pickedPhotos, pickedVideo, photos, slide, initial, title, musicVol, origVol, draftId, api]);
 
   // Leaving the Timing step (Back, or on to Make) closes the timeline. Keep its cuts, order, motion and crops, so coming back shows them again.
   useEffect(() => {

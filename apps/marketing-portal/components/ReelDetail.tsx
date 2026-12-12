@@ -336,7 +336,7 @@ export default function ReelDetail() {
  * A confirm sheet: slides up from the bottom over the tab bar, with a dimmed backdrop. Focus moves into it, Tab stays inside,
  * Escape or a tap on the backdrop closes it, and focus goes back to the button that opened it.
  */
-function BottomSheet({ label, onClose, children }: { label: string; onClose: () => void; children: React.ReactNode }) {
+export function BottomSheet({ label, onClose, children }: { label: string; onClose: () => void; children: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
