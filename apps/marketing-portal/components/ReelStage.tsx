@@ -39,15 +39,21 @@ export interface ReelStageProps {
   onPlayingChange?: (playing: boolean) => void;
   /** Which clock is in use, once known: 'buffer' (best), 'element' (the song could not be decoded) or 'silent'. */
   onClockKind?: (kind: PreviewClock['kind']) => void;
+  /** The song's state: 'none' (no song), 'loading' (decoding), 'ready', 'fallback' (plays through an <audio> element). */
+  onSongState?: (state: SongState) => void;
   ref?: Ref<ReelStageHandle>;
   className?: string;
 }
+
+export type SongState = 'none' | 'loading' | 'ready' | 'fallback';
+export const songStateOf = (audioUrl: string | null | undefined, song: { url: string; buffer: AudioBuffer | null; failed: boolean } | null): SongState =>
+  !audioUrl ? 'none' : song?.url !== audioUrl ? 'loading' : song.buffer ? 'ready' : 'fallback';
 
 /**
  * A 9:16 canvas that draws `frameAt` every animation frame, driven by the audio clock. Prop-driven: the parent owns the plan, the photos and the transport buttons.
  * Tapping the stage toggles play, which is also the user gesture the browser needs for audio.
  */
-export default function ReelStage({ frameAt, totalFrames, fps = FPS, photos, audioUrl, songOffsetMs = 0, volume = 1, safeArea, outside, width = 540, beforeDraw, onTime, onPlayingChange, onClockKind, ref, className }: ReelStageProps) {
+export default function ReelStage({ frameAt, totalFrames, fps = FPS, photos, audioUrl, songOffsetMs = 0, volume = 1, safeArea, outside, width = 540, beforeDraw, onTime, onPlayingChange, onClockKind, onSongState, ref, className }: ReelStageProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const height = Math.round((width * 16) / 9);
   const clock = useRef<PreviewClock>(silentClock());
@@ -87,9 +93,13 @@ export default function ReelStage({ frameAt, totalFrames, fps = FPS, photos, aud
     return () => ac.abort();
   }, [audioUrl]);
 
+  const songState = songStateOf(audioUrl, song);
+  useEffect(() => { onSongState?.(songState); }, [songState, onSongState]);
+
   // Pick the clock. Keeps the reel position across a change.
   useEffect(() => {
-    const keep = clock.current.now();
+    const wasPlaying = playingRef.current;
+    const keep = wasPlaying ? Math.min(clock.current.now(), totalMs) : clock.current.now();
     clock.current.dispose();
     let next: PreviewClock;
     let el: HTMLAudioElement | null = null;
@@ -102,7 +112,9 @@ export default function ReelStage({ frameAt, totalFrames, fps = FPS, photos, aud
     } else next = silentClock();
     clock.current = next;
     pos.current = keep;
-    setPlaying(false);
+    // A song that finishes loading (or a mute) while playing carries on from the same place; it must not stop the picture.
+    if (wasPlaying) next.start(keep).catch(() => setPlaying(false));
+    else setPlaying(false);
     onClockKind?.(next.kind);
     return () => { next.dispose(); el?.removeAttribute('src'); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a new clock only when the song, offset or volume changes

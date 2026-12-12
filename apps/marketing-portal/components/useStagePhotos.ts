@@ -11,14 +11,22 @@ export function photoKey(p: Pick<Photo, 'variantId' | 'originalUrl' | 'thumbUrl'
   return { key: `${p.variantId}|${url}|${crop ? `${crop.x},${crop.y},${crop.w},${crop.h}` : '-'}`, url, crop };
 }
 
+/** What to tell the person while the preview prepares, or null when it is ready. Photos first (nothing to draw), then the song. */
+export function previewWaitText(loadingPhotos: number, totalPhotos: number, anyReady: boolean, songState: 'none' | 'loading' | 'ready' | 'fallback'): string | null {
+  if (loadingPhotos > 0 && !anyReady) return `Loading photos ${totalPhotos - loadingPhotos} of ${totalPhotos}`;
+  if (songState === 'loading') return 'Loading the song';
+  return null;
+}
+
 /**
  * Decoded, cropped photos for the stage, by variant id. Decodes each photo once per crop; a changed crop decodes that photo again.
  * Superseded bitmaps are closed a second later (the stage may still be drawing one). Everything is closed on unmount.
- * `failed` lists the photos that could not be loaded.
+ * `failed` lists the photos that could not be loaded. `loading` counts the photos still being decoded.
  */
 export function useStagePhotos(photos: Photo[], crops: Record<string, Crop>, width: number = STAGE_W.low) {
   const [map, setMap] = useState<Record<string, Source | undefined>>({});
   const [failed, setFailed] = useState<string[]>([]);
+  const [loading, setLoading] = useState(0);
   const cache = useRef(new Map<string, Source>());
   const pending = useRef(new Set<string>());
   const latest = useRef<() => void>(() => undefined);
@@ -29,6 +37,7 @@ export function useStagePhotos(photos: Photo[], crops: Record<string, Crop>, wid
       const next: Record<string, Source | undefined> = {};
       for (const w of wanted) next[w.p.variantId] = cache.current.get(w.key);
       setMap(next);
+      setLoading(wanted.filter((w) => pending.current.has(w.key)).length);
       const keep = new Set(wanted.map((w) => w.key));
       const stale = [...cache.current.entries()].filter(([k]) => !keep.has(k));
       if (stale.length) {
@@ -52,6 +61,7 @@ export function useStagePhotos(photos: Photo[], crops: Record<string, Crop>, wid
           latest.current();
         });
     }
+    latest.current();
   }, [photos, crops, width]);
 
   useEffect(() => {
@@ -62,5 +72,5 @@ export function useStagePhotos(photos: Photo[], crops: Record<string, Crop>, wid
     };
   }, []);
 
-  return { photos: map, failed };
+  return { photos: map, failed, loading };
 }
