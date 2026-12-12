@@ -26,7 +26,13 @@ export default function ReelToObjective({ reelId, onClose, onDone }: { reelId: s
     try {
       // The caption and channels are filled in on the post's own screen.
       const item = await api.createItem(o.id, { kind: 'reel', channels: ['instagram'], caption: '' });
-      await api.setReel(o.id, item.id, reelId);
+      try {
+        await api.setReel(o.id, item.id, reelId);
+      } catch (e) {
+        // Do not leave an empty post behind in the objective. Best effort: if this fails too, the first error still shows.
+        await api.deleteItem(o.id, item.id).catch(() => undefined);
+        throw e;
+      }
       onDone(returnHref({ campaign: o.id, post: item.id, objective: true }));
     } catch (e) {
       setError(objErrorText(e, 'Could not add the Reel to the objective.'));
