@@ -18,6 +18,8 @@ import { ApiError, type Asset, type AudioTrack, type BeatBody, type BeatGridData
 import { gridSummary } from '../lib/beat-grid';
 import { readParam, setParams } from '../lib/deeplink';
 import { primary, secondary } from './ui';
+import { useReveal } from './useReveal';
+import { REVEAL_MARGIN } from '../lib/scroll';
 import { pickedCounter } from '../lib/picked-photos';
 import { musicFromSearch } from '../lib/music-url';
 import { setEditorMode } from '../lib/nav';
@@ -97,6 +99,11 @@ export default function ReelBuilder() {
   const [initial, setInitial] = useState<SlideshowInitial | null>(null);
   const [opening, setOpening] = useState(false);
   const [beatTry, setBeatTry] = useState(0);
+  const [copyTry, setCopyTry] = useState(0);
+  // Counts song picks made by a click, so the Picked panel is scrolled in view for those and not on page load.
+  const [pickedAt, setPickedAt] = useState(0);
+  const pickedRef = useRef<HTMLDivElement>(null);
+  useReveal(pickedRef, pickedAt);
   // Saving our own copy of the song. The Reel can be made without it, so a failure only warns.
   const [copy, setCopy] = useState<'idle' | 'pending' | 'done' | 'failed'>('idle');
   // The draft on this device (?draft=), a bad link's Not found, a draft to offer back, and the phone editor (no page bars).
@@ -222,14 +229,12 @@ export default function ReelBuilder() {
   const trackId = track?.audio_id ?? null;
   useEffect(() => {
     if (!trackId) {
-      setCopy('idle');
       return setBeats({ state: 'idle' });
     }
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const t0 = Date.now();
     setBeats({ state: 'pending' });
-    setCopy('pending');
     let shown = false;
     const poll = async () => {
       try {
@@ -253,8 +258,6 @@ export default function ReelBuilder() {
         if (live && !shown) setBeats({ state: 'failed', error: errText(e, 'Could not read the beat.') });
       }
     };
-    // Keep our own copy of the song for the one-file preview. Best effort: the Reel is made without it, only the music preview file is skipped.
-    api.copyAudio(trackId).then(() => live && setCopy('done')).catch(() => live && setCopy('failed'));
     api.analyzeAudio(trackId).then(() => {
       if (live) void poll();
     }).catch((e) => live && setBeats({ state: 'failed', error: errText(e, 'Could not start reading the beat.') }));
@@ -263,6 +266,17 @@ export default function ReelBuilder() {
       clearTimeout(timer);
     };
   }, [api, trackId, beatTry]);
+
+  // Keep our own copy of the song for the one-file preview. Best effort: the Reel is made without it, only the music preview file is skipped. Its own retry.
+  useEffect(() => {
+    if (!trackId) return setCopy('idle');
+    let live = true;
+    setCopy('pending');
+    api.copyAudio(trackId).then(() => live && setCopy('done')).catch(() => live && setCopy('failed'));
+    return () => {
+      live = false;
+    };
+  }, [api, trackId, copyTry]);
 
   const grid = beats.state === 'ready' ? beats.grid : null;
   // "Mood style": the song's mood sets the pace (style, cut rate and how many photos). ON by default, for pacing only: the mood label
@@ -537,9 +551,9 @@ export default function ReelBuilder() {
       {step === 'music' && (
         <>
           <p className="text-sm text-neutral-700 dark:text-neutral-300">Start with a song. The cuts will land on its beat. You can also skip music.</p>
-          <MusicPicker selectedId={trackId} onPick={pickTrack} initial={ready ? musicFromSearch(window.location.search) : undefined} onState={({ q, filter }) => setParams({ q: q || null, mood: filter.mood, band: filter.band }, 'replace')} />
+          <MusicPicker selectedId={trackId} onPick={(t) => { pickTrack(t); if (t) setPickedAt((n) => n + 1); }} initial={ready ? musicFromSearch(window.location.search) : undefined} onState={({ q, filter }) => setParams({ q: q || null, mood: filter.mood, band: filter.band }, 'replace')} />
           {track && (
-            <div className="grid gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
+            <div ref={pickedRef} className={`grid gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700 ${REVEAL_MARGIN}`}>
               <p className="text-sm font-medium">Picked: {trackLabel(track)}</p>
               <Wait active={beats.state === 'pending'} message="Finding the beats" usually="About 15-20 s. You can keep choosing meanwhile." error={beats.state === 'failed' ? `Could not read the beat: ${beats.error} You can still go on and set seconds per photo.` : null} onRetry={() => setBeatTry((n) => n + 1)} />
               {beats.state === 'ready' && <p role="status" className="text-sm">{`Beat found: ${gridSummary(beats.grid)}.`}</p>}
@@ -553,7 +567,7 @@ export default function ReelBuilder() {
                   </span>
                 </label>
               )}
-              <Wait active={copy === 'pending' && beats.state !== 'pending'} message="Saving the song for the preview" usually="A few seconds." error={copy === 'failed' ? 'The song could not be saved, so the finished Reel page has no one-file preview with music. The Reel itself is not affected.' : null} onRetry={() => setBeatTry((n) => n + 1)} scroll={false} />
+              <Wait active={copy === 'pending' && beats.state !== 'pending'} message="Saving the song for the preview" usually="A few seconds." error={copy === 'failed' ? 'The song could not be saved, so the finished Reel page has no one-file preview with music. The Reel itself is not affected.' : null} onRetry={() => setCopyTry((n) => n + 1)} scroll={false} />
               <label className="grid gap-1 text-sm">
                 Music volume: {musicVol}
                 <input type="range" min={1} max={100} value={musicVol} onChange={(e) => setMusicVol(clampVolume(Number(e.target.value)))} className="h-11" />
