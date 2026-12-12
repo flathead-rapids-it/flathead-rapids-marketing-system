@@ -88,3 +88,8 @@ output "meta_token_secret_name" {
   description = "Put the Meta system user token here (docs/meta-setup.md)."
   value       = aws_secretsmanager_secret.meta_token.name
 }
+
+output "graph_client_secret_name" {
+  description = "Secret mode only: put the roles app's client secret here (docs/users-and-roles.md)."
+  value       = aws_secretsmanager_secret.graph_client_secret.name
+}

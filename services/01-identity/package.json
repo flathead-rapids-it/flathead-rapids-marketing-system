@@ -1,7 +1,7 @@
 {
   "name": "@frys/identity",
   "version": "1.0.0",
-  "description": "Identity & Roles service \u2014 Entra ID OIDC adapter and role management",
+  "description": "Identity & Roles service — Entra ID OIDC adapter and role management",
   "main": "dist/index.js",
   "scripts": {
     "dev": "ts-node-dev --respawn src/index.ts",
@@ -10,6 +10,7 @@
     "test": "jest --passWithNoTests"
   },
   "dependencies": {
+    "@aws-sdk/client-sts": "^3.1189.0",
     "@frys/auth-middleware": "*",
     "@frys/db": "*",
     "@frys/lambda-http": "*",

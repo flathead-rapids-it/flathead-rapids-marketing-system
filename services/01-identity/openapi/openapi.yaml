@@ -11,6 +11,8 @@ servers:
     description: Staging
 
 tags:
+  - name: roles
+    description: Settings > Users and roles (admin only, Microsoft Graph)
   - name: auth
     description: OIDC authentication flow
   - name: users
@@ -129,6 +131,151 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /roles/status:
+    get:
+      tags: [roles]
+      summary: Is Microsoft Graph connected, and are role changes switched on
+      security: [{ BearerAuth: [] }]
+      description: Admin only. Names the missing settings, never their values.
+      responses:
+        '200':
+          description: Status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connected, write_enabled, missing, mode]
+                properties:
+                  connected: { type: boolean }
+                  write_enabled: { type: boolean }
+                  missing: { type: array, items: { type: string } }
+                  mode: { type: [string, 'null'], enum: [federated, secret, null] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /roles/assignments:
+    get:
+      tags: [roles]
+      summary: Who holds which portal role, read from Microsoft Entra
+      security: [{ BearerAuth: [] }]
+      description: Admin only. A group is one row; its members are not listed. 409 NOT_CONNECTED until Graph is set up. Entra can lag a few minutes.
+      responses:
+        '200':
+          description: Assignments
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/RoleAssignment' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '502': { $ref: '#/components/responses/GraphFailed' }
+    put:
+      tags: [roles]
+      summary: Give a person exactly one role (add or change)
+      security: [{ BearerAuth: [] }]
+      description: >
+        Admin only, 10 changes a minute per admin (429). Idempotent: the same role again answers changed=false.
+        Refused (409): WRITE_OFF, NOT_A_PERSON (groups), SELF_ADMIN (your own admin role), LAST_ADMIN.
+        The audit row is written before Entra is called.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [principal_id, role]
+              properties:
+                principal_id: { type: string, format: uuid }
+                role: { $ref: '#/components/schemas/Role' }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changed: { type: boolean }
+                  data: { $ref: '#/components/schemas/RoleAssignment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooMany' }
+        '502': { $ref: '#/components/responses/GraphFailed' }
+
+  /roles/assignments/{id}:
+    delete:
+      tags: [roles]
+      summary: Take a person's role away
+      security: [{ BearerAuth: [] }]
+      description: Admin only. Removing twice is fine (changed=false). Same refusals as PUT, plus NOT_OURS for a role that is not one of the three.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changed: { type: boolean }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooMany' }
+        '502': { $ref: '#/components/responses/GraphFailed' }
+
+  /roles/users:
+    get:
+      tags: [roles]
+      summary: Find a person to give a role
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 64 } }
+      responses:
+        '200':
+          description: Up to 10 people
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: string }
+                        upn: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /roles/audit:
+    get:
+      tags: [roles]
+      summary: The last 50 role changes made here
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200':
+          description: Newest first (done and failed rows)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { type: object } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     BearerAuth:
@@ -174,6 +321,17 @@ components:
           type: string
           format: date-time
 
+    RoleAssignment:
+      type: object
+      properties:
+        id: { type: string, description: Entra assignment id }
+        principal_id: { type: string, format: uuid }
+        principal_type: { type: string, enum: [User, Group, ServicePrincipal] }
+        name: { type: string }
+        upn: { type: [string, 'null'] }
+        role: { type: [string, 'null'], enum: [admin, marketing_manager, volunteer, null] }
+        created_at: { type: [string, 'null'], format: date-time }
+
     Error:
       type: object
       required: [code, message]
@@ -204,6 +362,24 @@ components:
             $ref: '#/components/schemas/Error'
     NotFound:
       description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Refused. code is one of NOT_CONNECTED, WRITE_OFF, NOT_A_PERSON, NOT_OURS, SELF_ADMIN, LAST_ADMIN, ROLE_MISSING
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooMany:
+      description: More than 10 role changes in a minute. Retry-After is 60.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    GraphFailed:
+      description: Microsoft Graph refused or failed. code is GRAPH_DENIED, GRAPH_FAILED or GRAPH_BUSY.
       content:
         application/json:
           schema:

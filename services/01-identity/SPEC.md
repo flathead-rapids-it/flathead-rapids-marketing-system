@@ -8,7 +8,7 @@ Single source of truth for who is authenticated and what they can do. All other 
 
 **Microsoft Entra ID (Azure Active Directory)**. The org's existing M365 tenant is the OIDC provider. No separate user database is needed for authentication — Entra owns credentials.
 
-A local shadow record per user stores app-level roles that Entra does not manage.
+Roles are Entra app roles, carried in the token's `roles` claim. No local table decides a role. The `users` table and `/users` routes below are legacy and unused (nothing fills the table). Settings > Users and roles (`/roles/*`, docs/users-and-roles.md) reads and changes the Entra assignments through Microsoft Graph.
 
 ## Roles
 
@@ -24,9 +24,16 @@ A local shadow record per user stores app-level roles that Entra does not manage
 ```
 GET  /auth/me             → return current user profile + roles
 
-GET  /users               → list users (admin only)
-GET  /users/:id           → get user profile
-PATCH /users/:id/roles    → update roles (admin only)
+GET  /users               → legacy, unused: reads the empty users table (admin only)
+GET  /users/:id           → legacy, unused
+PATCH /users/:id/roles    → legacy, unused: writes the users table, which nothing reads
+
+GET    /roles/status              → is Microsoft Graph connected, and are changes switched on (admin only)
+GET    /roles/assignments         → who holds which role, from Entra (admin only)
+GET    /roles/users?q=            → find a person to give a role (admin only)
+PUT    /roles/assignments         → give a person exactly one role (admin only)
+DELETE /roles/assignments/:id     → take a person's role away (admin only)
+GET    /roles/audit               → the last 50 role changes (admin only)
 ```
 
 ## JWT claims

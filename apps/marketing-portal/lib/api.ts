@@ -142,6 +142,35 @@ export type VerificationSetting = {
   updated_by_name: string | null;
 };
 
+// ---- Settings > Users and roles (services/01-identity: /roles). Admin only. ----
+export type RoleName = 'admin' | 'marketing_manager' | 'volunteer';
+export type RoleAssignment = {
+  /** The Entra assignment id. */
+  id: string;
+  principal_id: string;
+  principal_type: 'User' | 'Group' | 'ServicePrincipal';
+  name: string;
+  upn: string | null;
+  /** Null for "default access" or a role this app no longer has. */
+  role: RoleName | null;
+  created_at: string | null;
+};
+export type RolesStatus = { connected: boolean; write_enabled: boolean; missing: string[]; mode: 'federated' | 'secret' | null };
+export type FoundUser = { id: string; name: string; upn: string | null };
+export type RoleAuditRow = {
+  id: string;
+  actor_name: string | null;
+  action: 'set' | 'remove';
+  target_id: string;
+  target_name: string | null;
+  target_upn: string | null;
+  role: RoleName | null;
+  previous_role: string | null;
+  outcome: 'done' | 'failed';
+  detail: string | null;
+  created_at: string;
+};
+
 export type Page<T> = { data: T[]; total: number };
 
 /** Library list: no total. next_cursor is null on the last page. */
@@ -705,6 +734,15 @@ export function createApi(
     // Upload site switch (Media Ingest). Admin only.
     verificationSetting: () => call<VerificationSetting>('GET', '/ingest/v1/settings/verification'),
     setVerificationSetting: (required: boolean) => call<VerificationSetting>('PUT', '/ingest/v1/settings/verification', { required }),
+
+    // Users and roles (admin only; the API refuses everyone else)
+    rolesStatus: () => call<RolesStatus>('GET', '/identity/v1/roles/status'),
+    roleAssignments: () => call<{ data: RoleAssignment[] }>('GET', '/identity/v1/roles/assignments'),
+    roleAudit: () => call<{ data: RoleAuditRow[] }>('GET', '/identity/v1/roles/audit'),
+    findPeople: (q: string) => call<{ data: FoundUser[] }>('GET', `/identity/v1/roles/users?q=${encodeURIComponent(q)}`),
+    setRole: (principalId: string, role: RoleName) =>
+      call<{ changed: boolean; data: RoleAssignment }>('PUT', '/identity/v1/roles/assignments', { principal_id: principalId, role }),
+    removeRole: (assignmentId: string) => call<{ changed: boolean }>('DELETE', `/identity/v1/roles/assignments/${encodeURIComponent(assignmentId)}`),
 
     // Channel Publisher
     posts: (query = '') => call<Page<PublishedPost>>('GET', `/publisher/v1/posts${query ? `?${query}` : ''}`),

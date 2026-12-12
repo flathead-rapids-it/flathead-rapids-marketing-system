@@ -16,7 +16,8 @@ export const MEAS_TABLES = [
 
 /** What each service may do. Anything not listed is refused by the database. */
 export const SERVICE_GRANTS = {
-  identity: { tables: { users: RW } },
+  // role_audit (migration 002) can only grow: no UPDATE, no DELETE. Roles themselves live in Microsoft Entra.
+  identity: { tables: { users: RW, role_audit: ['SELECT', 'INSERT'] } },
   ingest: { tables: { upload_sessions: RW, uploaded_files: RW, contact_verifications: RW, upload_settings: RW, upload_settings_audit: RW } },
   guard: { tables: { moderation_results: RW }, eventLambda: true },
   consent: {

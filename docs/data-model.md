@@ -6,14 +6,15 @@ Each service owns its own database. No service reads another's DB directly — i
 
 ## Identity & Roles
 
-Sourced from Microsoft Entra ID. Local shadow record for app-level roles.
+Sourced from Microsoft Entra ID. Roles are Entra app roles, read from the token's `roles` claim; no local table decides a role (docs/adr/0002-microsoft-entra-id-for-auth.md).
+The only identity table that is used is `role_audit` (migration 002): one append-only row per role change made on Settings > Users and roles. The `users` table below is **not used**: nothing writes it and nothing reads it to authorize.
 
 ```
 User
   id              UUID (the Entra object ID, `oid` claim; used as the user key in every service)
   email           string
   display_name    string
-  roles           string[]  (marketing_manager | volunteer | admin | board)
+  roles           string[]  (admin | marketing_manager | volunteer) -- unused; the real value is the token's `roles` claim
   created_at      timestamp
   last_login      timestamp
 ```

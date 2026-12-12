@@ -135,6 +135,32 @@ data "aws_iam_policy_document" "service" {
     }
   }
 
+  # Settings > Users and roles, federated mode: ask AWS STS for a signed token that Entra trusts instead of a secret.
+  # Only the identity Lambda, and only when the owner chose federated. Needs "aws iam enable-outbound-web-identity-federation" once.
+  dynamic "statement" {
+    for_each = each.key == "identity" && var.roles_graph_auth == "federated" ? [1] : []
+    content {
+      actions   = ["sts:GetWebIdentityToken"]
+      resources = ["*"] # this STS action has no resource to scope to
+      # Only the audience Entra expects, and tokens that live 5 minutes at most.
+      condition {
+        test     = "ForAllValues:StringEquals"
+        variable = "sts:IdentityTokenAudience"
+        values   = ["api://AzureADTokenExchange"]
+      }
+      condition {
+        test     = "Null"
+        variable = "sts:IdentityTokenAudience"
+        values   = ["false"]
+      }
+      condition {
+        test     = "NumericLessThanEquals"
+        variable = "sts:DurationSeconds"
+        values   = ["300"]
+      }
+    }
+  }
+
   dynamic "statement" {
     for_each = each.key == "guard" ? [1] : []
     content {
