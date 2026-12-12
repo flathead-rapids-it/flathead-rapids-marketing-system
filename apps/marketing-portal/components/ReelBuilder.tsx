@@ -17,6 +17,8 @@ import SlideshowTimeline, { type SlideshowInitial, type SlideshowResult } from '
 import { ApiError, type Asset, type AudioTrack, type BeatBody, type BeatGridData, type ReelCreate, type ReelPlan, type Variant } from '../lib/api';
 import { gridSummary } from '../lib/beat-grid';
 import { readParam, setParams } from '../lib/deeplink';
+import { primary, secondary } from './ui';
+import { pickedCounter } from '../lib/picked-photos';
 import { musicFromSearch } from '../lib/music-url';
 import { setEditorMode } from '../lib/nav';
 import { STEP_ORDER, asDraft, draftHasPicks, listDrafts, loadDraft, newDraftId, parseReturn, parseStep, reachableStep, returnQuery, saveDraft, savedAgo, type ReelDraft, type Step } from '../lib/reel-draft';
@@ -38,8 +40,6 @@ const STEPS: { id: Step; label: string }[] = [
 ];
 type Beats = { state: 'idle' } | { state: 'pending' } | { state: 'ready'; grid: BeatGridData } | { state: 'failed'; error: string };
 
-const btn = 'min-h-11 rounded-lg border border-neutral-300 px-4 font-medium disabled:opacity-40 dark:border-neutral-700';
-const primary = 'min-h-11 rounded-lg bg-brand px-5 font-semibold text-white disabled:opacity-40';
 /** Where the Timing step starts when it opens again: the cuts (beat mode) or seconds (plain mode) it last reported. */
 const slideToInitial = (s: SlideshowResult): SlideshowInitial => ({
   clips: s.beat ? planToClips(s.beat.plan as Pick<ReelPlan, 'clips'>, s.photos.map((p) => p.variantId)) : null,
@@ -126,6 +126,7 @@ export default function ReelBuilder() {
 
   const madeRef = useRef<string | null>(null);
   const makingRef = useRef(false);
+  const cancelPrep = useRef(false);
   const applyDraft = useCallback((d: ReelDraft) => {
     madeRef.current = d.madeId ?? null;
     setKind(d.kind);
@@ -388,12 +389,14 @@ export default function ReelBuilder() {
   /** Each photo needs a complete Story (1080x1920) post image. Make it when it is missing. */
   async function preparePhotos() {
     setError(null);
+    cancelPrep.current = false;
     // Same picks as before (Back to look, then Next): keep the cuts and crops already made.
     if (photos.length === pickedPhotos.length && pickedPhotos.every((a) => photos.some((p) => p.assetId === a.id))) return goTo('timing');
     const out: Photo[] = [];
     try {
       for (let i = 0; i < pickedPhotos.length; i++) {
         const a = pickedPhotos[i];
+        if (cancelPrep.current) return; // Cancel pressed: stop here, the picks are kept
         setPrep(`Preparing photo ${i + 1} of ${pickedPhotos.length}…`);
         let list = (await api.variants(a.id)).data;
         if (!list.some((v) => v.preset === 'story')) list = (await api.autoVariants(a.id)).data;
@@ -483,14 +486,15 @@ export default function ReelBuilder() {
   }
 
   const nextLabel = step === 'music' && !track ? 'Skip music' : 'Next';
-  const nextDisabled = !!prep || opening || (step === 'timing' && !timingOk);
+  const mediaReady = kind === 'video' ? pickedVideo.length > 0 : pickedPhotos.length >= MIN_PHOTOS;
+  const nextDisabled = !!prep || opening || (step === 'timing' && !timingOk) || (step === 'media' && !mediaReady);
 
   return (
     <main className={editor ? `${PAGE_SHELL_BASE} gap-2 px-4 pb-2` : PAGE_SHELL}>
       {editor ? (
         // Phone editor: one top bar instead of the title, the step list, the Back/Next row and the tab bar.
         <div className="sticky top-0 z-20 -mx-4 flex min-h-14 items-center justify-between gap-2 border-b border-neutral-200 bg-white px-2 pt-[env(safe-area-inset-top)] dark:border-neutral-800 dark:bg-neutral-950">
-          <button type="button" className={btn} disabled={!!prep || starting} onClick={back}>
+          <button type="button" className={secondary} disabled={!!prep || starting} onClick={back}>
             <span aria-hidden>‹ </span>Back
           </button>
           <h1 className="min-w-0 truncate text-base font-semibold">
@@ -514,7 +518,7 @@ export default function ReelBuilder() {
             <div role="region" aria-label="Unfinished Reel" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500 p-3 text-sm">
               <span className="min-w-0 flex-1">You have an unfinished Reel on this device, saved {savedAgo(resume[1].savedAt)}.</span>
               <button type="button" className={primary} onClick={() => { setDraftId(resume[0]); applyDraft(resume[1]); setParams({ draft: resume[0] }); setResume(null); }}>Resume</button>
-              <button type="button" className={btn} onClick={() => setResume(null)}>Start new</button>
+              <button type="button" className={secondary} onClick={() => setResume(null)}>Start new</button>
             </div>
           )}
           {draftId && (
@@ -560,7 +564,7 @@ export default function ReelBuilder() {
                   <input type="range" min={1} max={100} value={origVol} onChange={(e) => setOrigVol(clampVolume(Number(e.target.value)))} className="h-11" />
                 </label>
               )}
-              <button type="button" className={`${btn} justify-self-start`} onClick={() => pickTrack(null)}>Remove the song</button>
+              <button type="button" className={`${secondary} justify-self-start`} onClick={() => pickTrack(null)}>Remove the song</button>
             </div>
           )}
         </>
@@ -577,9 +581,8 @@ export default function ReelBuilder() {
               </label>
             ))}
           </fieldset>
-          {kind === 'slideshow' && <ReelSuggest onUse={setPickedPhotos} pace={appliedMood ? { style: appliedMood.style, bpm: appliedMood.bpm, lengthMs: sizingLengthMs(track?.duration_ms) } : null} lengthMs={sizingLengthMs(track?.duration_ms)} />}
+          {kind === 'slideshow' && <ReelSuggest onUse={setPickedPhotos} current={pickedPhotos} pace={appliedMood ? { style: appliedMood.style, bpm: appliedMood.bpm, lengthMs: sizingLengthMs(track?.duration_ms) } : null} lengthMs={sizingLengthMs(track?.duration_ms)} />}
           {kind === 'slideshow' ? <ReelMediaPicker key="p" mode="photo" selected={pickedPhotos} onChange={setPickedPhotos} /> : <ReelMediaPicker key="v" mode="video" selected={pickedVideo} onChange={setPickedVideo} />}
-          <Wait active={!!prep} message={prep ?? ''} usually="New photos take longer the first time." />
         </>
       )}
 
@@ -624,8 +627,11 @@ export default function ReelBuilder() {
       {!editor && (
         <ActionBar
           back={{ onClick: back, disabled: idx === 0 || !!prep || starting }}
-          primary={step === 'render' ? makePrimary({ starting, timingOk, onMake: () => void startRender() }) : { label: nextLabel, onClick: next, busy: !!prep, busyLabel: 'Preparing photos…', disabled: nextDisabled, reason: firstReason([[opening, 'Opening your Reel…'], [step === 'timing' && !timingOk, 'Fix the timing problems above to go on.']]) }}
-        />
+          primary={step === 'render' ? makePrimary({ starting, timingOk, onMake: () => void startRender() }) : { label: nextLabel, onClick: next, busy: !!prep, busyLabel: 'Preparing photos…', disabled: nextDisabled, reason: firstReason([[opening, 'Opening your Reel…'], [step === 'media' && !mediaReady, kind === 'video' ? 'Pick a video to go on.' : pickedCounter(pickedPhotos.length, MIN_PHOTOS)], [step === 'timing' && !timingOk, 'Fix the timing problems above to go on.']]) }}
+        >
+          <Wait active={!!prep} message={prep ?? ''} usually="New photos take longer the first time." />
+          {prep && <button type="button" className={`${secondary} justify-self-start`} onClick={() => { cancelPrep.current = true; }}>Cancel</button>}
+        </ActionBar>
       )}
     </main>
   );
