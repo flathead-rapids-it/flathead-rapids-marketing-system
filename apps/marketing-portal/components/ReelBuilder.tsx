@@ -25,6 +25,8 @@ import { sizingLengthMs } from '@frys/reel-plan';
 import { paceText } from '../lib/reel-suggest';
 import { assetIdFromKey, parseReopen } from '../lib/reel-reopen';
 import { gridUrl } from '../lib/library';
+import { firstReason } from '../lib/actionBar';
+import ActionBar from './ActionBar';
 import { BEATS_POLL_MS, MIN_PHOTOS, SECOND_POLL_MS, STYLE_LABEL, beatsStep, secondPending, clampVolume, planToClips, reelMeta, slideshowSpec, trackLabel, videoReelBody, type Photo } from '../lib/reels';
 
 const STEPS: { id: Step; label: string }[] = [
@@ -618,14 +620,10 @@ export default function ReelBuilder() {
 
       {/* Stays in view above the phone's bottom tabs (their height includes the home-bar inset), so Back and Next never need a scroll. */}
       {!editor && (
-        <div className="sticky bottom-[var(--tabbar-h)] z-10 -mx-4 flex flex-wrap justify-between gap-2 border-t border-neutral-200 bg-white/95 px-4 py-2 md:bottom-0 dark:border-neutral-800 dark:bg-neutral-950/95">
-          <button type="button" className={btn} disabled={idx === 0 || !!prep || starting} onClick={back}>Back</button>
-          {step !== 'render' && (
-            <button type="button" className={primary} disabled={nextDisabled} onClick={next}>
-              {nextLabel}
-            </button>
-          )}
-        </div>
+        <ActionBar
+          back={{ onClick: back, disabled: idx === 0 || !!prep || starting }}
+          primary={step === 'render' ? undefined : { label: nextLabel, onClick: next, busy: !!prep, busyLabel: 'Preparing photos…', disabled: nextDisabled, reason: firstReason([[opening, 'Opening your Reel…'], [step === 'timing' && !timingOk, 'Fix the timing problems above to go on.']]) }}
+        />
       )}
     </main>
   );

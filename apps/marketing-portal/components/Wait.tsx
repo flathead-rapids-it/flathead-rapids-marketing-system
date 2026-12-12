@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { scrollBehavior } from '../lib/scroll';
 import { waitView, type WaitState } from '../lib/wait';
 
 /**
@@ -16,8 +17,7 @@ export default function Wait(props: WaitState & { onRetry?: () => void; scroll?:
   const shown = view.kind !== 'idle';
   useEffect(() => {
     if (!shown || !scroll) return;
-    const calm = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    box.current?.scrollIntoView?.({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
+    box.current?.scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() });
   }, [shown, scroll, view.kind]);
 
   if (view.kind === 'idle') return null;
