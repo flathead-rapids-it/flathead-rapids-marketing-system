@@ -1,7 +1,11 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import type { CatalogRow } from '../lib/api';
-import { bpmLabel, filterActive, filterCatalog, moodLabel, trackInfo } from '../lib/music-filter';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MusicRow } from '../components/MusicPicker';
+import Wait from '../components/Wait';
+import { bpmLabel, filterActive, filterCatalog, filterView, moodLabel, trackInfo } from '../lib/music-filter';
 
 const row = (o: Partial<CatalogRow> = {}): CatalogRow => ({
   audio_id: '1', title: 'Go Go', artist: 'Dhruv', duration_ms: 100000, bpm: '128.40', bpm_person: null, half_double_risk: false,
@@ -100,5 +104,38 @@ describe('MusicFilters', () => {
     const p = readFileSync(join(__dirname, '..', 'components/MusicPicker.tsx'), 'utf8');
     expect(p).toContain('MOOD_RULE_CHECKED');
     expect(p).toContain('api.audioTrack(');
+  });
+});
+
+describe('filterView', () => {
+  it('never says "no match" before the catalog loaded or after it failed', () => {
+    expect(filterView('loading', 0)).toBe('loading');
+    expect(filterView('failed', 0)).toBe('failed');
+    expect(filterView('ready', 0)).toBe('empty');
+    expect(filterView('ready', 3)).toBe('list');
+  });
+});
+
+describe('MusicRow busy and error', () => {
+  const t = { audio_id: 'a1', title: 'Go', artist: 'B', duration_ms: 1000, preview_url: null, cover_url: null } as never;
+  const base = { t, on: false, picked: false, onToggle: () => {}, onPick: () => {} };
+  it('Use shows a spinner and Loading while the link loads, and both buttons are disabled', () => {
+    const html = renderToStaticMarkup(createElement(MusicRow, { ...base, busy: true, busyKind: 'use' }));
+    expect(html).toContain('Loading…');
+    expect(html).toContain('aria-busy="true"');
+    expect((html.match(/disabled=""/g) ?? []).length).toBe(2);
+  });
+  it('disabled (caller saving) blocks both buttons; an error shows inside the row', () => {
+    const html = renderToStaticMarkup(createElement(MusicRow, { ...base, disabled: true, error: 'Nope' }));
+    expect((html.match(/disabled=""/g) ?? []).length).toBe(2);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('Nope');
+  });
+});
+
+describe('Wait reserve', () => {
+  it('idle renders nothing by default and a 48 px spacer with reserve', () => {
+    expect(renderToStaticMarkup(createElement(Wait, { active: false, message: 'x' }))).toBe('');
+    expect(renderToStaticMarkup(createElement(Wait, { active: false, message: 'x', reserve: true }))).toContain('min-h-12');
   });
 });

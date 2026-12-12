@@ -97,3 +97,15 @@ export function filterCatalog(rows: CatalogRow[], f: Filter, q: string): Catalog
   const text = q.trim().toLowerCase();
   return rows.filter((r) => matches(trackInfo(r), f) && (!text || `${r.title ?? ''} ${r.artist ?? ''}`.toLowerCase().includes(text)));
 }
+
+export type CatalogState = 'loading' | 'ready' | 'failed';
+
+/**
+ * What the list area shows while a mood or tempo chip is on. The "no match" text is only true once the catalog
+ * has really loaded; before that (or after a failure) it must say so, not claim there is no match.
+ */
+export function filterView(state: CatalogState, matchCount: number): 'loading' | 'failed' | 'empty' | 'list' {
+  if (state === 'loading') return 'loading';
+  if (state === 'failed') return 'failed';
+  return matchCount === 0 ? 'empty' : 'list';
+}
