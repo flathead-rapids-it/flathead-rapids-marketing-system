@@ -1,4 +1,4 @@
-import { canDelete, deleteText, draftRows, draftStatus, renderRows, rowKey, sortRows, STUCK_MS } from '../lib/reel-drafts-list';
+import { deletePlan, deleteProgress, draftTitle, isAlreadyGone, canDelete, deleteText, draftRows, draftStatus, renderRows, rowKey, sortRows, STUCK_MS } from '../lib/reel-drafts-list';
 import type { ReelDraftSummary, ReelRenderSummary } from '../lib/api';
 import type { ReelDraft } from '../lib/reel-draft';
 
@@ -51,5 +51,35 @@ describe('Drafts view rows', () => {
     const d = draftRows([server({ title: 'Spring' })], []);
     expect(deleteText(d)).toContain('draft "Spring"');
     expect(deleteText([...d, ...renderRows([render()], NOW)])).toBe('Delete 1 draft and 1 unfinished Reel? Draft picks are removed from every device. Reel files are removed for good. Photos stay in the Library.');
+  });
+});
+
+describe('Drafts delete rules', () => {
+  it('a device-only draft never calls the server', () => {
+    expect(deletePlan({ type: 'draft', where: 'device' })).toEqual({ local: true, remote: false });
+  });
+  it('a draft on both drops the device copy and calls the server', () => {
+    expect(deletePlan({ type: 'draft', where: 'both' })).toEqual({ local: true, remote: true });
+    expect(deletePlan({ type: 'draft', where: 'server' })).toEqual({ local: true, remote: true });
+  });
+  it('a Reel only calls the server', () => {
+    expect(deletePlan({ type: 'render' })).toEqual({ local: false, remote: true });
+  });
+  it('treats 404 and 405 as already gone', () => {
+    expect([404, 405, 500, undefined].map(isAlreadyGone)).toEqual([true, true, false, false]);
+  });
+  it('counts progress from 1 and never passes the total', () => {
+    expect(deleteProgress(0, 12)).toBe('Deleting 1 of 12');
+    expect(deleteProgress(11, 12)).toBe('Deleting 12 of 12');
+    expect(deleteProgress(12, 12)).toBe('Deleting 12 of 12');
+  });
+  it('sorts made drafts last and uses a poster for a Reel row', () => {
+    const rows = sortRows([...draftRows([server({ id: 'made0001', made_id: 'm', updated_at: '2026-12-12T09:00:00Z' }), server({ id: 'open0001' })], []), ...renderRows([render({ poster_url: 'https://p' })], NOW)]);
+    expect(rows[rows.length - 1].id).toBe('made0001');
+    expect(rows.find((r) => r.type === 'render')?.cover).toBe('https://p');
+  });
+  it('titles an untitled draft by day and picks', () => {
+    expect(draftTitle(1, '2026-12-11T10:00:00Z')).toMatch(/^Draft of .+, 1 pick$/);
+    expect(draftTitle(0, '2026-12-11T10:00:00Z')).toMatch(/no picks yet$/);
   });
 });

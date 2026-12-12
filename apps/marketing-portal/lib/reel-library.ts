@@ -8,6 +8,9 @@ export const FILTERS: { id: LibraryFilter; label: string }[] = [
   { id: 'failed', label: 'Failed' },
 ];
 
+/** One word set for a Reel's make state, used by the grid badge and the Drafts rows. */
+export const RENDER_LABEL = { failed: 'Failed to make', making: 'Making now', stuck: 'Stuck while making' } as const;
+
 export const CHANNEL_NAME: Record<Channel, string> = { facebook: 'Facebook', instagram: 'Instagram' };
 
 export type Badges = {
