@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BottomSheet } from './BottomSheet';
 import { useApi } from './Shell';
 import PostLog from './PostLog';
 import CopyButton from './CopyButton';
@@ -332,41 +333,8 @@ export default function ReelDetail() {
   );
 }
 
-/**
- * A confirm sheet: slides up from the bottom over the tab bar, with a dimmed backdrop. Focus moves into it, Tab stays inside,
- * Escape or a tap on the backdrop closes it, and focus goes back to the button that opened it.
- */
-export function BottomSheet({ label, onClose, children }: { label: string; onClose: () => void; children: React.ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    const focusable = () => [...(box.current?.querySelectorAll<HTMLElement>('button:not([disabled]),a[href]') ?? [])];
-    focusable()[0]?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') return close.current();
-      if (e.key !== 'Tab') return;
-      const f = focusable();
-      if (!f.length) return;
-      const at = f.indexOf(document.activeElement as HTMLElement);
-      if (e.shiftKey && at <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
-      else if (!e.shiftKey && at === f.length - 1) { e.preventDefault(); f[0].focus(); }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      opener?.focus?.();
-    };
-  }, []);
-  return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={box} role="dialog" aria-modal="true" aria-label={label} className="grid max-h-[85dvh] w-full max-w-lg gap-3 overflow-y-auto rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm shadow-2xl md:mb-8 md:rounded-2xl dark:bg-neutral-950">
-        {children}
-      </div>
-    </div>
-  );
-}
+/** Moved to ./BottomSheet.tsx; re-exported so older imports keep working. */
+export { BottomSheet };
 
 /** The finished (silent) Reel with the song beside it. The video is the clock; the song follows it (same rules as the builder's preview). */
 export function SyncedPlayer({ view, track, offsetMs, lengthSec, volume, quiet, ownSound, waiting, onAudioFail }: {
