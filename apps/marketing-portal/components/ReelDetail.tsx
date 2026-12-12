@@ -51,6 +51,9 @@ export default function ReelDetail() {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Errors that belong to one control show next to it: the name form, and the Post button.
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [postError, setPostError] = useState<string | null>(null);
   // Plain words for what is running now (rename, hide, delete, open the post page). Null when nothing is.
   const [working, setWorking] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -174,6 +177,7 @@ export default function ReelDetail() {
     setActing('post');
     setWorking('Adding the Reel to the post');
     setError(null);
+    setPostError(null);
     setSheet(null);
     try {
       const input = buildReelInput(reelId);
@@ -182,7 +186,7 @@ export default function ReelDetail() {
       else await (to.post === to.campaign ? api.setCampaignReel(to.campaign, input) : api.setPostReel(to.campaign, to.post, input));
       router.push(returnHref(to));
     } catch (e) {
-      setError(msg(e, 'Could not add the Reel to the post.'));
+      setPostError(msg(e, 'Could not add the Reel to the post.'));
       setBusy(false);
       setActing(null);
       setWorking(null);
@@ -199,12 +203,13 @@ export default function ReelDetail() {
     setBusy(true);
     setWorking('Saving the name');
     setError(null);
+    setRenameError(null);
     try {
       const r = (await api.patchReel(render.id, { title: renaming.trim() || null })).data;
       setRender((cur) => (cur ? { ...cur, title: r.title ?? null } : cur));
       setRenaming(null);
     } catch (e) {
-      setError(e instanceof ApiError && (e.status === 404 || e.status === 405) ? 'Renaming is not available yet.' : msg(e, 'Could not rename the Reel.'));
+      setRenameError(e instanceof ApiError && (e.status === 404 || e.status === 405) ? 'Renaming is not available yet.' : msg(e, 'Could not rename the Reel.'));
     } finally {
       setBusy(false);
       setWorking(null);
@@ -271,8 +276,9 @@ export default function ReelDetail() {
               <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void rename(); }}>
                 <label className="sr-only" htmlFor="reel-title">Reel name</label>
                 <input id="reel-title" className={`${input} min-w-0 flex-1`} maxLength={120} value={renaming} onChange={(e) => setRenaming(e.target.value)} autoFocus />
-                <button type="submit" className={primary} disabled={busy}>Save</button>
-                <button type="button" className={secondary} onClick={() => setRenaming(null)}>Cancel</button>
+                <BusyButton type="submit" busy={working === 'Saving the name'} busyLabel="Saving…" disabled={busy}>Save</BusyButton>
+                <button type="button" className={secondary} disabled={busy} onClick={() => { setRenaming(null); setRenameError(null); }}>Cancel</button>
+                {renameError && <div className="basis-full"><Alert>{renameError}</Alert></div>}
               </form>
             )}
             {hidden && <p className="text-sm text-amber-900 dark:text-amber-200">Hidden from the library. <button type="button" className="hit underline" disabled={busy} onClick={() => void hide(false)}>Show it again</button></p>}
@@ -346,6 +352,7 @@ export default function ReelDetail() {
             </div>
           </div>
           <PostLog usage={usage} state={usageState} onRetry={() => { setUsageState('loading'); loadUsage(); }} />
+          {postError && <Wait active={false} message="" error={postError} onRetry={() => openPost(render.id)} />}
           <ActionBar
             back={{ label: 'Duplicate', onClick: () => router.push(`/reels/new/?from=${encodeURIComponent(render.id)}`) }}
             primary={{ label: ret ? 'Add to the post' : 'Post this Reel', onClick: () => (warning ? setSheet('post') : openPost(render.id)), busy: acting === 'post', busyLabel: 'Adding…', disabled: !complete || busy, reason: postReason(render.status) }}
