@@ -1,0 +1,151 @@
+openapi: 3.0.3
+info:
+  title: Mail service - CSV import (M4)
+  version: 1.0.0
+  description: |
+    Served at /mail/v1. Every route needs a sign-in with role marketing_manager or admin. OPTIONS is answered 204 with CORS before any sign-in check.
+
+    Flow: POST /imports (the file) -> GET /imports/{id}/preview -> POST /imports/{id}/resolve (possible duplicates)
+    -> POST /imports/{id}/apply (repeat until done is true) -> GET /imports/{id}/changes, POST /imports/{id}/undo.
+
+    Upload and preview write only to the import's own tables. They never create or change a person, address or link.
+    Apply is additive: it never ends, closes, removes or overwrites anything. The same file twice adds nothing.
+    Limits: 5 MB, 5,000 rows, 60 columns, 1,000 characters per cell, 4 emails per person. A cell that starts with = + - @ is an error
+    (a phone cell may start with + before digits).
+
+    CSV columns: ref, first_name, last_name (required); birth_year, is_player (y/n), email1..email4 and email1_label..email4_label
+    (personal, work, school), related_to (`ref:relation` joined by `;`, a ref may be a UUID or `First Last|birth_year` of a known person),
+    relation_start, mail_about (all or none), self_mail (y/n). phone1, phone2, preferred_channel are read and not used yet.
+    roster is read and not applied until seasons and teams exist (M2b).
+servers:
+  - url: /mail/v1
+security:
+  - bearer: []
+paths:
+  /imports:
+    get:
+      summary: List imports, newest first
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Imports, content: { application/json: { schema: { type: object } } } }
+    post:
+      summary: Upload a file. The body is the CSV itself. Answers with the import and its first preview.
+      parameters:
+        - { name: filename, in: query, schema: { type: string, maxLength: 120 } }
+      requestBody:
+        required: true
+        content:
+          text/csv: { schema: { type: string } }
+      responses:
+        '201': { description: Uploaded and previewed, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+  /imports/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: One import (status, counts the plan promised and counts apply made)
+      responses:
+        '200': { description: The import, content: { application/json: { schema: { type: object } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /imports/{id}/preview:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: What apply would do, from the file and the database as they are now. Changes nothing.
+      description: |
+        counts, plan_hash (send it to apply), blockers, possible_duplicates with candidates, players_without_address,
+        and the rows that have an error or warning (all rows with ?all=true).
+      parameters:
+        - { name: all, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: The preview, content: { application/json: { schema: { type: object } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /imports/{id}/problems.csv:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: Every error and warning as a CSV. A cell that starts with = + - @ gets a leading quote.
+      responses:
+        '200': { description: CSV, content: { text/csv: { schema: { type: string } } } }
+  /imports/{id}/resolve:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      summary: Answer "possible duplicate" rows. Nothing is merged unless a person says so.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/Resolve' } } }
+      responses:
+        '200': { description: The preview after the answers, content: { application/json: { schema: { type: object } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /imports/{id}/apply:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      summary: Apply the plan, at most about 20 seconds per call. Call again until done is true.
+      description: |
+        First call needs plan_hash from the preview. 409 PLAN_CHANGED when the data moved since that preview,
+        UNRESOLVED_DUPLICATES while a possible duplicate is open, HAS_ERRORS when rows have errors and skip_error_rows is not true,
+        IMPORT_BUSY when another call holds the import. When done, matches_preview says whether what was made equals what the preview promised.
+        People are made in chunks of 200, other rows in chunks of 100, each chunk in its own transaction. Actor is import:{id}.
+      requestBody:
+        content: { application/json: { schema: { $ref: '#/components/schemas/Apply' } } }
+      responses:
+        '200': { description: Progress, content: { application/json: { schema: { type: object } } } }
+        '409': { $ref: '#/components/responses/Error' }
+  /imports/{id}/changes:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: What the import created or filled (the list undo walks)
+      parameters:
+        - { name: entity, in: query, schema: { type: string, enum: [person, person_fill, contact_point, person_contact_point, relationship, player_recipient] } }
+        - { name: undone, in: query, schema: { type: boolean }, description: false = only what is not undone yet }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Changes, content: { application/json: { schema: { type: object } } } }
+  /imports/{id}/undo:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      summary: Close what the import made. Nothing is deleted. Call again until done is true.
+      description: |
+        Mail links and relationships are ended (end_reason data_fix), address links are removed (data_fix), people the import created
+        are archived, and blanks it filled are blanked again if they still hold what the import wrote. Address rows stay.
+      requestBody:
+        content: { application/json: { schema: { $ref: '#/components/schemas/Apply' } } }
+      responses:
+        '200': { description: Progress, content: { application/json: { schema: { type: object } } } }
+        '409': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Error: { description: Error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  schemas:
+    Error:
+      type: object
+      properties: { code: { type: string }, message: { type: string } }
+    Resolve:
+      type: object
+      required: [decisions]
+      properties:
+        decisions:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [row_no, action]
+            properties:
+              row_no: { type: integer }
+              action: { type: string, enum: [new, merge, clear] }
+              person_id: { type: string, format: uuid, description: merge with this existing person (must be a candidate) }
+              merge_row: { type: integer, description: merge with this earlier row of the file (must be a candidate) }
+    Apply:
+      type: object
+      properties:
+        plan_hash: { type: string }
+        skip_error_rows: { type: boolean }
+        time_budget_ms: { type: integer, minimum: 1, maximum: 25000 }
