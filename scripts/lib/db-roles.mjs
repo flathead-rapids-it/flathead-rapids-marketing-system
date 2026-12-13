@@ -71,6 +71,8 @@ export const SERVICE_GRANTS = {
       mail_suppressions: RWD, mail_contact_events: ['SELECT', 'INSERT'],
       // M6 (migration 008): versions are never updated except the approval columns, nothing is deleted.
       mail_senders: RW, mail_templates: RW, mail_template_versions: RW, message_contents: RW, message_content_versions: ['SELECT', 'INSERT'],
+      // M3 (migration 005): groups and segments are archived, never removed. Only group members can be taken out of a group.
+      mail_groups: RW, mail_group_members: RWD, mail_segments: RW,
     },
     extraRoles: ['mail-send', 'mail-events', 'mail-sweeper'].map((n) => `${n}-lambda`) },
   // The beat analyzer Lambda (no web API) may only read and update its result rows. It never inserts: the Publisher creates the pending row.
