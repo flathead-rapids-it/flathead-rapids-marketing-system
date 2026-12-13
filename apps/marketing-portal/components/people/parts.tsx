@@ -104,7 +104,7 @@ export function Tabs({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
       {TABS.map((t) => (
         <button
           key={t} type="button" role="tab" aria-selected={tab === t} id={`tab-${t}`} aria-controls="tab-panel" onClick={() => onTab(t)}
-          className={`min-h-11 shrink-0 whitespace-nowrap rounded-t-md px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-brand ${tab === t ? 'border-b-2 border-brand text-brand' : muted}`}
+          className={`min-h-11 shrink-0 whitespace-nowrap rounded-t-md px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-brand ${tab === t ? 'border-b-2 border-brand text-brand dark:text-sky-400' : muted}`}
         >{TAB_LABEL[t]}</button>
       ))}
     </div>

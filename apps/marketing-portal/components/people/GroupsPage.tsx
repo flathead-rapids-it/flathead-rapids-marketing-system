@@ -111,7 +111,7 @@ export default function GroupsPage() {
       <div role="tablist" aria-label="Groups or segments" className="flex gap-1 border-b border-neutral-300 dark:border-neutral-700">
         {(['groups', 'segments'] as const).map((v) => (
           <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => { setView(v === 'groups' ? null : v); setOpen(null); setPreview(null); }}
-            className={`min-h-11 px-4 text-sm font-medium ${view === v ? 'border-b-2 border-brand text-brand' : muted}`}>{v === 'groups' ? 'Groups' : 'Segments'}</button>
+            className={`min-h-11 px-4 text-sm font-medium ${view === v ? 'border-b-2 border-brand text-brand dark:text-sky-400' : muted}`}>{v === 'groups' ? 'Groups' : 'Segments'}</button>
         ))}
       </div>
       <LoadState busy={cur.busy} error={cur.error} onRetry={cur.reload} message={`Loading ${view}`} />
