@@ -12,13 +12,16 @@
     "test:routes": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --passWithNoTests test/routes",
     "test:generic": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --passWithNoTests test/generic",
     "test:fixtures": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --passWithNoTests test/generic/fixture-lint",
-    "lint": "tsc --noEmit -p tsconfig.test.json"
+    "lint": "tsc --noEmit -p tsconfig.test.json",
+    "gen:starters": "node scripts/gen-starters.mjs"
   },
   "dependencies": {
     "@frys/auth-middleware": "*",
     "@frys/db": "*",
     "@frys/lambda-http": "*",
     "express": "^4.19.0",
+    "html-to-text": "^10.0.1",
+    "mjml": "^5.4.1",
     "pg": "^8.11.0"
   },
   "devDependencies": {

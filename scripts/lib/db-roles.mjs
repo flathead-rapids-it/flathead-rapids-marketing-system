@@ -69,6 +69,8 @@ export const SERVICE_GRANTS = {
       mail_imports: RW, mail_import_rows: RW, mail_import_changes: RW,
       // M5 (migration 007): a recipient's undo and staff-remove delete a suppression row. The history table only grows.
       mail_suppressions: RWD, mail_contact_events: ['SELECT', 'INSERT'],
+      // M6 (migration 008): versions are never updated except the approval columns, nothing is deleted.
+      mail_senders: RW, mail_templates: RW, mail_template_versions: RW, message_contents: RW, message_content_versions: ['SELECT', 'INSERT'],
     },
     extraRoles: ['mail-send', 'mail-events', 'mail-sweeper'].map((n) => `${n}-lambda`) },
   // The beat analyzer Lambda (no web API) may only read and update its result rows. It never inserts: the Publisher creates the pending row.

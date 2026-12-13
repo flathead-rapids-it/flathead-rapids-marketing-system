@@ -1,0 +1,237 @@
+openapi: 3.0.3
+info:
+  title: Mail service - templates, senders, message contents, preview (M6)
+  version: 1.0.0
+  description: |
+    Served at /mail/v1. Needs a sign-in with role marketing_manager or admin (volunteers get 403).
+    Creating or changing a sender, and approving a service-message layout, need admin.
+    A browser preflight (OPTIONS) is answered 204 with CORS headers before any sign-in check.
+    Nothing here sends mail. Layouts are MJML. A version is never changed: a change is a new version.
+servers:
+  - url: /mail/v1
+security:
+  - bearer: []
+paths:
+  /template-starters:
+    get:
+      summary: The four starter layouts (newsletter, event, plain-letter, schedule-change)
+      responses:
+        '200': { description: Starters, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+  /templates:
+    get:
+      summary: List layouts with the current version's approval and lint
+      parameters:
+        - { name: kind, in: query, schema: { $ref: '#/components/schemas/Kind' } }
+        - { name: archived, in: query, schema: { type: boolean }, description: Archived layouts are hidden unless true }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Layouts, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+    post:
+      summary: Create a layout from a starter (starter_key) or from MJML (kind and mjml). Makes version 1.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TemplateInput' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+  /templates/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: A layout with its current version
+      responses:
+        '200': { description: The layout, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      summary: Rename or archive
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { name: { type: string }, archived: { type: boolean } } } } }
+      responses:
+        '200': { description: Changed, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /templates/{id}/versions:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: Versions, newest first, without the MJML
+      responses:
+        '200': { description: Versions, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+    post:
+      summary: Save a new version. Lint is stored with it. A guaranteed version starts not approved.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [mjml], properties: { mjml: { type: string }, text_override: { type: string }, note: { type: string } } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+        '400': { description: MJML_INVALID or bad input, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /templates/{id}/versions/{version}:
+    parameters:
+      - { $ref: '#/components/parameters/id' }
+      - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      summary: One version with its MJML
+      responses:
+        '200': { description: The version, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /templates/{id}/versions/{version}/approve:
+    parameters:
+      - { $ref: '#/components/parameters/id' }
+      - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    post:
+      summary: Admin only. Approve a service-message (guaranteed) version for use.
+      description: 409 NOT_GUARANTEED for a marketing layout, 409 ALREADY_APPROVED, 422 LINT_ERRORS when the version has lint errors.
+      responses:
+        '200': { description: Approved, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /templates/preview:
+    post:
+      summary: Render a layout with content and sample merge values, and lint it. Saves nothing.
+      description: |
+        Give template_version_id, or mjml and kind. Without content, example words fill every slot.
+        Lint problems come back in data.lint, not as an error. With fill false the merge tags stay in the HTML.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PreviewInput' } } }
+      responses:
+        '200': { description: Rendered, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /senders:
+    get:
+      summary: From addresses
+      responses:
+        '200': { description: Senders, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+    post:
+      summary: Admin only. Add a sender on the club domain.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [kind, sender_ref, display_name], properties: { kind: { $ref: '#/components/schemas/Kind' }, sender_ref: { type: string, description: The part before @ }, display_name: { type: string }, reply_to: { type: string, nullable: true } } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /senders/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    patch:
+      summary: Admin only. Change display name, Reply-To (empty clears it) or active.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { display_name: { type: string }, reply_to: { type: string, nullable: true }, active: { type: boolean } } } } }
+      responses:
+        '200': { description: Changed, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /contents:
+    get:
+      summary: Message contents
+      parameters:
+        - { name: archived, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Contents, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+    post:
+      summary: Create an empty content
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string } } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+  /contents/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: A content with its current version
+      responses:
+        '200': { description: The content, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      summary: Rename or archive
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { name: { type: string }, archived: { type: boolean } } } } }
+      responses:
+        '200': { description: Changed, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /contents/{id}/versions:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: Versions, newest first
+      responses:
+        '200': { description: Versions, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+    post:
+      summary: Save a new version against a layout version. Saved even with lint errors (data.lint.ok false).
+      description: 409 TEMPLATE_NOT_APPROVED when the layout version is guaranteed and not approved. 422 UNKNOWN_TEMPLATE_VERSION.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ContentVersionInput' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /contents/{id}/versions/{version}:
+    parameters:
+      - { $ref: '#/components/parameters/id' }
+      - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      summary: One content version
+      responses:
+        '200': { description: The version, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Error: { description: Error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  schemas:
+    Error:
+      type: object
+      properties: { code: { type: string }, message: { type: string } }
+    Data:
+      type: object
+      properties: { data: {} }
+    Kind: { type: string, enum: [marketing, guaranteed] }
+    TemplateInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        starter_key: { type: string, enum: [newsletter, event, plain-letter, schedule-change] }
+        kind: { $ref: '#/components/schemas/Kind' }
+        mjml: { type: string, description: Up to 90 KB }
+        text_override: { type: string }
+        note: { type: string }
+    Content:
+      type: object
+      properties:
+        subject: { type: string }
+        preheader: { type: string }
+        slots: { type: object, additionalProperties: { type: string } }
+        images: { type: array, items: { type: object, properties: { src: { type: string }, width: { type: integer }, height: { type: integer }, bytes: { type: integer }, format: { type: string } } } }
+        check_names: { type: array, items: { type: object, properties: { first_name: { type: string }, last_name: { type: string } } }, description: 'Players whose full name must not be in the subject, preview line or links' }
+    PreviewInput:
+      type: object
+      properties:
+        template_version_id: { type: string, format: uuid }
+        mjml: { type: string }
+        kind: { $ref: '#/components/schemas/Kind' }
+        text_override: { type: string }
+        content: { $ref: '#/components/schemas/Content' }
+        sample:
+          type: object
+          properties:
+            first_name: { type: string }
+            player_first_names: { type: array, items: { type: string } }
+            coach_name: { type: string }
+            unsubscribe_url: { type: string }
+        fill: { type: boolean, default: true }
+    ContentVersionInput:
+      allOf:
+        - { $ref: '#/components/schemas/Content' }
+        - type: object
+          required: [email_template_version_id]
+          properties: { email_template_version_id: { type: string, format: uuid } }
