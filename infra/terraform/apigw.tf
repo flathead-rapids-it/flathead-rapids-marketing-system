@@ -29,6 +29,17 @@ resource "aws_apigatewayv2_stage" "default" {
     throttling_burst_limit = 50
   }
 
+  # The public mail routes (mail.tf) get their own, lower limits so a burst of mail-scanner hits on unsubscribe links
+  # cannot use up the shared 25 per second.
+  dynamic "route_settings" {
+    for_each = var.mail_public_routes_enabled ? [1] : []
+    content {
+      route_key              = aws_apigatewayv2_route.mail_public[0].route_key
+      throttling_rate_limit  = 5
+      throttling_burst_limit = 10
+    }
+  }
+
   access_log_settings {
     destination_arn = aws_cloudwatch_log_group.api.arn
     format = jsonencode({

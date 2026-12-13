@@ -1,0 +1,127 @@
+# Mail (mass email): infrastructure and owner steps
+
+Code lives in `services/12-mail` (built in later PRs). This page covers what PR M1 put in place: AWS setup in `infra/terraform/mail.tf`, the safety switches, and the steps only the owner can do. Region: **us-east-2 only** (the organization blocks every other region for SES). M1 sends no email and changes nothing about the upload one-time codes.
+
+## What exists after `terraform apply`
+
+| Thing | Name | Used by |
+|---|---|---|
+| SES configuration sets | `frys-marketing` (suppress bounce + complaint), `frys-guaranteed` (suppress bounce only), `frys-otp` (reserved, not wired) | the send code names one on every send |
+| SES events | both mail sets publish SEND, REJECT, BOUNCE, COMPLAINT, DELIVERY, DELIVERY_DELAY, RENDERING_FAILURE to SNS | events worker |
+| SNS topic | `frys-staging-mail-events` | SES -> SQS |
+| Events queue + DLQ | `frys-staging-mail-events`, `frys-staging-mail-events-dlq` (5 tries) | events worker |
+| Send queue + DLQ | `frys-staging-mail-send`, `frys-staging-mail-send-dlq` (4 tries, visibility 180 s) | send worker |
+| Web API Lambda | `frys-staging-mail-api` (route `ANY /mail/v1/{proxy+}`, DB role `frys_mail`) | portal |
+| Worker Lambdas | `frys-staging-mail-send`, `-events`, `-sweeper` (entry files `src/send-lambda.ts`, `src/events-lambda.ts`, `src/sweeper-lambda.ts`) | queues, schedule |
+| Public route | `ANY /mail/v1/public/{proxy+}`, throttled to 5 requests/s (burst 10), own route so it can be switched off alone | unsubscribe |
+| Token key | secrets `frys-staging/mail-token-key` and `.../mail-token-key-previous`, JSON `{"kid","key"}` | env `MAIL_TOKEN_KEY`, `MAIL_TOKEN_KEY_PREVIOUS` |
+| Schedules | group `frys-staging-mail`; sweeper every 5 minutes (off until `mail_sweeper_enabled = true`) | sweeper |
+| Kill policy | `frys-staging-mail-send-deny` (not attached to anything) | emergencies |
+| Alarms | DLQ not empty (2), Lambda errors (3), SES bounce rate over 3%, SES complaint rate over 0.05% | CloudWatch console (no notification target yet) |
+
+The send worker runs with SQS `maximum_concurrency = 2`. A function-level reservation is not used (it was refused when the account limit was 10; see the quota note below).
+
+## Applying this: who and how
+
+No CI job runs Terraform. **The owner runs the apply by hand** after `aws login`, from `infra/terraform`:
+
+```bash
+terraform init -backend-config="bucket=frys-terraform-state-<account-id>"
+terraform plan -out=mail.plan      # read it: M1 should show only additions
+terraform apply mail.plan
+```
+
+Expected plan for M1 (checked against the live state on 2026-12-13): about 61 to add, 0 to destroy, and these changes in place: the API stage (one new throttled route), the GitHub deploy role (the new function ARNs). **Also check for two unrelated changes on `aws_lambda_function.api["identity"]`** (`GRAPH_AUTH` and `GRAPH_CLIENT_ID` going to null). They appear when your `terraform.tfvars` lacks `roles_graph_client_id` / `roles_graph_auth` that are set live. Put the live values into your tfvars first, or the apply disconnects Settings > Users and roles. That is not part of the mail change.
+
+**Order:** apply this *before* the first PR that adds code under `services/12-mail` merges. Deploy Lambdas updates `frys-staging-mail-*` once zips exist, and fails if the functions are not there yet. Migrations (M2 and later) are run by hand as before (`npm run db:migrate`), and `node scripts/db-roles.mjs` must run after the apply so `frys_mail` can be assumed by the new IAM roles.
+
+## Send mode and the go-live flag
+
+Settings in `infra/terraform/variables.tf` (set in `terraform.tfvars`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `mail_send_mode` | `off` | `off`: nothing sent. `dryrun`: the pipeline runs, SES is never called. `allowlist`: only allow-listed addresses. `live`: everyone. |
+| `mail_go_live` | `false` | The owner's go-live flag. |
+| `mail_env` | `staging` | `staging` while one database cluster also serves the live portal. |
+| `mail_allowed_recipients` | simulator only | Recipient patterns IAM allows while `mail_go_live` is false. |
+| `mail_from_addresses` | `news@`, `office@flatheadrapids.com` | Only these From addresses can be used (IAM). |
+
+Three layers stop an accidental send:
+
+1. **Env.** `MAIL_SEND_MODE` is the effective mode. `live` with `mail_go_live = false` is turned into `off` by Terraform (and `terraform plan` shows a warning). `MAIL_LIVE_OK` is `1` only when `mail_go_live = true`. The service must treat anything other than `MAIL_LIVE_OK=1` as "never live".
+2. **IAM.** While `mail_go_live` is false, the send and API roles can call SES only for recipients in `mail_allowed_recipients` (plus `*@simulator.amazonses.com`). So an allow-list test to a real address needs that address in the variable and an apply.
+3. **Code and database** (M7): the single send function checks the mode, the database allow-list and the paused flag before each message.
+
+To go live: pass the go-live check (M11), then set `mail_go_live = true` and `mail_send_mode = "live"`, plan, apply. **needs you** (only the owner decides this).
+
+## Stopping mail (kill drill)
+
+Any of these, fastest first. Each can be undone.
+
+```bash
+# 1. Stop SES for the mail sets (no deploy, takes effect at once). Undo: --sending-enabled
+aws sesv2 put-configuration-set-sending-options --configuration-set-name frys-marketing  --no-sending-enabled --region us-east-2
+aws sesv2 put-configuration-set-sending-options --configuration-set-name frys-guaranteed --no-sending-enabled --region us-east-2
+
+# 2. Deny SES to the mail roles. Undo: detach-role-policy with the same arguments
+aws iam attach-role-policy --role-name frys-staging-mail-send-lambda --policy-arn arn:aws:iam::<account-id>:policy/frys-staging-mail-send-deny
+aws iam attach-role-policy --role-name frys-staging-mail-api         --policy-arn arn:aws:iam::<account-id>:policy/frys-staging-mail-send-deny
+
+# 3. Mode off through Terraform: set mail_send_mode = "off", plan, apply.
+```
+
+Step 2 will show as drift in the next plan (Terraform does not manage the attachment). Detach it when the incident is over. The upload one-time codes use another role (`frys-staging-ingest-api`) and the default config set, so none of these stop them.
+
+## Rotating the unsubscribe-token key
+
+Tokens carry the `kid`. The service verifies with the current key and the previous key, picked by `kid`.
+
+1. Copy the current secret value into `.../mail-token-key-previous` (read and pipe, never print):
+   `aws secretsmanager put-secret-value --secret-id frys-staging/mail-token-key-previous --secret-string "$(aws secretsmanager get-secret-value --secret-id frys-staging/mail-token-key --query SecretString --output text)" --region us-east-2`
+2. Set `mail_token_kid = "k2"` (a new name) in tfvars, then `terraform apply -replace=random_password.mail_token_key`.
+3. Redeploy or touch the four mail Lambdas so warm ones reload the secret (run Deploy Lambdas, or change any setting).
+4. Wait as long as your longest-lived token (unsubscribe links in sent mail are long-lived: keep the previous key as long as those links must work), then reset the previous secret to `{"kid":"none","key":""}`.
+
+## Owner steps
+
+**None are needed to merge or apply M1** beyond the apply above. These come later (all labelled **needs you**):
+
+| Step | When | Status checked on 2026-12-13 |
+|---|---|---|
+| **needs you**: run `terraform apply` (above) | before M2 merges | not run |
+| **needs you**: DMARC review | before the first real send | Live DNS: `_dmarc.flatheadrapids.com` = `v=DMARC1; p=none; rua=mailto:c78d47196b71.a@dmarcinput.com; ruf=mailto:c78d47196b71.f@dmarcinput.com; sp=none; fo=1`. Policy is `none` (monitor only). That is enough for Gmail and Yahoo bulk rules. Read the reports for a few weeks of clean mail, then move to `p=quarantine`. SPF on the root domain lists only Microsoft; mail from SES passes DMARC through DKIM (domain `flatheadrapids.com`, DKIM on) and through SPF on the `mail.` bounce domain. |
+| **needs you**: Lambda concurrency quota | before M7 | Read-only check: Lambda `ConcurrentExecutions` in us-east-2 now shows **1000** (`aws lambda get-account-settings`), so the request looks already done. Nothing to file. The send worker stays capped at 2 on the queue anyway. A later PR may add a reservation. |
+| **needs you**: SES use-case update | before the first marketing send | SES account is in production, 50,000 a day, 14 a second, but the request was filed as `TRANSACTIONAL`. See below. Not submitted. |
+| **needs you**: club hostname for the unsubscribe link (DNS + certificate), set `mail_public_base_url` | before M5 ships to production | open |
+| **needs you**: shared reply mailbox (for example `info@`) in Microsoft 365, used as Reply-To | before the first send | open |
+| **needs you**: Google Postmaster Tools TXT record | before the first real send | open |
+
+Not needed in v1: tracking domain. v1 has no open pixel and no link rewriting.
+
+### SES use-case update (marketing mail)
+
+The account's mail type on file is `TRANSACTIONAL` (case 179661899500696). Marketing mail to the community should be declared. Two routes; neither is submitted by this PR.
+
+- Console: SES (us-east-2) > Account dashboard > the account details panel > **Edit** (or the production-access details), choose **Marketing**, keep the website `https://upload.flatheadrapids.com`, and describe the use: club newsletters to parents and players who gave their address, opt-out link and one-click unsubscribe in every marketing mail, bounces and complaints handled automatically, a separate configuration set for marketing.
+- CLI (the documented form for the production-access request; whether it updates an account that is already in production is **unverified**):
+
+```bash
+aws sesv2 put-account-details --region us-east-2 \
+  --production-access-enabled \
+  --mail-type MARKETING \
+  --website-url https://upload.flatheadrapids.com \
+  --additional-contact-email-addresses <owner contact> \
+  --contact-language EN \
+  --use-case-description "<text as above>"
+```
+
+If SES refuses the call for a production account, open an AWS Support case (Service limit increase > SES) with the same text. Check the result with `aws sesv2 get-account --region us-east-2`.
+
+## Known limits
+
+- IAM cannot require a configuration set on `SendEmail` (no condition key found in the SES docs read for this PR). The code must pass one on every send; the go-live script checks it.
+- AWS/SES reputation alarms are account-wide and have no notification target yet.
+- SNS topic has no encryption of its own (SES cannot publish to a topic using the AWS-managed SNS key). Events hold recipient addresses and sit encrypted in SQS after delivery.
+- The SES identity, MAIL FROM and account settings stay outside Terraform (set by CLI on 2026-12-07). Only the configuration sets and events are in Terraform.
+- `frys-otp` exists but the ingest Lambda still uses the account default set `my-first-configuration-set`. Moving it is a separate change.

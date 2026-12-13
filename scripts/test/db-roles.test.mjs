@@ -136,3 +136,8 @@ test('catalog owns collections, collection_assets and saved_views, and may delet
     assert.equal(sqls().filter((s) => s.includes(` ON ${t} `)).length, 1, t);
   }
 });
+
+test('the mail API and its three worker Lambdas sign in as frys_mail (names match infra/terraform/mail.tf)', () => {
+  const p = 'arn:aws:iam::123456789012:role/frys-staging-';
+  assert.deepEqual(iamRolesFor('mail', opts), [`${p}mail-api`, `${p}mail-send-lambda`, `${p}mail-events-lambda`, `${p}mail-sweeper-lambda`]);
+});

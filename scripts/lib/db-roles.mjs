@@ -55,6 +55,9 @@ export const SERVICE_GRANTS = {
       signup_events: RWD,
     },
   },
+  // The mail service (services/12-mail, infra/terraform/mail.tf). Its web API and three worker Lambdas all sign in as frys_mail.
+  // Tables are added here by each migration PR (a test keeps this list equal to the SQL). None exist yet.
+  mail: { tables: {}, extraRoles: ['mail-send', 'mail-events', 'mail-sweeper'].map((n) => `${n}-lambda`) },
   // The beat analyzer Lambda (no web API) may only read and update its result rows. It never inserts: the Publisher creates the pending row.
   beat: { tables: { audio_beat_grids: ['SELECT', 'UPDATE'] }, noApiRole: true, extraRoles: ['beat-analyze-lambda'] },
 };

@@ -56,6 +56,7 @@ data "aws_iam_policy_document" "github_deploy" {
     resources = concat(
       [aws_lambda_function.guard.arn, aws_lambda_function.catalog.arn, aws_lambda_function.playback.arn],
       [for f in aws_lambda_function.api : f.arn],
+      [for f in aws_lambda_function.mail_worker : f.arn], # mail.tf: send, events and sweeper
     )
   }
 

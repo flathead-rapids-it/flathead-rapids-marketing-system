@@ -29,6 +29,13 @@ locals {
       SCHEDULER_ROLE_ARN   = aws_iam_role.scheduler.arn
       PLANNER_FUNCTION_ARN = local.planner_function_arn
     }
+    # Scheduled mail sends (mail.tf). No scheduler_secrets entry on purpose: the mail service signs its schedule
+    # tokens with its own key (MAIL_TOKEN_KEY), so it never holds the Planner's scheduler key.
+    mail = {
+      SCHEDULE_GROUP     = aws_scheduler_schedule_group.mail.name
+      SCHEDULER_ROLE_ARN = aws_iam_role.mail_scheduler.arn
+      MAIL_FUNCTION_ARN  = local.mail_api_function_arn
+    }
   }
 }
 

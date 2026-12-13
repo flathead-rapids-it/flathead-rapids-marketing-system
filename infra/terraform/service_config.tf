@@ -50,7 +50,8 @@ locals {
       PUBLISHER_API_URL = "${aws_apigatewayv2_api.main.api_endpoint}/publisher/v1"
       ANALYTICS_API_URL = "${aws_apigatewayv2_api.main.api_endpoint}/analytics/v1" # the objective scorecard asks Analytics for numbers
     }
-    analytics = {} # The web API needs nothing. The collector Lambda has its own settings (analytics-collector.tf).
+    analytics = {}             # The web API needs nothing. The collector Lambda has its own settings (analytics-collector.tf).
+    mail      = local.mail_env # mail.tf; the three mail worker Lambdas get the same settings
     publisher = {
       # Plain settings, not secrets. The token is in service_secrets below.
       PLANNER_API_URL      = "${aws_apigatewayv2_api.main.api_endpoint}/campaigns/v1"
@@ -82,6 +83,11 @@ locals {
     studio    = {}
     planner   = {}
     analytics = {}
+    # The unsubscribe-token key (current and previous, JSON {"kid","key"}), see mail.tf. Only the mail API reads both.
+    mail = {
+      MAIL_TOKEN_KEY          = aws_secretsmanager_secret.mail_token_key.arn
+      MAIL_TOKEN_KEY_PREVIOUS = aws_secretsmanager_secret.mail_token_key_previous.arn
+    }
     # Only the publisher web API may read the Meta token. The reel poller and the analytics collector Lambda read it too:
     # their roles are in reels.tf and analytics-collector.tf.
     publisher = {
