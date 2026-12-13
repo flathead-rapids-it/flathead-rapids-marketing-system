@@ -29,7 +29,16 @@ test('reel Lambdas sign in as their service role; the analyzer has its own narro
 
 test('ingest cannot touch consent tables', () => {
   const ingest = sqls().filter((s) => s.endsWith('TO frys_ingest'));
-  assert.ok(ingest.every((s) => !/consent|players|media_assets|users/.test(s)));
+  assert.ok(ingest.every((s) => !/consent|players|users/.test(s)));
+});
+
+test('ingest only reads the tables it checks for duplicate photos', () => {
+  const ingest = sqls().filter((s) => s.endsWith('TO frys_ingest') && /media_assets|moderation_results|asset_dup_links/.test(s));
+  assert.deepEqual(ingest.sort(), [
+    'GRANT SELECT ON asset_dup_links TO frys_ingest',
+    'GRANT SELECT ON media_assets TO frys_ingest',
+    'GRANT SELECT ON moderation_results TO frys_ingest',
+  ]);
 });
 
 test('nobody may change or delete the consent audit log', () => {

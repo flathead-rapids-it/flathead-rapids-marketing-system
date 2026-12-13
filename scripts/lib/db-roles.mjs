@@ -18,7 +18,8 @@ export const MEAS_TABLES = [
 export const SERVICE_GRANTS = {
   // role_audit (migration 002) can only grow: no UPDATE, no DELETE. Roles themselves live in Microsoft Entra.
   identity: { tables: { users: RW, role_audit: ['SELECT', 'INSERT'] } },
-  ingest: { tables: { upload_sessions: RW, uploaded_files: RW, contact_verifications: RW, upload_settings: RW, upload_settings_audit: RW } },
+  // Ingest also reads media_assets, moderation_results and asset_dup_links (SELECT only) to find a photo with the same SHA-256 when an upload is confirmed.
+  ingest: { tables: { upload_sessions: RW, uploaded_files: RW, contact_verifications: RW, upload_settings: RW, upload_settings_audit: RW, media_assets: ['SELECT'], moderation_results: ['SELECT'], asset_dup_links: ['SELECT'] } },
   guard: { tables: { moderation_results: RW }, eventLambda: true },
   consent: {
     tables: {
@@ -34,12 +35,12 @@ export const SERVICE_GRANTS = {
   // Catalog reads media_items and objectives only to refuse deleting a photo that a waiting or approved post uses.
   // It owns collections, collection_assets and saved_views (a collection or view can be deleted).
   // It owns tags and asset_tags (a tag link is removed with DELETE), and asset_activity, which can only be added to (like consent_audit_log).
-  catalog: { tables: { media_assets: RW, usage_records: RW, events: RW, tags: RW, asset_tags: RWD, asset_activity: ['SELECT', 'INSERT'], collections: RWD, collection_assets: RWD, saved_views: RWD, media_items: ['SELECT'], media_item_assets: ['SELECT'], objectives: ['SELECT'], asset_variants: ['SELECT'], asset_thumbs: ['SELECT'], asset_playback: ['SELECT'] }, eventLambda: true },
+  catalog: { tables: { media_assets: RW, usage_records: RW, events: RW, tags: RW, asset_tags: RWD, asset_activity: ['SELECT', 'INSERT'], collections: RWD, collection_assets: RWD, saved_views: RWD, asset_dup_links: RW, media_items: ['SELECT'], media_item_assets: ['SELECT'], objectives: ['SELECT'], asset_variants: ['SELECT'], asset_thumbs: ['SELECT'], asset_playback: ['SELECT'] }, eventLambda: true },
   // Studio owns asset_thumbs (library grid thumbnails); catalog only reads it to sign thumb_url.
   // Studio reads media_assets (read-only) to find the original and check it is approved.
   // Studio reads media_item_reels, media_items and objectives to refuse deleting a Reel that a post uses, and published_posts (SELECT only) for a Reel's post summary and usage.
   // Studio also owns asset_playback (video playback copies). Its separate playback Lambda signs in as frys_studio too.
-  studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, faces: RWD, face_detections: RWD, face_scans: RWD, face_merges: RWD, reel_drafts: RWD, asset_picker_features: RWD, asset_playback: RWD, reel_renders: RWD, media_assets: ['SELECT'], media_items: ['SELECT'], media_item_reels: ['SELECT'], objectives: ['SELECT'], published_posts: ['SELECT'] }, extraRoles: ['playback-lambda', 'reel-render-lambda'] },
+  studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, faces: RWD, face_detections: RWD, face_scans: RWD, face_merges: RWD, reel_drafts: RWD, asset_picker_features: RWD, asset_dup_links: RW, asset_playback: RWD, reel_renders: RWD, media_assets: ['SELECT'], media_items: ['SELECT'], media_item_reels: ['SELECT'], objectives: ['SELECT'], published_posts: ['SELECT'] }, extraRoles: ['playback-lambda', 'reel-render-lambda'] },
   planner: { tables: { objectives: RWD, objective_kpis: RWD, media_items: RWD, media_item_assets: RWD, media_item_reels: RWD, media_item_schedules: RW, media_item_events: ['SELECT', 'INSERT'], published_posts: ['SELECT'] } },
   // The Publisher also owns reel_jobs, audio_beat_grids and music_catalog (migrations 003, 004 and 007). Its Reel poller Lambda signs in as frys_publisher.
   publisher: { tables: { published_posts: RW, publish_attempts: RW, reel_jobs: RW, audio_beat_grids: RW, audio_offset_calibrations: RW, music_catalog: RW }, extraRoles: ['reel-poller-lambda'] },
