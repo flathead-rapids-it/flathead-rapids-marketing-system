@@ -58,9 +58,11 @@ paths:
   /public/unsubscribe/{token}:
     parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
     get:
+      security: []
       summary: What the unsubscribe page shows (masked address, state, reasons). Writes nothing.
       responses: { '200': { description: OK }, '404': { description: Not a valid link }, '429': { description: Too many tries }, '503': { description: Not open yet } }
     post:
+      security: []
       summary: One-click unsubscribe (RFC 8058). Form body List-Unsubscribe=One-Click. Reason is stored as not_asked.
       requestBody:
         required: true
@@ -71,6 +73,7 @@ paths:
   /public/unsubscribe/{token}/opt-out:
     parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
     post:
+      security: []
       summary: Unsubscribe from the page, with a reason
       requestBody:
         required: true
@@ -86,6 +89,7 @@ paths:
   /public/unsubscribe/{token}/undo:
     parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
     post:
+      security: []
       summary: Undo. Removes only link and one_click opt-outs. undone is false when the block is not the recipient's to lift.
       responses: { '200': { description: OK }, '404': { description: Not a valid link }, '429': { description: Too many tries } }
 components:
