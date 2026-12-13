@@ -498,6 +498,82 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /assets/{id}/duplicates:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [library]
+      summary: Hidden duplicate copies of a photo
+      description: >
+        hidden_copies are the worse copies of this picture hidden under it (state hidden), or brought back (state undone).
+        hidden_under is the photo that stays visible, when this photo is a hidden or brought-back copy. Nothing is deleted for a duplicate.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: The copies
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hidden_copies: { type: array, items: { $ref: '#/components/schemas/DuplicateCopy' } }
+                  hidden_under: { oneOf: [{ $ref: '#/components/schemas/DuplicateCopy' }, { type: 'null' }] }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /assets/{id}/duplicates/undo:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [library]
+      summary: Undo. Bring a hidden duplicate copy back into the Library
+      description: Sets the copy to undone and writes a history row. It is never hidden again by the system. Nothing is deleted.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Brought back
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  asset_id: { type: string, format: uuid }
+                  state: { type: string, enum: [undone] }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: NOT_HIDDEN. This photo is not hidden as a duplicate.
+  /assets/{id}/duplicates/hide-again:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [library]
+      summary: Hide a copy again after it was brought back
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Hidden again
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  asset_id: { type: string, format: uuid }
+                  state: { type: string, enum: [hidden] }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: NOT_UNDONE. This photo was not brought back.
   /collections:
     get:
       tags: [collections]
@@ -941,6 +1017,18 @@ components:
         format: uuid
 
   schemas:
+    DuplicateCopy:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [exact, near] }
+        state: { type: string, enum: [hidden, undone] }
+        reason: { type: string, description: Why the other copy was kept }
+        name: { type: string }
+        size_bytes: { type: integer }
+        captured_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        thumb_url: { type: [string, 'null'] }
     MediaAsset:
       type: object
       properties:

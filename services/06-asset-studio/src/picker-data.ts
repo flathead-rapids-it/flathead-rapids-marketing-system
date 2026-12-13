@@ -24,7 +24,13 @@ export interface Pool {
 
 /** Candidate photos with their features, tags and live face ids. Reads only; no face id ever leaves the server. */
 export async function loadPool(d: Pick<Deps, 'db'>, opts: PoolOptions = {}): Promise<Pool> {
-  const where = ["a.media_type = 'photo'", "a.status = 'active'", "(a.flag IS NULL OR a.flag <> 'reject')"];
+  // A hidden duplicate (a worse copy of the same picture) is never offered: one picture must not fill two slots.
+  const where = [
+    "a.media_type = 'photo'",
+    "a.status = 'active'",
+    "(a.flag IS NULL OR a.flag <> 'reject')",
+    "NOT EXISTS (SELECT 1 FROM asset_dup_links dl WHERE dl.asset_id = a.id AND dl.state = 'hidden')",
+  ];
   const params: unknown[] = [];
   if (opts.from) {
     params.push(opts.from);

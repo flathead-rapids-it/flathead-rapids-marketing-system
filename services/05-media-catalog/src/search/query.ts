@@ -3,6 +3,7 @@
 import { resolveTags, normalizeTagName, InvalidTagError } from '../tags.js';
 import { SORTS, type Dir, type SortName } from './cursor.js';
 import { UUID_RE } from '../shared.js';
+import { hasHiddenCopies, isHiddenDuplicate, notHiddenDuplicate } from '../duplicates.js';
 
 export const MAX_LIMIT = 100;
 export const MAX_Q = 100;
@@ -22,6 +23,8 @@ export interface Filters {
   uploader_name?: string;
   uploader_contact?: string;
   collection?: string;
+  /** has = photos that have hidden copies under them. hidden = the hidden copies themselves (to find them and bring one back). Default: hidden copies are left out. */
+  duplicates?: 'has' | 'hidden';
   from?: string;
   to?: string;
   date_by: 'added' | 'taken';
@@ -82,6 +85,8 @@ export function parseSearch(query: Record<string, unknown>): Parsed {
   if (tags.length > MAX_FILTER_TAGS || not_tags.length > MAX_FILTER_TAGS) return bad(`at most ${MAX_FILTER_TAGS} tags per filter`);
   const collection = one(query.collection);
   if (collection && !UUID_RE.test(collection)) return bad('collection must be a collection id');
+  const duplicates = one(query.duplicates);
+  if (duplicates !== undefined && duplicates !== 'has' && duplicates !== 'hidden') return bad('duplicates must be has or hidden');
   const no_tags = one(query.no_tags) === '1';
   if (no_tags && tags.length) return bad('no_tags cannot be combined with tags');
   const limit = Math.min(Math.max(parseInt(String(query.limit ?? ''), 10) || 50, 1), MAX_LIMIT);
@@ -100,6 +105,7 @@ export function parseSearch(query: Record<string, unknown>): Parsed {
       uploader_name: exact(query.uploader_name),
       uploader_contact: exact(query.uploader_contact),
       collection,
+      duplicates: duplicates as Filters['duplicates'],
       from,
       to,
       date_by,
@@ -125,6 +131,9 @@ export async function buildWhere(f: Filters, opts: { skipTags?: boolean } = {}):
   // Hidden photos (soft-deleted, not yet purged) are for admins only. The route checks the role. Purged rows never show.
   const conditions: string[] = f.hidden ? ["status = 'deleted'", "metadata->>'purged_at' IS NULL"] : ["status = 'active'"];
   const params: (string | number)[] = [];
+  // Hidden duplicates stay out of every list, search and count, unless that is exactly what is asked for.
+  if (!f.hidden) conditions.push(f.duplicates === 'hidden' ? isHiddenDuplicate() : notHiddenDuplicate());
+  if (f.duplicates === 'has' && !f.hidden) conditions.push(hasHiddenCopies());
   const add = (v: string | number) => `$${params.push(v)}`;
 
   if (f.media_type) conditions.push(`media_type = ${add(f.media_type)}`);

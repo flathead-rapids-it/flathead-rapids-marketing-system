@@ -7,6 +7,7 @@ import { actorOf, logActivity, type ActivityEntry } from '../activity.js';
 import { InvalidTagError, changeAssetTags, normalizeTagList, resolveTags, type NewTag } from '../tags.js';
 import { FLAGS, TEAM, UUID_RE, audit, authConfig, blockingCampaigns, inUse, isAdmin, publishEvent, withThumbs, withView } from '../shared.js';
 import { decodeCursor, encodeCursor } from '../cursor.js';
+import { notHiddenDuplicate, withDuplicateInfo } from '../duplicates.js';
 
 const MAX_LIMIT = 100;
 
@@ -45,6 +46,8 @@ assetsRouter.get('/', requireAuth(authConfig, TEAM), async (req: any, res) => {
   const hidden = req.query.status === 'deleted';
   if (hidden && !isAdmin(req)) return res.status(403).json({ code: 'FORBIDDEN', message: 'Only an admin can see hidden photos' });
   const conditions: string[] = hidden ? ["status = 'deleted'", "metadata->>'purged_at' IS NULL"] : ["status = 'active'"];
+  // Hidden duplicate copies stay out of the list (they open by id and show under "Duplicates" in the Library).
+  if (!hidden) conditions.push(notHiddenDuplicate());
   const params: (string | string[] | number)[] = [];
 
   if (media_type) {
@@ -112,7 +115,7 @@ assetsRouter.get('/:id', requireAuth(authConfig, TEAM), async (req, res) => {
   if (!UUID_RE.test(req.params.id)) return res.status(404).json({ code: 'NOT_FOUND', message: 'Asset not found' });
   const { rows } = await db.query("SELECT * FROM media_assets WHERE id = $1 AND status = 'active'", [req.params.id]);
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Asset not found' });
-  res.json((await withThumbs([rows[0]]))[0]);
+  res.json((await withDuplicateInfo(await withThumbs([rows[0]])))[0]);
 });
 
 // Keys of metadata that only purge may write. PATCH refuses them, so an edit can never un-purge a row.

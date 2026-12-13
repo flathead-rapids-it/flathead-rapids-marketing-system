@@ -27,6 +27,12 @@ const rows = [
   { media_type: 'photo', hidden: true, has_images: true, month: '2026-11', n: '5' },
 ];
 
+it('hidden duplicate copies are counted apart and stay out of the total', () => {
+  const s = foldStats([...rows, { media_type: 'photo', hidden: false, dup: true, has_images: true, month: '2026-11', n: '2' }] as any);
+  expect(s.total).toBe(10);
+  expect(s.duplicates_hidden).toBe(2);
+});
+
 beforeEach(() => {
   jest.resetAllMocks();
   clearStatsCache();
@@ -39,6 +45,7 @@ it('folds grouped rows into counts; hidden photos stay out of the other numbers'
     total: 10,
     by_type: { photo: 6, video: 4 },
     hidden: 5,
+    duplicates_hidden: 0,
     with_post_images: 3,
     without_post_images: 7,
     by_month: [

@@ -362,6 +362,7 @@ function LibraryPage() {
           api={api}
           onClose={close}
           onUpdated={onUpdated}
+          onOpenAsset={(id) => setAssetId(id, 'push')}
           onHold={hold}
           onDone={async () => {
             close();

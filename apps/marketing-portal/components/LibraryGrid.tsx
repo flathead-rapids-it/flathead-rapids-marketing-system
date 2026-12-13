@@ -116,6 +116,14 @@ export default function LibraryGrid({ assets, dateBy, hiddenView, onOpen }: { as
                     {dateBy === 'taken' ? `Taken ${a.captured_at ? day(a.captured_at) : 'unknown'}` : `Uploaded ${day(a.created_at)}`} · {a.tags.slice(0, 3).join(', ')}
                   </span>
                 </span>
+                {(a.dup_copies ?? 0) > 0 && (
+                  <span className="absolute right-2 top-2 rounded bg-black/70 px-2 py-0.5 text-xs font-medium text-white">
+                    {a.dup_copies === 1 ? '1 duplicate' : `${a.dup_copies} duplicates`}
+                  </span>
+                )}
+                {a.dup_state === 'hidden' && (
+                  <span className="absolute right-2 top-2 rounded bg-amber-700 px-2 py-0.5 text-xs font-medium text-white">Hidden copy</span>
+                )}
                 {selecting && (
                   <span aria-hidden="true" className={`absolute left-2 top-2 flex size-8 items-center justify-center rounded-full border-2 text-lg font-bold ${on ? 'border-brand bg-brand text-white' : 'border-white bg-black/40 text-transparent'}`}>
                     ✓

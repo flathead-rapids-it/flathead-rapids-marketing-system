@@ -7,6 +7,7 @@ import { db } from '../db/client.js';
 import { TEAM, authConfig, isAdmin, withThumbs } from '../shared.js';
 import { SORTS, decodeSearchCursor, encodeSearchCursor } from '../search/cursor.js';
 import { buildWhere, parseSearch, type Filters } from '../search/query.js';
+import { notHiddenDuplicate, withDuplicateInfo } from '../duplicates.js';
 
 export const libraryRouter = Router();
 
@@ -46,7 +47,7 @@ libraryRouter.get('/search', requireAuth(authConfig, TEAM), async (req: any, res
   const page = found.slice(0, f.limit);
   const last = page[page.length - 1];
   const next_cursor = more && last ? encodeSearchCursor({ s: f.sort, d: f.dir, k: last.cursor_key, id: last.id }) : null;
-  res.json({ data: await withThumbs(page.map(({ cursor_key, ...row }) => row)), next_cursor });
+  res.json({ data: await withDuplicateInfo(await withThumbs(page.map(({ cursor_key, ...row }) => row))), next_cursor });
 });
 
 // The people who sent photos, for the Library's "Uploaded by" picker. One row per (name, contact) pair, so one email with two
@@ -80,7 +81,7 @@ libraryRouter.get('/facets', requireAuth(authConfig, TEAM), async (req: any, res
 
   const where = await buildWhere(f);
   const hasTagFilter = f.tags.length > 0 || f.not_tags.length > 0 || f.no_tags;
-  const noFilter = !hasTagFilter && !f.q && !f.media_type && !f.uploader && f.uploader_name === undefined && f.uploader_contact === undefined && !f.collection && !f.from && !f.to && f.rating_min === undefined && !f.flag;
+  const noFilter = !hasTagFilter && !f.q && !f.media_type && !f.uploader && f.uploader_name === undefined && f.uploader_contact === undefined && !f.collection && !f.from && !f.to && f.rating_min === undefined && !f.flag && !f.duplicates;
 
   const counts = { total: 0, by_type: {} as Record<string, number>, by_rating: {} as Record<string, number>, by_flag: {} as Record<string, number> };
   if (!where.empty) {
@@ -103,7 +104,7 @@ libraryRouter.get('/facets', requireAuth(authConfig, TEAM), async (req: any, res
   if (noFilter && !f.hidden) {
     const { rows } = await db.query(
       `SELECT t.name, t.label, COUNT(*) AS n FROM asset_tags l JOIN tags t ON t.id = l.tag_id JOIN media_assets a ON a.id = l.asset_id AND a.status = 'active'
-        WHERE t.merged_into IS NULL GROUP BY t.name, t.label ORDER BY n DESC, t.name LIMIT 30`
+        WHERE t.merged_into IS NULL AND ${notHiddenDuplicate('a.id')} GROUP BY t.name, t.label ORDER BY n DESC, t.name LIMIT 30`
     );
     tags = rows.map((r) => ({ name: r.name, label: r.label, count: Number(r.n) }));
   }

@@ -12,6 +12,7 @@ import ConsentCard from './ConsentCard';
 import FaceChips from './FaceChips';
 import IdChip from './IdChip';
 import CopyLink from './CopyLink';
+import DuplicatesCard from './DuplicatesCard';
 import { ApiError, type Asset, type createApi } from '../lib/api';
 import { PURGE_WORD, formatSize, formatWhen, purgeAllowed, uploaderLabel } from '../lib/library';
 
@@ -34,6 +35,7 @@ export default function LibraryDetail({
   onDone,
   onHold,
   onUpdated,
+  onOpenAsset,
 }: {
   asset: Asset;
   hiddenView: boolean;
@@ -46,6 +48,8 @@ export default function LibraryDetail({
   onHold: (asset: Asset) => void;
   /** A tag, rating or flag was saved: the page puts the new values in the grid. */
   onUpdated: (id: string, patch: Partial<Asset>) => void;
+  /** Opens another photo in this panel (a link from the Duplicates card). */
+  onOpenAsset: (id: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -124,6 +128,9 @@ export default function LibraryDetail({
           <Link href={`/reels/?${asset.media_type}=${encodeURIComponent(asset.id)}`} className="inline-flex min-h-11 items-center self-start rounded-lg border border-neutral-300 px-4 font-medium dark:border-neutral-700">
             Make a Reel
           </Link>
+        )}
+        {!hiddenView && asset.media_type === 'photo' && ((asset.dup_total ?? 0) > 0 || asset.dup_of) && (
+          <DuplicatesCard key={`d-${asset.id}`} assetId={asset.id} api={api} onOpen={onOpenAsset} onChanged={onDone} />
         )}
         {actionError && (
           <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">

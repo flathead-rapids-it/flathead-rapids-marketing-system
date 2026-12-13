@@ -17,6 +17,8 @@ export type Stats = {
   total: number;
   by_type: Record<string, number>;
   hidden: number;
+  /** Photos hidden because a better copy of the same picture is in the Library. Not part of total. */
+  duplicates_hidden: number;
   with_post_images: number;
   without_post_images: number;
   by_month: { month: string; count: number }[];
@@ -30,20 +32,25 @@ const SQL = `
          EXISTS (SELECT 1 FROM asset_variants v WHERE v.asset_id = a.id) AS has_images,
          CASE WHEN COALESCE(a.captured_at, a.created_at) >= date_trunc('month', now()) - interval '${MONTHS - 1} months'
               THEN to_char(date_trunc('month', COALESCE(a.captured_at, a.created_at)), 'YYYY-MM') END AS month,
+         EXISTS (SELECT 1 FROM asset_dup_links dl WHERE dl.asset_id = a.id AND dl.state = 'hidden') AS dup,
          COUNT(*) AS n
     FROM media_assets a
    WHERE a.status = 'active' OR (a.status = 'deleted' AND a.metadata->>'purged_at' IS NULL)
-   GROUP BY 1, 2, 3, 4`;
+   GROUP BY 1, 2, 3, 4, 5`;
 
-type Row = { media_type: string; hidden: boolean; has_images: boolean; month: string | null; n: string | number };
+type Row = { media_type: string; hidden: boolean; dup?: boolean; has_images: boolean; month: string | null; n: string | number };
 
 export function foldStats(rows: Row[]): Stats {
-  const s: Stats = { total: 0, by_type: {}, hidden: 0, with_post_images: 0, without_post_images: 0, by_month: [] };
+  const s: Stats = { total: 0, by_type: {}, hidden: 0, duplicates_hidden: 0, with_post_images: 0, without_post_images: 0, by_month: [] };
   const months = new Map<string, number>();
   for (const r of rows) {
     const n = Number(r.n);
     if (r.hidden) {
       s.hidden += n;
+      continue;
+    }
+    if (r.dup) {
+      s.duplicates_hidden += n;
       continue;
     }
     s.total += n;
