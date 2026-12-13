@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { applyRemove, applySet, canManage, confirmText, roleText, sortAssignments, viaText, ROLE_LABEL, ROLE_MEANS, ROLE_ORDER } from '../lib/roles';
+import { filterAssignments, isRoleFilter, applyRemove, applySet, canManage, confirmText, roleText, sortAssignments, viaText, ROLE_LABEL, ROLE_MEANS, ROLE_ORDER } from '../lib/roles';
 import type { RoleAssignment } from '../lib/api';
 
 const A = (id: string, name: string, role: RoleAssignment['role'], type: RoleAssignment['principal_type'] = 'User'): RoleAssignment => ({
@@ -39,6 +39,27 @@ describe('users and roles words and rules', () => {
     const next = applySet(rows, { ...A('9', 'Ada', 'admin'), principal_id: 'p-1' });
     expect(next.map((r) => [r.name, r.role])).toEqual([['Coaches', 'volunteer'], ['Ada', 'admin']]);
     expect(applyRemove(next, '9').map((r) => r.name)).toEqual(['Coaches']);
+  });
+});
+
+describe('filter', () => {
+  const rows = [
+    { ...A('1', 'Ada Lovelace', 'admin'), upn: 'ada@x.org' },
+    A('2', 'Coaches', 'volunteer', 'Group'),
+    A('3', 'Bob', null),
+  ];
+  it('matches name, email or id, and role', () => {
+    expect(filterAssignments(rows, 'ADA@', 'all').map((r) => r.id)).toEqual(['1']);
+    expect(filterAssignments(rows, 'p-2', 'all').map((r) => r.id)).toEqual(['2']);
+    expect(filterAssignments(rows, '', 'volunteer').map((r) => r.id)).toEqual(['2']);
+    expect(filterAssignments(rows, '', 'none').map((r) => r.id)).toEqual(['3']);
+    expect(filterAssignments(rows, '', 'all')).toHaveLength(3);
+  });
+  it('reads only known role filters from the address', () => {
+    expect(isRoleFilter('admin')).toBe(true);
+    expect(isRoleFilter('none')).toBe(true);
+    expect(isRoleFilter('root')).toBe(false);
+    expect(isRoleFilter(null)).toBe(false);
   });
 });
 
