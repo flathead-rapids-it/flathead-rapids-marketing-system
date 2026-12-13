@@ -115,7 +115,7 @@ describe('dedupePhoto', () => {
     await add('first', big, { content_sha256: 'h' });
     await add('second', big, { content_sha256: 'h' });
     await dedupePhoto(d(), 'second');
-    expect(links[0]).toMatchObject({ asset_id: 'second', keeper_id: 'first', kind: 'exact', reason: 'same file' });
+    expect(links[0]).toMatchObject({ asset_id: 'second', keeper_id: 'first', kind: 'exact', reason: 'same file, the copy uploaded first is kept' });
   });
 
   it('when the keeper changes, its hidden copies move to the new keeper BEFORE it is hidden itself', async () => {

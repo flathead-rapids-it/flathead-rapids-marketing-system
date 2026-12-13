@@ -52,7 +52,7 @@ export function planHide(group: PhotoRow[], hasHiddenCopies: Set<string>, cluste
       return {
         id: c.id,
         kind: exact ? ('exact' as const) : ('near' as const),
-        reason: exact ? 'same file' : keeperReason(keeper, c),
+        reason: exact ? 'same file, the copy uploaded first is kept' : keeperReason(keeper, c),
         distance: hamming(l.phash, keeper.phash),
       };
     });
