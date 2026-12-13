@@ -183,3 +183,68 @@ variable "sms_origination_identity" {
   type        = string
   default     = ""
 }
+
+# --- Mail (mass email module, services/12-mail; docs/mail.md) ---
+# Everything is off until the owner moves it. Sending to real people needs mail_go_live = true AND mail_send_mode = "live".
+
+variable "mail_send_mode" {
+  description = "What the mail service may do: off (nothing is sent), dryrun (the pipeline runs, SES is not called), allowlist (only allow-listed addresses), live (everyone; needs mail_go_live)."
+  type        = string
+  default     = "off"
+  validation {
+    condition     = contains(["off", "dryrun", "allowlist", "live"], var.mail_send_mode)
+    error_message = "mail_send_mode must be off, dryrun, allowlist or live."
+  }
+}
+
+variable "mail_go_live" {
+  description = "The owner's go-live flag. While false, 'live' mode is downgraded to 'off' and IAM lets the mail Lambdas send only to mail_allowed_recipients. Set true only after the go-live check passes (docs/mail.md)."
+  type        = bool
+  default     = false
+}
+
+variable "mail_env" {
+  description = "Which data the mail service holds: staging while the one database cluster also serves the live portal, production once a separate cluster exists."
+  type        = string
+  default     = "staging"
+  validation {
+    condition     = contains(["staging", "production"], var.mail_env)
+    error_message = "mail_env must be staging or production."
+  }
+}
+
+variable "mail_from_addresses" {
+  description = "From addresses the mail Lambdas may use (IAM ses:FromAddress). Must be on the verified domain."
+  type        = list(string)
+  default     = ["news@flatheadrapids.com", "office@flatheadrapids.com"]
+}
+
+variable "mail_allowed_recipients" {
+  description = "While mail_go_live is false, IAM lets the mail Lambdas send only to these recipient patterns (ses:Recipients, StringLike). The SES mailbox simulator is always fine. Add the owner's own addresses here for an allow-list test."
+  type        = list(string)
+  default     = ["*@simulator.amazonses.com"]
+}
+
+variable "mail_token_kid" {
+  description = "Key id inside the unsubscribe-token key secret. Change it when you rotate the key (docs/mail.md)."
+  type        = string
+  default     = "k1"
+}
+
+variable "mail_sweeper_enabled" {
+  description = "Run the mail sweeper every 5 minutes. Leave false until the sweeper code is deployed."
+  type        = bool
+  default     = false
+}
+
+variable "mail_public_base_url" {
+  description = "Club hostname that serves the unsubscribe page and link, for example https://upload.flatheadrapids.com. Empty until the owner has set it up."
+  type        = string
+  default     = ""
+}
+
+variable "mail_public_routes_enabled" {
+  description = "The public (no sign-in) unsubscribe routes under /mail/v1/public. Turn off to disable them alone."
+  type        = bool
+  default     = true
+}

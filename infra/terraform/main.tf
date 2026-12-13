@@ -17,5 +17,6 @@ locals {
     planner   = { dir = "07-campaign-planner", path = "campaigns" }
     publisher = { dir = "08-channel-publisher", path = "publisher" }
     analytics = { dir = "10-analytics", path = "analytics" } # analytics.tf
+    mail      = { dir = "12-mail", path = "mail" }           # mail.tf (SES, queues, workers)
   }
 }
