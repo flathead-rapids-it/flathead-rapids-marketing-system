@@ -60,6 +60,10 @@ export function activityText(r: Pick<ActivityRow, 'action' | 'diff'>): string {
       return `added it to the collection ${String(d.name ?? '')}`.trim();
     case 'collection_removed':
       return `removed it from the collection ${String(d.name ?? '')}`.trim();
+    case 'duplicate_undone':
+      return 'brought this copy back into the Library (it was hidden as a duplicate)';
+    case 'duplicate_hidden_again':
+      return 'hid this copy again as a duplicate';
     default:
       return r.action.replace(/_/g, ' ');
   }

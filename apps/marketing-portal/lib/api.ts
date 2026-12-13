@@ -64,7 +64,19 @@ export type Asset = {
   /** pick or reject, null when not flagged. */
   flag?: 'pick' | 'reject' | null;
   updated_at?: string;
+  /** Library list and one photo: how many worse copies of this picture are hidden under it. */
+  dup_copies?: number;
+  /** Hidden plus brought-back copies. The Duplicates panel shows while this is above 0. */
+  dup_total?: number;
+  /** Set when this photo is a hidden copy: the id of the photo that stays visible. */
+  dup_of?: string | null;
+  /** State of the link above: hidden = out of the Library, undone = a person brought it back. */
+  dup_state?: 'hidden' | 'undone' | null;
 };
+
+/** One copy in GET /assets/:id/duplicates. state: hidden = out of the Library, undone = a person brought it back. */
+export type DuplicateCopy = { id: string; kind: 'exact' | 'near'; state: 'hidden' | 'undone'; reason: string; name: string; size_bytes: number; captured_at: string | null; created_at: string; thumb_url: string | null };
+export type DuplicatesInfo = { hidden_copies: DuplicateCopy[]; hidden_under: DuplicateCopy | null };
 
 // ---- Library DAM (services/05-media-catalog: /library, /tags, /collections, /views, /assets/bulk) ----
 
@@ -129,6 +141,8 @@ export type LibraryStats = {
   total: number;
   by_type: Record<string, number>;
   hidden?: number;
+  /** Worse copies hidden because a better one is in the Library. Not part of total. */
+  duplicates_hidden?: number;
   with_post_images: number;
   without_post_images: number;
   by_month: { month: string; count: number }[];
@@ -565,6 +579,12 @@ export function createApi(
     /** Admin only. Brings a hidden photo back. */
     restoreAsset: (id: string) => call<Asset>('POST', `/catalog/v1/assets/${encodeURIComponent(id)}/restore`),
     /** Admin only. Deletes the file for good. The photo must be hidden first. */
+    /** The copies hidden under this photo, or the photo this one is hidden under. */
+    assetDuplicates: (id: string) => call<DuplicatesInfo>('GET', `/catalog/v1/assets/${encodeURIComponent(id)}/duplicates`),
+    /** Undo: bring a hidden copy back into the Library. Nothing was deleted. */
+    undoDuplicate: (id: string) => call<{ asset_id: string; state: string }>('POST', `/catalog/v1/assets/${encodeURIComponent(id)}/duplicates/undo`),
+    /** Hide a copy again after it was brought back. */
+    hideDuplicateAgain: (id: string) => call<{ asset_id: string; state: string }>('POST', `/catalog/v1/assets/${encodeURIComponent(id)}/duplicates/hide-again`),
     purgeAsset: (id: string) => call<unknown>('POST', `/catalog/v1/assets/${encodeURIComponent(id)}/purge`, { confirm: 'DELETE' }),
 
     // Asset Studio

@@ -107,6 +107,8 @@ describe('POST /reels/pick', () => {
     expect(q).toMatch(/a\.status = 'active'/);
     expect(q).toMatch(/a\.media_type = 'photo'/);
     expect(q).toMatch(/a\.flag <> 'reject'/);
+    // a hidden duplicate is never in the pool
+    expect(q).toContain("NOT EXISTS (SELECT 1 FROM asset_dup_links dl WHERE dl.asset_id = a.id AND dl.state = 'hidden')");
   });
 
   it('passes the date filter as parameters, not text', async () => {

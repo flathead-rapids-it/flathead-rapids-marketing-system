@@ -39,7 +39,7 @@ async function describe(id: string) {
   const { rows } = await db.query(
     `SELECT ${COLS.split(', ').map((c) => `c.${c}`).join(', ')}, COALESCE(n.n, 0) AS count
        FROM collections c
-       LEFT JOIN (SELECT ca.collection_id, COUNT(*) AS n FROM collection_assets ca JOIN media_assets m ON m.id = ca.asset_id AND m.status = 'active' WHERE ca.collection_id = $1 GROUP BY ca.collection_id) n ON n.collection_id = c.id
+       LEFT JOIN (SELECT ca.collection_id, COUNT(*) AS n FROM collection_assets ca JOIN media_assets m ON m.id = ca.asset_id AND m.status = 'active' AND NOT EXISTS (SELECT 1 FROM asset_dup_links dl WHERE dl.asset_id = m.id AND dl.state = 'hidden') WHERE ca.collection_id = $1 GROUP BY ca.collection_id) n ON n.collection_id = c.id
       WHERE c.id = $1`,
     [id]
   );
@@ -50,7 +50,7 @@ collectionsRouter.get('/', requireAuth(authConfig, TEAM), async (_req, res) => {
   const { rows } = await db.query(
     `SELECT ${COLS.split(', ').map((c) => `c.${c}`).join(', ')}, COALESCE(n.n, 0) AS count
        FROM collections c
-       LEFT JOIN (SELECT ca.collection_id, COUNT(*) AS n FROM collection_assets ca JOIN media_assets m ON m.id = ca.asset_id AND m.status = 'active' GROUP BY ca.collection_id) n ON n.collection_id = c.id
+       LEFT JOIN (SELECT ca.collection_id, COUNT(*) AS n FROM collection_assets ca JOIN media_assets m ON m.id = ca.asset_id AND m.status = 'active' AND NOT EXISTS (SELECT 1 FROM asset_dup_links dl WHERE dl.asset_id = m.id AND dl.state = 'hidden') GROUP BY ca.collection_id) n ON n.collection_id = c.id
       ORDER BY c.name, c.id LIMIT ${MAX_COLLECTIONS}`
   );
   res.json({ data: rows.map((r) => ({ ...r, count: Number(r.count) })) });

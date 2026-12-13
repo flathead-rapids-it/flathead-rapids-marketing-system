@@ -121,6 +121,14 @@ export default function LibraryFilterForm({
           <option value="none">Not flagged{n(facets?.by_flag.none)}</option>
         </select>
       </label>
+      <label className="grid gap-1 text-sm">
+        Duplicates
+        <select value={draft.duplicates} onChange={(e) => set({ duplicates: e.target.value as LibraryFilters['duplicates'] })} className={input} disabled={draft.hidden}>
+          <option value="">Hide worse copies (normal)</option>
+          <option value="has">Photos that have hidden copies</option>
+          <option value="hidden">Hidden copies (to bring one back)</option>
+        </select>
+      </label>
       <UploaderPicker
         value={{ name: draft.uploaderName, contact: draft.uploaderContact }}
         text={draft.uploader}

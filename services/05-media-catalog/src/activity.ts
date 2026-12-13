@@ -14,7 +14,9 @@ export type ActivityAction =
   | 'restored'
   | 'purged'
   | 'collection_added'
-  | 'collection_removed';
+  | 'collection_removed'
+  | 'duplicate_undone'
+  | 'duplicate_hidden_again';
 
 export interface Actor {
   oid: string;

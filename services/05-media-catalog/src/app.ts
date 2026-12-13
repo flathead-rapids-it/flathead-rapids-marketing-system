@@ -10,6 +10,7 @@ import { collectionsRouter } from './routes/collections.js';
 import { viewsRouter } from './routes/views.js';
 import { libraryRouter } from './routes/library.js';
 import { activityRouter } from './routes/activity.js';
+import { duplicatesRouter } from './duplicates.js';
 
 const app = express();
 app.use(express.json());
@@ -26,6 +27,7 @@ app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'media-catal
 app.use('/assets/stats', statsRouter);
 app.use('/assets/bulk', bulkRouter);
 app.use('/assets/:id/activity', activityRouter);
+app.use('/assets/:id/duplicates', duplicatesRouter);
 app.use('/assets', assetsRouter);
 app.use('/events', eventsRouter);
 app.use('/tags', tagsRouter);
