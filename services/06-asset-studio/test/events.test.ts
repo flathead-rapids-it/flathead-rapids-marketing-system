@@ -15,6 +15,7 @@ const deps = () => ({
     query: async (sql: string, params: any[] = []) => {
       if (sql.includes('FROM media_assets')) return { rows: assetRow ? [assetRow] : [] };
       if (sql.includes('FROM asset_variants')) return { rows: variants };
+      if (sql.includes('asset_dup_links')) return { rows: [] }; // the duplicate step reads these; it has its own tests (dup.test.ts)
       writes.push({ sql, params });
       return { rows: [{ id: 'v', focus_source: 'auto' }] };
     },
