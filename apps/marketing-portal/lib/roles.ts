@@ -32,6 +32,8 @@ export function viaText(a: Pick<RoleAssignment, 'principal_type'>): string {
 }
 
 export const roleText = (r: RoleName | null): string => (r ? ROLE_LABEL[r] : 'No portal role (default access)');
+/** Short chip text. */
+export const chipText = (r: RoleName | null): string => (r ? ROLE_LABEL[r] : 'No role');
 
 /** Can the row be changed here? Only people with one of our three roles. Groups are managed in Entra. */
 export const canManage = (a: RoleAssignment): boolean => a.principal_type === 'User' && a.role !== null;
@@ -41,6 +43,26 @@ export function sortAssignments(rows: RoleAssignment[]): RoleAssignment[] {
   const rank = (r: RoleName | null) => (r ? ROLE_ORDER.indexOf(r) : ROLE_ORDER.length);
   return [...rows].sort((a, b) => rank(a.role) - rank(b.role) || a.name.localeCompare(b.name));
 }
+
+export type RoleFilter = 'all' | RoleName | 'none';
+export const isRoleFilter = (v: string | null): v is RoleFilter => v === 'all' || v === 'none' || ROLE_ORDER.includes(v as RoleName);
+
+/** Keep rows that match the search text (name, email or ID) and the role filter. */
+export function filterAssignments(rows: RoleAssignment[], text: string, role: RoleFilter): RoleAssignment[] {
+  const t = text.trim().toLowerCase();
+  return rows.filter((a) => {
+    if (role === 'none' ? a.role !== null : role !== 'all' && a.role !== role) return false;
+    return !t || [a.name, a.upn ?? '', a.principal_id].some((s) => s.toLowerCase().includes(t));
+  });
+}
+
+/** Colour of the role chip. */
+export const ROLE_CHIP: Record<RoleName | 'none', string> = {
+  admin: 'bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100',
+  marketing_manager: 'bg-sky-100 text-sky-950 dark:bg-sky-950 dark:text-sky-100',
+  volunteer: 'bg-neutral-200 text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100',
+  none: 'border border-dashed border-neutral-400 text-neutral-700 dark:text-neutral-300',
+};
 
 /** The warning shown before a change. */
 export function confirmText(kind: 'set' | 'remove', name: string, role: RoleName | null): string {
@@ -62,4 +84,4 @@ export const SETUP_STEPS = [
   'The owner sets the three settings in Terraform and applies them.',
 ];
 
-export const NOT_CONNECTED_TEXT = 'Not connected. This screen cannot read Microsoft Entra yet. Roles still work: they come from Microsoft Entra at sign-in.';
+export const NOT_CONNECTED_TEXT = 'Not connected to Microsoft Entra yet. Sign-in roles still work.';
