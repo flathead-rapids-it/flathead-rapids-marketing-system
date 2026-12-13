@@ -1,0 +1,93 @@
+openapi: 3.0.3
+info:
+  title: Mail service - suppression and public unsubscribe (M5)
+  version: 1.0.0
+  description: |
+    Opt-out belongs to the email ADDRESS (channel, address_norm, scope). A shared address has one opt-out.
+    Staff routes are served at /mail/v1 and need marketing_manager or admin. Public routes are served at
+    /mail/v1/public, need no sign-in, answer 503 while MAIL_SEND_MODE is off, and are rate limited.
+    A bad token of any kind is the same 404. GET never changes anything.
+servers:
+  - url: /mail/v1
+paths:
+  /suppressions:
+    get:
+      summary: List and search suppressions
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: Part of an address }
+        - { name: scope, in: query, schema: { type: string, enum: [marketing, all] } }
+        - { name: source, in: query, schema: { type: string, enum: [link, one_click, staff, bounce, complaint] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Rows with the people who own each address, content: { application/json: { schema: { type: object } } } }
+    post:
+      summary: Staff stop mail to an address (scope marketing or all)
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address, scope]
+              properties:
+                address: { type: string }
+                scope: { type: string, enum: [marketing, all] }
+                reason_code: { type: string, enum: [too_many, not_relevant, child_left, never_signed_up, other, prefer_not_to_say, not_asked] }
+                reason_text: { type: string, maxLength: 200 }
+                person_id: { type: string, format: uuid }
+      responses:
+        '201': { description: Created }
+        '200': { description: Already there }
+        '400': { description: Bad input }
+  /suppressions/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      summary: One row, its people and its history
+      security: [{ bearer: [] }]
+      responses: { '200': { description: The row }, '404': { description: Not found } }
+    delete:
+      summary: Admin only. Removes a link, one_click or staff row. Bounce and complaint rows are refused.
+      security: [{ bearer: [] }]
+      responses:
+        '204': { description: Removed }
+        '403': { description: Not an admin }
+        '409': { description: PROTECTED_SOURCE }
+  /public/unsubscribe/{token}:
+    parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: What the unsubscribe page shows (masked address, state, reasons). Writes nothing.
+      responses: { '200': { description: OK }, '404': { description: Not a valid link }, '429': { description: Too many tries }, '503': { description: Not open yet } }
+    post:
+      summary: One-click unsubscribe (RFC 8058). Form body List-Unsubscribe=One-Click. Reason is stored as not_asked.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { type: object, required: ['List-Unsubscribe'], properties: { 'List-Unsubscribe': { type: string, enum: ['One-Click'] } } }
+      responses: { '200': { description: Unsubscribed (also when it already was) }, '400': { description: Wrong body }, '404': { description: Not a valid link }, '415': { description: Not a form post }, '429': { description: Too many tries } }
+  /public/unsubscribe/{token}/opt-out:
+    parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+    post:
+      summary: Unsubscribe from the page, with a reason
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason_code]
+              properties:
+                reason_code: { type: string, enum: [too_many, not_relevant, child_left, never_signed_up, other, prefer_not_to_say] }
+                reason_text: { type: string, maxLength: 200, description: Kept only for reason other }
+      responses: { '200': { description: Unsubscribed }, '400': { description: Bad input }, '404': { description: Not a valid link }, '429': { description: Too many tries } }
+  /public/unsubscribe/{token}/undo:
+    parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+    post:
+      summary: Undo. Removes only link and one_click opt-outs. undone is false when the block is not the recipient's to lift.
+      responses: { '200': { description: OK }, '404': { description: Not a valid link }, '429': { description: Too many tries } }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }

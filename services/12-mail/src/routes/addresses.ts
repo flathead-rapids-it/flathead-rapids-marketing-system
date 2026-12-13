@@ -9,6 +9,8 @@ import { getStore, type Queryable } from '../lib/db.js';
 import { badRequest, conflict, notFound, unprocessable } from '../lib/errors.js';
 import { h } from '../lib/http.js';
 import { uuid } from '../lib/ids.js';
+import { addressMailState } from '../lib/skip.js';
+import { attachSuppressions } from '../lib/suppress.js';
 import { assertLinkable, createRecipient, endRecipients, touchPerson } from '../lib/people.js';
 import { inTransaction, MAX_ADDRESSES_PER_PERSON } from '../lib/tx.js';
 import { bodyObject, bool, int, normEmail, oneOf, onlyKeys, text } from '../lib/validate.js';
@@ -25,19 +27,22 @@ const ADDRESS_SELECT = `SELECT p.id, p.person_id, p.contact_point_id, p.label, p
     (SELECT COUNT(*) FROM person_contact_points o WHERE o.contact_point_id = p.contact_point_id AND o.person_id <> p.person_id AND o.removed_at IS NULL)::int AS shared_with_count
   FROM person_contact_points p JOIN contact_points c ON c.id = p.contact_point_id`;
 
-// "unverified" or "verified". Bounced, complained and opted out come from the suppression table (M5).
-const withState = (r: any) => ({ ...r, state: r.removed_at ? 'removed' : r.verified_at ? 'verified' : 'unverified', shared: r.shared_with_count > 0 });
+// removed, then (from mail_suppressions, M5) bounced, complained, blocked (staff) or opted_out, then verified or unverified.
+// `suppressions` lists the rows. Opt-out belongs to the address, so every person who shares it sees the same state.
+const withState = (r: any) => ({ ...r, state: r.removed_at ? 'removed' : addressMailState(r.suppressions) ?? (r.verified_at ? 'verified' : 'unverified'), shared: r.shared_with_count > 0 });
 
 export async function addressesOf(q: Queryable, personId: string, includeRemoved: boolean): Promise<any[]> {
   const { rows } = await q.query(
     `${ADDRESS_SELECT} WHERE p.person_id = $1 ${includeRemoved ? '' : 'AND p.removed_at IS NULL'} ORDER BY p.is_primary DESC, p.priority, p.added_at, p.id`,
     [personId]
   );
+  await attachSuppressions(q, rows);
   return rows.map(withState);
 }
 
 async function oneAddress(q: Queryable, pcpId: string): Promise<any> {
   const { rows } = await q.query(`${ADDRESS_SELECT} WHERE p.id = $1`, [pcpId]);
+  await attachSuppressions(q, rows);
   return withState(rows[0]);
 }
 
