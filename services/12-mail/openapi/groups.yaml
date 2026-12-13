@@ -157,13 +157,13 @@ components:
         team_id: { type: string, format: uuid }
         season_id: { type: string, format: uuid }
         age_group: { type: string, example: U12 }
-        role: { type: string, enum: [player, coach, assistant_coach, manager, other], description: Roster role. Default player when a team, season or age group is given. }
+        role: { type: string, enum: [player, coach, assistant_coach, manager, other], description: "Roster role. Default player when a team, season or age group is given." }
         is_player: { type: boolean }
-        birth_year: { type: object, properties: { from: { type: integer }, to: { type: integer } }, description: A year range. People with no birth year are left out and counted. }
+        birth_year: { type: object, properties: { from: { type: integer }, to: { type: integer } }, description: "A year range. People with no birth year are left out and counted." }
         person_status: { type: string, enum: [active, inactive], default: active }
-        relation: { type: array, items: { type: string, enum: [parent, step_parent, guardian, grandparent, sibling, other] }, description: Only count contacts with these relations (the player's own address is then not counted). }
+        relation: { type: array, items: { type: string, enum: [parent, step_parent, guardian, grandparent, sibling, other] }, description: "Only count contacts with these relations (the player's own address is then not counted)." }
         group_id: { type: string, format: uuid }
-        as_of: { type: string, format: date, description: Default today. Not allowed in a saved segment. }
+        as_of: { type: string, format: date, description: "Default today. Not allowed in a saved segment." }
         window: { type: string, enum: [on_date, any_time_in_season], default: on_date }
     GroupInput:
       type: object
@@ -188,7 +188,7 @@ components:
         description: { type: string, maxLength: 300 }
         deliver_to: { $ref: '#/components/schemas/DeliverTo' }
         rule: { $ref: '#/components/schemas/Rule' }
-        archived: { type: boolean, description: PATCH only }
+        archived: { type: boolean, description: "PATCH only" }
     PreviewInput:
       type: object
       properties:
@@ -198,5 +198,5 @@ components:
         deliver_to: { $ref: '#/components/schemas/DeliverTo' }
         type: { type: string, enum: [marketing, guaranteed], default: marketing }
         as_of: { type: string, format: date }
-        channels: { type: array, items: { type: string, enum: [email] }, description: v1 sends email only }
+        channels: { type: array, items: { type: string, enum: [email] }, description: "v1 sends email only" }
         sample: { type: integer, minimum: 1, maximum: 100, default: 20 }
