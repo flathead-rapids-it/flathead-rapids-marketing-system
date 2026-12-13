@@ -10,7 +10,7 @@ import {
 } from '@aws-sdk/client-rekognition';
 import { S3Client } from '@aws-sdk/client-s3';
 import { createDb } from '@frys/db';
-import { readCaptureTime } from '@frys/media-meta';
+import { readCaptureTime, sha256OfObject } from '@frys/media-meta';
 import { putEvent, discardFile } from './publish.js';
 import type {
   MediaUploadedAnonymousEvent,
@@ -90,15 +90,26 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
   // When it was taken, from the file. Shown to the reviewer next to the upload time.
   const capturedAt = await readCaptureTime(s3, process.env.AWS_S3_QUARANTINE_BUCKET!, storage_key, mime_type);
 
+  // SHA-256 of the bytes, for every file including auto-rejected ones, so a banned picture cannot come back.
+  // Ingest sends it for photos. Without it (email or SMS), read it here. Never blocks screening.
+  let contentSha256: string | null = detail.content_sha256 ?? null;
+  if (!contentSha256 && mime_type.startsWith('image/')) {
+    try {
+      contentSha256 = await sha256OfObject(s3, process.env.AWS_S3_QUARANTINE_BUCKET!, storage_key);
+    } catch (err) {
+      console.error('hash failed, continuing without it', { file_id, err: String(err) });
+    }
+  }
+
   // Write result to DB
   const { rows } = await db.query(
     `INSERT INTO moderation_results
        (file_id, status, score_explicit, score_violence, score_hate, storage_key, mime_type, size_bytes, captured_at, review_note,
-        uploader_name, uploader_contact_kind, uploader_contact)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        uploader_name, uploader_contact_kind, uploader_contact, content_sha256)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
      ON CONFLICT DO NOTHING
      RETURNING *`,
-    [file_id, status, ...stored, storage_key, mime_type, size_bytes, capturedAt, skipReason, uploader_name ?? null, uploader_contact_kind ?? null, uploader_contact ?? null]
+    [file_id, status, ...stored, storage_key, mime_type, size_bytes, capturedAt, skipReason, uploader_name ?? null, uploader_contact_kind ?? null, uploader_contact ?? null, contentSha256]
   );
 
   if (!rows[0]) {

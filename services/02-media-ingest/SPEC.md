@@ -34,7 +34,14 @@ Accept media uploads from any source — anonymous or authenticated — and hand
 
 ## Deduplication
 
-SHA-256 checksum on ingest. If a matching checksum exists in Catalog, the upload is flagged as a duplicate and the uploader is notified.
+Photos only. When an upload is confirmed (`POST /uploads/:id/files/:fileId/complete`) the server reads the file from S3 and computes its SHA-256 (never taken from the browser).
+
+- Same bytes as an active Library photo, or a file waiting in Moderation: no event, no second asset. The uploader sees "already have it" (`already_have: true`).
+- Same bytes as a rejected file (auto or by staff): no event, and the answer looks like any other success. A banned picture cannot come back.
+- A photo deleted from the Library does not match, so it can be uploaded again.
+- The hash is stored on `uploaded_files`, `moderation_results` and `media_assets`. Nothing is deleted for a duplicate.
+- Not done: videos (up to 2 GB, too slow for the request) and email/SMS files (hashed later by the guard, so a copy can still reach Moderation).
+- Same picture at another size or quality is handled in the Asset Studio (near-duplicate step), not here.
 
 ## API Endpoints
 

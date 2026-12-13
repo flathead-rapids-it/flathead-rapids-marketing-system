@@ -18,6 +18,8 @@ export interface MediaUploadedAnonymousEvent {
     storage_key: string;
     mime_type: string;
     size_bytes: number;
+    /** SHA-256 of the file bytes, read from S3 by the server. Absent for older files and inbound email or SMS. */
+    content_sha256?: string;
 
     uploader_name?: string;
     uploader_contact_kind?: 'email' | 'phone';
@@ -35,6 +37,8 @@ export interface MediaUploadedAuthenticatedEvent {
     user_id: string;
     mime_type: string;
     size_bytes: number;
+    /** SHA-256 of the file bytes, read from S3 by the server. Absent for older files and inbound email or SMS. */
+    content_sha256?: string;
 
     uploader_name?: string;
     uploader_contact_kind?: 'email' | 'phone';
@@ -54,6 +58,7 @@ export interface MediaGuardApprovedEvent {
     mime_type: string;
     size_bytes: number;
     scores: { explicit: number; violence: number; hate_symbols: number };
+    content_sha256?: string;
 
     uploader_name?: string;
     uploader_contact_kind?: 'email' | 'phone';

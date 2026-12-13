@@ -196,3 +196,27 @@ describe('duplicate skip', () => {
     expect(items.map((i) => i.status)).toEqual(['queued', 'skipped']);
   });
 });
+
+describe('server says it already has the bytes', () => {
+  it('marks the file done with alreadyHave, not as an error', async () => {
+    const t = makeEngine({ complete: async () => ({ already_have: true }) });
+    t.engine.add([file('same.jpg')]);
+    for (let i = 0; i < 20 && t.engine.snapshot().some((x) => x.status !== 'done'); i++) {
+      await flush();
+      t.gates.splice(0).forEach((g) => g());
+    }
+    const [item] = t.engine.snapshot();
+    expect(item.status).toBe('done');
+    expect(item.alreadyHave).toBe(true);
+  });
+
+  it('a normal answer leaves alreadyHave false', async () => {
+    const t = makeEngine();
+    t.engine.add([file('new.jpg')]);
+    for (let i = 0; i < 20 && t.engine.snapshot().some((x) => x.status !== 'done'); i++) {
+      await flush();
+      t.gates.splice(0).forEach((g) => g());
+    }
+    expect(t.engine.snapshot()[0].alreadyHave).toBe(false);
+  });
+});

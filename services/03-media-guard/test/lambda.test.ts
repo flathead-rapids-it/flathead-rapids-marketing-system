@@ -5,7 +5,8 @@ jest.mock('@aws-sdk/client-rekognition', () => ({
 }));
 const mockQuery = jest.fn();
 const mockCapture = jest.fn();
-jest.mock('@frys/media-meta', () => ({ readCaptureTime: (...a: unknown[]) => mockCapture(...a) }));
+const mockSha = jest.fn();
+jest.mock('@frys/media-meta', () => ({ readCaptureTime: (...a: unknown[]) => mockCapture(...a), sha256OfObject: (...a: unknown[]) => mockSha(...a) }));
 jest.mock('@aws-sdk/client-s3', () => ({ S3Client: jest.fn(() => ({})) }));
 jest.mock('@frys/db', () => ({ createDb: () => ({ query: (...a: unknown[]) => mockQuery(...a) }) }));
 const mockPublishApproved = jest.fn();
@@ -29,12 +30,13 @@ beforeEach(() => {
   jest.resetAllMocks();
   mockQuery.mockResolvedValue({ rows: [{ id: 'm1' }] });
   mockCapture.mockResolvedValue(new Date('2026-09-12T20:30:00Z'));
+  mockSha.mockResolvedValue('d'.repeat(64));
 });
 
 it('sends a clean photo to manual review, never straight to the library', async () => {
   rekSend.mockResolvedValue({ ModerationLabels: [] });
   await handler(event);
-  expect(mockQuery.mock.calls[0][1]).toEqual(['f1', 'manual_review', 0, 0, 0, 'uploads/s1/f1/a.jpg', 'image/jpeg', 999, new Date('2026-09-12T20:30:00Z'), null, null, null, null]);
+  expect(mockQuery.mock.calls[0][1]).toEqual(['f1', 'manual_review', 0, 0, 0, 'uploads/s1/f1/a.jpg', 'image/jpeg', 999, new Date('2026-09-12T20:30:00Z'), null, null, null, null, 'd'.repeat(64)]);
   expect(mockCapture).toHaveBeenCalledWith(expect.anything(), undefined, 'uploads/s1/f1/a.jpg', 'image/jpeg');
   expect(mockPutEvent).toHaveBeenCalledWith('frys.guard', 'media.guard.manual_review', expect.objectContaining({ file_id: 'f1' }));
   expect(mockPublishApproved).not.toHaveBeenCalled();
@@ -45,8 +47,29 @@ it('keeps who sent the file in the moderation row', async () => {
   rekSend.mockResolvedValue({ ModerationLabels: [] });
   const who = { uploader_name: 'Pat Smith', uploader_contact_kind: 'email', uploader_contact: 'pat@example.com' };
   await handler({ ...event, detail: { ...event.detail, ...who } });
-  expect((mockQuery.mock.calls[0][1] as unknown[]).slice(-3)).toEqual(['Pat Smith', 'email', 'pat@example.com']);
+  expect((mockQuery.mock.calls[0][1] as unknown[]).slice(-4, -1)).toEqual(['Pat Smith', 'email', 'pat@example.com']);
   expect(mockPublishApproved).not.toHaveBeenCalled();
+});
+
+it('uses the hash ingest sent and does not read the file again', async () => {
+  rekSend.mockResolvedValue({ ModerationLabels: [] });
+  await handler({ ...event, detail: { ...event.detail, content_sha256: 'e'.repeat(64) } });
+  expect((mockQuery.mock.calls[0][1] as unknown[]).slice(-1)).toEqual(['e'.repeat(64)]);
+  expect(mockSha).not.toHaveBeenCalled();
+});
+
+it('hashes an auto-rejected file too, before it is deleted, so the picture cannot come back', async () => {
+  rekSend.mockResolvedValue({ ModerationLabels: [{ Name: 'Explicit Nudity', Confidence: 97 }] });
+  await handler(event);
+  expect((mockQuery.mock.calls[0][1] as unknown[]).slice(-1)).toEqual(['d'.repeat(64)]);
+  expect(mockDiscard).toHaveBeenCalled();
+});
+
+it('screens the file even when hashing fails', async () => {
+  rekSend.mockResolvedValue({ ModerationLabels: [] });
+  mockSha.mockRejectedValue(new Error('S3 down'));
+  await handler(event);
+  expect((mockQuery.mock.calls[0][1] as unknown[]).slice(-1)).toEqual([null]);
 });
 
 it('deletes the file when it is rejected', async () => {
