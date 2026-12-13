@@ -113,7 +113,7 @@ describe('POST /audience/preview', () => {
     const r = await post('/audience/preview', { rule: { team_id: t.u12.id }, sample: 2 });
     expect(r.status).toBe(200);
     const d = r.body.data;
-    expect(d).toMatchObject({ as_of: TODAY, deliver_to: 'contacts', type: 'marketing', suppression_checked: false, empty: false });
+    expect(d).toMatchObject({ as_of: TODAY, deliver_to: 'contacts', type: 'marketing', suppression_checked: true, empty: false });
     expect(d.counts).toMatchObject({ subjects: 2, addresses_to_mail: 3, players_reached: 1, no_reachable_address: 1 });
     expect(d.sample).toHaveLength(2);
     expect(d.sample[0]).toMatchObject({ channel: 'email', player_first_names: ['Joey'] });

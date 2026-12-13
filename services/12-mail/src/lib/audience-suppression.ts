@@ -7,6 +7,9 @@
 //   2. Return it from getSuppressions() below. Set `checked = true`.
 //   3. The send start step must refuse to freeze recipients while AudienceResult.suppression_checked is false.
 // Until then the routes use noSuppressions: every address looks mailable, and the preview says so (suppression_checked = false).
+import { getStore } from './db.js';
+import { DbSuppressions } from './send-suppressions.js';
+
 export type Purpose = 'marketing' | 'guaranteed';
 export interface AddressKey { channel: string; address_norm: string }
 
@@ -25,7 +28,7 @@ export const noSuppressions: Suppressions = {
   isSuppressed: async () => null,
 };
 
-/** M5: return the database-backed implementation here. */
+/** The database-backed answer (mail_suppressions, via skip.ts). Wired by M7a, since a send must never run on the stub. */
 export function getSuppressions(): Suppressions {
-  return noSuppressions;
+  return new DbSuppressions(getStore());
 }
