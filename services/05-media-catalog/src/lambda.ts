@@ -16,7 +16,7 @@ import {
 } from '@aws-sdk/client-rekognition';
 import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge';
 import { createDb } from '@frys/db';
-import { readCaptureTime } from '@frys/media-meta';
+import { readCaptureTime, sha256OfObject } from '@frys/media-meta';
 import { addAutoTags } from './tags.js';
 import { deriveClubTags } from './clubTags.js';
 import type {
@@ -96,6 +96,18 @@ async function moveToAssets(sourceBucket: string, storageKey: string): Promise<s
   return destKey;
 }
 
+/** SHA-256 of a photo: the one ingest sent, else read from the library bucket. Never throws, never blocks cataloging. */
+async function contentHashOf(known: string | undefined, bucket: string, key: string, mimeType: string): Promise<string | null> {
+  if (known) return known;
+  if (!mimeType.startsWith('image/')) return null;
+  try {
+    return await sha256OfObject(s3, bucket, key);
+  } catch (err) {
+    console.error('hash failed, continuing without it', { key, err: String(err) });
+    return null;
+  }
+}
+
 async function createAsset(params: {
   fileId: string;
   storageKey: string;
@@ -104,6 +116,7 @@ async function createAsset(params: {
   sizeBytes: number;
   tags: string[];
   capturedAt: Date | null;
+  contentSha256?: string | null;
   uploader?: { name?: string; kind?: string; contact?: string };
 }): Promise<string> {
   const mediaType = mediaTypeFor(params.mimeType);
@@ -111,8 +124,8 @@ async function createAsset(params: {
   const { rows } = await db.query(
     `INSERT INTO media_assets
        (file_id, media_type, storage_key, original_name, mime_type, size_bytes, tags, uploaded_by, captured_at, sort_at,
-        uploader_name, uploader_contact_kind, uploader_contact, rating, name_sort)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($9::timestamptz, NOW()), $10, $11, $12, 0, $13)
+        uploader_name, uploader_contact_kind, uploader_contact, rating, name_sort, content_sha256)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($9::timestamptz, NOW()), $10, $11, $12, 0, $13, $14)
      ON CONFLICT (file_id) DO NOTHING
      RETURNING id`,
     [
@@ -130,6 +143,7 @@ async function createAsset(params: {
       params.uploader?.contact ?? null,
       // Sort key for the name sort: lowercase (DSQL sorts case-sensitively) and short (an index key is limited to 1 KiB).
       (params.storageKey.split('/').pop() ?? params.fileId).toLowerCase().slice(0, 200),
+      params.contentSha256 ?? null,
     ]
   );
 
@@ -151,6 +165,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
     const destKey = await moveToAssets(QUARANTINE_BUCKET, storage_key);
     const tags = await detectTags(ASSETS_BUCKET, destKey);
     const capturedAt = await readCaptureTime(s3, ASSETS_BUCKET, destKey, mime_type);
+    const contentSha256 = await contentHashOf(detail.content_sha256, ASSETS_BUCKET, destKey, mime_type);
 
     const assetId = await createAsset({
       fileId: file_id,
@@ -160,6 +175,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
       sizeBytes: size_bytes,
       tags,
       capturedAt,
+      contentSha256,
       uploader,
     });
 
@@ -197,6 +213,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
     const destKey = await moveToAssets(STAGING_BUCKET, storage_key);
     const tags = await detectTags(ASSETS_BUCKET, destKey);
     const capturedAt = await readCaptureTime(s3, ASSETS_BUCKET, destKey, mime_type);
+    const contentSha256 = await contentHashOf(detail.content_sha256, ASSETS_BUCKET, destKey, mime_type);
 
     const assetId = await createAsset({
       fileId: file_id,
@@ -206,6 +223,7 @@ export async function handler(event: EventBridgeDetail): Promise<void> {
       sizeBytes: size_bytes,
       tags,
       capturedAt,
+      contentSha256,
       uploader,
     });
 

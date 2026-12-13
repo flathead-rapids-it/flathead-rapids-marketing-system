@@ -347,7 +347,11 @@ paths:
       tags: [uploads]
       operationId: completeFileUpload
       summary: Confirm a file arrived and announce it
-      description: Checks the object exists in S3 with the declared size, then publishes the upload event. Safe to call twice; the event fires once.
+      description: |
+        Checks the object exists in S3 with the declared size, then publishes the upload event. Safe to call twice; the event fires once.
+        For a photo, the server also reads the file's SHA-256. When the same bytes are already a Library photo, or wait in Moderation,
+        no event is published and the answer carries `already_have: true`. The same happens silently for bytes that were rejected before.
+        Nothing is deleted.
       security:
         - BearerAuth: []
         - {}
@@ -578,6 +582,9 @@ components:
         guard_status:
           type: string
           enum: [pending, approved, rejected, manual_review]
+        already_have:
+          type: boolean
+          description: Only on /complete. True when the same photo bytes are already in the Library or in Moderation.
         created_at:
           type: string
           format: date-time

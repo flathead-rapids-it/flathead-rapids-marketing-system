@@ -9,6 +9,7 @@ import { parseExifDate, plausible } from './time';
 import { videoCreationTime, type ReadRange } from './video';
 
 export { parseExifDate, plausible, wallClockToDate, HOME_TIME_ZONE } from './time';
+export { sha256OfObject } from './hash';
 export { videoCreationTime, mvhdCreationTime, type ReadRange } from './video';
 
 // EXIF sits near the start of JPEG and HEIC files. 256 KB covers phones in practice.

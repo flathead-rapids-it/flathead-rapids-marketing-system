@@ -7,6 +7,8 @@ import type { MediaUploadedAnonymousEvent, MediaUploadedAuthenticatedEvent } fro
 import { db } from '../db/client.js';
 import { randomUUID } from 'crypto';
 import { validateFile, safeFileName, isUuid, MAX_FILES_PER_SESSION } from '../validation.js';
+import { sha256OfObject } from '@frys/media-meta';
+import { findSameBytes, type SameBytes } from '../duplicates.js';
 import { identityRequired } from '../settings.js';
 import { normalizeEmail, normalizeName, verifyContactToken } from '../identity.js';
 import { requireWebhookSecret, validateInboundKey, type InboundChannel } from '../webhook.js';
@@ -255,13 +257,30 @@ uploadsRouter.post('/:id/files/:fileId/complete', async (req, res) => {
       return res.status(409).json({ code: 'SIZE_MISMATCH', message: 'The uploaded file is incomplete. Please try again.' });
     }
 
+    // SHA-256 of the bytes, read from S3 here. A failure must never block an upload: the file just goes on without a hash.
+    let sha256: string | null = null;
+    // Photos only (50 MB at most). A video can be 2 GB, too slow for this request. shortcut: no video duplicates, add a worker if the owner asks.
+    try {
+      if (String(file.mime_type).startsWith('image/')) sha256 = await sha256OfObject(s3, bucket, file.storage_key);
+    } catch (err) {
+      console.error('hash failed, continuing without it', err);
+    }
+    const same: SameBytes | null = sha256 ? await findSameBytes(db, sha256) : null;
+
     // Only the request that flips uploading -> complete publishes the event.
     const { rows: updated } = await db.query(
-      `UPDATE uploaded_files SET status = 'complete', completed_at = NOW()
+      `UPDATE uploaded_files SET status = 'complete', completed_at = NOW(), content_sha256 = $2, duplicate_of_asset_id = $3
        WHERE id = $1 AND status = 'uploading' RETURNING *`,
-      [file.id]
+      [file.id, sha256, same?.kind === 'asset' ? same.assetId : null]
     );
     if (!updated[0]) return res.json(file);
+
+    // Same bytes as a Library photo or one waiting in Moderation: no second asset. The uploader is told, kindly.
+    // Same bytes as a rejected file: also no event, and the answer looks like any other success so nothing is revealed.
+    // The file stays where it is. Nothing is deleted.
+    if (same) {
+      return res.json(same.kind === 'banned' ? updated[0] : { ...updated[0], already_have: true });
+    }
 
     const detail = {
       file_id: file.id,
@@ -269,6 +288,7 @@ uploadsRouter.post('/:id/files/:fileId/complete', async (req, res) => {
       storage_key: file.storage_key,
       mime_type: file.mime_type,
       size_bytes: Number(file.size_bytes),
+      ...(sha256 ? { content_sha256: sha256 } : {}),
       ...uploaderOf(session),
     };
     if (session.user_id) {

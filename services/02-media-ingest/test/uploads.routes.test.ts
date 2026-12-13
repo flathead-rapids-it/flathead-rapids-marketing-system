@@ -14,6 +14,7 @@ const mockS3Send = jest.fn();
 const mockEbSend = jest.fn();
 const mockVerify = jest.fn();
 const mockPresign = jest.fn();
+const mockSha = jest.fn();
 
 // The runtime switch table has its own tests (settings.test.ts). Here: no row, so the env default applies.
 jest.mock('../src/db/client', () => ({
@@ -29,6 +30,7 @@ jest.mock('@aws-sdk/client-eventbridge', () => ({
   PutEventsCommand: class { constructor(public input: unknown) {} },
 }));
 jest.mock('@aws-sdk/s3-request-presigner', () => ({ getSignedUrl: (...a: unknown[]) => mockPresign(...a) }));
+jest.mock('@frys/media-meta', () => ({ sha256OfObject: (...a: unknown[]) => mockSha(...a) }));
 jest.mock('@frys/auth-middleware', () => ({ verifyToken: (...a: unknown[]) => mockVerify(...a) }));
 
 import { uploadsRouter } from '../src/routes/uploads';
@@ -60,9 +62,11 @@ const fileRow = (over: Record<string, unknown> = {}) => ({
 });
 
 /** Wire the fake database. Anything the test does not set gets a sensible default. */
-function setDb(opts: { session?: Session | null; fileCount?: number; file?: ReturnType<typeof fileRow> | null; flipped?: boolean } = {}) {
-  const { session = anonSession, fileCount = 0, file = null, flipped = true } = opts;
+function setDb(opts: { session?: Session | null; fileCount?: number; file?: ReturnType<typeof fileRow> | null; flipped?: boolean; assets?: unknown[]; moderation?: unknown[] } = {}) {
+  const { session = anonSession, fileCount = 0, file = null, flipped = true, assets = [], moderation = [] } = opts;
   mockQuery.mockImplementation(async (sql: string) => {
+    if (sql.includes('FROM media_assets')) return { rows: assets };
+    if (sql.includes('FROM moderation_results')) return { rows: moderation };
     if (sql.includes('FROM upload_sessions')) return { rows: session ? [session] : [] };
     if (sql.includes('COUNT(*)')) return { rows: [{ n: fileCount }] };
     if (sql.includes('INSERT INTO uploaded_files')) return { rows: [] };
@@ -82,6 +86,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   mockPresign.mockResolvedValue('https://signed.example/upload');
   mockEbSend.mockResolvedValue({});
+  mockSha.mockResolvedValue('a'.repeat(64));
   mockVerify.mockRejectedValue(new Error('invalid token'));
   setDb();
 });
@@ -198,7 +203,67 @@ describe('POST /uploads/:id/files/:fileId/complete', () => {
       storage_key: fileRow().storage_key,
       mime_type: 'image/jpeg',
       size_bytes: 1000,
+      content_sha256: 'a'.repeat(64),
     });
+  });
+
+  const ASSET_ID = '11111111-2222-4333-8444-555555555555';
+
+  it('same bytes as a Library photo: no event, no new asset, the uploader hears "already have it"', async () => {
+    setDb({ file: fileRow(), assets: [{ id: ASSET_ID, keeper_id: null }] });
+    mockS3Send.mockResolvedValue({ ContentLength: 1000 });
+
+    const res = await request(app).post(url);
+
+    expect(res.status).toBe(200);
+    expect(res.body.already_have).toBe(true);
+    expect(publishedEvents()).toHaveLength(0);
+    const update = mockQuery.mock.calls.find((c) => String(c[0]).includes("SET status = 'complete'"))!;
+    expect(update[1]).toEqual([FILE_ID, 'a'.repeat(64), ASSET_ID]);
+  });
+
+  it('same bytes as a hidden copy: links to the copy that stays visible', async () => {
+    const KEEPER = '99999999-2222-4333-8444-555555555555';
+    setDb({ file: fileRow(), assets: [{ id: ASSET_ID, keeper_id: KEEPER }] });
+    mockS3Send.mockResolvedValue({ ContentLength: 1000 });
+    await request(app).post(url);
+    const update = mockQuery.mock.calls.find((c) => String(c[0]).includes("SET status = 'complete'"))!;
+    expect(update[1][2]).toBe(KEEPER);
+  });
+
+  it('same bytes as a file waiting in Moderation: no event, no second review item', async () => {
+    setDb({ file: fileRow(), moderation: [{ status: 'manual_review' }] });
+    mockS3Send.mockResolvedValue({ ContentLength: 1000 });
+    const res = await request(app).post(url);
+    expect(res.body.already_have).toBe(true);
+    expect(publishedEvents()).toHaveLength(0);
+  });
+
+  it('same bytes as a rejected file: no event, and the answer does not say why', async () => {
+    setDb({ file: fileRow(), moderation: [{ status: 'rejected' }] });
+    mockS3Send.mockResolvedValue({ ContentLength: 1000 });
+    const res = await request(app).post(url);
+    expect(res.status).toBe(200);
+    expect(res.body.already_have).toBeUndefined();
+    expect(publishedEvents()).toHaveLength(0);
+  });
+
+  it('a hash failure never blocks the upload', async () => {
+    setDb({ file: fileRow() });
+    mockS3Send.mockResolvedValue({ ContentLength: 1000 });
+    mockSha.mockRejectedValue(new Error('S3 down'));
+    const res = await request(app).post(url);
+    expect(res.status).toBe(200);
+    const events = publishedEvents();
+    expect(events).toHaveLength(1);
+    expect(JSON.parse(events[0].Detail).content_sha256).toBeUndefined();
+  });
+
+  it('videos are not hashed here (they can be 2 GB)', async () => {
+    setDb({ file: fileRow({ mime_type: 'video/mp4' }) });
+    mockS3Send.mockResolvedValue({ ContentLength: 1000 });
+    await request(app).post(url);
+    expect(mockSha).not.toHaveBeenCalled();
   });
 
   it('signed-in owner: checks the staging bucket and publishes media.uploaded.authenticated with user_id', async () => {

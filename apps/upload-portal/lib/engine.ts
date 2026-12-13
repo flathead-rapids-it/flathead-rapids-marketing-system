@@ -19,6 +19,8 @@ export type Item = {
   /** True when the failure was a network or server one that a new try can fix. */
   retryable?: boolean;
   duplicate?: boolean;
+  /** The server already has these exact bytes. Shown as a friendly note, not an error. */
+  alreadyHave?: boolean;
   previewUrl?: string;
 };
 
@@ -192,6 +194,7 @@ export class UploadEngine {
     let signedAt = 0;
     let putDone = false;
     let lastLoaded = 0;
+    let alreadyHave = false;
 
     this.update(id, { status: 'uploading', progress: 0, error: undefined, retries: 0 });
     try {
@@ -218,7 +221,8 @@ export class UploadEngine {
             putDone = true;
             this.update(id, { status: 'finishing', progress: 1 });
           }
-          await this.deps.complete(signed!.sessionId, signed!.signed.file_id);
+          const answer = await this.deps.complete(signed!.sessionId, signed!.signed.file_id);
+          alreadyHave = (answer as { already_have?: boolean } | null)?.already_have === true;
         },
         {
           sleep: this.deps.sleep,
@@ -229,7 +233,7 @@ export class UploadEngine {
         }
       );
       this.deps.markSent(item.key);
-      this.update(id, { status: 'done', progress: 1 });
+      this.update(id, { status: 'done', progress: 1, alreadyHave });
     } catch (e) {
       const message = e instanceof ApiError ? e.message : 'Something went wrong. Please try again.';
       this.update(id, { status: 'error', error: message, retryable: isRetryable(e) });

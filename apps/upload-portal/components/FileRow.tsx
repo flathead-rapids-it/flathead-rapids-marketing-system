@@ -54,8 +54,9 @@ function FileRow({ item: it, onRetry, onDismiss }: Props) {
           </p>
         )}
         {it.status === 'queued' && <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">Waiting…</p>}
-        {it.status === 'done' && <p className="mt-1 text-sm font-medium text-green-700 dark:text-green-400">✓ Received</p>}
-        {it.status === 'done' && mayBeReducedCopy(it.name, it.mimeType, it.size) && (
+        {it.status === 'done' && !it.alreadyHave && <p className="mt-1 text-sm font-medium text-green-700 dark:text-green-400">✓ Received</p>}
+        {it.status === 'done' && it.alreadyHave && <p className="mt-1 text-sm font-medium text-green-700 dark:text-green-400">✓ Thank you! We already have this photo.</p>}
+        {it.status === 'done' && !it.alreadyHave && mayBeReducedCopy(it.name, it.mimeType, it.size) && (
           <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
             Hint: this may be a reduced copy. If you have the original, send that one too.
           </p>
