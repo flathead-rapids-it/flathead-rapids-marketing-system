@@ -1,0 +1,219 @@
+openapi: 3.0.3
+info:
+  title: Mail service - people, addresses, relationships, recipients (M2a)
+  version: 1.0.0
+  description: |
+    Served at /mail/v1. Every route needs a sign-in with role marketing_manager or admin (volunteers get 403).
+    A browser preflight (OPTIONS) is answered 204 with CORS headers before any sign-in check.
+    Opt-out and suppression belong to the email address and arrive in a later PR. No age rules anywhere.
+servers:
+  - url: /mail/v1
+security:
+  - bearer: []
+paths:
+  /people:
+    get:
+      summary: List people
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: Name search (also finds former names) }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/PersonStatus' }, description: Merged people are hidden unless asked for }
+        - { name: is_player, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: People, content: { application/json: { schema: { $ref: '#/components/schemas/PersonList' } } } }
+    post:
+      summary: Create a person
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PersonInput' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/PersonOne' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+  /people/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: One person with addresses, relationships (both sides) and open recipient links
+      responses:
+        '200': { description: The person, content: { application/json: { schema: { type: object, properties: { data: { type: object } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      summary: Edit a person. A name change keeps the old name in aka. status deceased closes the person's relationships.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PersonInput' } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/PersonOne' } } } }
+        '409': { $ref: '#/components/responses/Error' }
+  /people/{id}/audit:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: History of the person and every link about them, newest first
+      responses:
+        '200': { description: Audit rows, content: { application/json: { schema: { type: object } } } }
+  /people/{id}/addresses:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: Addresses of a person
+      parameters: [{ name: include_removed, in: query, schema: { type: boolean } }]
+      responses:
+        '200': { description: Addresses, content: { application/json: { schema: { type: object } } } }
+    post:
+      summary: Add an email address. The same address on two people is one contact_points row.
+      description: |
+        Returns `offer.open_relationships`: the open relationships of this person the address is not yet linked to.
+        Nothing is linked unless the caller lists the relationship in link_relationship_ids.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address]
+              properties:
+                address: { type: string }
+                channel: { type: string, enum: [email] }
+                label: { type: string, enum: [personal, work, school, home, mobile, other] }
+                priority: { type: integer }
+                is_primary: { type: boolean }
+                verified_method: { type: string, enum: [staff, import_attested] }
+                link_relationship_ids: { type: array, items: { type: string, format: uuid } }
+      responses:
+        '201': { description: Added, content: { application/json: { schema: { type: object } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /people/{id}/addresses/{pcpId}:
+    parameters: [{ $ref: '#/components/parameters/id' }, { name: pcpId, in: path, required: true, schema: { type: string, format: uuid } }]
+    patch:
+      summary: Change label, priority, primary flag, or record that staff verified the address
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { type: object } } } }
+    delete:
+      summary: Remove the address from this person (soft). Its recipient links end the same day.
+      parameters:
+        - { name: reason, in: query, required: true, schema: { type: string, enum: [changed, not_theirs, requested, bounced, data_fix] } }
+      responses:
+        '200': { description: Removed, content: { application/json: { schema: { type: object } } } }
+        '409': { $ref: '#/components/responses/Error' }
+  /relationships:
+    get:
+      summary: List relationships
+      parameters:
+        - { name: player_id, in: query, schema: { type: string, format: uuid } }
+        - { name: contact_id, in: query, schema: { type: string, format: uuid } }
+        - { name: open, in: query, schema: { type: boolean } }
+      responses:
+        '200': { description: Relationships, content: { application/json: { schema: { type: object } } } }
+    post:
+      summary: Link a person to a player. Creates recipient links for the contact's current addresses.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [player_id, contact_id, relation]
+              properties:
+                player_id: { type: string, format: uuid }
+                contact_id: { type: string, format: uuid }
+                relation: { type: string, enum: [parent, step_parent, guardian, grandparent, sibling, other] }
+                relation_note: { type: string }
+                started_on: { type: string, format: date }
+                source: { type: string, enum: [manual, csv, consent_match] }
+                recipient_address_ids: { type: array, items: { type: string, format: uuid }, description: 'person_contact_point ids. Omit for all, empty list for none.' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { type: object } } } }
+        '409': { description: 'An open row for the same player, contact and relation exists', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { $ref: '#/components/responses/Error' }
+  /relationships/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: One relationship
+      responses:
+        '200': { description: The relationship, content: { application/json: { schema: { type: object } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /relationships/{id}/end:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      summary: Close a relationship and its recipient links (never deleted, never re-opened)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [end_reason]
+              properties:
+                end_reason: { type: string, enum: [changed, no_longer_involved, requested, data_fix, deceased, other] }
+                ended_on: { type: string, format: date }
+      responses:
+        '200': { description: Closed, content: { application/json: { schema: { type: object } } } }
+        '409': { $ref: '#/components/responses/Error' }
+  /players/{id}/recipients:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: Which addresses get mail about this player
+      parameters: [{ name: open, in: query, schema: { type: boolean } }]
+      responses:
+        '200': { description: Links with address and owner, content: { application/json: { schema: { type: object } } } }
+  /player-recipients:
+    post:
+      summary: Link an address to a player. Without relationship_id the address must be the player's own.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [player_id, person_contact_point_id]
+              properties:
+                player_id: { type: string, format: uuid }
+                person_contact_point_id: { type: string, format: uuid }
+                relationship_id: { type: string, format: uuid, nullable: true }
+                started_on: { type: string, format: date }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { type: object } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /player-recipients/{id}/end:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      summary: End one recipient link
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { ended_on: { type: string, format: date } } } } }
+      responses:
+        '200': { description: Ended, content: { application/json: { schema: { type: object } } } }
+        '409': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Error: { description: Error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  schemas:
+    Error:
+      type: object
+      properties: { code: { type: string }, message: { type: string } }
+    PersonStatus: { type: string, enum: [active, inactive, archived, deceased, merged] }
+    PersonInput:
+      type: object
+      properties:
+        first_name: { type: string }
+        last_name: { type: string }
+        birth_year: { type: integer, nullable: true, description: Year only. Optional. No rule depends on it. }
+        is_player: { type: boolean }
+        status: { type: string, enum: [active, inactive, archived, deceased] }
+        channel_mode: { type: string, enum: [all, best] }
+        source: { type: string, enum: [manual, csv, upload_suggest, consent_match] }
+        notes: { type: string }
+        consent_player_id: { type: string, format: uuid, nullable: true }
+    PersonOne:
+      type: object
+      properties: { data: { type: object } }
+    PersonList:
+      type: object
+      properties: { data: { type: array, items: { type: object } }, limit: { type: integer }, offset: { type: integer } }
