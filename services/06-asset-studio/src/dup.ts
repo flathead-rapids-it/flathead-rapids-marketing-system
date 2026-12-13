@@ -40,12 +40,22 @@ function toRow(r: Record<string, any>): PhotoRow {
   };
 }
 
-/** Pure: who stays, who is hidden, and why. `group` holds the new photo and every visible photo that matched it. */
-export function planHide(group: PhotoRow[], hasHiddenCopies: Set<string>, clusterId: string, selfId: string): HidePlan | null {
+/**
+ * Pure: who stays, who is hidden, and why. `group` holds the new photo and every visible photo that matched it.
+ * `sameAs(keeper, copy)` says whether a copy matches the KEEPER itself. A copy that only matches another member
+ * (A~B and A~C, but B and C differ: burst shots) is not hidden. Without it, every member counts as a match.
+ */
+export function planHide(
+  group: PhotoRow[],
+  hasHiddenCopies: Set<string>,
+  clusterId: string,
+  selfId: string,
+  sameAs: (keeper: PhotoRow, copy: PhotoRow) => boolean = () => true
+): HidePlan | null {
   if (group.length < 2) return null;
   const keeper = pickKeeper(group) as PhotoRow;
   const losers = group
-    .filter((c) => c.id !== keeper.id)
+    .filter((c) => c.id !== keeper.id && sameAs(keeper, c as PhotoRow))
     .map((c) => {
       const l = c as PhotoRow;
       const exact = !!l.content_sha256 && l.content_sha256 === keeper.content_sha256;
@@ -56,6 +66,7 @@ export function planHide(group: PhotoRow[], hasHiddenCopies: Set<string>, cluste
         distance: hamming(l.phash, keeper.phash),
       };
     });
+  if (!losers.length) return null;
   return {
     keeperId: keeper.id,
     clusterId,
@@ -118,16 +129,24 @@ export async function dedupePhoto(d: DupDeps, assetId: string): Promise<DedupeRe
   if (!candidates.length) return 'none';
 
   const mySig = await greySignature((await loadSource(d.s3, d.bucket, self.storage_key)).data);
+  const sigs = new Map<string, Awaited<ReturnType<typeof greySignature>>>([[self.id, mySig]]);
   const matches: PhotoRow[] = [];
   for (const c of candidates) {
     const sig = await greySignature((await loadSource(d.s3, d.bucket, c.storage_key)).data);
+    sigs.set(c.id, sig);
     if (isNearDuplicate(meanAbsDiff(mySig, sig))) matches.push(c);
   }
   if (!matches.length) return 'none';
 
   const group = [self, ...matches];
   const { clusterId, withHidden } = await clusterOf(d, matches.map((m) => m.id));
-  const plan = planHide(group, withHidden, clusterId, assetId);
+  // Every hidden copy must match the keeper itself, not only the new photo.
+  const sameAs = (k: PhotoRow, c: PhotoRow) =>
+    (!!k.content_sha256 && k.content_sha256 === c.content_sha256) ||
+    k.id === assetId ||
+    c.id === assetId ||
+    (isCandidatePair(k, c) && isNearDuplicate(meanAbsDiff(sigs.get(k.id)!, sigs.get(c.id)!)));
+  const plan = planHide(group, withHidden, clusterId, assetId, sameAs);
   if (!plan) return 'none';
   await applyHide(d, plan);
   console.log('studio dedupe: hid copies', { keeper: plan.keeperId, hidden: plan.losers.map((l) => l.id), cluster: plan.clusterId });

@@ -64,14 +64,14 @@ const fileRow = (over: Record<string, unknown> = {}) => ({
 /** Wire the fake database. Anything the test does not set gets a sensible default. */
 function setDb(opts: { session?: Session | null; fileCount?: number; file?: ReturnType<typeof fileRow> | null; flipped?: boolean; assets?: unknown[]; moderation?: unknown[] } = {}) {
   const { session = anonSession, fileCount = 0, file = null, flipped = true, assets = [], moderation = [] } = opts;
-  mockQuery.mockImplementation(async (sql: string) => {
+  mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
     if (sql.includes('FROM media_assets')) return { rows: assets };
     if (sql.includes('FROM moderation_results')) return { rows: moderation };
     if (sql.includes('FROM upload_sessions')) return { rows: session ? [session] : [] };
     if (sql.includes('COUNT(*)')) return { rows: [{ n: fileCount }] };
     if (sql.includes('INSERT INTO uploaded_files')) return { rows: [] };
     if (sql.includes('FROM uploaded_files WHERE id')) return { rows: file ? [file] : [] };
-    if (sql.includes("SET status = 'complete'")) return { rows: flipped && file ? [{ ...file, status: 'complete' }] : [] };
+    if (sql.includes("SET status = 'complete'")) return { rows: flipped && file ? [{ ...file, status: 'complete', duplicate_of_asset_id: params?.[2] ?? null }] : [] };
     if (sql.includes("SET status = 'failed'")) return { rows: [] };
     throw new Error('unexpected SQL: ' + sql);
   });
@@ -231,6 +231,14 @@ describe('POST /uploads/:id/files/:fileId/complete', () => {
     expect(update[1][2]).toBe(KEEPER);
   });
 
+  it('never points at a deleted keeper: the keeper must be active', async () => {
+    setDb({ file: fileRow(), assets: [{ id: ASSET_ID, keeper_id: null }] });
+    mockS3Send.mockResolvedValue({ ContentLength: 1000 });
+    await request(app).post(url);
+    const q = sqlCalls().find((s) => s.includes('FROM media_assets a'))!;
+    expect(q).toContain("k.status = 'active'");
+  });
+
   it('same bytes as a file waiting in Moderation: no event, no second review item', async () => {
     setDb({ file: fileRow(), moderation: [{ status: 'manual_review' }] });
     mockS3Send.mockResolvedValue({ ContentLength: 1000 });
@@ -239,13 +247,44 @@ describe('POST /uploads/:id/files/:fileId/complete', () => {
     expect(publishedEvents()).toHaveLength(0);
   });
 
-  it('same bytes as a rejected file: no event, and the answer does not say why', async () => {
-    setDb({ file: fileRow(), moderation: [{ status: 'rejected' }] });
+  it('same bytes as an automatic rejection: no event, and the uploader is told honestly', async () => {
+    setDb({ file: fileRow(), moderation: [{ status: 'rejected', reviewed_by: null }] });
     mockS3Send.mockResolvedValue({ ContentLength: 1000 });
     const res = await request(app).post(url);
     expect(res.status).toBe(200);
+    expect(res.body.rejected_before).toBe(true);
     expect(res.body.already_have).toBeUndefined();
     expect(publishedEvents()).toHaveLength(0);
+  });
+
+  it('same bytes as a rejection by a person: the upload goes through as new', async () => {
+    setDb({ file: fileRow(), moderation: [{ status: 'rejected', reviewed_by: 'a-reviewer-id' }] });
+    mockS3Send.mockResolvedValue({ ContentLength: 1000 });
+    const res = await request(app).post(url);
+    expect(res.status).toBe(200);
+    expect(res.body.rejected_before).toBeUndefined();
+    expect(publishedEvents()).toHaveLength(1);
+  });
+
+  it('never sends the Library photo id to the uploader', async () => {
+    setDb({ file: fileRow(), assets: [{ id: ASSET_ID, keeper_id: null }] });
+    mockS3Send.mockResolvedValue({ ContentLength: 1000 });
+    const res = await request(app).post(url);
+    expect(res.body.already_have).toBe(true);
+    expect(JSON.stringify(res.body)).not.toContain(ASSET_ID);
+  });
+
+  it('a failed same-bytes lookup falls back to a normal upload', async () => {
+    setDb({ file: fileRow() });
+    const base = mockQuery.getMockImplementation()!;
+    mockQuery.mockImplementation(async (sql: string, p?: unknown[]) => {
+      if (String(sql).includes('FROM media_assets a')) throw new Error('permission denied for table media_assets');
+      return base(sql, p);
+    });
+    mockS3Send.mockResolvedValue({ ContentLength: 1000 });
+    const res = await request(app).post(url);
+    expect(res.status).toBe(200);
+    expect(publishedEvents()).toHaveLength(1);
   });
 
   it('a hash failure never blocks the upload', async () => {

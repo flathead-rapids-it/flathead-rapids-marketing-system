@@ -7,7 +7,7 @@ import { actorOf, logActivity, type ActivityEntry } from '../activity.js';
 import { InvalidTagError, changeAssetTags, normalizeTagList, resolveTags, type NewTag } from '../tags.js';
 import { FLAGS, TEAM, UUID_RE, audit, authConfig, blockingCampaigns, inUse, isAdmin, publishEvent, withThumbs, withView } from '../shared.js';
 import { decodeCursor, encodeCursor } from '../cursor.js';
-import { notHiddenDuplicate, withDuplicateInfo } from '../duplicates.js';
+import { bringBackCopiesOf, notHiddenDuplicate, withDuplicateInfo } from '../duplicates.js';
 
 const MAX_LIMIT = 100;
 
@@ -216,11 +216,22 @@ assetsRouter.delete('/:id', requireAuth(authConfig, 'marketing_manager'), async 
   const blockers = await blockingCampaigns(req.params.id);
   if (blockers.length) return inUse(res, blockers, 'delete it');
 
+  // First: its hidden duplicate copies come back, so deleting a photo never makes the picture vanish from the Library.
+  // If this fails nothing is deleted yet.
+  let back: string[];
+  try {
+    back = await bringBackCopiesOf(req.params.id, req.user.oid ?? null);
+  } catch (err) {
+    console.error('delete: could not bring back duplicate copies', { id: req.params.id, err: String(err) });
+    return res.status(500).json({ code: 'INTERNAL', message: 'Could not delete the photo. Nothing was changed.' });
+  }
+
   const { rows } = await db.query(
     "UPDATE media_assets SET status = 'deleted', updated_at = NOW() WHERE id = $1 AND status = 'active' RETURNING id",
     [req.params.id]
   );
   if (!rows[0]) return res.status(404).json({ code: 'NOT_FOUND', message: 'Asset not found' });
+  if (back.length) await audit('catalog.asset.duplicates_brought_back', req.params.id, req.user.oid);
 
   await audit('catalog.asset.deleted', req.params.id, req.user.oid);
   await publishEvent({
@@ -259,6 +270,14 @@ assetsRouter.post('/:id/purge', requireAuth(authConfig, 'admin'), async (req: an
 
   const blockers = await blockingCampaigns(asset.id);
   if (blockers.length) return inUse(res, blockers, 'delete it forever');
+
+  // Photos deleted before this rule existed may still have hidden copies. Bring them back (no-op otherwise).
+  try {
+    await bringBackCopiesOf(asset.id, req.user.oid ?? null);
+  } catch (err) {
+    console.error('purge: could not bring back duplicate copies', { id: asset.id, err: String(err) });
+    return res.status(500).json({ code: 'INTERNAL', message: 'Nothing was changed. Try again.' });
+  }
 
   // File first: if this fails the row is untouched and the call can be repeated.
   try {

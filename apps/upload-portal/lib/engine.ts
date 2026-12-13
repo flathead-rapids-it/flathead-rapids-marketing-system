@@ -21,6 +21,8 @@ export type Item = {
   duplicate?: boolean;
   /** The server already has these exact bytes. Shown as a friendly note, not an error. */
   alreadyHave?: boolean;
+  /** The server turned these exact bytes down before. Said plainly, never shown as a success. */
+  rejectedBefore?: boolean;
   previewUrl?: string;
 };
 
@@ -195,6 +197,7 @@ export class UploadEngine {
     let putDone = false;
     let lastLoaded = 0;
     let alreadyHave = false;
+    let rejectedBefore = false;
 
     this.update(id, { status: 'uploading', progress: 0, error: undefined, retries: 0 });
     try {
@@ -223,6 +226,7 @@ export class UploadEngine {
           }
           const answer = await this.deps.complete(signed!.sessionId, signed!.signed.file_id);
           alreadyHave = (answer as { already_have?: boolean } | null)?.already_have === true;
+          rejectedBefore = (answer as { rejected_before?: boolean } | null)?.rejected_before === true;
         },
         {
           sleep: this.deps.sleep,
@@ -233,7 +237,7 @@ export class UploadEngine {
         }
       );
       this.deps.markSent(item.key);
-      this.update(id, { status: 'done', progress: 1, alreadyHave });
+      this.update(id, { status: 'done', progress: 1, alreadyHave, rejectedBefore });
     } catch (e) {
       const message = e instanceof ApiError ? e.message : 'Something went wrong. Please try again.';
       this.update(id, { status: 'error', error: message, retryable: isRetryable(e) });
