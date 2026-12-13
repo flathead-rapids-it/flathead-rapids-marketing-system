@@ -7,6 +7,7 @@ import { playbackKey, posterKey } from './playback.js';
 import { purgeReelsFor } from './reel-render.js';
 import { removeAssetFaces, tryScanPhoto } from './faces.js';
 import { tryFeaturePhoto } from './picker-features.js';
+import { tryDedupePhoto } from './dup.js';
 import type { Deps } from './routes/variants.js';
 
 export const SYSTEM_USER = 'system:auto-crop';
@@ -36,6 +37,8 @@ export async function handleCatalogCreated(d: Pick<Deps, 'db' | 's3' | 'rekognit
   await tryScanPhoto(d, asset);
   // Picker features (size, sharpness, light, colour, hash). Same rule: never throws, never stops the post images below.
   await tryFeaturePhoto(d, asset);
+  // Same picture at another size or quality? Hides the worse copy (never deletes). Same rule: never throws.
+  await tryDedupePhoto(d, asset.id);
 
   // A repeat of the same event finds every post image already there and does nothing.
   const { rows: have } = await d.db.query('SELECT preset FROM asset_variants WHERE asset_id = $1', [assetId]);
