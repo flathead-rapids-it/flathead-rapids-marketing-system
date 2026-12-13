@@ -37,7 +37,7 @@ Accept media uploads from any source — anonymous or authenticated — and hand
 Photos only. When an upload is confirmed (`POST /uploads/:id/files/:fileId/complete`) the server reads the file from S3 and computes its SHA-256 (never taken from the browser).
 
 - Same bytes as an active Library photo, or a file waiting in Moderation: no event, no second asset. The uploader sees "already have it" (`already_have: true`).
-- Same bytes as a rejected file (auto or by staff): no event, and the answer looks like any other success. A banned picture cannot come back.
+- Same bytes as a file rejected automatically (no person reviewed it): no event, and the answer says `rejected_before: true`. A rejection by a person never blocks a later upload. A failed lookup is logged and the upload goes on as new. The Library photo id is not sent to the uploader.
 - A photo deleted from the Library does not match, so it can be uploaded again.
 - The hash is stored on `uploaded_files`, `moderation_results` and `media_assets`. Nothing is deleted for a duplicate.
 - Not done: videos (up to 2 GB, too slow for the request) and email/SMS files (hashed later by the guard, so a copy can still reach Moderation).

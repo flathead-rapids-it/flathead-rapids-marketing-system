@@ -49,6 +49,19 @@ export async function withDuplicateInfo<T extends { id?: string }>(rows: T[]): P
   });
 }
 
+/**
+ * A photo that is deleted (or deleted forever) can no longer stand in for its hidden copies, so they must not stay hidden:
+ * the whole picture would vanish from the Library. They are brought back (state 'undone', same as the Undo button). Hide again is still possible.
+ * Throws on a database error: the caller must stop, so a delete never leaves copies invisible.
+ */
+export async function bringBackCopiesOf(keeperId: string, actorOid: string | null): Promise<string[]> {
+  const { rows } = await db.query(
+    `UPDATE asset_dup_links SET state = 'undone', undone_at = NOW(), undone_by = $2 WHERE keeper_id = $1 AND state = 'hidden' RETURNING asset_id`,
+    [keeperId, actorOid]
+  );
+  return rows.map((r: any) => String(r.asset_id));
+}
+
 export const duplicatesRouter = Router({ mergeParams: true });
 
 const COPY_COLUMNS = 'a.id, a.media_type, a.storage_key, a.original_name, a.mime_type, a.size_bytes, a.title, a.captured_at, a.created_at, a.status';
@@ -92,7 +105,7 @@ async function setState(req: any, res: any, from: 'hidden' | 'undone', to: 'hidd
           `UPDATE asset_dup_links SET state = 'undone', undone_at = NOW(), undone_by = $2 WHERE asset_id = $1 AND state = 'hidden' RETURNING asset_id, keeper_id, kind, reason`,
           [id, actor.oid || null]
         )
-      : await db.query(`UPDATE asset_dup_links SET state = 'hidden', undone_at = NULL, undone_by = NULL WHERE asset_id = $1 AND state = 'undone' RETURNING asset_id, keeper_id, kind, reason`, [id]);
+      : await db.query(`UPDATE asset_dup_links SET state = 'hidden', undone_at = NULL, undone_by = NULL WHERE asset_id = $1 AND state = 'undone' AND EXISTS (SELECT 1 FROM media_assets k WHERE k.id = asset_dup_links.keeper_id AND k.status = 'active') RETURNING asset_id, keeper_id, kind, reason`, [id]);
   if (!rows[0]) {
     return res.status(409).json({ code: 'NOT_' + from.toUpperCase(), message: from === 'hidden' ? 'This photo is not hidden as a duplicate.' : 'This photo was not brought back.' });
   }

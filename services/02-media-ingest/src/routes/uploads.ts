@@ -265,7 +265,15 @@ uploadsRouter.post('/:id/files/:fileId/complete', async (req, res) => {
     } catch (err) {
       console.error('hash failed, continuing without it', err);
     }
-    const same: SameBytes | null = sha256 ? await findSameBytes(db, sha256) : null;
+    // A failed lookup (missing grant, database hiccup) must not fail the upload: it goes on as a normal, new upload.
+    let same: SameBytes | null = null;
+    if (sha256) {
+      try {
+        same = await findSameBytes(db, sha256);
+      } catch (err) {
+        console.error('same-bytes lookup failed, continuing as a new upload', err);
+      }
+    }
 
     // Only the request that flips uploading -> complete publishes the event.
     const { rows: updated } = await db.query(
@@ -276,10 +284,12 @@ uploadsRouter.post('/:id/files/:fileId/complete', async (req, res) => {
     if (!updated[0]) return res.json(file);
 
     // Same bytes as a Library photo or one waiting in Moderation: no second asset. The uploader is told, kindly.
-    // Same bytes as a rejected file: also no event, and the answer looks like any other success so nothing is revealed.
+    // Same bytes as a file that was turned down automatically: no event, and the uploader is told so (rejected_before), not given a fake success.
+    // The Library photo's id is never sent to the uploader: the row is sent without duplicate_of_asset_id.
     // The file stays where it is. Nothing is deleted.
     if (same) {
-      return res.json(same.kind === 'banned' ? updated[0] : { ...updated[0], already_have: true });
+      const { duplicate_of_asset_id: _hidden, ...safe } = updated[0];
+      return res.json(same.kind === 'banned' ? { ...safe, rejected_before: true } : { ...safe, already_have: true });
     }
 
     const detail = {

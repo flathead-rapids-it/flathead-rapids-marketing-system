@@ -210,6 +210,18 @@ describe('server says it already has the bytes', () => {
     expect(item.alreadyHave).toBe(true);
   });
 
+  it('says so when the server turned the bytes down before', async () => {
+    const t = makeEngine({ complete: async () => ({ rejected_before: true }) });
+    t.engine.add([file('no.jpg')]);
+    for (let i = 0; i < 20 && t.engine.snapshot().some((x) => x.status !== 'done'); i++) {
+      await flush();
+      t.gates.splice(0).forEach((g) => g());
+    }
+    const [item] = t.engine.snapshot();
+    expect(item.rejectedBefore).toBe(true);
+    expect(item.alreadyHave).toBe(false);
+  });
+
   it('a normal answer leaves alreadyHave false', async () => {
     const t = makeEngine();
     t.engine.add([file('new.jpg')]);

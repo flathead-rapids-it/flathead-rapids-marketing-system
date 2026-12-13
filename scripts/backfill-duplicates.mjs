@@ -49,8 +49,11 @@ try {
       const problems = applyProblems({ clusters: result.clusters, confirm: args.confirm, total: loaded.total, allowMany: args['allow-many'] === true });
       if (problems.length) throw new Error(problems.join('\n'));
       if (result.failed.length) throw new Error(`${result.failed.length} photos could not be read. Fix that, run the dry run again, then apply.`);
-      const out = await applyClusters({ db, clusters: result.clusters, hashesToStore: result.hashesToStore, log: console.log });
-      writeFileSync(args.log, JSON.stringify({ at: new Date().toISOString(), hidden: out.hidden, skipped: out.skipped }, null, 2));
+      const at = new Date().toISOString();
+      const save = ({ hidden, skipped }) => writeFileSync(args.log, JSON.stringify({ at, hidden, skipped }, null, 2));
+      save({ hidden: [], skipped: [] }); // the file exists before anything is written to the database
+      const out = await applyClusters({ db, clusters: result.clusters, hashesToStore: result.hashesToStore, log: console.log, onProgress: save });
+      save(out);
       console.log(`\nHid ${out.hidden.length} copies, skipped ${out.skipped.length}. Run log: ${args.log}. To undo it all: --revert ${args.log}`);
     }
   }

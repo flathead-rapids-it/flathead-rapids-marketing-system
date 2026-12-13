@@ -71,6 +71,18 @@ beforeEach(() => {
   order = [];
 });
 
+describe('planHide with a direct-match rule', () => {
+  const row = (id: string, w: number): PhotoRow => ({ id, storage_key: id, size_bytes: w * 10, captured_at: null, created_at: '2026-01-01T00:00:00Z', content_sha256: null, width: w, height: w, phash: '0' });
+  it('leaves out a member that does not match the keeper', () => {
+    const plan = planHide([row('k', 100), row('a', 50), row('b', 40)], new Set(), 'c', 'a', (_k, c) => c.id === 'a');
+    expect(plan!.keeperId).toBe('k');
+    expect(plan!.losers.map((l) => l.id)).toEqual(['a']);
+  });
+  it('returns null when nobody matches the keeper', () => {
+    expect(planHide([row('k', 100), row('a', 50)], new Set(), 'c', 'a', () => false)).toBeNull();
+  });
+});
+
 describe('dedupePhoto', () => {
   it('hides the new small copy and keeps the big one that was already there', async () => {
     await add('big', big);
@@ -86,6 +98,22 @@ describe('dedupePhoto', () => {
     await add('big', big);
     expect(await dedupePhoto(d(), 'big')).toBe('hidden-other');
     expect(links.map((l) => [l.asset_id, l.keeper_id])).toEqual([['small', 'big']]);
+  });
+
+  it('burst: a copy that matches the new photo but not the keeper is NOT hidden', async () => {
+    // base ~ left-strip, base ~ right-strip, but left-strip and right-strip differ from each other by about twice as much.
+    const strip = async (w: number, h: number, side: 'left' | 'right') => {
+      const { data, info } = await sharp(await scene(1600, 1200)).resize(w, h).raw().toBuffer({ resolveWithObject: true });
+      const from = side === 'left' ? 0 : Math.floor(info.width * 0.7);
+      const to = side === 'left' ? Math.floor(info.width * 0.3) : info.width;
+      for (let y = 0; y < info.height; y++) for (let x = from; x < to; x++) for (let c = 0; c < 3; c++) data[(y * info.width + x) * 3 + c] = Math.min(255, data[(y * info.width + x) * 3 + c] + 22);
+      return sharp(data, { raw: { width: info.width, height: info.height, channels: 3 } }).jpeg({ quality: 90 }).toBuffer();
+    };
+    await add('keeper', await strip(1600, 1200, 'left')); // most pixels: becomes the keeper
+    await add('other', await strip(640, 480, 'right'));
+    await add('new', small); // matches both
+    expect(await dedupePhoto(d(), 'new')).toBe('hidden-self');
+    expect(links.map((l) => [l.asset_id, l.keeper_id])).toEqual([['new', 'keeper']]);
   });
 
   it('a different picture is left alone', async () => {

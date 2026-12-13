@@ -169,3 +169,36 @@ test('a photo that cannot be read is listed, not guessed', async () => {
   assert.equal(result.failed[0].id, id(2));
   assert.equal(copiesToHide(result.clusters), 1); // only the exact copy
 });
+
+test('burst chain: a copy that matches another copy but not the keeper is not hidden', async () => {
+  const strip = async (w, h, side) => {
+    const { data, info } = await sharp(await scene(1600, 1200)).resize(w, h).raw().toBuffer({ resolveWithObject: true });
+    const from = side === 'left' ? 0 : Math.floor(info.width * 0.7);
+    const to = side === 'left' ? Math.floor(info.width * 0.3) : info.width;
+    for (let y = 0; y < info.height; y++) for (let x = from; x < to; x++) for (let c = 0; c < 3; c++) data[(y * info.width + x) * 3 + c] = Math.min(255, data[(y * info.width + x) * 3 + c] + 22);
+    return sharp(data, { raw: { width: info.width, height: info.height, channels: 3 } }).jpeg({ quality: 90 }).toBuffer();
+  };
+  const plain = await sharp(await scene(1600, 1200)).resize(640, 480).jpeg({ quality: 60 }).toBuffer();
+  files = { 'k/keeper': await strip(1600, 1200, 'left'), 'k/mid': plain, 'k/far': await strip(640, 480, 'right') };
+  const row = async (n, key) => {
+    const data = files[key];
+    const meta = await sharp(data).metadata();
+    const f = await computeFeatures(data, meta.width, meta.height);
+    return { id: id(n), storage_key: key, size_bytes: String(data.length), captured_at: '2026-11-01T10:00:00Z', created_at: `2026-11-0${n}T10:00:00Z`, content_sha256: null, width: meta.width, height: meta.height, phash: f.phash };
+  };
+  state = { photos: [await row(1, 'k/keeper'), await row(2, 'k/mid'), await row(3, 'k/far')], links: [] };
+  const { result } = await dry();
+  assert.equal(result.clusters.length, 1);
+  assert.equal(result.clusters[0].plan.keeperId, id(1));
+  assert.deepEqual(result.clusters[0].plan.losers.map((l) => l.id), [id(2)]);
+});
+
+test('the run log is written before each cluster, so --revert works after a crash', async () => {
+  await setup();
+  const { db, result } = await dry();
+  const saved = [];
+  const crashing = { ...db, query: async (sql, p) => { if (/^INSERT INTO asset_dup_links/.test(sql.replace(/\s+/g, ' ').trim())) throw new Error('boom'); return db.query(sql, p); } };
+  await assert.rejects(applyClusters({ db: crashing, clusters: result.clusters, hashesToStore: [], onProgress: ({ hidden }) => saved.push([...hidden]) }), /boom/);
+  assert.ok(saved.length >= 1);
+  assert.ok(saved.at(-1).length >= 1); // the ids were listed before the write that crashed
+});

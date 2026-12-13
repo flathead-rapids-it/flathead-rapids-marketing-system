@@ -94,7 +94,9 @@ export async function analyze({ photos, keepersWithHidden = new Set(), readOrigi
   const clusters = [];
   for (const members of groups.values()) {
     if (members.length < 2) continue;
-    const plan = planHide(members, keepersWithHidden, randomUUID(), '');
+    // Union-find chains (A~B, B~C). Only copies that match the keeper directly are hidden; the rest stay visible.
+    const direct = (k, c) => edges.has(`${k.id}|${c.id}`) || edges.has(`${c.id}|${k.id}`);
+    const plan = planHide(members, keepersWithHidden, randomUUID(), '', direct);
     if (!plan) continue;
     const diffToKeeper = (id) => {
       const e = edges.get(`${id}|${plan.keeperId}`) ?? edges.get(`${plan.keeperId}|${id}`);
@@ -124,8 +126,10 @@ export function applyProblems({ clusters, confirm, total, allowMany }) {
 /**
  * Writes the hashes, then hides the worse copies. Never deletes. Skips a cluster whose keeper or copy changed since the dry run.
  * Returns { hidden: [ids], skipped: [{id, why}] } and the caller saves it as the run log (needed for --revert).
+ * onProgress({hidden, skipped}) is called BEFORE each cluster is written (the ids are listed first), so a crash leaves a run log that --revert can use.
+ * Listing an id that was not written is harmless: revert only touches rows that are still hidden.
  */
-export async function applyClusters({ db, clusters, hashesToStore, log = () => {} }) {
+export async function applyClusters({ db, clusters, hashesToStore, log = () => {}, onProgress = () => {} }) {
   for (const h of hashesToStore) {
     await db.query('UPDATE media_assets SET content_sha256 = $2 WHERE id = $1 AND content_sha256 IS NULL', [h.id, h.sha256]);
   }
@@ -149,8 +153,9 @@ export async function applyClusters({ db, clusters, hashesToStore, log = () => {
       return fine;
     });
     if (!losers.length) continue;
-    await applyHide({ db }, { ...c.plan, losers });
     for (const l of losers) hidden.push(l.id);
+    await onProgress({ hidden, skipped });
+    await applyHide({ db }, { ...c.plan, losers });
     log(`hid ${losers.length} under ${c.plan.keeperId}`);
   }
   return { hidden, skipped };

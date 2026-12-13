@@ -71,6 +71,36 @@ describe('DELETE /assets/:id (hide)', () => {
     expect(mockS3Send).not.toHaveBeenCalled(); // the file stays until delete forever
   });
 
+  it('deleting a keeper brings its hidden copies back first, so the picture does not vanish', async () => {
+    const COPY = '9a9a9a9a-0000-4000-8000-000000000001';
+    mockQuery.mockImplementation(async (q: string) => {
+      if (q.includes('FROM media_items')) return { rows: [] };
+      if (q.startsWith('UPDATE asset_dup_links')) return { rows: [{ asset_id: COPY }] };
+      if (q.startsWith("UPDATE media_assets SET status = 'deleted'")) return { rows: [{ id: ID }] };
+      return { rows: [] };
+    });
+    const res = await request(app).delete(`/assets/${ID}`);
+    expect(res.status).toBe(204);
+    const order = mockQuery.mock.calls.map((c) => String(c[0]));
+    const back = order.findIndex((q) => q.startsWith('UPDATE asset_dup_links'));
+    const del = order.findIndex((q) => q.startsWith("UPDATE media_assets SET status = 'deleted'"));
+    expect(back).toBeGreaterThanOrEqual(0);
+    expect(back).toBeLessThan(del);
+    expect(order[back]).toContain("state = 'undone'");
+    expect(order[back]).toContain("keeper_id = $1 AND state = 'hidden'");
+  });
+
+  it('if bringing the copies back fails, nothing is deleted', async () => {
+    mockQuery.mockImplementation(async (q: string) => {
+      if (q.includes('FROM media_items')) return { rows: [] };
+      if (q.startsWith('UPDATE asset_dup_links')) throw new Error('db down');
+      return { rows: [{ id: ID }] };
+    });
+    const res = await request(app).delete(`/assets/${ID}`);
+    expect(res.status).toBe(500);
+    expect(sqlOf(/status = 'deleted'/)).toHaveLength(0);
+  });
+
   it('is refused for a volunteer', async () => {
     roles = ['volunteer'];
     expect((await request(app).delete(`/assets/${ID}`)).status).toBe(403);
