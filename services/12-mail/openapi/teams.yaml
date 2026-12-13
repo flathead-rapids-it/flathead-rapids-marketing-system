@@ -1,0 +1,274 @@
+openapi: 3.0.3
+info:
+  title: Mail service - seasons, teams, roster, settings (M2b)
+  version: 1.0.0
+  description: |
+    Served at /mail/v1. Every route needs a sign-in with role marketing_manager or admin (volunteers get 403),
+    except PATCH /settings, which needs admin. A browser preflight (OPTIONS) is answered 204 with CORS headers before any sign-in check.
+    Dates are YYYY-MM-DD in the club's zone. History is kept in dated rows: a roster row is closed with ended_on, never deleted.
+    No age rules anywhere.
+servers:
+  - url: /mail/v1
+security:
+  - bearer: []
+paths:
+  /seasons:
+    get:
+      summary: List seasons, or the season(s) for a date
+      description: With on, returns every season that contains the day (seasons may overlap). When none does, the one that ended last, with off_season true.
+      parameters:
+        - { name: on, in: query, schema: { type: string, format: date } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Seasons, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+    post:
+      summary: Create a season
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/SeasonInput' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /seasons/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: One season
+      responses:
+        '200': { description: The season, content: { application/json: { schema: { type: object } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      summary: Edit a season. Roster rows keep their own dates.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/SeasonInput' } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /teams:
+    get:
+      summary: List teams
+      parameters:
+        - { name: season_id, in: query, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { type: string, enum: [active, archived] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Teams, content: { application/json: { schema: { type: object } } } }
+    post:
+      summary: Create a team in a season (new rows each season)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TeamInput' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { description: A team with that name exists in the season (TEAM_NAME_TAKEN), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'Unknown season or team, or carried_from_team_id is in the same season', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /teams/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: One team
+      responses:
+        '200': { description: The team, content: { application/json: { schema: { type: object } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      summary: Edit name, age group, status or the continues link. The season never changes. Archiving keeps the roster rows.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TeamPatch' } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /teams/{id}/copy-roster:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      summary: Copy the roster of another team onto this one as new rows
+      description: |
+        Copies who was on from_team_id on as_of (default: the last day of its season) as new rows starting on started_on
+        (default: the first day of this team's season). Old rows are not touched. People who cannot be copied are listed
+        in skipped with a code (ROSTER_ALREADY_OPEN, ROSTER_OVERLAP, NOT_A_PLAYER, PERSON_NOT_USABLE) and do not stop the others.
+        dry_run answers 200 with the same body and writes nothing. At most 500 rows.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CopyRoster' } } }
+      responses:
+        '201': { description: Copied, content: { application/json: { schema: { type: object } } } }
+        '200': { description: Dry run, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /teams/{id}/roster:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: Who was on the team on a day (default today), or every row it ever had
+      parameters:
+        - { name: on, in: query, schema: { type: string, format: date } }
+        - { name: all, in: query, schema: { type: boolean }, description: 'All rows, ignores on' }
+        - { name: role, in: query, schema: { $ref: '#/components/schemas/Role' } }
+      responses:
+        '200': { description: Roster rows with person and team names, content: { application/json: { schema: { type: object } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      summary: Put a person on the team
+      description: role player needs a person marked as a player. The same person, team and role cannot overlap in time (409 ROSTER_ALREADY_OPEN or ROSTER_OVERLAP).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RosterInput' } } }
+      responses:
+        '201': { description: Added, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /roster:
+    get:
+      summary: Roster rows by filter (everyone in season S, a person's history, who was on a team on a day)
+      parameters:
+        - { name: team_id, in: query, schema: { type: string, format: uuid } }
+        - { name: season_id, in: query, schema: { type: string, format: uuid } }
+        - { name: person_id, in: query, schema: { type: string, format: uuid } }
+        - { name: role, in: query, schema: { $ref: '#/components/schemas/Role' } }
+        - { name: on, in: query, schema: { type: string, format: date }, description: Rows that were current on this day }
+        - { name: open, in: query, schema: { type: boolean }, description: Only rows with no end }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 200 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: 'Rows, oldest start first', content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+  /roster/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: One roster row
+      responses:
+        '200': { description: The row, content: { application/json: { schema: { type: object } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      summary: Change the note. Dates change only by end or move.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { note: { type: string, nullable: true } } } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /roster/{id}/end:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      summary: Close a row on its last day (default today)
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { ended_on: { type: string, format: date } } } } }
+      responses:
+        '200': { description: Closed, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /roster/{id}/move:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      summary: Mid-season switch to another team
+      description: The old row ends the day before moved_on and a new row with the same role starts on moved_on, in one transaction.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/Move' } } }
+      responses:
+        '201': { description: 'Moved. data is the new row, ended the closed one', content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /people/{id}/roster:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: Every team a person was ever on, oldest first, with team and season names
+      responses:
+        '200': { description: Roster rows, content: { application/json: { schema: { type: object } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /settings:
+    get:
+      summary: Every known setting with its value and default
+      description: The send mode is not a setting. It is the MAIL_SEND_MODE environment variable.
+      responses:
+        '200': { description: Settings, content: { application/json: { schema: { type: object } } } }
+    patch:
+      summary: Save settings (admin only). Every value is checked before any is written. null writes the default back.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/SettingsInput' } } }
+      responses:
+        '200': { description: Saved, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Error: { description: Error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  schemas:
+    Error:
+      type: object
+      properties: { code: { type: string }, message: { type: string } }
+    Role: { type: string, enum: [player, coach, assistant_coach, manager, other] }
+    SeasonInput:
+      type: object
+      properties:
+        name: { type: string, example: 2026-27 Fall }
+        starts_on: { type: string, format: date }
+        ends_on: { type: string, format: date }
+    TeamInput:
+      type: object
+      required: [season_id, name]
+      properties:
+        season_id: { type: string, format: uuid }
+        name: { type: string, example: U12 Boys Blue }
+        age_group: { type: string, example: U12 }
+        carried_from_team_id: { type: string, format: uuid, nullable: true, description: This team continues that team of another season. For reports only. }
+    TeamPatch:
+      type: object
+      properties:
+        name: { type: string }
+        age_group: { type: string, nullable: true }
+        status: { type: string, enum: [active, archived] }
+        carried_from_team_id: { type: string, format: uuid, nullable: true }
+    RosterInput:
+      type: object
+      required: [person_id, role]
+      properties:
+        person_id: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/Role' }
+        started_on: { type: string, format: date, description: Default today }
+        ended_on: { type: string, format: date, description: For past history only }
+        note: { type: string, maxLength: 100 }
+    CopyRoster:
+      type: object
+      required: [from_team_id]
+      properties:
+        from_team_id: { type: string, format: uuid }
+        as_of: { type: string, format: date }
+        started_on: { type: string, format: date }
+        roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+        person_ids: { type: array, items: { type: string, format: uuid }, maxItems: 500 }
+        dry_run: { type: boolean }
+    Move:
+      type: object
+      required: [to_team_id]
+      properties:
+        to_team_id: { type: string, format: uuid }
+        moved_on: { type: string, format: date, description: First day on the new team. Default today. }
+        note: { type: string }
+    SettingsInput:
+      type: object
+      properties:
+        timezone: { type: string, example: America/Denver }
+        postal_address: { type: string }
+        send_rate_per_sec: { type: integer, minimum: 1, maximum: 50 }
+        daily_cap: { type: integer, minimum: 0 }

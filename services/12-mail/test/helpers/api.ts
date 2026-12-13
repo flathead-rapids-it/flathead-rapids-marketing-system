@@ -36,3 +36,21 @@ export async function mkFamily() {
 
 export const countRows = async (store: { query: (s: string) => Promise<{ rows: any[] }> }, table: string, where = 'true') =>
   Number((await store.query(`SELECT COUNT(*)::int AS n FROM ${table} WHERE ${where}`)).rows[0].n);
+
+export async function mkSeason(name: string, starts_on: string, ends_on: string) {
+  const r = await api().post('/seasons').set(manager()).send({ name, starts_on, ends_on });
+  if (r.status !== 201) throw new Error(`mkSeason ${r.status} ${JSON.stringify(r.body)}`);
+  return r.body.data as any;
+}
+
+export async function mkTeam(season_id: string, name: string, extra: Record<string, unknown> = {}) {
+  const r = await api().post('/teams').set(manager()).send({ season_id, name, ...extra });
+  if (r.status !== 201) throw new Error(`mkTeam ${r.status} ${JSON.stringify(r.body)}`);
+  return r.body.data as any;
+}
+
+export async function mkRoster(team_id: string, body: Record<string, unknown>) {
+  const r = await api().post(`/teams/${team_id}/roster`).set(manager()).send(body);
+  if (r.status !== 201) throw new Error(`mkRoster ${r.status} ${JSON.stringify(r.body)}`);
+  return r.body.data as any;
+}
