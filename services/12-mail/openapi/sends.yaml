@@ -118,7 +118,7 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '200': { description: Resumed, content: { application/json: { schema: { type: object } } } }
-        '409': { description: Not paused, or blocked }
+        '409': { description: 'Not paused, or blocked' }
   /sends/{id}/cancel:
     post:
       summary: Cancel a send. Mail already sent cannot be recalled.
