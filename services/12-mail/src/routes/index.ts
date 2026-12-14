@@ -13,9 +13,10 @@ import { router as publicUnsubscribe } from './public-unsubscribe.js';
 import { router as templates } from './templates.js';
 import { router as contents } from './contents.js';
 import { router as senders } from './senders.js';
+import { router as audience } from './audience.js';
 
 /** Routers mounted at "/". Every route in them needs sign-in unless it is listed in PUBLIC_ROUTES. */
-export const routers: Router[] = [people, addresses, relationships, recipients, seasonRoster, imports, suppressions, publicUnsubscribe, templates, contents, senders];
+export const routers: Router[] = [people, addresses, relationships, recipients, seasonRoster, imports, suppressions, publicUnsubscribe, templates, contents, senders, audience];
 
 /** "METHOD /path" of routes that need no sign-in (the unsubscribe link, M5). Everything else is staff only. */
 export const PUBLIC_ROUTES: string[] = [

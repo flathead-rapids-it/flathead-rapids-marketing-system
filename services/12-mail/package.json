@@ -13,7 +13,8 @@
     "test:generic": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --passWithNoTests test/generic",
     "test:fixtures": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --passWithNoTests test/generic/fixture-lint",
     "lint": "tsc --noEmit -p tsconfig.test.json",
-    "gen:starters": "node scripts/gen-starters.mjs"
+    "gen:starters": "node scripts/gen-starters.mjs",
+    "db:smoke": "esbuild scripts/audience-smoke.ts --bundle --platform=node --packages=external --log-level=warning --outfile=dist/audience-smoke.cjs && node dist/audience-smoke.cjs"
   },
   "dependencies": {
     "@frys/auth-middleware": "*",

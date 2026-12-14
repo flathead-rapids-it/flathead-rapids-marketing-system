@@ -1,0 +1,202 @@
+openapi: 3.0.3
+info:
+  title: Mail service - groups, segments, audience preview (M3)
+  version: 1.0.0
+  description: |
+    Served at /mail/v1. Every route needs a sign-in with role marketing_manager or admin (volunteers get 403).
+    A browser preflight (OPTIONS) is answered 204 with CORS headers before any sign-in check.
+
+    A group is a hand-made list of people. A segment is a saved rule. Both carry deliver_to, which says whose address gets the mail:
+    contacts (the addresses linked to each player), subjects (the person's own addresses) or both.
+    The audience preview resolves a rule into ONE ROW PER ADDRESS (never a duplicate), with the players each address concerns.
+    Nothing here sends mail or writes audience rows.
+
+    Rule fields (unknown fields are refused): team_id, season_id, age_group, role, is_player, birth_year ({from,to} or one year),
+    person_status (active or inactive), relation (list), group_id, as_of (a day, never after today), window (on_date or any_time_in_season).
+    A saved segment cannot hold as_of.
+servers:
+  - url: /mail/v1
+security:
+  - bearer: []
+paths:
+  /groups:
+    get:
+      summary: List groups (archived ones hidden unless archived=true or all)
+      parameters:
+        - { name: archived, in: query, schema: { type: string, enum: ['true', 'false', all], default: 'false' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Groups, content: { application/json: { schema: { type: object } } } }
+    post:
+      summary: Create a group, optionally with its first members
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/GroupInput' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { description: Name taken (GROUP_NAME_TAKEN), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: A person id does not exist (UNKNOWN_PERSON). Nothing is created., content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /groups/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: One group, with member_count
+      responses:
+        '200': { description: The group, content: { application/json: { schema: { type: object } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      summary: Rename, change deliver_to, or archive. Groups are never deleted.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/GroupPatch' } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /groups/{id}/members:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: Members with names, and the total
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Members, content: { application/json: { schema: { type: object } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      summary: Add people (up to 200 per call). People already in the group are skipped.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [person_ids], properties: { person_ids: { type: array, minItems: 1, maxItems: 200, items: { type: string, format: uuid } } } } } }
+      responses:
+        '201': { description: 'Counts, { added, already }', content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: The group is archived (GROUP_ARCHIVED), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: A person id does not exist (UNKNOWN_PERSON). Nobody is added., content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /groups/{id}/members/{personId}:
+    parameters:
+      - { $ref: '#/components/parameters/id' }
+      - { name: personId, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      summary: Take a person out of the group
+      responses:
+        '200': { description: Removed, content: { application/json: { schema: { type: object } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /segments:
+    get:
+      summary: List saved segments
+      parameters:
+        - { name: archived, in: query, schema: { type: string, enum: ['true', 'false', all], default: 'false' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Segments, content: { application/json: { schema: { type: object } } } }
+    post:
+      summary: Save a segment. The rule is checked (unknown fields 400, unknown team, season or group 422).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/SegmentInput' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /segments/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: One segment
+      responses:
+        '200': { description: The segment, content: { application/json: { schema: { type: object } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      summary: Edit or archive a segment (a new rule replaces the old one)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/SegmentInput' } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /audience/preview:
+    post:
+      summary: Who would get this mail? Reads only.
+      description: |
+        Send exactly one of segment_id, group_id or rule. Returns counts, a sample of addresses, the skipped addresses with
+        their reason, and the players with no reachable address. suppression_checked is false until the suppression PR (M5)
+        is wired in: then no address is skipped for a bounce or an opt-out, and the result must not be used to send.
+        Lists are cut at 200 entries (total and truncated say so). An empty result has empty = true and a warning.
+        422: as_of after today (AS_OF_IN_FUTURE), an unknown id, NO_SEASON, TEAM_SEASON_MISMATCH, ROLE_NEEDS_SUBJECTS, CHANNEL_NOT_ENABLED.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PreviewInput' } } }
+      responses:
+        '200': { description: The preview, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Error: { description: Error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  schemas:
+    Error:
+      type: object
+      properties: { code: { type: string }, message: { type: string } }
+    DeliverTo: { type: string, enum: [contacts, subjects, both] }
+    Rule:
+      type: object
+      properties:
+        team_id: { type: string, format: uuid }
+        season_id: { type: string, format: uuid }
+        age_group: { type: string, example: U12 }
+        role: { type: string, enum: [player, coach, assistant_coach, manager, other], description: "Roster role. Default player when a team, season or age group is given." }
+        is_player: { type: boolean }
+        birth_year: { type: object, properties: { from: { type: integer }, to: { type: integer } }, description: "A year range. People with no birth year are left out and counted." }
+        person_status: { type: string, enum: [active, inactive], default: active }
+        relation: { type: array, items: { type: string, enum: [parent, step_parent, guardian, grandparent, sibling, other] }, description: "Only count contacts with these relations (the player's own address is then not counted)." }
+        group_id: { type: string, format: uuid }
+        as_of: { type: string, format: date, description: "Default today. Not allowed in a saved segment." }
+        window: { type: string, enum: [on_date, any_time_in_season], default: on_date }
+    GroupInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 80 }
+        description: { type: string, maxLength: 300 }
+        deliver_to: { $ref: '#/components/schemas/DeliverTo' }
+        person_ids: { type: array, maxItems: 200, items: { type: string, format: uuid } }
+    GroupPatch:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string, nullable: true }
+        deliver_to: { $ref: '#/components/schemas/DeliverTo' }
+        archived: { type: boolean }
+    SegmentInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 80 }
+        description: { type: string, maxLength: 300 }
+        deliver_to: { $ref: '#/components/schemas/DeliverTo' }
+        rule: { $ref: '#/components/schemas/Rule' }
+        archived: { type: boolean, description: "PATCH only" }
+    PreviewInput:
+      type: object
+      properties:
+        segment_id: { type: string, format: uuid }
+        group_id: { type: string, format: uuid }
+        rule: { $ref: '#/components/schemas/Rule' }
+        deliver_to: { $ref: '#/components/schemas/DeliverTo' }
+        type: { type: string, enum: [marketing, guaranteed], default: marketing }
+        as_of: { type: string, format: date }
+        channels: { type: array, items: { type: string, enum: [email] }, description: "v1 sends email only" }
+        sample: { type: integer, minimum: 1, maximum: 100, default: 20 }
