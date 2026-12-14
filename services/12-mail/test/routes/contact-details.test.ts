@@ -163,7 +163,7 @@ describe('CSV import with the new columns', () => {
   const HEAD = 'ref,first_name,last_name,gender,phone,address_kind,address_line1,address_line2,city,region,postal_code';
 
   it('stores gender, phone and postal address, previews them, and undo closes them', async () => {
-    const csv = [HEAD, 'P1,Jane,Doe,F,(406) 555-0123,mailing,12 Main St,Apt 4,Kalispell,MT,59901', 'P2,Joe,Roe,male,,,,,,,'].join('\n');
+    const csv = [HEAD, 'P1,Jane,Doe,F,(406) 555-0123,mailing,12 Main St,Apt 4,Kalispell,MT,59901', 'P2,John,Doe,male,,,,,,,'].join('\n');
     const up = await upload(csv);
     expect(up.status).toBe(201);
     const id = up.body.data.id;
@@ -173,7 +173,7 @@ describe('CSV import with the new columns', () => {
     const done = await applyAll(id);
     expect(done.status).toBe(200);
     const { rows } = await db.store().query(`SELECT first_name, gender FROM people ORDER BY first_name`);
-    expect(rows).toEqual([{ first_name: 'Jane', gender: 'female' }, { first_name: 'Joe', gender: 'male' }]);
+    expect(rows).toEqual([{ first_name: 'Jane', gender: 'female' }, { first_name: 'John', gender: 'male' }]);
     expect(await countRows(db.store(), 'contact_points', "channel = 'sms' AND address_norm = '+14065550123'")).toBe(1);
     expect(await countRows(db.store(), 'person_postal_addresses', "kind = 'mailing' AND line2 = 'Apt 4' AND removed_at IS NULL")).toBe(1);
     expect(await countRows(db.store(), 'player_recipients')).toBe(0);
