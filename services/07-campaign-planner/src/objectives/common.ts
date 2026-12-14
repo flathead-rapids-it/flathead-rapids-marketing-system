@@ -4,6 +4,7 @@ import type { AuthUser } from '@frys/auth-middleware';
 import type { Db } from '@frys/db';
 import type { PublisherClient, StudioClient } from '../clients.js';
 import type { SchedulerPort } from '../scheduler.js';
+import { FB_REQUIRED_MESSAGE } from './validate.js';
 
 export interface ObjDeps {
   db: Pick<Db, 'query'>;
@@ -35,6 +36,8 @@ export const bad = (res: Response, message: string) => res.status(400).json({ co
 export const objNotFound = (res: Response) => res.status(404).json({ code: 'NOT_FOUND', message: 'Objective not found' });
 export const itemNotFound = (res: Response) => res.status(404).json({ code: 'NOT_FOUND', message: 'Post not found' });
 export const conflict = (res: Response, code: string, message: string, extra: object = {}) => res.status(409).json({ code, message, ...extra });
+/** Instagram without Facebook. 400 when a person is saving the channels, 409 when an existing post is submitted, approved, scheduled or posted. */
+export const fbRequired = (res: Response, status: 400 | 409 = 400) => res.status(status).json({ code: 'FB_REQUIRED', message: FB_REQUIRED_MESSAGE });
 
 // Same limits the Publisher checks at post time.
 const IG_MIN_RATIO = 0.8;

@@ -28,9 +28,14 @@ export type FireResult =
   | 'skipped:not_scheduled' // cancelled, already fired, or no such schedule: a repeat fire lands here
   | 'skipped:not_approved'
   | 'skipped:too_early' // an old timer firing after the time was changed
+  | 'waiting:facebook' // Instagram is due but Facebook has not posted yet: the timer was moved a few minutes on
+  | 'skipped:facebook_not_posted' // Instagram held: Facebook did not post (cancelled with held: true, code FB_NOT_POSTED)
   | 'skipped:error';
 
 const MIN_TIME_LEFT_MS = 8000;
+/** Instagram waits for Facebook at most this long past its own time, checking every few minutes. A Reel can take up to 30 minutes. */
+const FB_WAIT_MAX_MS = 90 * 60_000;
+const FB_WAIT_RECHECK_MS = 3 * 60_000;
 const EARLY_GRACE_SECONDS = 120;
 /** Objective states that allow posting. A paused, ended or archived objective posts nothing. */
 export const POSTABLE = ['draft', 'active'];
@@ -99,6 +104,33 @@ export async function fireItem(deps: ItemFireDeps, event: { campaign_id?: unknow
       );
       log(held ? 'scheduled item held: objective paused' : 'scheduled item skipped: not approved or objective not active', { ...tag, state: item?.state ?? null, objective: item?.objective_status ?? null });
       return 'skipped:not_approved';
+    }
+
+    // Facebook first. Instagram fires only when the Facebook row of the same item is done (or is a Reel the Publisher is making:
+    // its poller then holds Instagram back until Facebook is live). Facebook still due: wait and look again. Anything else: hold.
+    if (channel === 'instagram') {
+      const holdIg = async (code: string, message: string) => {
+        await db.query(
+          `UPDATE media_item_schedules SET state = 'cancelled', result = $3::jsonb, updated_at = NOW() WHERE item_id = $1 AND channel = $2 AND state = 'scheduled'`,
+          [itemId, channel, JSON.stringify({ code, held: true, message })]
+        );
+        log('scheduled item held: facebook did not post', { ...tag, code });
+        return 'skipped:facebook_not_posted' as const;
+      };
+      if (!(item.channels ?? []).includes('facebook')) return holdIg('FB_REQUIRED', 'Instagram posts only after Facebook, and this post is not set for Facebook. Nothing was posted.');
+      const fb = (await db.query(`SELECT state, dry_run, result FROM media_item_schedules WHERE item_id = $1 AND channel = 'facebook'`, [itemId])).rows[0];
+      const fbOk = !!fb && ((fb.state === 'done' && (sched.dry_run || !fb.dry_run)) || (fb.state === 'firing' && item.kind === 'reel' && fb.result?.reel_job === true));
+      if (!fbOk) {
+        const waited = Date.now() - new Date(sched.scheduled_at).getTime();
+        if (fb && ['scheduled', 'firing'].includes(fb.state) && waited < FB_WAIT_MAX_MS) {
+          await deps.scheduler?.set(objectiveId, channel, new Date(Date.now() + FB_WAIT_RECHECK_MS), itemId, true).catch(() => undefined);
+          log('scheduled item waits for facebook', { ...tag, facebook: fb.state });
+          return 'waiting:facebook';
+        }
+        return holdIg('FB_NOT_POSTED', fb && ['scheduled', 'firing'].includes(fb.state)
+          ? 'Facebook has not posted yet, so Instagram was held. Nothing was posted on Instagram.'
+          : 'Facebook did not post, so Instagram was held. Nothing was posted on Instagram.');
+      }
     }
 
     // One statement claims it. Two fires at once cannot both win. A previous unknown outcome reuses the attempt
@@ -200,9 +232,10 @@ export async function fireItem(deps: ItemFireDeps, event: { campaign_id?: unknow
     }
     // 503 NOT_CONFIGURED is thrown by the Publisher before it saves an attempt or calls Meta, so nothing was sent.
     // shortcut: this is the only 5xx treated as definite; any other 5xx stays unknown until the Publisher says more.
-    const notSent = out.status === 503 && out.body?.code === 'NOT_CONFIGURED';
+    // 409 FB_REQUIRED and IG_LIMIT are refusals before anything is saved or sent.
+    const notSent = (out.status === 503 && out.body?.code === 'NOT_CONFIGURED') || (out.status === 409 && ['FB_REQUIRED', 'IG_LIMIT'].includes(out.body?.code));
     const definite = notSent || [400, 401, 403].includes(out.status) || (answered && posts.every((p) => p.status === 'failed'));
-    const result = notSent ? { ...out.body, message: `${out.body.message ?? 'The Publisher is not configured.'} Nothing was posted.` } : out.body;
+    const result = notSent ? { ...out.body, message: /Nothing was posted/.test(String(out.body.message)) ? out.body.message : `${out.body.message ?? 'The Publisher is not configured.'} Nothing was posted.` } : out.body;
     await settle(definite ? 'failed' : 'unknown', result);
     log('scheduled item not completed', { ...tag, status: out.status, code: out.body?.code, error: out.body?.message });
     return definite ? 'failed' : 'unknown';

@@ -1,8 +1,8 @@
 // Media items of an objective: create, edit, content (photo or reel). An item changes only while it is a draft.
 import { randomUUID } from 'node:crypto';
 import type { Response, Router } from 'express';
-import { bad, conflict, h, instagramRatioProblem, itemNotFound, objNotFound, UUID_RE } from './common.js';
-import { isLinkUrl, ITEM_KINDS, MAX_ITEMS_PER_OBJECTIVE, validChannels } from './validate.js';
+import { bad, conflict, fbRequired, h, instagramRatioProblem, itemNotFound, objNotFound, UUID_RE } from './common.js';
+import { isLinkUrl, ITEM_KINDS, instagramWithoutFacebook, MAX_ITEMS_PER_OBJECTIVE, validChannels } from './validate.js';
 import { ITEM_COLS, ITEM_REEL_COLS, readItems } from './item-store.js';
 import { DEFAULT_VOLUME, parseReelInput, REEL_HEIGHT, REEL_MAX_MS, REEL_MIN_MS, REEL_WIDTH } from '../reel.js';
 import type { Ctx } from './router.js';
@@ -46,6 +46,7 @@ export function registerItems(router: Router, { deps, asTeam, asManager, load }:
     if (!(ITEM_KINDS as readonly string[]).includes(b.kind)) return bad(res, "kind must be 'image' or 'reel'");
     const channels = b.channels ?? [];
     if (!validChannels(channels)) return bad(res, 'channels must be facebook and/or instagram');
+    if (instagramWithoutFacebook(channels)) return fbRequired(res);
     if (b.caption !== undefined && (typeof b.caption !== 'string' || b.caption.length > 2200)) return bad(res, 'caption must be text of at most 2200 characters');
     if (b.link_url !== undefined && b.link_url !== null && !isLinkUrl(b.link_url)) return bad(res, 'link_url must be a web address (http or https)');
     if (b.paid !== undefined && b.paid !== false) return bad(res, 'Paid ads are not available yet');
@@ -77,6 +78,7 @@ export function registerItems(router: Router, { deps, asTeam, asManager, load }:
     }
     if (b.channels !== undefined) {
       if (!validChannels(b.channels)) return bad(res, 'channels must be facebook and/or instagram');
+      if (instagramWithoutFacebook(b.channels)) return fbRequired(res);
       set('channels', JSON.stringify(b.channels));
     }
     if (b.link_url !== undefined) {

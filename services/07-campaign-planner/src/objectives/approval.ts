@@ -1,8 +1,9 @@
 // Approval of one media item. A manager submits, an ADMIN approves or rejects. The objective itself needs no approval.
 import type { Response, Router } from 'express';
-import { bad, conflict, h, itemNotFound, objNotFound, UUID_RE } from './common.js';
+import { bad, conflict, fbRequired, h, itemNotFound, objNotFound, UUID_RE } from './common.js';
 import { ITEM_COLS, incompleteReasons, readItems } from './item-store.js';
 import { STALE_ITEM_FIRING_SQL } from './item-fire.js';
+import { instagramWithoutFacebook } from './validate.js';
 import type { Ctx } from './router.js';
 
 const CLOSED = ['ended', 'archived'];
@@ -26,6 +27,7 @@ export function registerApproval(router: Router, { deps, asTeam, asManager, asAd
     if (!f) return;
     if (f.item.state !== 'draft') return wrong(res, f.item.state, 'only a draft can be submitted');
     if (CLOSED.includes(f.o.status)) return conflict(res, 'INVALID_STATE', `Objective is ${f.o.status}`);
+    if (instagramWithoutFacebook(f.item.channels)) return fbRequired(res, 409);
     const [view] = await readItems(db, f.o, f.item.id);
     const missing = incompleteReasons(view);
     if (missing.length) return conflict(res, 'INCOMPLETE', `Post needs ${missing.join(', ')} before it can be submitted`);
@@ -45,6 +47,7 @@ export function registerApproval(router: Router, { deps, asTeam, asManager, asAd
     const f = await find(req, res);
     if (!f) return;
     if (CLOSED.includes(f.o.status)) return conflict(res, 'INVALID_STATE', `Objective is ${f.o.status}`);
+    if (instagramWithoutFacebook(f.item.channels)) return fbRequired(res, 409);
     const { rows } = await db.query(
       `UPDATE media_items SET state = 'approved', approved_by = $2, rejected_reason = NULL, updated_at = NOW()
        WHERE id = $1 AND state = 'pending_approval' RETURNING id`,

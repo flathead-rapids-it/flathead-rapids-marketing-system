@@ -105,6 +105,16 @@ export function parseKpi(body: any, partial: boolean): Parsed<Partial<KpiValues>
 export const validChannels = (x: unknown): x is string[] =>
   Array.isArray(x) && x.every((c) => (CHANNELS as readonly string[]).includes(c)) && new Set(x).size === x.length;
 
+/**
+ * The rule: Facebook first, Instagram only after Facebook is live. So a post may go to Facebook alone, never to Instagram alone.
+ * Checked at save, submit, approve, schedule and fire. The Publisher enforces it again for every real post.
+ */
+export const instagramWithoutFacebook = (channels: unknown): boolean =>
+  Array.isArray(channels) && channels.includes('instagram') && !channels.includes('facebook');
+export const FB_REQUIRED_MESSAGE = 'Instagram posts only after Facebook. Add Facebook to this post, or remove Instagram.';
+/** Facebook first, whatever order the list was saved in. */
+export const facebookFirst = (channels: string[]): string[] => [...channels].sort((a, b) => Number(b === 'facebook') - Number(a === 'facebook'));
+
 /** Only http(s) links, so a tracked link can never be a script or file URL. */
 export const isLinkUrl = (x: unknown) => {
   if (typeof x !== 'string' || x.length > 2000) return false;
