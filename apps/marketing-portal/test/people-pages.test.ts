@@ -14,14 +14,14 @@ jest.mock('../components/AuthProvider', () => ({ API_URL: 'https://api.test', us
 
 import { LoadState, NotFoundPanel, StateBadge, Tabs } from '../components/people/parts';
 import { AddPersonForm, PeopleRows } from '../components/people/PeopleList';
-import { AddressRow, RelationshipRow, RosterList } from '../components/people/PersonTabs';
+import { AddressRow, PhoneTab, PostalRow, PostalTab, RelationshipRow, RosterList } from '../components/people/PersonTabs';
 import { SeasonForm, SeasonRow } from '../components/people/SeasonsPage';
 import { TeamRows } from '../components/people/TeamsPage';
 import { CopySummary, RosterRows } from '../components/people/TeamView';
 import { PreviewBox } from '../components/people/GroupsPage';
 import { Counts, DuplicateCard, IssueList, decisionsFrom } from '../components/people/ImportPage';
 import { HUB_LINKS } from '../components/people/MailHub';
-import { DOWN_TEXT, type Address, type Person, type Relationship } from '../lib/people-api';
+import { DOWN_TEXT, PHONE_NOTE, type PersonDetail, type PostalAddress, type Address, type Person, type Relationship } from '../lib/people-api';
 
 const html = (el: React.ReactElement) => renderToStaticMarkup(el);
 const ID = '11111111-2222-3333-4444-555555555555';
@@ -96,11 +96,47 @@ describe('people list', () => {
   });
 });
 
+describe('contact fields', () => {
+  const detail = (o: Partial<PersonDetail>): PersonDetail => ({ ...person, addresses: [], phones: [], postal_addresses: [], relationships: { as_player: [], as_contact: [] }, recipients: [], ...o });
+  const phone: Address = { id: 'ph1', person_id: ID, contact_point_id: 'cp', label: 'mobile', priority: 100, is_primary: false, added_by: null, added_at: '', removed_at: null, removed_reason: null, address: '(406) 555-0123', verified_at: null, state: 'unverified', shared: false, shared_with_count: 0 };
+  const postal: PostalAddress = { id: 'pa1', person_id: ID, kind: 'home', line1: '12 Main St', line2: 'Apt 4', city: 'Kalispell', region: 'MT', postal_code: '59901', country: 'US', created_by: null, created_at: '', updated_by: null, updated_at: '', removed_at: null, removed_reason: null };
+  const api = {} as never;
+  it('the add form asks for optional gender, email and phone, and says texts are not enabled', () => {
+    const out = html(createElement(AddPersonForm, { onCreate: () => {}, busy: false, error: null }));
+    for (const t of ['Gender (optional)', 'Not recorded', 'Female', 'Male', 'Email (optional)', 'Phone (optional)', PHONE_NOTE]) expect(out).toContain(t);
+    expect(out).not.toMatch(/non-binary|prefer not/i);
+  });
+  it('the Phone tab lists numbers with an ID chip and Remove, and says texting is off', () => {
+    const out = html(createElement(PhoneTab, { person: detail({ phones: [phone] }), api, onChanged: () => {} }));
+    expect(out).toContain('(406) 555-0123');
+    expect(out).toContain('Copy Phone link ID ph1');
+    expect(out).toContain('Remove');
+    expect(out).toContain(PHONE_NOTE);
+    expect(out).toMatch(/<button[^>]*disabled=""[^>]*>[\s\S]*Add phone/);
+  });
+  it('the Postal tab shows the address on one line with an ID chip, Edit and Remove', () => {
+    expect(html(createElement(PostalRow, { a: postal, onEdit: () => {}, onRemove: () => {} }))).toContain('12 Main St, Apt 4, Kalispell, MT 59901');
+    const out = html(createElement(PostalTab, { person: detail({ postal_addresses: [postal] }), api, onChanged: () => {} }));
+    expect(out).toContain('Copy Postal address ID pa1');
+    expect(out).toContain('never used to send email');
+    expect(out).toContain('>Edit<');
+    expect(out).toContain('ZIP code');
+  });
+  it('the Details tab has a gender select with only Not recorded, Female and Male', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { DetailsTab } = require('../components/people/PersonTabs');
+    const out = html(createElement(DetailsTab, { person: detail({ gender: 'male' }), api, onChanged: () => {} }));
+    expect(out).toContain('Gender (optional)');
+    expect(out).toMatch(/<option value="male" selected="">Male<\/option>/);
+    expect(out).not.toMatch(/non-binary|other<\/option>/i);
+  });
+});
+
 describe('person tabs', () => {
   const addr = (o: Partial<Address>): Address => ({ id: 'ad1', person_id: ID, contact_point_id: 'cp', label: 'home', priority: 1, is_primary: true, added_by: null, added_at: '', removed_at: null, removed_reason: null, address: 'john@example.test', verified_at: null, state: 'unverified', shared: false, shared_with_count: 0, ...o });
-  it('lists the six tabs and marks the open one', () => {
+  it('lists the tabs and marks the open one', () => {
     const out = html(createElement(Tabs, { tab: 'emails', onTab: () => {} }));
-    for (const l of ['Details', 'Emails', 'Relationships', 'Mail links', 'Roster history', 'Audit']) expect(out).toContain(l);
+    for (const l of ['Details', 'Emails', 'Phone', 'Postal addresses', 'Relationships', 'Mail links', 'Roster history', 'Audit']) expect(out).toContain(l);
     expect(out.match(/aria-selected="true"/g)).toHaveLength(1);
   });
   it('shows a state badge and the shared flag on an address', () => {

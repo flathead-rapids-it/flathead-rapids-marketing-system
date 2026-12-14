@@ -8,8 +8,8 @@ import { pushToast } from '../../lib/toast';
 import { Badge, LoadState, Labeled, StateBadge, card, field, muted, useLoad, when } from './parts';
 import PersonPicker from './PersonPicker';
 import {
-  END_REASONS, RELATION_LABEL, REMOVE_REASONS, ROLE_LABEL, fullName, personHref, teamHref,
-  type Address, type PeopleApi, type PersonDetail, type Relationship, type RosterRow,
+  END_REASONS, PHONE_NOTE, PHONE_REMOVE_REASONS, POSTAL_KINDS, POSTAL_REMOVE_REASONS, RELATION_LABEL, REMOVE_REASONS, ROLE_LABEL, fullName, personHref, phoneLooksValid, postalLine, teamHref,
+  type Address, type Gender, type PeopleApi, type PersonDetail, type PostalAddress, type Relationship, type RosterRow,
 } from '../../lib/people-api';
 
 type TabProps = { person: PersonDetail; api: PeopleApi; onChanged: () => void };
@@ -39,6 +39,7 @@ export function DetailsTab({ person, api, onChanged }: TabProps) {
   const [year, setYear] = useState(person.birth_year?.toString() ?? '');
   const [isPlayer, setIsPlayer] = useState(person.is_player);
   const [status, setStatus] = useState(person.status);
+  const [gender, setGender] = useState<Gender | ''>(person.gender ?? '');
   const [notes, setNotes] = useState(person.notes ?? '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -48,7 +49,7 @@ export function DetailsTab({ person, api, onChanged }: TabProps) {
   async function save() {
     setBusy(true); setErr(null);
     try {
-      await api.updatePerson(person.id, { first_name: first.trim(), last_name: last.trim(), birth_year: y, is_player: isPlayer, status, notes: notes.trim() || null });
+      await api.updatePerson(person.id, { first_name: first.trim(), last_name: last.trim(), birth_year: y, is_player: isPlayer, status, gender: gender || null, notes: notes.trim() || null });
       pushToast({ text: 'Saved.' });
       onChanged();
     } catch (e) { setErr(msg(e, 'Could not save.')); } finally { setBusy(false); }
@@ -64,6 +65,13 @@ export function DetailsTab({ person, api, onChanged }: TabProps) {
           <Labeled label="Status">
             <select className={field} value={status} onChange={(e) => setStatus(e.target.value as PersonDetail['status'])} disabled={readOnly}>
               {['active', 'inactive', 'archived', 'deceased'].map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
+            </select>
+          </Labeled>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Labeled label="Gender (optional)">
+            <select className={field} value={gender} onChange={(e) => setGender(e.target.value as Gender | '')} disabled={readOnly}>
+              <option value="">Not recorded</option><option value="female">Female</option><option value="male">Male</option>
             </select>
           </Labeled>
         </div>
@@ -143,6 +151,162 @@ export function EmailsTab({ person, api, onChanged }: TabProps) {
         <BusyButton type="submit" busy={busy} busyLabel="Adding…" disabled={!address.trim()}>Add address</BusyButton>
       </form>
       {err && <Alert>{err}</Alert>}
+    </Section>
+  );
+}
+
+// ---------------- Phone ----------------
+export function PhoneTab({ person, api, onChanged }: TabProps) {
+  const [phone, setPhone] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<Address | null>(null);
+  const [reason, setReason] = useState(PHONE_REMOVE_REASONS[0][0]);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const askRef = useRef<HTMLDivElement>(null);
+  useReveal(askRef, removing?.id);
+  const shown = person.phones ?? [];
+  const bad = !phone.trim() || !phoneLooksValid(phone);
+  async function add() {
+    setBusy(true); setErr(null);
+    try { await api.addPhone(person.id, { phone: phone.trim() }); setPhone(''); pushToast({ text: 'Phone number saved.' }); onChanged(); }
+    catch (e) { setErr(msg(e, 'Could not add this phone number.')); } finally { setBusy(false); }
+  }
+  async function remove() {
+    if (!removing) return;
+    setRemoveBusy(true); setErr(null);
+    try { await api.removePhone(person.id, removing.id, reason); setRemoving(null); onChanged(); }
+    catch (e) { setErr(msg(e, 'Could not remove this phone number.')); } finally { setRemoveBusy(false); }
+  }
+  return (
+    <Section title="Phone">
+      <p role="note" className={`rounded-md bg-neutral-100 p-3 text-sm dark:bg-neutral-800 ${muted}`}>{PHONE_NOTE}</p>
+      {shown.length === 0 ? <p className={muted}>No phone number yet.</p> : (
+        <ul className="grid gap-2">
+          {shown.map((a) => (
+            <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className="min-w-0 break-all font-medium">{a.address}</span>
+                {a.address !== (a as Address & { address_norm?: string }).address_norm && <span className={`text-sm ${muted}`}>{(a as Address & { address_norm?: string }).address_norm}</span>}
+                <StateBadge state={a.state} />
+                {a.shared && <Badge tone="warn">Shared with {a.shared_with_count} {a.shared_with_count === 1 ? 'other person' : 'other people'}</Badge>}
+                <span className={`text-sm ${muted}`}>{a.label}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <IdChip id={a.id} label="Phone link ID" />
+                <button type="button" onClick={() => setRemoving(a)} className={secondary}>Remove</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {removing && (
+        <div ref={askRef} role="alertdialog" aria-label="Remove phone number" className="grid gap-3 rounded-md bg-red-50 p-3 text-red-900 dark:bg-red-950 dark:text-red-100">
+          <p className="font-semibold">Remove {removing.address} from {fullName(person)}? The history stays.</p>
+          <Labeled label="Why"><select className={field} value={reason} onChange={(e) => setReason(e.target.value)}>{PHONE_REMOVE_REASONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Labeled>
+          <div className="flex flex-wrap gap-2">
+            <BusyButton variant="danger" busy={removeBusy} busyLabel="Removing…" onClick={remove}>Yes, remove it</BusyButton>
+            <button type="button" className={secondary} onClick={() => setRemoving(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+      <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); if (!bad) void add(); }}>
+        <Labeled label="Add a phone number"><input type="tel" className={field} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="off" placeholder="(406) 555-0123" /></Labeled>
+        <BusyButton type="submit" busy={busy} busyLabel="Adding…" disabled={bad}>Add phone</BusyButton>
+      </form>
+      {phone.trim() !== '' && !phoneLooksValid(phone) && <p className={`text-sm ${muted}`}>Use a 10 digit US number, or start with + and the country code.</p>}
+      {err && <Alert>{err}</Alert>}
+    </Section>
+  );
+}
+
+// ---------------- Postal addresses ----------------
+const BLANK = { kind: 'home', line1: '', line2: '', city: '', region: '', postal_code: '', country: 'US' };
+
+export function PostalRow({ a, onEdit, onRemove }: { a: PostalAddress; onEdit?: () => void; onRemove?: () => void }) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Badge tone="plain">{POSTAL_KINDS.find(([k]) => k === a.kind)?.[1] ?? a.kind}</Badge>
+        <span className="min-w-0 font-medium">{postalLine(a)}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <IdChip id={a.id} label="Postal address ID" />
+        {onEdit && <button type="button" onClick={onEdit} className={secondary}>Edit</button>}
+        {onRemove && <button type="button" onClick={onRemove} className={secondary}>Remove</button>}
+      </div>
+    </li>
+  );
+}
+
+export function PostalTab({ person, api, onChanged }: TabProps) {
+  const [form, setForm] = useState(BLANK);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<PostalAddress | null>(null);
+  const [reason, setReason] = useState(POSTAL_REMOVE_REASONS[0][0]);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const askRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  useReveal(askRef, removing?.id);
+  useReveal(formRef, editing ?? undefined);
+  const shown = person.postal_addresses ?? [];
+  const set = (k: keyof typeof BLANK) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const us = form.country.trim().toUpperCase() === 'US' || form.country.trim() === '';
+  const bad = !form.line1.trim() || !form.city.trim() || (us && (!/^[A-Za-z]{2}$/.test(form.region.trim()) || !/^\d{5}(-\d{4})?$/.test(form.postal_code.trim())));
+  function edit(a: PostalAddress) {
+    setEditing(a.id); setErr(null);
+    setForm({ kind: a.kind, line1: a.line1, line2: a.line2 ?? '', city: a.city, region: a.region ?? '', postal_code: a.postal_code ?? '', country: a.country });
+  }
+  async function save() {
+    setBusy(true); setErr(null);
+    const body = { ...form, country: form.country.trim() || 'US' };
+    try {
+      if (editing) await api.updatePostal(person.id, editing, body); else await api.addPostal(person.id, body);
+      pushToast({ text: editing ? 'Address saved.' : 'Address added.' });
+      setForm(BLANK); setEditing(null); onChanged();
+    } catch (e) { setErr(msg(e, 'Could not save this address.')); } finally { setBusy(false); }
+  }
+  async function remove() {
+    if (!removing) return;
+    setRemoveBusy(true); setErr(null);
+    try { await api.removePostal(person.id, removing.id, reason); setRemoving(null); onChanged(); }
+    catch (e) { setErr(msg(e, 'Could not remove this address.')); } finally { setRemoveBusy(false); }
+  }
+  return (
+    <Section title="Postal addresses">
+      <p role="note" className={`rounded-md bg-neutral-100 p-3 text-sm dark:bg-neutral-800 ${muted}`}>Where this person lives or gets post. A club record only. It is never used to send email.</p>
+      {shown.length === 0 ? <p className={muted}>No postal address yet.</p> : (
+        <ul className="grid gap-2">{shown.map((a) => <PostalRow key={a.id} a={a} onEdit={() => edit(a)} onRemove={() => setRemoving(a)} />)}</ul>
+      )}
+      {removing && (
+        <div ref={askRef} role="alertdialog" aria-label="Remove postal address" className="grid gap-3 rounded-md bg-red-50 p-3 text-red-900 dark:bg-red-950 dark:text-red-100">
+          <p className="font-semibold">Remove {postalLine(removing)} from {fullName(person)}? The history stays.</p>
+          <Labeled label="Why"><select className={field} value={reason} onChange={(e) => setReason(e.target.value)}>{POSTAL_REMOVE_REASONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Labeled>
+          <div className="flex flex-wrap gap-2">
+            <BusyButton variant="danger" busy={removeBusy} busyLabel="Removing…" onClick={remove}>Yes, remove it</BusyButton>
+            <button type="button" className={secondary} onClick={() => setRemoving(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+      <form ref={formRef} className="grid gap-3" aria-label={editing ? 'Edit postal address' : 'Add a postal address'} onSubmit={(e) => { e.preventDefault(); if (!bad) void save(); }}>
+        <h3 className="font-semibold">{editing ? 'Edit this address' : 'Add an address'}</h3>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Labeled label="Kind"><select className={field} value={form.kind} onChange={set('kind')}>{POSTAL_KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Labeled>
+          <Labeled label="Street address" className="sm:col-span-2"><input className={field} value={form.line1} onChange={set('line1')} autoComplete="off" /></Labeled>
+          <Labeled label="Apartment, suite (optional)"><input className={field} value={form.line2} onChange={set('line2')} autoComplete="off" /></Labeled>
+          <Labeled label="City"><input className={field} value={form.city} onChange={set('city')} autoComplete="off" /></Labeled>
+          <Labeled label={us ? 'State (2 letters)' : 'State or region (optional)'}><input className={field} value={form.region} onChange={set('region')} autoComplete="off" maxLength={us ? 2 : 80} /></Labeled>
+          <Labeled label={us ? 'ZIP code' : 'Postal code (optional)'}><input className={field} inputMode={us ? 'numeric' : 'text'} value={form.postal_code} onChange={set('postal_code')} autoComplete="off" /></Labeled>
+          <Labeled label="Country (2 letters)"><input className={field} value={form.country} onChange={set('country')} autoComplete="off" maxLength={2} /></Labeled>
+        </div>
+        {err && <Alert>{err}</Alert>}
+        <div className="flex flex-wrap gap-2">
+          <BusyButton type="submit" busy={busy} busyLabel="Saving…" disabled={bad}>{editing ? 'Save address' : 'Add address'}</BusyButton>
+          {editing && <button type="button" className={secondary} onClick={() => { setEditing(null); setForm(BLANK); setErr(null); }}>Cancel</button>}
+        </div>
+      </form>
     </Section>
   );
 }
