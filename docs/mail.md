@@ -97,7 +97,7 @@ Tokens carry the `kid`. The service verifies with the current key and the previo
 | **needs you**: shared reply mailbox (for example `info@`) in Microsoft 365, used as Reply-To | before the first send | open |
 | **needs you**: Google Postmaster Tools TXT record | before the first real send | open |
 
-Not needed in v1: tracking domain. v1 has no open pixel and no link rewriting.
+Open and click tracking is built but OFF until the owner runs the three steps in "Open and click tracking" below.
 
 ### SES use-case update (marketing mail)
 
@@ -141,7 +141,7 @@ If SES refuses the call for a production account, open an AWS Support case (Serv
 - **Forward only**: `sent < delivered < bounced < complained`. A late Delivery never undoes a bounce.
 - **Which row**: by `ses_message_id`, or by the `recipient_id` and `send_id` tags when the event arrives before the send worker has stored the message id. A mail with no recipient row (a test send, an unknown id) gets an event row and no effect.
 - **Reputation guard**: after a bounce or complaint, a `queued` or `sending` send with at least 50 mails accepted is paused (`pause_reason` `bounce_rate` over 5%, or `complaint_rate` over 0.3%). A person resumes or cancels. The gate already holds mail of a paused send.
-- **Open and click**: the configuration sets do not publish OPEN or CLICK (M1), so these counts are zero. The worker stores them if tracking is added later.
+- **Open and click**: stored once each (`dedupe_key` = type, message id, time, link), per recipient, with the link for a click. They never change a status, an opt-out or a suppression. They are zero until tracking is on (next section).
 - **Reports** (`openapi/reports.yaml`): `GET /mail/v1/sends/:id/report`, `GET /mail/v1/sends/:id/events`, `GET /mail/v1/reports/sends`. Delivered, bounced and complained come first; every row is in exactly one number.
 - **Apply**: `node scripts/migrate.mjs --lint`, `--status`, apply 011, then `node scripts/db-roles.mjs` (grants `mail_events` select and insert), then run Deploy Lambdas by hand.
 
@@ -153,3 +153,15 @@ If SES refuses the call for a production account, open an AWS Support case (Serv
 - **The sweeper never calls SES** and holds no token key. It does four things: start due sends (queue only), mark rows stuck in `sending` for 15 minutes as `unknown` (never resent by code: a person starts a new send for them), put rows that a paused worker gave back, or whose queue message is 6 hours old, on the queue again, and close sends with nothing left to do.
 - **Live check with the SES mailbox simulator**: `npm run ses:check -w services/12-mail -- --api https://<gateway>/mail/v1 --sender-id <uuid> --content-version-id <uuid> [--label run2] [--yes]` with `MAIL_API_TOKEN` set to a staff sign-in token. It mails only `success@`, `bounce@` and `complaint@simulator.amazonses.com` (with `+label`), prints the plan and does nothing without `--yes`, and needs mode `allowlist`. It checks the send, the report, the suppressions and the events (SES to SNS to SQS to the events worker). Use a new `--label` for each later run: the bounce and complaint addresses stay suppressed.
 - **Same live check from the portal, no token**: an admin opens Mail > Settings > Live check (`/mail/live-check/`) and presses "Run live check". It runs the same 11 checks with the admin's own sign-in (`apps/marketing-portal/lib/mail-live-check.ts`), picks the `news@flatheadrapids.com` sender and its own simulator layout and message, and refuses unless the mode is `allowlist` and the kill switch is off. It has no control that changes the mode (Terraform does that). Each run uses a new label.
+
+## Open and click tracking
+
+Both configuration sets (`frys-marketing`, `frys-guaranteed`) track opens and clicks once tracking is on. SES adds a pixel and rewrites each link in the HTML body to `https://track.flatheadrapids.com/...`, which redirects to the real address. Plain-text parts are not tracked. Opens are not reliable (some mail apps load images on their own, others block them). Clicks are reliable.
+
+Three Terraform steps, each its own apply (`infra/terraform/mail-tracking.tf`), because DNS is at GoDaddy:
+
+1. Defaults. Creates the certificate (pending) and the CloudFront site on its `*.cloudfront.net` name. Mail does not change.
+2. `mail_tracking_certificate_validated = true`, after the certificate DNS record exists. Puts `track.flatheadrapids.com` on the site.
+3. `mail_tracking_enabled = true`, after `https://track.flatheadrapids.com/favicon.ico` answers (header `x-amz-ses-region: us-east-2`). Adds `OPEN` and `CLICK` event types and the custom redirect domain (`https_policy = REQUIRE`) to both sets, and `MAIL_TRACKING=1` to the four mail Lambdas.
+
+`MAIL_TRACKING=1` makes the mail builder mark the body unsubscribe link `ses:no-track`, so it is never rewritten. `List-Unsubscribe` is a header and SES does not touch it. Rollback: set `mail_tracking_enabled = false` and apply. Mail then has a plain pixel-free body again. Old mails keep working because the tracking host stays up.

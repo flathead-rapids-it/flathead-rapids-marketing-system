@@ -254,3 +254,23 @@ variable "mail_alarm_email" {
   type        = string
   default     = "it@flatheadrapids.com"
 }
+
+# --- Mail open and click tracking (docs/mail.md, "Open and click tracking"). Three steps, each its own apply. ---
+
+variable "mail_tracking_domain" {
+  description = "Host for the tracking links in mail (SES custom redirect domain). Step 1 creates its certificate and CloudFront site. Empty turns the whole tracking setup off."
+  type        = string
+  default     = "track.flatheadrapids.com"
+}
+
+variable "mail_tracking_certificate_validated" {
+  description = "Step 2. Set true after the owner added the certificate DNS record, so the domain goes on the CloudFront site."
+  type        = bool
+  default     = false
+}
+
+variable "mail_tracking_enabled" {
+  description = "Step 3. Set true after the tracking domain answers over https. Turns on OPEN and CLICK events and link rewriting for both mail configuration sets, and the unsubscribe-link guard in the mail Lambdas. Off means mail has no pixel and plain links."
+  type        = bool
+  default     = false
+}

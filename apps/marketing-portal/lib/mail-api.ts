@@ -74,7 +74,7 @@ export interface Report {
   other: { accepted_no_result_yet: number; pending: number; sending: number; failed: number; unknown: number; dry: number; skipped: number; skipped_by_reason: Record<string, number> };
   bounces: { permanent: number; soft_events: number; kinds: { bounce_type: string | null; sub_type: string | null; n: number }[] };
   complaints: { total: number; kinds: { feedback_type: string | null; n: number }[] };
-  engagement: { opens_estimated: { recipients: number; events: number }; clicks_estimated: { recipients: number; events: number; top_links: { link: string; clicks: number }[] }; note: string };
+  engagement: { tracking_on?: boolean; clicked_rate?: number | null; opened_rate?: number | null; opens_estimated: { recipients: number; events: number }; clicks_estimated: { recipients: number; events: number; top_links: { link: string; clicks: number; recipients?: number }[] }; note: string };
   delays: number;
 }
 

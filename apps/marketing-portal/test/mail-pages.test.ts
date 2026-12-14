@@ -252,7 +252,18 @@ describe('reports', () => {
   it('does not claim opens when tracking is off, and calls them estimates when it is on', () => {
     expect(html(createElement(ReportBody, { r: REPORT }))).toContain('Nothing is counted');
     const on = { ...REPORT, engagement: { ...REPORT.engagement, opens_estimated: { recipients: 10, events: 12 } } };
-    expect(html(createElement(ReportBody, { r: on }))).toContain('These are estimates');
+    const out = html(createElement(ReportBody, { r: on }));
+    expect(out).toContain('Opens are not reliable');
+    expect(out).toContain('Clicks are reliable');
+  });
+  it('lists the top links with clicks and people when tracking is on, and says so when it is on but nothing came yet', () => {
+    const on = { ...REPORT, engagement: { ...REPORT.engagement, tracking_on: true, clicked_rate: 0.25, clicks_estimated: { recipients: 2, events: 3, top_links: [{ link: 'https://example.org/schedule', clicks: 2, recipients: 1 }] } } };
+    const out = html(createElement(ReportBody, { r: on }));
+    expect(out).toContain('https://example.org/schedule');
+    expect(out).toContain('2 clicks, 1 person');
+    expect(out).toContain('25.0%');
+    expect(out).toContain('Tracked');
+    expect(html(createElement(ReportBody, { r: { ...REPORT, engagement: { ...REPORT.engagement, tracking_on: true } } }))).not.toContain('Not tracked');
   });
   it('shows rates as n/a when nothing was mailed', () => {
     expect(pct(null)).toBe('n/a');

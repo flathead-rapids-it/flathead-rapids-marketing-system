@@ -21,14 +21,15 @@ function Big({ label, n, rate, tone }: { label: string; n: number; rate: number 
   );
 }
 
-/** Delivered, bounced and complained first. Everything else after. Opens and clicks last, labelled as not tracked. */
+/** Delivered, bounced and complained first. Everything else after. Opens and clicks last: clicks are reliable, opens are not. */
 export function ReportBody({ r }: { r: Report }) {
   const h = r.headline;
   const o = r.other;
   const rest: [string, number][] = [
     ['Waiting for a result', o.accepted_no_result_yet], ['Not sent yet', o.pending + o.sending], ['Failed', o.failed], ['Unknown (never sent again by itself)', o.unknown], ['Practice only', o.dry],
   ];
-  const tracked = r.engagement.opens_estimated.events + r.engagement.clicks_estimated.events > 0;
+  const e = r.engagement;
+  const tracked = e.opens_estimated.events + e.clicks_estimated.events > 0;
   return (
     <>
       <section className={card} aria-label="Results">
@@ -52,9 +53,38 @@ export function ReportBody({ r }: { r: Report }) {
         {r.complaints.kinds.length > 0 && <p className="text-sm">Spam report kinds: {r.complaints.kinds.map((k) => `${k.n} × ${k.feedback_type ?? 'unknown'}`).join(', ')}</p>}
       </section>
       <section className={card} aria-label="Opens and clicks">
-        <h2 className="text-lg font-semibold">Opens and clicks <Badge tone="plain">Not tracked</Badge></h2>
-        <p className="text-sm">{tracked ? r.engagement.note : 'Opens and clicks are not tracked yet. Nothing is counted, so a zero here means nothing.'}</p>
-        {tracked && <p className="text-sm">About {r.engagement.opens_estimated.recipients} people opened. About {r.engagement.clicks_estimated.recipients} people clicked. These are estimates.</p>}
+        <h2 className="text-lg font-semibold">Opens and clicks <Badge tone="plain">{tracked || e.tracking_on ? 'Tracked' : 'Not tracked'}</Badge></h2>
+        {!tracked && !e.tracking_on && <p className="text-sm">Opens and clicks are not tracked yet. Nothing is counted, so a zero here means nothing.</p>}
+        {(tracked || e.tracking_on) && (
+          <>
+            <dl className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
+                <dt className="text-sm font-medium">Clicked a link</dt>
+                <dd className="text-3xl font-semibold">{e.clicks_estimated.recipients}</dd>
+                <dd className={`text-sm ${muted}`}>people ({pct(e.clicked_rate)} of delivered). {e.clicks_estimated.events} clicks in all.</dd>
+              </div>
+              <div className="rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
+                <dt className="text-sm font-medium">Opened (not reliable)</dt>
+                <dd className="text-3xl font-semibold">{e.opens_estimated.recipients}</dd>
+                <dd className={`text-sm ${muted}`}>people ({pct(e.opened_rate)} of delivered). {e.opens_estimated.events} opens in all.</dd>
+              </div>
+            </dl>
+            <p className="text-sm">Opens are not reliable: some mail apps load the pictures on their own, so they count as opens, and others block pictures. Clicks are reliable. A mail scanner can click a link too, but that is rare.</p>
+            {e.clicks_estimated.top_links.length > 0 && (
+              <div>
+                <h3 className="font-medium">Top links</h3>
+                <ol className="grid gap-1 text-sm">
+                  {e.clicks_estimated.top_links.map((l) => (
+                    <li key={l.link} className="flex flex-wrap items-baseline justify-between gap-x-3">
+                      <span className="min-w-0 break-all">{l.link}</span>
+                      <span className="font-medium">{l.clicks} {l.clicks === 1 ? 'click' : 'clicks'}{l.recipients !== undefined ? `, ${l.recipients} ${l.recipients === 1 ? 'person' : 'people'}` : ''}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+          </>
+        )}
       </section>
     </>
   );
@@ -83,7 +113,7 @@ export function ReportsPage() {
   const load = useLoad(() => api.reportSends(), [api]);
   return (
     <PeoplePage title="Reports" linkParams={{}} actions={<a href="/mail/sends/" className={`${secondary} inline-flex items-center`}>All sends</a>}>
-      <p className={muted}>Newest first. Delivered, bounced and spam reports come first. Opens and clicks are not tracked.</p>
+      <p className={muted}>Newest first. Delivered, bounced and spam reports come first. Open a report to see clicks and opens.</p>
       <LoadState busy={load.busy} error={load.error} onRetry={load.reload} message="Loading reports" />
       {!load.busy && !load.error && <ReportRows rows={load.data?.data ?? []} />}
     </PeoplePage>

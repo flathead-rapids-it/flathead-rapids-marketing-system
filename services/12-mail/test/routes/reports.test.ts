@@ -58,7 +58,8 @@ describe('GET /sends/:id/report', () => {
     expect(Object.keys(r).indexOf('engagement')).toBeGreaterThan(Object.keys(r).indexOf('headline'));
     expect(r.engagement.opens_estimated).toEqual({ recipients: 2, events: 3 });
     expect(r.engagement.clicks_estimated).toMatchObject({ recipients: 2, events: 3, top_links: [{ link: 'https://example.com/a', clicks: 2, recipients: 1 }, { link: 'https://example.com/b', clicks: 1, recipients: 1 }] });
-    expect(r.engagement.note).toMatch(/estimates/);
+    expect(r.engagement.note).toMatch(/not reliable/);
+    expect(r.engagement.tracking_on).toBe(false);
     // Opens and clicks never touch the headline.
     expect(r.headline).toMatchObject({ delivered: 0, bounced: 0, complained: 0 });
   });
