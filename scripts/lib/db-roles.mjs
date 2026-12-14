@@ -67,6 +67,8 @@ export const SERVICE_GRANTS = {
       seasons: RW, teams: RW, roster_memberships: RW, mail_settings: RW,
       // M4 (migration 006): imports are kept, never deleted.
       mail_imports: RW, mail_import_rows: RW, mail_import_changes: RW,
+      // M5 (migration 007): a recipient's undo and staff-remove delete a suppression row. The history table only grows.
+      mail_suppressions: RWD, mail_contact_events: ['SELECT', 'INSERT'],
     },
     extraRoles: ['mail-send', 'mail-events', 'mail-sweeper'].map((n) => `${n}-lambda`) },
   // The beat analyzer Lambda (no web API) may only read and update its result rows. It never inserts: the Publisher creates the pending row.
