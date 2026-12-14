@@ -1,5 +1,5 @@
 import { clipEnd, type BeatClip } from '../lib/beat-grid';
-import { dropIndex, edgeScrollDelta, trimReadout, endLimit, isGapless, moveClip, snapTo, swapPhotos, trimEdge } from '../lib/timeline-edit';
+import { dropIndex, edgeScrollDelta, trimReadout, endLimit, lenForSeconds, nearestBeat, removeClip, isGapless, moveClip, snapTo, swapPhotos, trimEdge } from '../lib/timeline-edit';
 
 // 24 beats, 500 ms apart.
 const beats = Array.from({ length: 24 }, (_, i) => i * 500);
@@ -130,6 +130,29 @@ describe('edgeScrollDelta and trimReadout', () => {
     expect(trimReadout(1, 4000, 27500)).toBe('+1 beat · 4.0 s · Total 27.5 s');
     expect(trimReadout(-3, 1500, 20000)).toBe('−3 beats · 1.5 s · Total 20.0 s');
     expect(trimReadout(0, 1000, 5000)).toBe('no change · 1.0 s · Total 5.0 s');
+  });
+});
+
+describe('removeClip, nearestBeat, lenForSeconds', () => {
+  it('removes a clip and closes the gap', () => {
+    const r = removeClip(clips(), 1);
+    expect(r.clips.map((c) => [c.photoId, c.startBeat, c.lenBeats])).toEqual([['a', 0, 4], ['c', 4, 6]]);
+    expect(isGapless(r.clips)).toBe(true);
+  });
+  it('refuses to remove the only clip or a missing one', () => {
+    expect(removeClip([clips()[0]], 0).blocked).toBeDefined();
+    expect(removeClip(clips(), 7).blocked).toBeDefined();
+  });
+  it('finds the nearest beat, with the song offset', () => {
+    expect(nearestBeat(beats, 0, 1240)).toBe(2);
+    expect(nearestBeat(beats, 500, 1240)).toBe(3);
+    expect(nearestBeat([], 0, 10)).toBeNull();
+  });
+  it('turns seconds into whole beats, at least 1', () => {
+    expect(lenForSeconds(clips(), 1, 2, beats, 0)).toBe(4); // starts at beat 4 (2.0 s), ends near 4.0 s = beat 8
+    expect(lenForSeconds(clips(), 1, 0.1, beats, 0)).toBe(1);
+    expect(lenForSeconds(clips(), 1, -1, beats, 0)).toBeNull();
+    expect(lenForSeconds(clips(), 9, 2, beats, 0)).toBeNull();
   });
 });
 
