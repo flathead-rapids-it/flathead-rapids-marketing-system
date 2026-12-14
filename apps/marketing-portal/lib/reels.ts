@@ -2,6 +2,8 @@
 
 import type { AudioTrack, BeatBody, BeatGridData, BeatsAnswer, ReelCreate, ReelPlan, ReelRender, ReelSpec } from './api';
 import { clipTimes, type BeatClip, type Snap } from './beat-grid';
+export type { TrimMode } from './timeline-edit';
+import type { TrimMode } from './timeline-edit';
 
 // Limits of the render API (services/06-asset-studio openapi, ReelRequest).
 export const MIN_REEL_MS = 3000;
@@ -293,3 +295,47 @@ export const reelLength = (ms: number | null | undefined) => trackLength(ms);
 
 export const reelDeleteConfirmText = (id: string) =>
   `Delete Reel ${shortId(id)}? Its video and picture are removed for good. A Reel already posted on Facebook or Instagram stays there.`;
+
+// ---- plain timeline (photos, no song) ----
+/** One step of an edge drag or an arrow key in the plain timeline. Alt (fine) uses one video frame at 30 fps. */
+export const PLAIN_STEP_MS = 500;
+export const FRAME_MS = 1000 / 30;
+
+/** Where each photo starts, in ms. A fade overlaps the next photo, so each one starts a fade before the one before ends. */
+export function plainStarts(photoMs: number[], fadeMs: number): number[] {
+  let at = 0;
+  return photoMs.map((ms) => {
+    const s = at;
+    at += ms - fadeMs;
+    return s;
+  });
+}
+
+/**
+ * Move the end edge of photo `i` to `wantMs` (its new time on screen). Steps of `stepMs` (0.5 s; pass FRAME_MS for one frame, 1 for exact).
+ * Each photo stays 2 to 8 s. Ripple: later photos shift and the total changes (never past 90 s).
+ * Roll: the next photo takes the difference, the total stays. The last photo has no next one, so it ripples.
+ * `blocked` says why the edge stopped, in plain words.
+ */
+export function plainTrim(photoMs: number[], i: number, wantMs: number, mode: TrimMode, fadeMs: number, stepMs: number = PLAIN_STEP_MS): { ms: number[]; blocked?: string } {
+  if (i < 0 || i >= photoMs.length) return { ms: photoMs };
+  const step = stepMs;
+  const want = Math.round(Math.round(wantMs / step) * step);
+  const cur = photoMs[i];
+  const out = [...photoMs];
+  if (mode === 'roll' && i < photoMs.length - 1) {
+    const sum = cur + photoMs[i + 1];
+    const lo = Math.max(MIN_PHOTO_MS, sum - MAX_PHOTO_MS);
+    const hi = Math.min(MAX_PHOTO_MS, sum - MIN_PHOTO_MS);
+    const v = Math.min(hi, Math.max(lo, want));
+    out[i] = v;
+    out[i + 1] = sum - v;
+    return v === want ? { ms: out } : { ms: out, blocked: `Photos stay between ${MIN_PHOTO_MS / 1000} and ${MAX_PHOTO_MS / 1000} s.` };
+  }
+  const room = MAX_REEL_MS - slideshowTotalMs(photoMs, fadeMs);
+  const hi = Math.max(Math.min(cur, MAX_PHOTO_MS), Math.min(MAX_PHOTO_MS, cur + room));
+  const v = Math.min(hi, Math.max(MIN_PHOTO_MS, want));
+  out[i] = v;
+  if (v === want) return { ms: out };
+  return { ms: out, blocked: want > v && v < MAX_PHOTO_MS ? `The Reel is ${MAX_REEL_MS / 1000} s at most.` : `Photos stay between ${MIN_PHOTO_MS / 1000} and ${MAX_PHOTO_MS / 1000} s.` };
+}
