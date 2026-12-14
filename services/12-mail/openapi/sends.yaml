@@ -1,0 +1,181 @@
+openapi: 3.0.3
+info:
+  title: Mail service - sends, review, test send, kill switch (M7a)
+  version: 1.0.0
+  description: |
+    Served at /mail/v1. Every route needs a sign-in with role marketing_manager or admin (volunteers get 403),
+    except resuming the global kill switch, which is admin only. A browser preflight (OPTIONS) is answered 204 before any sign-in check.
+
+    A send is one piece of content (a pinned content version) for one audience, as marketing or guaranteed mail.
+    Marketing mail carries List-Unsubscribe and List-Unsubscribe-Post (RFC 8058) and a footer link, signed with the unsubscribe token.
+    Guaranteed mail has no opt-out link and ignores an opt-out, but never a bounce or a complaint. It needs a typed purpose
+    and a layout version an admin approved.
+
+    Every message goes through ONE function (sendViaSes) that enforces MAIL_SEND_MODE (off, dryrun, allowlist, live; live also needs
+    MAIL_LIVE_OK=1), the allow-list, the global kill switch, the pause of the send, the From address, the configuration set and the rate limit.
+    The default mode is off. Text messages (sms) are not enabled.
+
+    Life of a send: draft, then start freezes the audience into one row per address (queued), puts the rows on the queue (sending),
+    a worker sends them one by one (sent). Pause, resume and cancel are allowed on the way. Scheduling and the sweeper are not in this spec.
+servers:
+  - url: /mail/v1
+security:
+  - bearer: []
+paths:
+  /sends:
+    get:
+      summary: List sends, newest first
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [draft, scheduled, queued, sending, paused, sent, canceled, failed] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Sends, content: { application/json: { schema: { type: object } } } }
+    post:
+      summary: Create a draft send (pins the content version and copies the audience rule)
+      description: 'Refuses with 422 CHANNEL_NOT_ENABLED for sms, 400 PURPOSE_REQUIRED for a guaranteed send without a typed purpose, 409 TEMPLATE_NOT_APPROVED, 422 TYPE_MISMATCH, UNKNOWN_SENDER, UNKNOWN_CONTENT_VERSION, UNKNOWN_SEGMENT or UNKNOWN_GROUP. The answer lists `problems` that would stop it from starting.'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/SendInput' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { type: object } } } }
+        '400': { description: Bad input }
+        '409': { description: Layout not approved }
+        '422': { description: An id does not fit }
+  /sends/{id}:
+    get:
+      summary: One send with recipient counts by status and skip reason
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: The send, content: { application/json: { schema: { type: object } } } }
+        '404': { description: Unknown send }
+  /sends/{id}/recipients:
+    get:
+      summary: Recipient rows of a frozen send (address, status, skip reason, SES message id)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Rows, content: { application/json: { schema: { type: object } } } }
+        '404': { description: Unknown send }
+  /sends/{id}/review:
+    get:
+      summary: Review before sending
+      description: |
+        For a draft: resolves the audience now with the real suppression table. Returns counts, skipped addresses by reason,
+        players with no reachable address, a sample render of 3 mails (From, Reply-To, subject, headers, text, html), the allow-list state,
+        the daily cap, and `blockers`: every reason the send cannot start. The numbers are exactly what start sends.
+        For a frozen send: the stored recipient counts.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Review, content: { application/json: { schema: { type: object } } } }
+        '404': { description: Unknown send }
+  /sends/{id}/test:
+    post:
+      summary: Send a test of the real mail (subject starts with [TEST])
+      description: 'Only to your own address or an allow-listed address (403 TEST_ADDRESS_NOT_ALLOWED otherwise), up to 5. No recipient row is written. The unsubscribe link of a test points at no address. `test_recorded` is true when at least one mail was sent (or, in dryrun, passed the gate).'
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content: { application/json: { schema: { $ref: '#/components/schemas/TestInput' } } }
+      responses:
+        '200': { description: One result per address, content: { application/json: { schema: { type: object } } } }
+        '403': { description: Address not allowed }
+  /sends/{id}/start:
+    post:
+      summary: Start (or run again) a send
+      description: |
+        First call: needs a test send, `expected_count` equal to the review count, and no blocker. Freezes the audience into mail_recipients
+        and puts one message per address on the queue. Safe to call again: it only queues rows that are not queued yet
+        (rows a paused worker gave back, or rows left after a failure). 409 codes: SEND_MODE_OFF, KILL_SWITCH_ON, TEST_SEND_REQUIRED, COUNT_CHANGED,
+        DAILY_CAP_EXCEEDED, PUBLIC_BASE_URL_MISSING, TOKEN_KEY_MISSING, FROM_NOT_ALLOWED, CONFIG_SET_MISSING, BAD_STATE, SEND_PAUSED. 422 EMPTY_AUDIENCE.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { expected_count: { type: integer, minimum: 0 } } } } }
+      responses:
+        '202': { description: Started, content: { application/json: { schema: { type: object } } } }
+        '409': { description: Cannot start }
+        '422': { description: Empty audience }
+  /sends/{id}/pause:
+    post:
+      summary: Pause a queued or sending send. No message goes out after this call returns.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { reason: { type: string, maxLength: 200 } } } } }
+      responses:
+        '200': { description: Paused, content: { application/json: { schema: { type: object } } } }
+        '409': { description: Not running }
+  /sends/{id}/resume:
+    post:
+      summary: Resume a paused send (refused while the kill switch is on or the mode is off)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Resumed, content: { application/json: { schema: { type: object } } } }
+        '409': { description: 'Not paused, or blocked' }
+  /sends/{id}/cancel:
+    post:
+      summary: Cancel a send. Mail already sent cannot be recalled.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Canceled, content: { application/json: { schema: { type: object } } } }
+        '409': { description: Already finished }
+  /send-control:
+    get:
+      summary: The send mode and the kill switch
+      responses:
+        '200': { description: State, content: { application/json: { schema: { type: object } } } }
+  /send-control/pause:
+    post:
+      summary: Kill switch on. Stops every send before its next message. Any staff may do it.
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { reason: { type: string, maxLength: 200 } } } } }
+      responses:
+        '200': { description: State, content: { application/json: { schema: { type: object } } } }
+  /send-control/resume:
+    post:
+      summary: Kill switch off. Admin only.
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { reason: { type: string, maxLength: 200 } } } } }
+      responses:
+        '200': { description: State, content: { application/json: { schema: { type: object } } } }
+        '403': { description: Not an admin }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    SendInput:
+      type: object
+      required: [name, type, sender_id, content_version_id, audience]
+      properties:
+        name: { type: string, maxLength: 160 }
+        type: { type: string, enum: [marketing, guaranteed] }
+        sender_id: { type: string, format: uuid, description: "A sender of the same kind" }
+        content_version_id: { type: string, format: uuid, description: "Pinned. Its layout must be of the same kind (guaranteed: approved by an admin)." }
+        purpose: { type: string, minLength: 5, maxLength: 200, description: "Guaranteed only, required: why must everyone get this?" }
+        channels: { type: array, items: { type: string, enum: [email] }, description: "v1 sends email only" }
+        audience:
+          type: object
+          description: Exactly one of segment_id, group_id, rule. The rule is copied, so editing a segment later does not change this send.
+          properties:
+            segment_id: { type: string, format: uuid }
+            group_id: { type: string, format: uuid }
+            rule: { type: object }
+            deliver_to: { type: string, enum: [contacts, subjects, both] }
+            as_of: { type: string, format: date }
+    TestInput:
+      type: object
+      properties:
+        to: { type: array, maxItems: 5, items: { type: string, format: email }, description: "Default: your own address" }
+        sample:
+          type: object
+          properties:
+            first_name: { type: string }
+            player_first_names: { type: array, maxItems: 5, items: { type: string } }

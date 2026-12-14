@@ -16,6 +16,7 @@ const ADMIN_ONLY: string[] = [
   'POST /senders',
   'PATCH /senders/:id',
   'POST /templates/:id/versions/:version/approve',
+  'POST /send-control/resume',
 ];
 
 useTestDb();
