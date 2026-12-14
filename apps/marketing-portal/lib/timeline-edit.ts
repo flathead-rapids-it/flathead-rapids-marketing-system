@@ -1,11 +1,44 @@
 // Pure edits for the photo timeline (edge trim, reorder with length, limits, snapping).
 // No React and no clock, so Jest can cover it. Builds on lib/beat-grid.ts. Times are Reel ms; beats are grid indexes.
 
-import { clipEnd, moveCut, setLength, type BeatClip } from './beat-grid';
+import { clipEnd, clipTimes, dragBeat, moveCut, msToPos, pxToMs, setLength, type BeatClip } from './beat-grid';
 
 /** How an edge drag treats the clips after it: ripple shifts them (total changes), roll gives the change to the neighbour (total stays). */
 export type TrimMode = 'ripple' | 'roll';
 export const MAX_REEL_MS = 90_000;
+/** The shortest a photo may be when it is cut freely (Snap off): 100 ms. */
+export const MIN_FREE_MS = 100;
+
+/** A free drag lands on a multiple of this many ms: 10 ms or one pixel of the zoom, whichever is coarser. */
+export const freeStepMs = (pxPerSec: number) => Math.max(10, 1000 / Math.max(1, pxPerSec));
+
+/** A drag is free (no beat snapping) when Snap is off, or Alt (Option) is held to skip it. */
+export const isFreeDrag = (snapOn: boolean, altKey: boolean) => !snapOn || altKey;
+
+export type FreeGrid = { beatsMs: number[]; offsetMs: number };
+
+/**
+ * Where a drag at `xInLane` px puts an edge, as a beat position (a fraction between beats when free).
+ * Snapped: the nearest of `allowed` beats inside `range`. Free: the pointer's time at freeStepMs resolution, clamped into `range` (positions, may be fractional).
+ * Null when nothing is allowed.
+ */
+export function dragPos(xInLane: number, pxPerSec: number, offsetMs: number, beatsMs: number[], allowed: number[], range: [number, number], free: boolean): number | null {
+  if (!free) return dragBeat(xInLane, pxPerSec, offsetMs, beatsMs, allowed, range);
+  const q = freeStepMs(pxPerSec);
+  const ms = Math.round(Math.round(pxToMs(xInLane, pxPerSec) / q) * q);
+  const lo = Math.min(range[0], range[1]);
+  return Math.min(range[1], Math.max(lo, msToPos(ms + offsetMs, beatsMs)));
+}
+
+/** The range (beat positions) a free drag may take: each side keeps MIN_FREE_MS of the photo next to it. `hiBeat` is the integer limit. */
+export function freeRange(loFileMs: number, hiFileMs: number, beatsMs: number[], hiBeat: number): [number, number] {
+  const lo = msToPos(loFileMs + MIN_FREE_MS, beatsMs);
+  const hi = Math.min(hiBeat, msToPos(hiFileMs - MIN_FREE_MS, beatsMs));
+  return hi < lo ? [lo, lo] : [lo, hi];
+}
+
+/** "4.237 s": a free edit shows milliseconds; a snapped one two decimals. */
+export const msText = (ms: number, free: boolean) => `${(ms / 1000).toFixed(free ? 3 : 2)} s`;
 
 export type EndLimit = { maxEndBeat: number; reason: 'reel' | 'song' | null };
 
@@ -33,7 +66,7 @@ export function endLimit(beatsMs: number[], offsetMs: number, analyzedToMs?: num
  * `maxEndBeat` (from endLimit) caps where the last clip may end.
  */
 export function trimEdge(
-  clips: BeatClip[], i: number, edge: 'start' | 'end', to: number, mode: TrimMode, beatCount: number, maxEndBeat = beatCount - 1,
+  clips: BeatClip[], i: number, edge: 'start' | 'end', to: number, mode: TrimMode, beatCount: number, maxEndBeat = beatCount - 1, free?: FreeGrid,
 ): { clips: BeatClip[]; blocked?: string } {
   if (i < 0 || i >= clips.length) return { clips, blocked: 'There is no photo there.' };
   const cap = Math.min(maxEndBeat, beatCount - 1);
@@ -41,10 +74,14 @@ export function trimEdge(
   const count = cap + 1;
   const ripple = mode === 'ripple';
   let r: { clips: BeatClip[]; blocked?: string };
-  if (edge === 'start') r = moveCut(clips, i, to, ripple, count);
-  else if (i === clips.length - 1 || ripple) r = setLength(clips, i, to - clips[i].startBeat, count);
-  else r = moveCut(clips, i + 1, to, false, count);
+  const f = !!free;
+  if (edge === 'start') r = moveCut(clips, i, to, ripple, count, f);
+  else if (i === clips.length - 1 || ripple) r = setLength(clips, i, to - clips[i].startBeat, count, f);
+  else r = moveCut(clips, i + 1, to, false, count, f);
   if (r.blocked && /end of the track data/.test(r.blocked)) return { clips, blocked: 'The Reel cannot be longer than that.' };
+  if (f && !r.blocked && r.clips !== clips && clipTimes(r.clips, free.beatsMs, free.offsetMs).some((t) => t.endMs - t.startMs < MIN_FREE_MS - 1e-6)) {
+    return { clips, blocked: `A photo cannot be shorter than ${MIN_FREE_MS} ms.` };
+  }
   return r;
 }
 
@@ -98,9 +135,12 @@ export function edgeScrollDelta(pointerX: number, left: number, right: number, z
 }
 
 /** The readout over a dragged edge: "+1 beat · 4.0 s · Total 27.5 s". `deltaBeats` is the change in this clip's length. */
-export function trimReadout(deltaBeats: number, lenMs: number, totalMs: number): string {
-  const d = deltaBeats === 0 ? 'no change' : `${deltaBeats > 0 ? '+' : '−'}${Math.abs(deltaBeats)} ${Math.abs(deltaBeats) === 1 ? 'beat' : 'beats'}`;
-  return `${d} · ${(lenMs / 1000).toFixed(1)} s · Total ${(totalMs / 1000).toFixed(1)} s`;
+export function trimReadout(deltaBeats: number, lenMs: number, totalMs: number, free = false): string {
+  const a = Math.abs(deltaBeats);
+  const n = free ? Math.round(a * 100) / 100 : a;
+  const d = n === 0 ? 'no change' : `${deltaBeats > 0 ? '+' : '−'}${n} ${n === 1 ? 'beat' : 'beats'}`;
+  const dp = free ? 3 : 1;
+  return `${d} · ${(lenMs / 1000).toFixed(dp)} s · Total ${(totalMs / 1000).toFixed(dp)} s`;
 }
 
 /** Removes clip `i`; later clips move up by its length (the total shrinks). Blocked when it is the only clip. */

@@ -1,6 +1,6 @@
 // Re-open a finished Reel's plan in the maker (/reels/new/?from=<render id>). Pure: reads the saved spec, no network.
 import type { ReelRender } from './api';
-import type { BeatClip } from './beat-grid';
+import { msToPos, posToMs, type BeatClip } from './beat-grid';
 import type { Crop, Motion } from './reels';
 
 export type Reopen = {
@@ -26,6 +26,29 @@ function motionOf(m: unknown): Motion {
   return 'still';
 }
 
+/**
+ * A cut made freely lies between beats; the plan keeps whole beats but exact frames. Put such cuts back at their time.
+ * A cut within 20 ms of a beat stays on the beat. Needs the beat grid saved with the request; without it the clips stay as they are.
+ */
+function freeClips(clips: BeatClip[], cl: Record<string, unknown>[], beat: Record<string, unknown> | null, audio: Record<string, unknown> | null): BeatClip[] {
+  const req = beat && isObj(beat.request) ? beat.request : null;
+  const grid = req && isObj(req.grid) ? req.grid : null;
+  const bm = grid && Array.isArray(grid.beats_ms) ? (grid.beats_ms as unknown[]).map(Number) : null;
+  const off = audio && typeof audio.offset_ms === 'number' ? audio.offset_ms : 0;
+  if (!bm || bm.length < 2 || bm.some((n) => !Number.isFinite(n)) || cl.some((c) => typeof c.start_ms !== 'number' || typeof c.end_ms !== 'number')) return clips;
+  const pos = (ms: number) => {
+    const p = msToPos(ms + off, bm);
+    const near = Math.round(p);
+    return Math.abs(posToMs(near, bm) - (ms + off)) <= 20 ? near : p;
+  };
+  const starts = clips.map((c, i) => (i === 0 ? c.startBeat : pos(cl[i].start_ms as number)));
+  return clips.map((c, i) => {
+    const end = i + 1 < clips.length ? starts[i + 1] : pos(cl[i].end_ms as number);
+    const len = end - starts[i];
+    return len > 1e-3 ? { ...c, startBeat: starts[i], lenBeats: len } : c;
+  });
+}
+
 /** Null when the Reel is not a photo slideshow or its plan cannot be read. `variantId` of a crop must be one of the photos. */
 export function parseReopen(r: Pick<ReelRender, 'kind' | 'spec'>): Reopen | null {
   if (r.kind !== 'slideshow' || !isObj(r.spec)) return null;
@@ -39,9 +62,10 @@ export function parseReopen(r: Pick<ReelRender, 'kind' | 'spec'>): Reopen | null
     const cl = plan.clips.filter(isObj);
     const ids = cl.map((c) => c.photo_id).filter((x): x is string => typeof x === 'string');
     if (!ids.length || ids.length !== cl.length) return null;
-    const clips: BeatClip[] = cl.map((c) => ({ photoId: c.photo_id as string, startBeat: Number(c.start_beat_idx), lenBeats: Number(c.length_beats) }));
+    let clips: BeatClip[] = cl.map((c) => ({ photoId: c.photo_id as string, startBeat: Number(c.start_beat_idx), lenBeats: Number(c.length_beats) }));
     if (clips.some((c) => !Number.isFinite(c.startBeat) || !Number.isFinite(c.lenBeats) || c.lenBeats < 1)) return null;
     const audio = isObj(plan.audio) ? plan.audio : null;
+    clips = freeClips(clips, cl, beat, audio);
     const second = cl[1] && isObj(cl[1].transition_in) ? cl[1].transition_in : null;
     return {
       variantIds: ids,

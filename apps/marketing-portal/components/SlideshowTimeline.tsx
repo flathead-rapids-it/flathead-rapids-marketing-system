@@ -14,7 +14,7 @@ import ReelPreviewPane, { Sheet, useEditorLayout, type PreviewPaneHandle } from 
 import { beatSlideshowProblems, pacedClips, slideshowBeatBody } from '../lib/beat-plan';
 import { ApiError, type BeatBody, type BeatGridData } from '../lib/api';
 import {
-  CONFIDENCE_TEXT, SNAP_LABEL, barBeat, clampCustom, clipEnd, clipTimes, gridSummary, nudgeCut, preciseClock, commit, cutOnDrop, dropTimes, lengthToReachDrop, reorderPhotos, redo, setLength, snapBeats, startHistory, totalMs, undo, type BeatClip, type SnapUnit,
+  CONFIDENCE_TEXT, SNAP_LABEL, barBeat, fmtBeats, clampCustom, clipEnd, clipTimes, gridSummary, nudgeCut, preciseClock, commit, cutOnDrop, dropTimes, lengthToReachDrop, reorderPhotos, redo, setLength, snapBeats, startHistory, totalMs, undo, type BeatClip, type SnapUnit,
 } from '../lib/beat-grid';
 import { parseView } from '../lib/reel-draft';
 import { setParams } from '../lib/deeplink';
@@ -250,9 +250,10 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   };
   const lenSel = (beatsLen: number | null) => {
     if (ci == null || beatsLen == null) return;
+    if (Math.abs(beatsLen - clips[ci].lenBeats) < 0.005) return; // field left as shown: keep a free length as it is
     const r = setLength(clips, ci, beatsLen, beats.length);
     if (r.blocked) return setMessage(r.blocked);
-    if (r.clips !== clips) edit(r.clips, `Photo ${ci + 1} is now ${r.clips[ci].lenBeats} ${r.clips[ci].lenBeats === 1 ? 'beat' : 'beats'}.`);
+    if (r.clips !== clips) edit(r.clips, `Photo ${ci + 1} is now ${fmtBeats(r.clips[ci].lenBeats)} ${r.clips[ci].lenBeats === 1 ? 'beat' : 'beats'}.`);
   };
   /** "Start here" / "End here": the photo's edge goes to the beat nearest the red line. */
   const toPlayhead = (edge: 'start' | 'end') => {
@@ -302,13 +303,13 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
       <div className="flex flex-wrap items-end gap-3 text-sm">
         <label className="grid gap-1">
           Length (beats)
-          <input key={`b${ci}-${clips[ci].lenBeats}`} type="number" min={1} defaultValue={clips[ci].lenBeats} className={field}
+          <input key={`b${ci}-${clips[ci].lenBeats}`} type="number" min={1} step="any" defaultValue={fmtBeats(clips[ci].lenBeats)} className={field}
             onBlur={(e) => lenSel(Number(e.target.value))} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
         </label>
         <label className="grid gap-1">
           Length (seconds)
-          <input key={`s${ci}-${clips[ci].lenBeats}`} type="number" min={0.1} step={0.1} defaultValue={((ct.endMs - ct.startMs) / 1000).toFixed(1)} className={field}
-            onBlur={(e) => lenSel(lenForSeconds(clips, ci, Number(e.target.value), beats, offsetMs))} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+          <input key={`s${ci}-${clips[ci].lenBeats}`} type="number" min={0.1} step="any" defaultValue={((ct.endMs - ct.startMs) / 1000).toFixed(Number.isInteger(clips[ci].lenBeats) ? 1 : 3)} className={field}
+            onBlur={(e) => { if (e.target.value === e.target.defaultValue) return; lenSel(lenForSeconds(clips, ci, Number(e.target.value), beats, offsetMs)); }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
         </label>
       </div>
       <div className="grid grid-cols-4 gap-1">
@@ -491,7 +492,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
             </span>
             <span className="flex items-center gap-1" role="group" aria-label={`Length of photo ${i + 1}`}>
               <button type="button" aria-label="Shorter" className={btn} onClick={() => (grid ? shorten(i, -1) : setFixed((f) => f.map((x, k) => (k === i ? { ...x, ms: Math.max(MIN_PHOTO_MS, x.ms - 500) } : x))))}>−</button>
-              <span className="min-w-16 text-center text-sm">{grid ? `${clips[i].lenBeats} ${clips[i].lenBeats === 1 ? 'beat' : 'beats'}` : `${(fixed[i].ms / 1000).toFixed(1)} s`}</span>
+              <span className="min-w-16 text-center text-sm">{grid ? `${fmtBeats(clips[i].lenBeats)} ${clips[i].lenBeats === 1 ? 'beat' : 'beats'}` : `${(fixed[i].ms / 1000).toFixed(1)} s`}</span>
               <button type="button" aria-label="Longer" className={btn} onClick={() => (grid ? shorten(i, 1) : setFixed((f) => f.map((x, k) => (k === i ? { ...x, ms: Math.min(MAX_PHOTO_MS, x.ms + 500) } : x))))}>+</button>
             </span>
             <span className="flex gap-1">
@@ -653,6 +654,6 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   function shorten(i: number, d: number) {
     const r = setLength(clips, i, clips[i].lenBeats + d * step, beats.length);
     if (r.blocked) return setMessage(r.blocked);
-    edit(r.clips, `Photo ${i + 1} is now ${r.clips[i].lenBeats} beats.`);
+    edit(r.clips, `Photo ${i + 1} is now ${fmtBeats(r.clips[i].lenBeats)} beats.`);
   }
 }

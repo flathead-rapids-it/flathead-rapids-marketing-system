@@ -120,9 +120,10 @@ export function slideshowBeatBody(grid: BeatGridData, clips: BeatClip[], style: 
       end_frame: ends[i],
       start_ms: frameToMs(starts[i]),
       end_ms: frameToMs(ends[i]),
-      start_beat_idx: c.startBeat,
-      length_beats: c.lenBeats,
-      on_downbeat: down.has(c.startBeat),
+      // The schema wants whole beats; a free cut keeps its exact time in start_frame and end_frame (reopening reads those).
+      start_beat_idx: Math.round(c.startBeat),
+      length_beats: Math.max(1, Math.round(c.lenBeats)),
+      on_downbeat: down.has(Math.round(c.startBeat)),
       transition_in: i > 0 && fadeFrames > 0 ? { type: 'fade' as const, ms: frameToMs(fadeFrames) } : { type: 'cut' as const, ms: 0 },
       motion: planMotion(motion),
       reasons: ['edited'],
