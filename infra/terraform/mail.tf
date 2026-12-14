@@ -525,8 +525,18 @@ resource "aws_scheduler_schedule" "mail_sweeper" {
   }
 }
 
-# ------------------------------------------------------------------ alarms (no notification target exists yet)
-# They show in the CloudWatch console. Add an SNS action when the project has a topic for people.
+# ------------------------------------------------------------------ alarms
+# Every mail alarm emails var.mail_alarm_email through this topic. The address must click the AWS confirmation email once.
+
+resource "aws_sns_topic" "mail_alarms" {
+  name = "${local.mail_name}-alarms"
+}
+
+resource "aws_sns_topic_subscription" "mail_alarms_email" {
+  topic_arn = aws_sns_topic.mail_alarms.arn
+  protocol  = "email"
+  endpoint  = var.mail_alarm_email
+}
 
 resource "aws_cloudwatch_metric_alarm" "mail_dlq" {
   for_each = {
@@ -544,6 +554,8 @@ resource "aws_cloudwatch_metric_alarm" "mail_dlq" {
   threshold           = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.mail_alarms.arn]
+  ok_actions          = [aws_sns_topic.mail_alarms.arn]
 }
 
 resource "aws_cloudwatch_metric_alarm" "mail_worker_errors" {
@@ -559,6 +571,8 @@ resource "aws_cloudwatch_metric_alarm" "mail_worker_errors" {
   threshold           = 3
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.mail_alarms.arn]
+  ok_actions          = [aws_sns_topic.mail_alarms.arn]
 }
 
 # Account-wide SES rates (the upload codes count too, which is what we want to protect). Tight first-month limits:
@@ -574,6 +588,8 @@ resource "aws_cloudwatch_metric_alarm" "mail_bounce_rate" {
   threshold           = 0.03
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.mail_alarms.arn]
+  ok_actions          = [aws_sns_topic.mail_alarms.arn]
 }
 
 resource "aws_cloudwatch_metric_alarm" "mail_complaint_rate" {
@@ -587,4 +603,6 @@ resource "aws_cloudwatch_metric_alarm" "mail_complaint_rate" {
   threshold           = 0.0005
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.mail_alarms.arn]
+  ok_actions          = [aws_sns_topic.mail_alarms.arn]
 }

@@ -248,3 +248,9 @@ variable "mail_public_routes_enabled" {
   type        = bool
   default     = true
 }
+
+variable "mail_alarm_email" {
+  description = "Where the mail CloudWatch alarms send email (SNS subscription; the address must confirm it once)."
+  type        = string
+  default     = "it@flatheadrapids.com"
+}
