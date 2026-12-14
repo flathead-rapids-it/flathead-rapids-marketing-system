@@ -6,7 +6,7 @@ import { pushToast } from '../../lib/toast';
 import { hideAllowed } from '../../lib/selection';
 import { isStale } from '../../lib/autosave';
 import { STALE_REASON, addToCaption, bulkEditPatch, parseShift, planShift, resultText, runEach, splitDrafts, submitAll, submitText, MAX_BULK, MAX_SHIFT_DAYS } from '../../lib/bulkItems';
-import { CHANNEL_LABEL, KIND_LABEL, objErrorText, type Channel, type Item, type Objective } from '../../lib/objectives';
+import { CHANNEL_LABEL, toggleChannel, KIND_LABEL, objErrorText, type Channel, type Item, type Objective } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
 
 type Panel = null | 'edit' | 'shift' | 'submit' | 'delete';
@@ -128,7 +128,7 @@ export default function BulkBar({ objective, items, selected, onSelectDrafts, on
             <legend className="mb-1">Set channels on {drafts.length} draft{drafts.length === 1 ? '' : 's'} (leave empty to keep)</legend>
             <div className="flex flex-wrap gap-3">
               {(['facebook', 'instagram'] as Channel[]).map((c) => (
-                <label key={c} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={channels.includes(c)} onChange={() => setChannels((l) => (l.includes(c) ? l.filter((x) => x !== c) : [...l, c]))} className="size-5" />{CHANNEL_LABEL[c]}</label>
+                <label key={c} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={channels.includes(c)} onChange={() => setChannels((l) => toggleChannel(l, c))} className="size-5" />{CHANNEL_LABEL[c]}</label>
               ))}
             </div>
           </fieldset>

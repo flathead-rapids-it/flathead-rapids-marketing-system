@@ -6,7 +6,7 @@ import Wait from '../Wait';
 import { useQueryParam } from '../useQueryParam';
 import { Alert, input, primary, secondary } from '../ui';
 import { setParams } from '../../lib/deeplink';
-import { CAPTION_MAX, CHANNEL_LABEL, KIND_LABEL, objErrorText, type Channel, type Item, type ItemKind, type Objective } from '../../lib/objectives';
+import { CAPTION_MAX, CHANNEL_LABEL, toggleChannel, KIND_LABEL, objErrorText, type Channel, type Item, type ItemKind, type Objective } from '../../lib/objectives';
 import BulkBar from './BulkBar';
 import ItemView, { StatePill } from './ItemView';
 import { useObjApi, useRoles } from './useObjApi';
@@ -111,7 +111,7 @@ function AddItem({ objective, kind, onAdded, onCancel }: { objective: Objective;
       <fieldset className="grid gap-1 text-sm">
         <legend className="mb-1">Post to</legend>
         {(['facebook', 'instagram'] as Channel[]).map((c) => (
-          <label key={c} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={channels.includes(c)} onChange={() => setChannels((l) => (l.includes(c) ? l.filter((x) => x !== c) : [...l, c]))} className="size-5" />{CHANNEL_LABEL[c]}</label>
+          <label key={c} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={channels.includes(c)} onChange={() => setChannels((l) => toggleChannel(l, c))} className="size-5" />{CHANNEL_LABEL[c]}</label>
         ))}
       </fieldset>
       <label className="grid gap-1 text-sm">Caption

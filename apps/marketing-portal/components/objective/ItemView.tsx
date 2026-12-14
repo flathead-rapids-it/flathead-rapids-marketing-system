@@ -13,7 +13,7 @@ import { setParams } from '../../lib/deeplink';
 import { clearBackup, createAutosaver, isDirty, isStale, patchOf, readBackup, restorable, writeBackup, type Autosaver, type Backup, type Fields, type SaveState } from '../../lib/autosave';
 import { subscribeNetwork } from '../../lib/network';
 import {
-  CAPTION_MAX, CHANNEL_LABEL, ITEM_STATE_LABEL, KIND_LABEL, itemActions, objErrorText, trackedLink, type Channel, type Item, type Objective,
+  CAPTION_MAX, CHANNEL_LABEL, FACEBOOK_FIRST_NOTE, ITEM_STATE_LABEL, KIND_LABEL, itemActions, objErrorText, toggleChannel, trackedLink, type Channel, type Item, type Objective,
 } from '../../lib/objectives';
 import Thread from './Thread';
 import ItemPostNow from './ItemPostNow';
@@ -149,7 +149,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
 
   const dirty = isDirty({ caption, channels, link }, serverFields(item));
   const saving = saveState.kind === 'saving';
-  const toggle = (c: Channel) => setChannels((l) => (l.includes(c) ? l.filter((x) => x !== c) : [...l, c]));
+  const toggle = (c: Channel) => setChannels((l) => toggleChannel(l, c));
   const photo = item.assets[0]?.asset_variant_id;
   // A step (send, approve...) works on the saved copy, so unsaved text is saved first, and a failed save stops the step.
   const step = (a: 'submit' | 'approve' | 'withdraw' | 'revise' | 'remove') => run(async () => {
@@ -213,8 +213,9 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
           <fieldset className="grid gap-1 text-sm">
             <legend className="mb-1">Post to</legend>
             {(['facebook', 'instagram'] as Channel[]).map((c) => (
-              <label key={c} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={channels.includes(c)} onChange={() => toggle(c)} className="size-5" />{CHANNEL_LABEL[c]}</label>
+              <label key={c} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={channels.includes(c)} disabled={c === 'facebook' && channels.includes('facebook') && channels.includes('instagram')} onChange={() => toggle(c)} className="size-5" />{CHANNEL_LABEL[c]}</label>
             ))}
+            <p className="text-xs text-neutral-500">{FACEBOOK_FIRST_NOTE}</p>
           </fieldset>
           <label className="grid gap-1 text-sm">Link people should open (optional)
             <input type="url" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" className={`${input} w-full`} />

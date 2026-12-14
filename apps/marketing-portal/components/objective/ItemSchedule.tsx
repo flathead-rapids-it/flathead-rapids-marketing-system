@@ -7,7 +7,7 @@ import { DEFAULT_DRY_RUN, POST_POLL_MS, modeOf, REAL_POST_WARNING } from '../../
 import {
   STATE_LABEL, TIME_ZONE, activeRows, canCancel, channelLabel, checkSchedule, defaultInput, formatDenver, sameTimes, toDenverInput, type ScheduleRow,
 } from '../../lib/schedule';
-import { objErrorText, type Channel, type Item } from '../../lib/objectives';
+import { FACEBOOK_FIRST_NOTE, objErrorText, type Channel, type Item } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
 import ModeChip, { ModeSwitch } from './ModeChip';
 
@@ -17,7 +17,9 @@ export default function ItemSchedule({ item, onChanged }: { item: Item; onChange
   const channels: Channel[] = item.channels;
   const [rows, setRows] = useState<ScheduleRow[]>([]);
   const [editing, setEditing] = useState(false);
-  const [same, setSame] = useState(true);
+  const [sameChoice, setSame] = useState(true);
+  // Instagram waits for Facebook, so a post with Instagram has one time for both. "One each" is only for Facebook-only posts, which have one channel anyway.
+  const same = sameChoice || channels.includes('instagram');
   const [shared, setShared] = useState('');
   const [per, setPer] = useState<Partial<Record<Channel, string>>>({});
   const [dryRun, setDryRun] = useState(DEFAULT_DRY_RUN);
@@ -131,9 +133,7 @@ export default function ItemSchedule({ item, onChanged }: { item: Item; onChange
       )}
       {editing && (
         <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="grid grid-cols-[minmax(0,1fr)] gap-3">
-          {channels.length > 1 && (
-            <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={same} onChange={(e) => setSame(e.target.checked)} className="size-5" />Same time for Facebook and Instagram</label>
-          )}
+          {channels.includes('instagram') && <p className="text-sm text-neutral-600 dark:text-neutral-400">{FACEBOOK_FIRST_NOTE} One time for both.</p>}
           {same || channels.length < 2
             ? pick(`Post at (${TIME_ZONE.replace('_', ' ')} time)`, shared, setShared)
             : channels.map((c) => <div key={c}>{pick(`${channelLabel(c)} at (Denver time)`, per[c] ?? '', (v) => setPer({ ...per, [c]: v }))}</div>)}
