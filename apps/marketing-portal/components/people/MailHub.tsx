@@ -13,6 +13,12 @@ export const HUB_LINKS: { href: string; title: string; text: string }[] = [
   { href: '/people/import/', title: 'Import people', text: 'Add many people from a CSV file. You see the result before anything is saved.' },
 ];
 
+export const MAIL_LINKS: { href: string; title: string; text: string }[] = [
+  { href: '/mail/templates/', title: 'Templates and messages', text: 'The look of an email and the words in it, with a phone and desktop preview and checks.' },
+  { href: '/mail/suppressions/', title: 'Opted-out addresses', text: 'Who stopped mail, why, and which addresses bounced.' },
+  { href: '/mail/settings/', title: 'Mail settings', text: 'Postal address, time zone, sending mode and the kill switch.' },
+];
+
 /** The Mail home. Sends, templates and reports come in a later update; today it leads to the people data they will use. */
 export default function MailHub() {
   const shared = useApi();
@@ -20,9 +26,9 @@ export default function MailHub() {
   const sup = useLoad(() => api.suppressionCount(), [api]);
   return (
     <PeoplePage title="Mail" linkParams={{}}>
-      <p className={muted}>Get the people and addresses right first. Sending, templates and reports will appear here later.</p>
+      <p className={muted}>Get the people and addresses right first. Sending and reports will appear here later.</p>
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {HUB_LINKS.map((l) => (
+        {[...MAIL_LINKS, ...HUB_LINKS].map((l) => (
           <li key={l.href} className={card}>
             <a href={l.href} className="inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-2">{l.title}</a>
             <p className={`text-sm ${muted}`}>{l.text}</p>
