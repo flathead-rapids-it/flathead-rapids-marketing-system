@@ -16,7 +16,7 @@ import CopyLink from './CopyLink';
 import SlideshowTimeline, { type SlideshowInitial, type SlideshowResult } from './SlideshowTimeline';
 import { ApiError, type Asset, type AudioTrack, type BeatBody, type BeatGridData, type ReelCreate, type ReelPlan, type Variant } from '../lib/api';
 import { gridSummary } from '../lib/beat-grid';
-import { readParam, setParams } from '../lib/deeplink';
+import { readParam, setParams, URL_EVENT } from '../lib/deeplink';
 import { primary, secondary } from './ui';
 import { useReveal } from './useReveal';
 import { REVEAL_MARGIN } from '../lib/scroll';
@@ -24,7 +24,7 @@ import { pickedCounter } from '../lib/picked-photos';
 import { musicFromSearch } from '../lib/music-url';
 import { useElapsedSeconds } from '../lib/useElapsedSeconds';
 import { setEditorMode } from '../lib/nav';
-import { STEP_ORDER, asDraft, draftHasPicks, listDrafts, loadDraft, newDraftId, parseReturn, parseStep, reachableStep, returnQuery, saveDraft, savedAgo, type ReelDraft, type Step } from '../lib/reel-draft';
+import { STEP_ORDER, parseView, asDraft, draftHasPicks, listDrafts, loadDraft, newDraftId, parseReturn, parseStep, reachableStep, returnQuery, saveDraft, savedAgo, type ReelDraft, type Step } from '../lib/reel-draft';
 import { pacingFor, planMessages } from '../lib/beat-plan';
 import { MOOD_LABEL } from '../lib/music-filter';
 import { sizingLengthMs } from '@frys/reel-plan';
@@ -158,7 +158,7 @@ export default function ReelBuilder() {
     setOrigVol(d.origVol);
     const s = reachableStep(d.step, { kind: d.kind, photosReady: d.photos.length >= MIN_PHOTOS, hasVideo: d.pickedVideo.length > 0 });
     setStep(s);
-    setParams({ step: s, track: d.track?.audio_id ?? null });
+    setParams({ step: s, track: d.track?.audio_id ?? null, clip: d.clip ?? null, t: d.t != null ? String(d.t) : null });
   }, []);
 
   // First load: a draft (?draft=), else a song (?track=) and a step (?step=). Then offer back the last draft on this device.
@@ -307,6 +307,15 @@ export default function ReelBuilder() {
 
   const onSlide = useCallback((r: SlideshowResult) => setSlide(r), []);
 
+  // The selected photo and playhead live in the address (?clip= and ?t=). A change there re-saves the draft, so another device opens the same spot.
+  const [viewKey, setViewKey] = useState('');
+  useEffect(() => {
+    const read = () => { const v = parseView(window.location.search); setViewKey(`${v.clip ?? ''}|${v.t ?? ''}`); };
+    read();
+    window.addEventListener(URL_EVENT, read);
+    return () => window.removeEventListener(URL_EVENT, read);
+  }, []);
+
   // Autosave: every change is kept on this device under ?draft=, so Back, a reload or a lost sign-in never loses the picks.
   useEffect(() => {
     if (!ready || notFound) return;
@@ -326,6 +335,7 @@ export default function ReelBuilder() {
       musicVol,
       origVol,
       ...(madeRef.current ? { madeId: madeRef.current } : {}),
+      ...(step === 'timing' ? (() => { const v = parseView(window.location.search); return { ...(v.clip ? { clip: v.clip } : {}), ...(v.t != null ? { t: v.t } : {}) }; })() : {}),
     };
     if (!draftHasPicks(d)) return;
     const t = setTimeout(() => {
@@ -342,7 +352,7 @@ export default function ReelBuilder() {
       }
     }, 400);
     return () => clearTimeout(t);
-  }, [ready, notFound, step, kind, track, pickedPhotos, pickedVideo, photos, slide, initial, title, musicVol, origVol, draftId, api]);
+  }, [ready, notFound, step, kind, track, pickedPhotos, pickedVideo, photos, slide, initial, title, musicVol, origVol, draftId, api, viewKey]);
 
   // Leaving the Timing step (Back, or on to Make) closes the timeline. Keep its cuts, order, motion and crops, so coming back shows them again.
   useEffect(() => {

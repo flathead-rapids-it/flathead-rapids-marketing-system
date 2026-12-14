@@ -50,12 +50,16 @@ type Props = {
   onSelectClip?: (clip: number) => void;
   /** Called after a photo was dragged to a new place, with its new index (so the parent can keep it selected). */
   onMovedClip?: (clip: number) => void;
+  /** Zoom (px per second) to start at, for example from the address. Without it the view shows about 8 s. */
+  initialZoom?: number | null;
+  /** Called a moment after the person changed the zoom, with px per second. */
+  onZoom?: (pxPerSec: number) => void;
 };
 
 const nudgeBtn = 'min-h-11 min-w-11 rounded-lg border border-neutral-300 px-3 text-sm font-medium disabled:opacity-40 dark:border-neutral-700';
 
 /** Lanes 1 to 5 of the beat timeline: ruler, sections, energy, waveform with beat grid, clips with cut handles. */
-export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked, playheadMs = null, playing = false, ramps, windowMs, onSeek, selected, onSelect, selectedClip = null, onSelectClip, onMovedClip }: Props) {
+export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked, playheadMs = null, playing = false, ramps, windowMs, onSeek, selected, onSelect, selectedClip = null, onSelectClip, onMovedClip, initialZoom = null, onZoom }: Props) {
   const [pxPerSec, setPxPerSec] = useState(80);
   const centred = !!onSeek;
   const [viewW, setViewW] = useState(0);
@@ -73,6 +77,10 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
   const handles = useRef<(HTMLButtonElement | null)[]>([]);
   const readout = useRef<HTMLDivElement>(null);
   const zRef = useRef(80);
+  const zoomSaved = useRef(0);
+  useEffect(() => () => window.clearTimeout(zoomSaved.current), []);
+  const onZoomRef = useRef(onZoom);
+  onZoomRef.current = onZoom;
   const pendingScroll = useRef<number | null>(null);
   const [, redraw] = useState(0); // the minimap follows the scroll position
   const scroller = useRef<HTMLDivElement>(null);
@@ -239,6 +247,8 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
     zRef.current = r.pxPerSec;
     pendingScroll.current = r.scrollLeft;
     setPxPerSec(r.pxPerSec);
+    if (zoomSaved.current) window.clearTimeout(zoomSaved.current);
+    zoomSaved.current = window.setTimeout(() => onZoomRef.current?.(Math.round(zRef.current * 10) / 10), 600);
   }, []);
   /** Buttons and slider zoom around the playhead when it is in view, else around the middle. */
   const buttonAnchor = () => {
@@ -270,7 +280,7 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
       setViewW(el.clientWidth);
       if (!sized.current && el.clientWidth > 0) {
         sized.current = true;
-        const z = defaultZoom(el.clientWidth);
+        const z = initialZoom ? clampZoom(initialZoom) : defaultZoom(el.clientWidth);
         zRef.current = z;
         setPxPerSec(z);
       }
