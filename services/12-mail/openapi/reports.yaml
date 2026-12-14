@@ -1,0 +1,81 @@
+openapi: 3.0.3
+info:
+  title: Mail service - reports and SES events (M7b)
+  version: 1.0.0
+  description: |
+    Served at /mail/v1. Every route needs a sign-in with role marketing_manager or admin (volunteers get 403). Read only.
+    A browser preflight (OPTIONS) is answered 204 before any sign-in check.
+
+    The numbers come from the status of each recipient row (one status per address, so they add up) and from the events SES
+    sent back. The events worker (SQS, not a route) writes them: Delivery, Bounce, Complaint, DeliveryDelay, Reject, RenderingFailure
+    and, only when SES tracking is switched on for the configuration set, Open and Click.
+
+    Order of every report: delivered, bounced and complained first. Opens and clicks come after and are estimates.
+    Rates are of the mails SES accepted (`mailed`). A hard bounce and a complaint put the address on the suppression list for all mail,
+    guaranteed mail included. A soft bounce changes nothing until the third one in 30 days. A send whose bounce rate passes 5% or whose
+    complaint rate passes 0.3% (at least 50 mails accepted) is paused by the events worker, and a person decides: resume or cancel.
+servers:
+  - url: /mail/v1
+security:
+  - bearer: []
+paths:
+  /sends/{id}/report:
+    get:
+      summary: The report of one send (delivered, bounced, complained first, then the rest, then opens and clicks)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: The report, content: { application/json: { schema: { $ref: '#/components/schemas/Report' } } } }
+        '404': { description: Unknown send }
+  /sends/{id}/events:
+    get:
+      summary: Raw SES events of one send, newest first
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: type, in: query, schema: { type: string, enum: [send, delivery, bounce, complaint, delivery_delay, reject, rendering_failure, open, click] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Events, content: { application/json: { schema: { type: object } } } }
+        '400': { description: Bad type }
+        '404': { description: Unknown send }
+  /reports/sends:
+    get:
+      summary: The newest sends that left draft, each with mailed, delivered, bounced and complained
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: Sends with headline numbers, content: { application/json: { schema: { type: object } } } }
+        '403': { description: Not marketing manager or admin }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Report:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            send: { type: object }
+            headline:
+              type: object
+              properties:
+                to_mail: { type: integer, description: Addresses frozen to be mailed }
+                mailed: { type: integer, description: 'Mails SES accepted: sent, delivered, bounced, complained' }
+                delivered: { type: integer }
+                bounced: { type: integer, description: Hard bounces }
+                complained: { type: integer }
+                delivered_rate: { type: number, nullable: true }
+                bounce_rate: { type: number, nullable: true }
+                complaint_rate: { type: number, nullable: true }
+            other:
+              type: object
+              description: The rest of the rows. to_mail + skipped = every row of the send.
+            bounces: { type: object }
+            complaints: { type: object }
+            engagement:
+              type: object
+              description: Opens and clicks are estimates and are zero while SES tracking is off.
+            delays: { type: integer }

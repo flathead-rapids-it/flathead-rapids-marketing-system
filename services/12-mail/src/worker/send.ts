@@ -122,7 +122,11 @@ export async function processRecipient(sendId: string, recipientId: string, wd: 
   }
 
   if (r.outcome === 'sent') {
-    await setRecipient(q, recipientId, 'sending', `status = 'sent', ses_message_id = $2, sent_at = NOW(), error = NULL`, [r.messageId]);
+    // The events worker (M7b) may already have moved the row to delivered, bounced or complained (SES can answer within milliseconds).
+    // Keep that status, and still store the message id and the time.
+    await q.query(
+      `UPDATE mail_recipients SET status = CASE WHEN status = 'sending' THEN 'sent' ELSE status END, ses_message_id = $2, sent_at = COALESCE(sent_at, NOW()), error = NULL, updated_at = NOW()
+       WHERE id = $1 AND status IN ('sending', 'delivered', 'bounced', 'complained')`, [recipientId, r.messageId]);
     return finish('sent');
   }
   if (r.outcome === 'dryrun') {
