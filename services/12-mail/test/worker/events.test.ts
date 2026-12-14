@@ -178,6 +178,20 @@ describe('what is not ours, and what is broken', () => {
     expect(r.ignored).toBe(2);
   });
 
+  it('the SES validation note is ignored with no database write; any other non-JSON body still fails; a real Open still stores', async () => {
+    const { mail } = await sent();
+    const note = 'Successfully validated SNS topic for Amazon SES event publishing.';
+    const count = async () => (await w.rows(`SELECT count(*)::int AS n FROM mail_events`))[0].n as number;
+    const before = await count();
+    const r = await handleEvents(sqsBatch(sqsRecord(note, { raw: true }), sqsRecord(`  ${note}\n`, { raw: true })));
+    expect(r).toEqual({ applied: 0, duplicates: 0, ignored: 2, failed: 0 });
+    expect(await count()).toBe(before);
+    await expect(handleEvents(sqsBatch(sqsRecord(`${note} extra`, { raw: true })))).rejects.toThrow('1 of 1 records failed');
+    await expect(handleEvents(sqsBatch(sqsRecord('hello', { raw: true })))).rejects.toThrow('1 of 1 records failed');
+    expect(await handleEvents(sqsBatch(sqsRecord(sesOpen({ ...mail(MAIL.dad), at: 1_000 }), { raw: true })))).toMatchObject({ applied: 1, ignored: 0 });
+    expect(await count()).toBe(before + 1);
+  });
+
   it('a recipient with no contact point cannot be suppressed, so the batch fails and is retried (never dropped)', async () => {
     const { send, mail } = await sent();
     await getStore().query(`UPDATE mail_recipients SET contact_point_id = NULL, address_norm = 'ghost@example.test' WHERE send_id = $1 AND address_norm = $2`, [send.id, MAIL.dad]);

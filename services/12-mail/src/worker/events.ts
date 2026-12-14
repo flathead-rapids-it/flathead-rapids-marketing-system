@@ -5,7 +5,7 @@
 // maxReceiveCount, moves it to the DLQ (alarm: mail-events-dlq-not-empty). That is safe because every event is idempotent.
 // A message that is not an SES event we store (a subscription notice, an event type SES adds later) is dropped with a log line.
 import { getStore, type Store } from '../lib/db.js';
-import { applyEvent, BadEvent, parseBody, parseEvent } from '../lib/events.js';
+import { applyEvent, BadEvent, isSesValidationNote, parseBody, parseEvent } from '../lib/events.js';
 
 export interface EventsResult { applied: number; duplicates: number; ignored: number; failed: number }
 
@@ -14,6 +14,7 @@ export async function handleEvents(event: { Records: { body: string; messageId?:
   const errors: string[] = [];
   for (const rec of event.Records) {
     try {
+      if (isSesValidationNote(rec.body)) { console.log(`mail events: ignored the SES validation note ${rec.messageId ?? '?'}`); out.ignored++; continue; }
       const parsed = parseEvent(parseBody(rec.body));
       if (!parsed) { out.ignored++; continue; }
       const fresh = await applyEvent(store, parsed);
