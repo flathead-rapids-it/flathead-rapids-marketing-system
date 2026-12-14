@@ -204,6 +204,55 @@ describe('Reject, open, click', () => {
   });
 });
 
+describe('tracking events (open and click)', () => {
+  const snapshot = async () => ({
+    rows: await w.rows(`SELECT address_norm, status FROM mail_recipients ORDER BY address_norm`),
+    supps: await w.rows(`SELECT address_norm, scope, source FROM mail_suppressions ORDER BY address_norm, scope`),
+  });
+
+  it('a click is stored once with its link and its recipient, even when SES delivers it twice', async () => {
+    const { send, mail } = await sent();
+    const c = sesClick({ ...mail(MAIL.dad), at: 3_000, link: 'https://example.com/schedule' });
+    expect(await run(c)).toMatchObject({ applied: 1, duplicates: 0 });
+    expect(await run(c)).toMatchObject({ applied: 0, duplicates: 1 });
+    const rows = await w.rows(`SELECT address_norm, send_id, recipient_id, detail FROM mail_events WHERE event_type = 'click'`);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ address_norm: MAIL.dad, send_id: send.id });
+    expect(rows[0].recipient_id).toBeTruthy();
+    expect(JSON.parse(typeof rows[0].detail === 'string' ? rows[0].detail : JSON.stringify(rows[0].detail))).toEqual({ link: 'https://example.com/schedule' });
+  });
+
+  it('two different links, or the same link at another time, are separate clicks', async () => {
+    const { mail } = await sent();
+    const m = mail(MAIL.mom);
+    await run(sesClick({ ...m, at: 1_000, link: 'https://example.com/a' }), sesClick({ ...m, at: 1_000, link: 'https://example.com/b' }), sesClick({ ...m, at: 2_000, link: 'https://example.com/a' }));
+    expect(await events('click')).toHaveLength(3);
+  });
+
+  it('an open or click for a message we do not know is stored with no send and no recipient, and changes nothing', async () => {
+    await sent();
+    const before = await snapshot();
+    const ghost = { messageId: 'ses-unknown-1', to: ['stranger@example.test'], tags: {} };
+    expect(await run(sesOpen({ ...ghost, at: 1_000 }), sesClick({ ...ghost, at: 2_000, link: 'https://example.com/a' }))).toMatchObject({ applied: 2 });
+    expect(await events('open')).toEqual([{ event_type: 'open', address_norm: null, send_id: null, recipient_id: null }]);
+    expect(await events('click')).toHaveLength(1);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('opens and clicks never change a status, an opt-out, a suppression or a bounce, not even after a bounce or a complaint', async () => {
+    const { send, mail } = await sent();
+    await run(sesBounce({ ...mail(MAIL.dad), type: 'Permanent', subType: 'General' }), sesComplaint(mail(MAIL.mom)), sesDelivery(mail(MAIL.joey)));
+    const before = await snapshot();
+    expect(before.supps.length).toBeGreaterThan(0);
+    await run(...[MAIL.dad, MAIL.mom, MAIL.joey].flatMap((a, i) => [sesOpen({ ...mail(a), at: 1_000 + i }), sesClick({ ...mail(a), at: 5_000 + i, link: 'https://example.com/a' })]));
+    expect(await snapshot()).toEqual(before);
+    expect(await status(send.id, MAIL.dad)).toBe('bounced');
+    expect(await status(send.id, MAIL.mom)).toBe('complained');
+    expect(await status(send.id, MAIL.joey)).toBe('delivered');
+    expect(await events('click')).toHaveLength(3);
+  });
+});
+
 describe('the race with the send worker', () => {
   it('an event that arrives before the worker has written the message id still finds the row, and the worker keeps the status', async () => {
     const { team } = await joeyOnTeam();

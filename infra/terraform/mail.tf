@@ -28,7 +28,8 @@ locals {
   mail_send_mode_effective = var.mail_send_mode == "live" && !var.mail_go_live ? "off" : var.mail_send_mode
 
   # Settings for the web API and the three workers.
-  mail_env = {
+  # MAIL_TRACKING is added only when tracking is on, so the Lambdas do not change until the owner flips mail_tracking_enabled.
+  mail_env = merge({
     MAIL_ENV                   = var.mail_env
     MAIL_SEND_MODE             = local.mail_send_mode_effective
     MAIL_LIVE_OK               = var.mail_go_live ? "1" : "0"
@@ -39,7 +40,7 @@ locals {
     MAIL_TOKEN_KID             = var.mail_token_kid
     MAIL_PUBLIC_BASE_URL       = var.mail_public_base_url
     MAIL_SES_REGION            = var.aws_region
-  }
+  }, var.mail_tracking_enabled ? { MAIL_TRACKING = "1" } : {})
 
   mail_workers = {
     send    = { timeout = 30, memory = 256, secrets = { MAIL_TOKEN_KEY = aws_secretsmanager_secret.mail_token_key.arn } }
@@ -178,7 +179,7 @@ resource "aws_sns_topic_subscription" "mail_events" {
 # ------------------------------------------------------------------ SES configuration sets
 
 # Suppression is set per configuration set, not on the account, so upload codes (account default set) are not affected.
-# v1 has no open or click tracking: no tracking domain, no pixel, no link rewriting (plan review, top-10 item 9).
+# Open and click tracking is off until mail_tracking_enabled (mail-tracking.tf). Then both sets get the custom redirect domain.
 resource "aws_sesv2_configuration_set" "mail" {
   for_each               = local.mail_config_sets
   configuration_set_name = each.value
@@ -193,6 +194,15 @@ resource "aws_sesv2_configuration_set" "mail" {
 
   suppression_options {
     suppressed_reasons = each.key == "marketing" ? ["BOUNCE", "COMPLAINT"] : ["BOUNCE"]
+  }
+
+  # Links and the pixel use our own https host (mail-tracking.tf). The otp set is never tracked.
+  dynamic "tracking_options" {
+    for_each = var.mail_tracking_enabled && each.key != "otp" ? [1] : []
+    content {
+      custom_redirect_domain = var.mail_tracking_domain
+      https_policy           = "REQUIRE"
+    }
   }
 
   # Provider reports max_delivery_seconds 0 -> null on every plan.
@@ -210,7 +220,7 @@ resource "aws_sesv2_configuration_set_event_destination" "mail" {
 
   event_destination {
     enabled              = true
-    matching_event_types = ["SEND", "REJECT", "BOUNCE", "COMPLAINT", "DELIVERY", "DELIVERY_DELAY", "RENDERING_FAILURE"]
+    matching_event_types = concat(["SEND", "REJECT", "BOUNCE", "COMPLAINT", "DELIVERY", "DELIVERY_DELAY", "RENDERING_FAILURE"], var.mail_tracking_enabled ? ["OPEN", "CLICK"] : [])
 
     sns_destination {
       topic_arn = aws_sns_topic.mail_events.arn

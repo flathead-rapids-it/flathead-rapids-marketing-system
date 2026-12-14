@@ -6,6 +6,7 @@ import { staff } from '../lib/auth.js';
 import { getStore } from '../lib/db.js';
 import { h, paging } from '../lib/http.js';
 import { uuid } from '../lib/ids.js';
+import { trackingOn } from '../lib/send-message.js';
 import { getSend } from '../lib/sends.js';
 import { oneOf } from '../lib/validate.js';
 
@@ -57,11 +58,15 @@ export async function sendReport(sendId: string) {
     },
     bounces: { permanent: n('bounced'), soft_events: bounceKinds.filter((b) => b.bounce_type !== 'Permanent').reduce((a, b) => a + b.n, 0), kinds: bounceKinds },
     complaints: { total: n('complained'), kinds: complaintKinds },
-    // 3. After: engagement. Open and click events exist only when SES tracking is switched on for the configuration set (it is not in v1).
+    // 3. After: engagement. Open and click events exist only when SES tracking is switched on for the configuration sets (MAIL_TRACKING=1).
     engagement: {
+      tracking_on: trackingOn(),
+      /** Of delivered mails: the share of people who clicked or opened. Null until something was delivered. */
+      clicked_rate: rate(ev.click?.recipients ?? 0, n('delivered')),
+      opened_rate: rate(ev.open?.recipients ?? 0, n('delivered')),
       opens_estimated: { recipients: ev.open?.recipients ?? 0, events: ev.open?.events ?? 0 },
       clicks_estimated: { recipients: ev.click?.recipients ?? 0, events: ev.click?.events ?? 0, top_links: links },
-      note: 'Opens are estimates: some mail apps load every image for the reader and others block them. Clicks include link scanners. Both are zero while SES open and click tracking is off.',
+      note: 'Opens are not reliable: some mail apps load every image for the reader, and others block images. Clicks are reliable, though a mail scanner can click a link too. Both are zero while tracking is off.',
     },
     delays: ev.delivery_delay?.events ?? 0,
   };

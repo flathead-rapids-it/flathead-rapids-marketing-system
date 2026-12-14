@@ -52,6 +52,18 @@ export interface RecipientValues {
   recipientId: string | null;
 }
 
+/** Open and click tracking is on only when Terraform sets MAIL_TRACKING=1 (mail_tracking_enabled), after the tracking domain is live. */
+export const trackingOn = (env: NodeJS.ProcessEnv = process.env): boolean => env.MAIL_TRACKING === '1';
+
+/**
+ * SES rewrites every link in the HTML when the configuration set tracks clicks. The unsubscribe link must stay the exact address
+ * we signed, so its tag gets ses:no-track (SES removes the attribute before delivery):
+ * https://docs.aws.amazon.com/ses/latest/dg/faqs-metrics.html . The List-Unsubscribe header is not part of the body, SES leaves it alone.
+ */
+export function keepLinkPlain(html: string, url: string): string {
+  return html.replace(/<a\b[^>]*>/gi, (tag) => ((tag.includes(`href="${url}"`) || tag.includes(`href="${url.replace(/&/g, "&amp;")}"`)) && !/ses:no-track/i.test(tag) ? tag.replace(/^<a\b/i, '<a ses:no-track') : tag));
+}
+
 export interface BuildOptions { subjectPrefix?: string; env?: NodeJS.ProcessEnv }
 
 /** Builds the mail. Throws when a merge tag or marker is left in it, or a marketing mail cannot carry its unsubscribe link. */
@@ -70,6 +82,7 @@ export function buildMail(send: SendLike, sender: SenderRow, c: RenderedContent,
     headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
   }
   const out = forRecipient(c.rendered, c.subject, values);
+  if (values.unsubscribe_url && trackingOn(env)) out.html = keepLinkPlain(out.html, values.unsubscribe_url);
   if (/\{\{|\[\[/.test(out.html + out.text + out.subject)) throw conflict('UNFILLED_TAG', 'The mail still has a merge tag or marker in it');
   const tags: Record<string, string> = {};
   if (r.sendId) tags.send_id = r.sendId;
