@@ -10,7 +10,7 @@ import { listRoutes, routeKey } from '../helpers/routes';
 import { useTestDb } from '../helpers/pg';
 
 /** "METHOD /path" of routes that need admin. Later PRs add rows (senders, settings, removing a suppression, hard delete). */
-const ADMIN_ONLY: string[] = [];
+const ADMIN_ONLY: string[] = ['PATCH /settings'];
 
 useTestDb();
 const routes = listRoutes();
