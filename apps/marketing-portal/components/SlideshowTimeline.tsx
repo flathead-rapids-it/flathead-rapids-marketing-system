@@ -8,6 +8,7 @@ import { BusyButton } from './ui';
 import { useReveal } from './useReveal';
 import { REVEAL_MARGIN } from '../lib/scroll';
 import BeatTimeline from './beat/BeatTimeline';
+import SecondsTimeline from './beat/SecondsTimeline';
 import ReelPreviewPane, { Sheet, useEditorLayout, type PreviewPaneHandle } from './ReelPreviewPane';
 import { beatSlideshowProblems, pacedClips, slideshowBeatBody } from '../lib/beat-plan';
 import { ApiError, type BeatBody, type BeatGridData } from '../lib/api';
@@ -305,6 +306,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   );
   const listEl = (
     <div className="grid gap-2">
+    {!grid && <SecondsTimeline photos={fixed.map((f) => ({ id: f.id, name: byId[f.id]?.name ?? 'Photo', thumbUrl: byId[f.id]?.thumbUrl ?? null }))} ms={fixed.map((f) => f.ms)} fadeMs={fadeMs} onChange={(next) => setFixed((f) => f.map((x, k) => ({ ...x, ms: next[k] ?? x.ms })))} />}
     {allPhotos}
     <ol className="grid gap-2">
       {(grid ? clips.map((c) => ({ id: c.photoId })) : fixed).map((row, i) => {
