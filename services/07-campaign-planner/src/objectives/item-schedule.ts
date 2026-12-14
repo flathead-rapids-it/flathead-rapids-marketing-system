@@ -2,12 +2,16 @@
 // schedule row for this moment, fired through the same claim, key and state machine as a timer, so Post now and a
 // timer can never both post a channel: the row is the lock. Real posting needs an explicit dry_run: false.
 import type { Response, Router } from 'express';
-import { bad, conflict, h, itemNotFound, objNotFound, UUID_RE } from './common.js';
+import { bad, conflict, fbRequired, h, itemNotFound, objNotFound, UUID_RE } from './common.js';
 import { fireItem, itemReelFields, POSTABLE, STALE_ITEM_FIRING_SQL } from './item-fire.js';
 import { parseSchedule } from '../schedule-rules.js';
+import { facebookFirst, instagramWithoutFacebook } from './validate.js';
 import type { Ctx } from './router.js';
 
 export { STALE_ITEM_FIRING_SQL };
+
+/** Fire results that let Instagram go on: Facebook is live, planned (dry run) or being made by the Publisher (a Reel). */
+const FB_OK = ['posted', 'dry_run_done', 'processing'];
 
 const COLS = 'item_id, objective_id, channel, scheduled_at, state, dry_run, scheduled_by, attempts, fired_at, result, created_at, updated_at';
 
@@ -35,6 +39,7 @@ export function registerItemSchedule(router: Router, { deps, asTeam, asManager, 
     if (t.p.state !== 'approved') return conflict(res, 'INVALID_STATE', `Post is ${t.p.state}; only an approved post can be scheduled or posted`);
     if (!POSTABLE.includes(t.o.status)) return conflict(res, 'INVALID_STATE', `Objective is ${t.o.status}; nothing can be posted`);
     if (!t.complete) return conflict(res, 'INCOMPLETE', 'Post has no photo (or reel), channels or caption');
+    if (instagramWithoutFacebook(t.p.channels)) return fbRequired(res, 409); // saved before the Facebook-first rule
     return null;
   };
 
@@ -51,6 +56,7 @@ export function registerItemSchedule(router: Router, { deps, asTeam, asManager, 
     if (postable(res, t)) return;
     const parsed = parseSchedule(req.body, p.channels);
     if (!parsed.ok) return bad(res, parsed.message);
+    if (parsed.times.instagram && parsed.times.facebook && parsed.times.instagram < parsed.times.facebook) return bad(res, 'Instagram cannot be scheduled before Facebook. Facebook posts first.');
     const existing = new Map((await list(p.id)).map((r) => [r.channel, r]));
     for (const channel of p.channels as string[]) {
       const row = existing.get(channel);
@@ -58,7 +64,7 @@ export function registerItemSchedule(router: Router, { deps, asTeam, asManager, 
       if (row?.state === 'unknown') return conflict(res, 'UNKNOWN_OUTCOME', `It is not known if ${channel} went out. Check the Page first`);
       if (row?.state === 'done' && !row.dry_run) return conflict(res, 'ALREADY_POSTED', `${channel} was already posted`);
     }
-    for (const channel of p.channels as string[]) {
+    for (const channel of facebookFirst(p.channels)) {
       const at = parsed.times[channel];
       // Timer first. If the database write then fails, the fire finds no scheduled row and does nothing.
       await deps.scheduler.set(o.id, channel, at, p.id, true);
@@ -187,7 +193,9 @@ export function registerItemSchedule(router: Router, { deps, asTeam, asManager, 
     }
     await event(o.id, p.id, dryRun ? 'post_now_dry_run' : 'post_now', req.user.oid);
     const results: Record<string, string> = {};
-    for (const channel of p.channels as string[]) {
+    for (const channel of facebookFirst(p.channels)) {
+      // Facebook first. If Facebook did not post (or is not being made), Instagram is not even scheduled.
+      if (channel === 'instagram' && results.facebook && !FB_OK.includes(results.facebook)) { results[channel] = 'skipped:facebook_not_posted'; continue; }
       const { rows } = await db.query(
         `INSERT INTO media_item_schedules (item_id, channel, objective_id, scheduled_at, state, dry_run, scheduled_by)
          VALUES ($1, $2, $3, NOW(), 'scheduled', $4, $5)
@@ -203,6 +211,40 @@ export function registerItemSchedule(router: Router, { deps, asTeam, asManager, 
         { db, studio: deps.studio, publisher: deps.publisher, serviceKey: '', scheduler: deps.scheduler, authorization: req.headers.authorization },
         { campaign_id: o.id, item_id: p.id, channel }
       );
+    }
+    return res.json({ results, data: await list(p.id) });
+  }));
+
+  // Retry ONE channel whose row is 'failed' (a definite failure: nothing went out). A new attempt number means a new Publisher
+  // key. An 'unknown' row is never retried: that post may exist. Retrying Instagram never touches Facebook. Retrying Facebook
+  // and getting it live re-opens an Instagram row that was held because Facebook did not post.
+  router.post('/:id/items/:itemId/retry', ...asManager, h(async (req, res) => {
+    const channel = req.body?.channel;
+    if (channel !== 'facebook' && channel !== 'instagram') return bad(res, 'channel must be facebook or instagram');
+    const requested = req.body?.dry_run;
+    if (requested !== undefined && typeof requested !== 'boolean') return bad(res, 'dry_run must be true or false');
+    const dryRun = requested !== false;
+    const t = await target(req, res);
+    if (!t) return;
+    const { o, p } = t;
+    if (postable(res, t)) return;
+    if (!(p.channels as string[]).includes(channel)) return conflict(res, 'INVALID_STATE', `This post does not go to ${channel}`);
+    const now = await list(p.id);
+    if (now.some((r) => r.channel === channel && r.state === 'unknown')) return conflict(res, 'UNKNOWN_OUTCOME', `It is not known if ${channel} went out. Check the Page first`);
+    const reopen = (c: string, held: boolean) => db.query(
+      `UPDATE media_item_schedules SET scheduled_at = NOW(), state = 'scheduled', ${held ? '' : 'dry_run = $3, scheduled_by = $4,'} fired_at = NULL, result = NULL, reuse_key = FALSE, updated_at = NOW()
+        WHERE item_id = $1 AND channel = $2 AND ${held ? `state = 'cancelled' AND result->>'code' = 'FB_NOT_POSTED'` : `state = 'failed'`} RETURNING dry_run`,
+      held ? [p.id, c] : [p.id, c, dryRun, req.user.oid]
+    );
+    const { rows } = await reopen(channel, false);
+    if (!rows[0]) return conflict(res, 'NOT_FAILED', `${channel} did not fail, so there is nothing to retry`);
+    await event(o.id, p.id, 'retry', req.user.oid);
+    const fireDeps = { db, studio: deps.studio, publisher: deps.publisher, serviceKey: '', scheduler: deps.scheduler, authorization: req.headers.authorization };
+    const results: Record<string, string> = {};
+    results[channel] = await fireItem(fireDeps, { campaign_id: o.id, item_id: p.id, channel });
+    if (channel === 'facebook' && FB_OK.includes(results.facebook)) {
+      const held = await reopen('instagram', true);
+      if (held.rows[0]) results.instagram = await fireItem(fireDeps, { campaign_id: o.id, item_id: p.id, channel: 'instagram' });
     }
     return res.json({ results, data: await list(p.id) });
   }));
