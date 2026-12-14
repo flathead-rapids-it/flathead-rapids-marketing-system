@@ -113,6 +113,13 @@ export default function MailSettings() {
         </section>
       )}
       {senders.data && <Senders rows={senders.data.data} />}
+      {admin && (
+        <section className={card} aria-label="Live check">
+          <h2 className="text-lg font-semibold">Live check</h2>
+          <p className={`text-sm ${muted}`}>Proves the whole mail path with 3 test mails to Amazon&apos;s simulator addresses. No real person gets mail. Admins only.</p>
+          <a href="/mail/live-check/" className={`${secondary} inline-flex items-center justify-self-start`}>Open the live check</a>
+        </section>
+      )}
     </PeoplePage>
   );
 }
