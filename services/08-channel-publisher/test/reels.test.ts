@@ -537,6 +537,21 @@ describe('delete', () => {
   });
 });
 
+describe('audio search ranking', () => {
+  const row = (id: string, title: string, artist: string) => ({ audio_id: id, title, display_artist: artist, duration_in_ms: 1000 });
+  it('reads every page and puts the exact title word first, keeping Meta order inside a group', async () => {
+    const page1 = [row('1', 'Other song', 'Nobody'), row('2', 'Mi Tropa', 'Z'), row('3', 'Song', 'Tropa Boys'), row('4', 'Tropicana', 'Q')];
+    const page2 = [row('5', 'Tropa Do Phonk', 'DJ X'), row('6', 'TRÓPA', 'Y'), row('7', 'Tropa Remix', 'DJ X')];
+    handlers['GET /ig_audio'] = (c) => {
+      const after = new URL(c.url).searchParams.get('after');
+      return after ? json({ audio: page2 }) : json({ audio: page1, paging: { cursors: { after: 'A1' }, next: 'https://x' } });
+    };
+    const r = await request(app).get('/audio/search').query({ q: 'tropa' });
+    expect(r.body.data.map((t: any) => t.audio_id)).toEqual(['2', '5', '6', '7', '3', '1', '4']);
+    expect(calls.filter((c) => c.url.includes('/ig_audio'))).toHaveLength(2);
+  });
+});
+
 describe('audio proxy', () => {
   it('searches music, drops bad ids, and never returns a token', async () => {
     const r = await request(app).get('/audio/search').query({ q: 'soccer & more' });
