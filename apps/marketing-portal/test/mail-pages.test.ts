@@ -39,6 +39,7 @@ describe('route files', () => {
     ['suppressions', '../app/mail/suppressions/page', 'Loading addresses'],
     ['suppressions/view', '../app/mail/suppressions/view/page', 'Loading this address'],
     ['settings', '../app/mail/settings/page', 'Loading the sending state'],
+    ['live-check', '../app/mail/live-check/page', 'Loading the sending state'],
     ['sends', '../app/mail/sends/page', 'Loading sends'],
     ['sends/new', '../app/mail/sends/new/page', 'Kind of mail'],
     ['sends/view', '../app/mail/sends/view/page', 'Loading this send'],
