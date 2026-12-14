@@ -63,7 +63,7 @@ components:
               type: object
               properties:
                 to_mail: { type: integer, description: Addresses frozen to be mailed }
-                mailed: { type: integer, description: Mails SES accepted (sent, delivered, bounced, complained) }
+                mailed: { type: integer, description: 'Mails SES accepted: sent, delivered, bounced, complained' }
                 delivered: { type: integer }
                 bounced: { type: integer, description: Hard bounces }
                 complained: { type: integer }
