@@ -89,5 +89,19 @@ export function snapTo(ms: number, candidates: number[], toleranceMs: number): n
   return best;
 }
 
+/** Pixels to scroll a lane per frame while a drag is near its edge: negative at the left, positive at the right, 0 in the middle. Speed grows with depth into the zone. */
+export function edgeScrollDelta(pointerX: number, left: number, right: number, zone = 48, maxStep = 18): number {
+  if (right - left < zone * 2) return 0;
+  if (pointerX < left + zone) return -Math.ceil((Math.min(zone, left + zone - pointerX) / zone) * maxStep);
+  if (pointerX > right - zone) return Math.ceil((Math.min(zone, pointerX - (right - zone)) / zone) * maxStep);
+  return 0;
+}
+
+/** The readout over a dragged edge: "+1 beat · 4.0 s · Total 27.5 s". `deltaBeats` is the change in this clip's length. */
+export function trimReadout(deltaBeats: number, lenMs: number, totalMs: number): string {
+  const d = deltaBeats === 0 ? 'no change' : `${deltaBeats > 0 ? '+' : '−'}${Math.abs(deltaBeats)} ${Math.abs(deltaBeats) === 1 ? 'beat' : 'beats'}`;
+  return `${d} · ${(lenMs / 1000).toFixed(1)} s · Total ${(totalMs / 1000).toFixed(1)} s`;
+}
+
 /** True when the clips cover [first start, end) with no gap or overlap and every clip is at least one beat. */
 export const isGapless = (clips: BeatClip[]) => clips.every((c, i) => c.lenBeats >= 1 && (i === 0 || c.startBeat === clipEnd(clips[i - 1])));

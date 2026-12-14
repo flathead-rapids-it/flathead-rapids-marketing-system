@@ -9,6 +9,8 @@ import {
   centreMs, defaultZoom, handleHitWidth, nudgeCut, preciseClock, scrollForMs, type BeatClip, type Grid, type Snap,
 } from '../../lib/beat-grid';
 
+import { edgeScrollDelta, endLimit, trimEdge, trimReadout } from '../../lib/timeline-edit';
+
 export type TimelinePhoto = { name: string; thumbUrl: string | null };
 
 const LANE = { ruler: 44, sections: 30, energy: 10, wave: 84, clips: 76 } as const;
@@ -72,9 +74,14 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
   const summaryId = useId();
 
   const beats = grid.beats_ms;
-  const step = snapBeats(snap, grid.downbeats);
+  const [magnet, setMagnet] = useState(true); // off = every beat, like holding Alt
+  const step = magnet ? snapBeats(snap, grid.downbeats) : 1;
   const barBeats = snapBeats({ unit: 'bar', custom: 4 }, grid.downbeats);
   const allowed = useMemo(() => allowedCuts(beats.length, grid.downbeats, step), [beats.length, grid.downbeats, step]);
+  // The last beat the Reel may end on (90 s and the analysed song). Never below where it already ends, so old plans stay editable.
+  const limit = useMemo(() => endLimit(beats, offsetMs, grid.analyzed_to_ms ?? null), [beats, offsetMs, grid.analyzed_to_ms]);
+  const nc = clips.length;
+  const capCount = Math.max(limit.maxEndBeat, nc ? clipEnd(clips[nc - 1]) : 0) + 1;
   const kinds = useMemo(() => beatKinds(grid), [grid]);
   const good = useMemo(() => goodCutBeats(grid), [grid]);
   const times = clipTimes(clips, beats, offsetMs);
@@ -95,7 +102,17 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
 
   const apply = useCallback(
     (i: number, to: number) => {
-      const r = moveCut(clips, i, to, ripple, beats.length);
+      if (i === clips.length) {
+        // The end of the last clip: changes the total (ripple), up to the 90 s and song limits.
+        const e = trimEdge(clips, i - 1, 'end', to, 'ripple', beats.length, capCount - 1);
+        if (e.blocked) return onBlocked(e.blocked);
+        if (e.clips === clips) return;
+        const lc = e.clips[i - 1];
+        const t = clipTimes(e.clips, beats, offsetMs);
+        onChange(e.clips, `Photo ${i} now ends at bar ${barBeat(clipEnd(lc), grid.downbeats).bar} beat ${barBeat(clipEnd(lc), grid.downbeats).beat}, ${lc.lenBeats} ${lc.lenBeats === 1 ? 'beat' : 'beats'}, ${((t[i - 1].endMs - t[i - 1].startMs) / 1000).toFixed(1)} seconds. Total ${(t[i - 1].endMs / 1000).toFixed(1)} seconds.`);
+        return;
+      }
+      const r = moveCut(clips, i, to, ripple, capCount);
       if (r.blocked) return onBlocked(r.blocked);
       if (r.clips === clips) return;
       const c = r.clips[i];
@@ -104,20 +121,28 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
       const total = t[t.length - 1].endMs;
       onChange(r.clips, `Cut ${i} moved to bar ${bar} beat ${beat}. Photo ${i + 1} is now ${c.lenBeats} ${c.lenBeats === 1 ? 'beat' : 'beats'}, ${((t[i].endMs - t[i].startMs) / 1000).toFixed(1)} seconds. Total ${(total / 1000).toFixed(1)} seconds.`);
     },
-    [clips, ripple, beats, grid.downbeats, offsetMs, onChange, onBlocked]
+    [clips, ripple, beats, grid.downbeats, offsetMs, onChange, onBlocked, capCount]
   );
+
+  /** The beats a drag of handle `i` may take. Handle `clips.length` is the end of the last clip. */
+  const rangeOf = (i: number): [number, number] =>
+    i === clips.length ? [clips[i - 1].startBeat + 1, Math.max(capCount - 1, clipEnd(clips[i - 1]))] : cutRange(clips, i, ripple, capCount);
+  const beatOf = (i: number) => (i === clips.length ? clipEnd(clips[i - 1]) : clips[i].startBeat);
 
   const beatUnderPointer = (clientX: number, i: number, alt: boolean): number | null => {
     const lane = laneRef.current;
     if (!lane) return null;
     // Alt (Option) snaps to every beat; without it the cut follows the Snap setting.
     const set = alt ? allowedCuts(beats.length, grid.downbeats, 1) : allowed;
-    return dragBeat(clientX - lane.getBoundingClientRect().left, pxPerSec, offsetMs, beats, set, cutRange(clips, i, ripple, beats.length));
+    return dragBeat(clientX - lane.getBoundingClientRect().left, pxPerSec, offsetMs, beats, set, rangeOf(i));
   };
 
-  const readoutText = (beat: number) => {
+  const readoutText = (beat: number, i = -1) => {
     const { bar, beat: b } = barBeat(beat, grid.downbeats);
-    return `${(at(beat) / 1000).toFixed(2)} s · bar ${bar} beat ${b}`;
+    const base = `${(at(beat) / 1000).toFixed(2)} s · bar ${bar} beat ${b}`;
+    if (i !== clips.length || i < 1) return base;
+    const lc = clips[i - 1];
+    return `${trimReadout(beat - clipEnd(lc), at(beat) - times[i - 1].startMs, at(beat))} · ${base}`;
   };
 
   /** Move the handle and the readout for the pointer's latest position. Runs at most once per frame. */
@@ -125,13 +150,23 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
     const d = dragRef.current;
     if (!d) return;
     d.raf = 0;
+    // Near the left or right edge of the lanes, scroll them, and keep going every frame while the finger rests there.
+    const sc = scroller.current;
+    if (sc) {
+      const r = sc.getBoundingClientRect();
+      const dx = edgeScrollDelta(d.x, r.left, r.right);
+      if (dx !== 0) {
+        sc.scrollLeft += dx;
+        d.raf = requestAnimationFrame(paintDrag);
+      }
+    }
     const b = beatUnderPointer(d.x, d.i, d.alt);
     if (b == null || b === d.beat) return;
     d.beat = b;
     const h = handles.current[d.i];
     if (h) h.style.left = `${x(at(b))}px`;
     if (readout.current) {
-      readout.current.textContent = readoutText(b);
+      readout.current.textContent = readoutText(b, d.i);
       readout.current.style.left = `${x(at(b))}px`;
     }
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(8);
@@ -143,7 +178,7 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
     if (d.raf) cancelAnimationFrame(d.raf);
     dragRef.current = null;
     const h = handles.current[i];
-    if (h) h.style.left = `${x(at(clips[i].startBeat))}px`; // React moves it again when the clips change
+    if (h) h.style.left = `${x(at(beatOf(i)))}px`; // React moves it again when the clips change
     setDragging(null);
     if (commit) apply(i, d.beat);
   };
@@ -153,16 +188,17 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
     if (!k) return;
     e.preventDefault();
     if ('cancel' in k) return endDrag(i, false);
-    const [lo, hi] = cutRange(clips, i, ripple, beats.length);
+    const [lo, hi] = rangeOf(i);
     const inRange = allowed.filter((b) => b >= lo && b <= hi);
     if (!inRange.length) return onBlocked('That cut cannot move.');
+    const cur = beatOf(i);
     let target: number | null;
     if ('jump' in k) target = k.jump === 'start' ? inRange[0] : inRange[inRange.length - 1];
     else {
-      const want = clips[i].startBeat + k.move;
+      const want = cur + k.move;
       target = nearestCut(beats[Math.max(0, Math.min(beats.length - 1, want))], beats, inRange);
       // Always move at least one allowed step in the pressed direction, when there is one.
-      if (target === clips[i].startBeat) target = (k.move > 0 ? inRange.find((b) => b > clips[i].startBeat) : [...inRange].reverse().find((b) => b < clips[i].startBeat)) ?? target;
+      if (target === cur) target = (k.move > 0 ? inRange.find((b) => b > cur) : [...inRange].reverse().find((b) => b < cur)) ?? target;
     }
     if (target != null) apply(i, target);
   }
@@ -392,9 +428,48 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
             })}
             {[...good].map((i) => (at(i) >= 0 && at(i) <= spanMs ? <span key={`g${i}`} aria-hidden title="Good place to cut" className="pointer-events-none absolute top-0 -translate-x-1/2 text-xs text-amber-600" style={{ left: x(at(i)) }}>★</span> : null))}
             {dragging != null && (
-              <div ref={readout} aria-hidden data-testid="drag-readout" className="pointer-events-none absolute -top-6 z-30 -translate-x-1/2 whitespace-nowrap rounded bg-black px-2 py-0.5 text-xs font-medium tabular-nums text-white" style={{ left: x(at(clips[dragging].startBeat)) }}>
-                {readoutText(clips[dragging].startBeat)}
+              <div ref={readout} aria-hidden data-testid="drag-readout" className="pointer-events-none absolute -top-6 z-30 -translate-x-1/2 whitespace-nowrap rounded bg-black px-2 py-0.5 text-xs font-medium tabular-nums text-white" style={{ left: x(at(beatOf(dragging))) }}>
+                {readoutText(beatOf(dragging), dragging)}
               </div>
+            )}
+            {limit.reason && at(limit.maxEndBeat) >= 0 && (
+              <span aria-hidden data-testid="end-limit" className="pointer-events-none absolute top-0 z-10 h-full border-l-2 border-dashed border-red-600" style={{ left: x(at(limit.maxEndBeat)) }}>
+                <span className="absolute -top-0 left-1 whitespace-nowrap rounded bg-red-600 px-1 text-xs font-medium text-white">{limit.reason === 'reel' ? '90 s limit' : 'Song data ends'}</span>
+              </span>
+            )}
+            {nc > 0 && (
+              <button
+                key="h-end"
+                ref={(el) => {
+                  handles.current[nc] = el;
+                }}
+                type="button"
+                role="slider"
+                aria-label={`End of the Reel, after photo ${nc}`}
+                aria-valuemin={rangeOf(nc)[0]}
+                aria-valuemax={rangeOf(nc)[1]}
+                aria-valuenow={clipEnd(clips[nc - 1])}
+                aria-valuetext={`Ends at ${(times[nc - 1].endMs / 1000).toFixed(1)} seconds, ${clips[nc - 1].lenBeats} ${clips[nc - 1].lenBeats === 1 ? 'beat' : 'beats'} long for the last photo. Total ${(times[nc - 1].endMs / 1000).toFixed(1)} seconds.`}
+                onKeyDown={(e) => onKey(e, nc)}
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  dragRef.current = { i: nc, beat: clipEnd(clips[nc - 1]), x: e.clientX, alt: e.altKey, raf: 0 };
+                  setDragging(nc);
+                }}
+                onPointerMove={(e) => {
+                  const d = dragRef.current;
+                  if (!d || d.i !== nc) return;
+                  d.x = e.clientX;
+                  d.alt = e.altKey;
+                  if (!d.raf) d.raf = requestAnimationFrame(paintDrag);
+                }}
+                onPointerUp={() => endDrag(nc, true)}
+                onPointerCancel={() => endDrag(nc, false)}
+                className="group absolute top-0 z-10 flex h-full -translate-x-1/2 touch-none items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0"
+                style={{ left: x(at(clipEnd(clips[nc - 1]))), width: handleHitWidth(x(times[nc - 1].endMs) - x(times[nc - 1].startMs)) }}
+              >
+                <span className="h-12 w-2.5 rounded-full border border-white bg-brand shadow group-focus-visible:ring-2 group-focus-visible:ring-black" />
+              </button>
             )}
             {clips.map((c, i) =>
               i === 0 ? null : (
@@ -406,8 +481,8 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
                   type="button"
                   role="slider"
                   aria-label={`Cut between photo ${i} and ${i + 1}`}
-                  aria-valuemin={cutRange(clips, i, ripple, beats.length)[0]}
-                  aria-valuemax={cutRange(clips, i, ripple, beats.length)[1]}
+                  aria-valuemin={rangeOf(i)[0]}
+                  aria-valuemax={rangeOf(i)[1]}
                   aria-valuenow={c.startBeat}
                   aria-valuetext={cutValueText(times[i].startMs, c.startBeat, c.lenBeats, grid.downbeats)}
                   onKeyDown={(e) => onKey(e, i)}
@@ -478,7 +553,19 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
 
       {/* zoom: thumb side, under the lanes */}
       <div className="flex items-center justify-between gap-2">
-        <button type="button" onClick={() => zoom(fitZoom(spanMs, scroller.current?.clientWidth ?? 320))} className="min-h-11 rounded-lg border border-neutral-300 px-3 text-sm dark:border-neutral-700">Whole song</button>
+        <span className="flex items-center gap-1">
+          <button type="button" onClick={() => zoom(fitZoom(spanMs, scroller.current?.clientWidth ?? 320))} className="min-h-11 rounded-lg border border-neutral-300 px-3 text-sm dark:border-neutral-700">Whole song</button>
+          <button type="button" onClick={() => zoom(fitZoom((times.length ? times[times.length - 1].endMs : spanMs) + 500, scroller.current?.clientWidth ?? 320))} className="min-h-11 rounded-lg border border-neutral-300 px-3 text-sm dark:border-neutral-700">Fit Reel</button>
+          <button
+            type="button"
+            aria-pressed={magnet}
+            title="On: cuts follow the Snap setting. Off: every beat."
+            onClick={() => setMagnet((m) => !m)}
+            className={`min-h-11 rounded-lg border px-3 text-sm ${magnet ? 'border-brand bg-brand/10 font-medium' : 'border-neutral-300 dark:border-neutral-700'}`}
+          >
+            🧲 Snap {magnet ? 'on' : 'off'}
+          </button>
+        </span>
         <span className="flex items-center gap-1">
           <input type="range" aria-label="Zoom" min={0} max={100} step={1} value={Math.round(zoomToSlider(pxPerSec))} onChange={(e) => zoom(sliderToZoom(Number(e.target.value)))} className="hidden h-11 w-24 sm:block" />
           <button type="button" aria-label="Zoom out" onClick={() => zoom(pxPerSec / 1.5)} className="size-11 rounded-lg border border-neutral-300 text-lg dark:border-neutral-700">−</button>

@@ -1,5 +1,5 @@
 import { clipEnd, type BeatClip } from '../lib/beat-grid';
-import { dropIndex, endLimit, isGapless, moveClip, snapTo, swapPhotos, trimEdge } from '../lib/timeline-edit';
+import { dropIndex, edgeScrollDelta, trimReadout, endLimit, isGapless, moveClip, snapTo, swapPhotos, trimEdge } from '../lib/timeline-edit';
 
 // 24 beats, 500 ms apart.
 const beats = Array.from({ length: 24 }, (_, i) => i * 500);
@@ -112,6 +112,24 @@ describe('swapPhotos and dropIndex', () => {
   it('picks the slot whose middle was passed', () => {
     const t = [{ startMs: 0, endMs: 2000 }, { startMs: 2000, endMs: 3000 }, { startMs: 3000, endMs: 6000 }];
     expect([dropIndex(t, 0), dropIndex(t, 999), dropIndex(t, 1000), dropIndex(t, 2600), dropIndex(t, 5000)]).toEqual([0, 0, 0, 1, 2]);
+  });
+});
+
+describe('edgeScrollDelta and trimReadout', () => {
+  it('scrolls only near the edges, faster deeper in', () => {
+    expect(edgeScrollDelta(500, 0, 1000)).toBe(0);
+    expect(edgeScrollDelta(40, 0, 1000)).toBeLessThan(0);
+    expect(edgeScrollDelta(0, 0, 1000)).toBe(-18);
+    expect(edgeScrollDelta(1000, 0, 1000)).toBe(18);
+    expect(Math.abs(edgeScrollDelta(40, 0, 1000))).toBeLessThan(Math.abs(edgeScrollDelta(10, 0, 1000)));
+  });
+  it('does not scroll in a lane too narrow for two zones', () => {
+    expect(edgeScrollDelta(5, 0, 80)).toBe(0);
+  });
+  it('writes the readout', () => {
+    expect(trimReadout(1, 4000, 27500)).toBe('+1 beat · 4.0 s · Total 27.5 s');
+    expect(trimReadout(-3, 1500, 20000)).toBe('−3 beats · 1.5 s · Total 20.0 s');
+    expect(trimReadout(0, 1000, 5000)).toBe('no change · 1.0 s · Total 5.0 s');
   });
 });
 
