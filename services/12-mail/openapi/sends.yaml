@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: Mail service - sends, review, test send, kill switch (M7a)
+  title: Mail service - sends, scheduling, review, test send, kill switch (M7a, M7b)
   version: 1.0.0
   description: |
     Served at /mail/v1. Every route needs a sign-in with role marketing_manager or admin (volunteers get 403),
@@ -16,7 +16,7 @@ info:
     The default mode is off. Text messages (sms) are not enabled.
 
     Life of a send: draft, then start freezes the audience into one row per address (queued), puts the rows on the queue (sending),
-    a worker sends them one by one (sent). Pause, resume and cancel are allowed on the way. Scheduling and the sweeper are not in this spec.
+    a worker sends them one by one (sent). Pause, resume and cancel are allowed on the way. A draft can also be scheduled (`/schedule`); `start` on a scheduled send starts it now. Cancel works in every live state.
 servers:
   - url: /mail/v1
 security:
@@ -101,6 +101,34 @@ paths:
         '202': { description: Started, content: { application/json: { schema: { type: object } } } }
         '409': { description: Cannot start }
         '422': { description: Empty audience }
+  /sends/{id}/schedule:
+    post:
+      summary: Schedule a draft send, or move a scheduled one
+      description: |
+        `scheduled_at` is club time like `2026-12-20T09:30` (zone from the `timezone` setting, America/Denver by default) or a full ISO time with Z or an offset.
+        It must be 10 minutes to 120 days away. `expected_count` is the number from the review screen. The audience is NOT frozen: it is read again when the send starts,
+        so a person who opts out in between is skipped. The sweeper (every 5 minutes) starts the send, so it starts up to 5 minutes after its time.
+        It does not start when the audience has grown by more than 10% (at least 5) since `expected_count`, when it is more than 60 minutes late,
+        or when a blocker appeared: the send goes back to draft with the reason in `error`. While sending is switched off or the kill switch is on the send waits
+        (the answer lists these as `warnings`) until the 60 minutes are over. Needs the same test send as Start.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [scheduled_at, expected_count], properties: { scheduled_at: { type: string }, expected_count: { type: integer, minimum: 0 } } } } }
+      responses:
+        '200': { description: Scheduled, content: { application/json: { schema: { type: object } } } }
+        '400': { description: 'Bad time, too soon, too far, or expected_count missing' }
+        '409': { description: 'Not a draft or scheduled send, COUNT_CHANGED, or a blocker' }
+        '422': { description: A blocker such as an empty audience }
+  /sends/{id}/unschedule:
+    post:
+      summary: Take a scheduled send off the calendar (back to draft)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Back to draft, content: { application/json: { schema: { type: object } } } }
+        '409': { description: Not scheduled }
   /sends/{id}/pause:
     post:
       summary: Pause a queued or sending send. No message goes out after this call returns.
