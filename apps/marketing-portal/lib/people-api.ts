@@ -65,7 +65,7 @@ export interface ApplyStep { import_id: string; status: string; done: boolean; a
 export type Decision = { row_no: number; action: 'new' | 'clear' } | { row_no: number; action: 'merge'; person_id?: string; merge_row?: number };
 
 type List<T> = { data: T[]; limit?: number; offset?: number; total?: number };
-const qs = (o: Record<string, string | number | boolean | null | undefined>) => {
+export const qs = (o: Record<string, string | number | boolean | null | undefined>) => {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(o)) if (v !== null && v !== undefined && v !== '') p.set(k, String(v));
   const s = p.toString();
