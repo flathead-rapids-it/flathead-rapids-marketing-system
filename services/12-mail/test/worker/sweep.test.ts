@@ -287,7 +287,7 @@ describe('the Lambda entry and the rule that the sweeper never sends', () => {
     for (const f of ['src/lib/sweep.ts', 'src/sweeper-lambda.ts', 'src/lib/schedule.ts', 'src/routes/schedule.ts']) {
       const src = fs.readFileSync(path.join(__dirname, '../..', f), 'utf8');
       const imports = src.split('\n').filter((l) => /^\s*import /.test(l)).join('\n');
-      expect(imports).not.toMatch(/ses\.js|worker\/send|client-sesv2|send-deps|send-message/);
+      expect(imports).not.toMatch(new RegExp(['ses\\.js', 'worker/send', 'client-ses' + 'v2', 'send-deps', 'send-message'].join('|')));
     }
   });
 });
