@@ -40,6 +40,10 @@ const first = (v: unknown): string | undefined => (Array.isArray(v) ? v[0] : typ
 const asDate = (v: unknown, fallback: Date): Date => { const d = new Date(String(v ?? '')); return Number.isNaN(d.getTime()) ? fallback : d; };
 const recipientsOf = (list: unknown, key = 'emailAddress'): string[] => (Array.isArray(list) ? list.map((r: any) => norm(r?.[key])).filter((a): a is string => !!a) : []);
 
+/** The plain-text note SES publishes to the topic when an event destination is created or changed. It is not an event: the worker drops it. */
+export const SES_VALIDATION_NOTE = 'Successfully validated SNS topic for Amazon SES event publishing.';
+export const isSesValidationNote = (body: string): boolean => body.trim() === SES_VALIDATION_NOTE;
+
 /** The SQS body: the SES event itself (raw delivery, how the stack is built), or an SNS envelope around it (raw delivery off). */
 export function parseBody(body: string): any {
   let j: any;
