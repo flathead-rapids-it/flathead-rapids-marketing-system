@@ -94,7 +94,7 @@ router.post('/relationships', staff(), h(async (req, res) => {
       changes: { contact_id: [null, contactId], relation: [null, relation], started_on: [null, startedOn] },
     });
 
-    const { rows: addrs } = await q.query(`SELECT id FROM person_contact_points WHERE person_id = $1 AND removed_at IS NULL ORDER BY is_primary DESC, priority, added_at, id`, [contactId]);
+    const { rows: addrs } = await q.query(`SELECT p.id FROM person_contact_points p JOIN contact_points c ON c.id = p.contact_point_id WHERE p.person_id = $1 AND p.removed_at IS NULL AND c.channel = 'email' ORDER BY p.is_primary DESC, p.priority, p.added_at, p.id`, [contactId]);
     const mine = new Set(addrs.map((a) => a.id));
     if (only) for (const id of only) if (!mine.has(id)) throw unprocessable('ADDRESS_NOT_CONTACTS', `Address ${id} is not a current address of the contact`);
     const chosen = only ?? [...mine];

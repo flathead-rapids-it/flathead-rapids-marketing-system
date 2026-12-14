@@ -4,7 +4,7 @@ import type { Queryable } from './db.js';
 import { conflict, notFound, unprocessable } from './errors.js';
 
 // DATE columns come back as text (YYYY-MM-DD), not as a JS Date in the server's time zone.
-export const PERSON_COLS = `id, first_name, last_name, aka, birth_year, is_player, status, merged_into_id, channel_mode, consent_player_id, source, notes,
+export const PERSON_COLS = `id, first_name, last_name, aka, birth_year, is_player, status, merged_into_id, channel_mode, consent_player_id, source, notes, gender,
   created_by, created_at, updated_by, updated_at`;
 export const REL_COLS = `id, player_id, contact_id, relation, relation_note, to_char(started_on, 'YYYY-MM-DD') AS started_on,
   to_char(ended_on, 'YYYY-MM-DD') AS ended_on, end_reason, set_by, set_at, ended_by, ended_at, source`;
@@ -49,10 +49,11 @@ export async function createRecipient(
   touched = false
 ): Promise<any> {
   if (!touched) await touchPerson(q, r.player_id, actor, 'Player');
-  const { rows: pcps } = await q.query(`SELECT id, person_id, removed_at FROM person_contact_points WHERE id = $1`, [r.person_contact_point_id]);
+  const { rows: pcps } = await q.query(`SELECT p.id, p.person_id, p.removed_at, c.channel FROM person_contact_points p JOIN contact_points c ON c.id = p.contact_point_id WHERE p.id = $1`, [r.person_contact_point_id]);
   const pcp = pcps[0];
   if (!pcp) throw unprocessable('UNKNOWN_ADDRESS_LINK', 'person_contact_point_id does not exist');
   if (pcp.removed_at) throw unprocessable('ADDRESS_REMOVED', 'That address was removed from its person');
+  if (pcp.channel !== 'email') throw unprocessable('CHANNEL_NOT_ENABLED', 'Only email addresses can get mail about a player');
 
   if (r.relationship_id) {
     const { rows } = await q.query(`SELECT id, player_id, contact_id, ended_on FROM person_relationships WHERE id = $1`, [r.relationship_id]);

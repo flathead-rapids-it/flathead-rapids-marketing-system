@@ -62,6 +62,14 @@ export function onlyKeys(body: Body, allowed: readonly string[]): void {
   if (extra.length) throw badRequest(`Unknown field: ${extra.join(', ')}`);
 }
 
+/** E.164 (+14065550123) from what staff typed, or null. A US number without +1 is accepted. Spaces, dots, dashes and brackets are dropped. */
+export function normPhone(raw: string): string | null {
+  const digits = raw.replace(/[\s().-]/g, '');
+  if (/^\+[1-9]\d{7,14}$/.test(digits)) return digits;
+  if (/^1?\d{10}$/.test(digits)) return `+1${digits.slice(-10)}`;
+  return null;
+}
+
 /** Trimmed, lower-cased email, or null when it does not look like exactly one address. */
 export function normEmail(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;

@@ -15,6 +15,7 @@ import type { Queryable } from '../db.js';
 import { MAX_ADDRESSES_PER_PERSON } from '../tx.js';
 import { planRoster } from './roster.js';
 import { isUuid, type Issue, type ParsedRow } from './rows.js';
+import { MAX_POSTAL_PER_PERSON, postalKey } from '../postal.js';
 
 export interface PlanRowIn {
   row_no: number;
@@ -39,15 +40,18 @@ export interface PlanRow {
 
 // A person in an op: an existing id, or `row:<n>` for a person this import creates (n = row number).
 export interface Ops {
-  people: { key: string; row_no: number; first_name: string; last_name: string; birth_year: number | null; is_player: boolean }[];
-  fills: { person_id: string; row_no: number; birth_year?: number; is_player?: true }[];
+  people: { key: string; row_no: number; first_name: string; last_name: string; birth_year: number | null; is_player: boolean; gender: string | null }[];
+  fills: { person_id: string; row_no: number; birth_year?: number; is_player?: true; gender?: string }[];
   cps: { norm: string; address: string; row_no: number }[];
   pcps: { person: string; norm: string; label: string; priority: number; is_primary: boolean; row_no: number }[];
   rels: { player: string; contact: string; relation: string; started_on: string; row_no: number }[];
+  // Phone numbers (contact point channel sms) and postal addresses: club records, never used to send.
+  phones: { person: string; norm: string; address: string; row_no: number }[];
+  postals: { person: string; kind: string; line1: string; line2: string | null; city: string; region: string | null; postal_code: string | null; country: string; row_no: number }[];
   recs: { player: string; owner: string; norm: string; relation: string | null; started_on: string; row_no: number }[];
 }
 
-export const COUNT_KEYS = ['people_created', 'people_filled', 'addresses_created', 'address_links_created', 'relationships_created', 'recipient_links_created'] as const;
+export const COUNT_KEYS = ['people_created', 'people_filled', 'addresses_created', 'address_links_created', 'relationships_created', 'recipient_links_created', 'phones_created', 'postal_addresses_created'] as const;
 export type CountKey = (typeof COUNT_KEYS)[number];
 
 export interface Plan {
@@ -56,13 +60,13 @@ export interface Plan {
   counts: Record<CountKey, number> & {
     rows_total: number; rows_ok: number; rows_error: number; rows_possible_duplicate: number; rows_blocked: number;
     people_matched: number; shared_address_links: number; address_links_existing: number; relationships_existing: number; recipient_links_existing: number;
-    warnings: number; phones_not_stored: number; roster_cells_ignored: number; suppressed_addresses: number;
+    warnings: number; roster_cells_ignored: number; suppressed_addresses: number;
   };
   players_without_address: { row_no: number; name: string }[];
   plan_hash: string;
 }
 
-interface PersonRec { id: string; first_name: string; last_name: string; birth_year: number | null; is_player: boolean; status: string }
+interface PersonRec { id: string; first_name: string; last_name: string; birth_year: number | null; is_player: boolean; status: string; gender: string | null }
 interface PcpRec { id: string; person_id: string; contact_point_id: string; removed_at: string | null; is_primary: boolean }
 interface RelRec { id: string; player_id: string; contact_id: string; relation: string; ended_on: string | null }
 interface RecRec { id: string; player_id: string; person_contact_point_id: string; relationship_id: string | null; ended_on: string | null }
@@ -75,6 +79,8 @@ export interface Lookup {
   pcpsByCp: Map<string, PcpRec[]>;
   rels: Map<string, RelRec[]>; // player|contact|relation
   recsByPlayer: Map<string, RecRec[]>;
+  phones: Map<string, Set<string>>; // person id -> E.164 numbers they have or had (a removed one is not added back)
+  postals: Map<string, { open: Set<string>; count: number }>; // person id -> postalKey of open rows
 }
 
 const lc = (s: string) => s.trim().toLowerCase();
@@ -106,7 +112,7 @@ export async function loadLookup(q: Queryable, rows: PlanRowIn[]): Promise<Looku
   const people = new Map<string, PersonRec>();
   const byName = new Map<string, PersonRec[]>();
   const { rows: pr } = await q.query(
-    `SELECT id, first_name, last_name, birth_year, is_player, status FROM people
+    `SELECT id, first_name, last_name, birth_year, is_player, status, gender FROM people
       WHERE id = ANY($1::uuid[]) OR lower(first_name || ' ' || last_name) = ANY($2::text[])`,
     [[...ids], [...names].map((n) => n.replace(/\s+/g, ' '))]
   );
@@ -120,13 +126,14 @@ export async function loadLookup(q: Queryable, rows: PlanRowIn[]): Promise<Looku
   const pcpsByCp = new Map<string, PcpRec[]>();
   const pids = [...people.keys()];
   const { rows: pcr } = await q.query(
-    `SELECT id, person_id, contact_point_id, removed_at, is_primary FROM person_contact_points WHERE contact_point_id = ANY($1::uuid[]) OR person_id = ANY($2::uuid[])`,
+    `SELECT p.id, p.person_id, p.contact_point_id, p.removed_at, p.is_primary FROM person_contact_points p JOIN contact_points c ON c.id = p.contact_point_id
+      WHERE c.channel = 'email' AND (p.contact_point_id = ANY($1::uuid[]) OR p.person_id = ANY($2::uuid[]))`,
     [[...cps.values()], pids]
   );
   // Owners of a file address who are not in `people` yet: load them too, so a shared address is seen as shared.
   const more = [...new Set(pcr.map((x) => x.person_id).filter((id: string) => !people.has(id)))];
   if (more.length) {
-    const { rows: mr } = await q.query(`SELECT id, first_name, last_name, birth_year, is_player, status FROM people WHERE id = ANY($1::uuid[])`, [more]);
+    const { rows: mr } = await q.query(`SELECT id, first_name, last_name, birth_year, is_player, status, gender FROM people WHERE id = ANY($1::uuid[])`, [more]);
     for (const p of mr) { people.set(p.id, p); push(byName, nameKey(p.first_name, p.last_name), p); }
   }
   for (const x of pcr) { push(pcpsByPerson, x.person_id, x); push(pcpsByCp, x.contact_point_id, x); }
@@ -141,7 +148,16 @@ export async function loadLookup(q: Queryable, rows: PlanRowIn[]): Promise<Looku
       `SELECT id, player_id, person_contact_point_id, relationship_id, to_char(ended_on, 'YYYY-MM-DD') AS ended_on FROM player_recipients WHERE player_id = ANY($1::uuid[])`, [pids]);
     for (const x of ur) push(recsByPlayer, x.player_id, x);
   }
-  return { people, byName, cps, pcpsByPerson, pcpsByCp, rels, recsByPlayer };
+  const phones = new Map<string, Set<string>>();
+  const postals = new Map<string, { open: Set<string>; count: number }>();
+  if (pids.length) {
+    const { rows: ph } = await q.query(
+      `SELECT p.person_id, c.address_norm FROM person_contact_points p JOIN contact_points c ON c.id = p.contact_point_id WHERE c.channel = 'sms' AND p.person_id = ANY($1::uuid[])`, [pids]);
+    for (const x of ph) { const set = phones.get(x.person_id) ?? new Set<string>(); set.add(x.address_norm); phones.set(x.person_id, set); }
+    const { rows: po } = await q.query(`SELECT person_id, kind, line1, line2, postal_code, country FROM person_postal_addresses WHERE removed_at IS NULL AND person_id = ANY($1::uuid[])`, [pids]);
+    for (const x of po) { const e = postals.get(x.person_id) ?? { open: new Set<string>(), count: 0 }; e.open.add(postalKey(x.kind, x)); e.count++; postals.set(x.person_id, e); }
+  }
+  return { people, byName, cps, pcpsByPerson, pcpsByCp, rels, recsByPlayer, phones, postals };
 }
 
 interface Ident { pkey: string; isNew: boolean }
@@ -311,12 +327,15 @@ export function planImport(rows: PlanRowIn[], lk: Lookup, today: string): Plan {
   }
 
   // ---- 3. Ops for the rows that are ok
-  const ops: Ops = { people: [], fills: [], cps: [], pcps: [], rels: [], recs: [] };
-  const state = new Map<string, { birth_year: number | null; is_player: boolean }>();
+  const ops: Ops = { people: [], fills: [], cps: [], pcps: [], rels: [], phones: [], postals: [], recs: [] };
+  const state = new Map<string, { birth_year: number | null; is_player: boolean; gender: string | null }>();
   const createOp = new Map<string, Ops['people'][number]>();
   const fillOp = new Map<string, Ops['fills'][number]>();
   const plannedCp = new Set<string>();
   const plannedPcp = new Set<string>(); // pkey|norm
+  const plannedPhone = new Set<string>();
+  const plannedPostal = new Set<string>();
+  const plannedPostalCount = new Map<string, number>();
   const activeCount = new Map<string, number>();
   const hasPrimary = new Set<string>();
   const cpOwners = new Map<string, Set<string>>(); // norm -> pkeys that get it in this plan
@@ -325,9 +344,9 @@ export function planImport(rows: PlanRowIn[], lk: Lookup, today: string): Plan {
   const reachable = new Set<string>(); // player pkeys with at least one open or planned link
   const playerRows: { n: number; pkey: string; name: string }[] = [];
   const counts: Plan['counts'] = {
-    people_created: 0, people_filled: 0, addresses_created: 0, address_links_created: 0, relationships_created: 0, recipient_links_created: 0,
+    people_created: 0, people_filled: 0, addresses_created: 0, address_links_created: 0, relationships_created: 0, recipient_links_created: 0, phones_created: 0, postal_addresses_created: 0,
     rows_total: rows.length, rows_ok: 0, rows_error: 0, rows_possible_duplicate: 0, rows_blocked: 0, people_matched: 0, shared_address_links: 0,
-    address_links_existing: 0, relationships_existing: 0, recipient_links_existing: 0, warnings: 0, phones_not_stored: 0, roster_cells_ignored: 0, suppressed_addresses: 0,
+    address_links_existing: 0, relationships_existing: 0, recipient_links_existing: 0, warnings: 0, roster_cells_ignored: 0, suppressed_addresses: 0,
   };
   const warn = (n: number, w: Issue) => out.get(n)!.warnings.push(w);
   const personRec = (pkey: string) => (isKey(pkey) ? undefined : lk.people.get(pkey));
@@ -343,23 +362,25 @@ export function planImport(rows: PlanRowIn[], lk: Lookup, today: string): Plan {
     // person
     if (isNew) {
       if (!createOp.has(pkey)) {
-        const op = { key: pkey, row_no: n, first_name: d.first_name, last_name: d.last_name, birth_year: d.birth_year, is_player: d.is_player };
+        const op = { key: pkey, row_no: n, first_name: d.first_name, last_name: d.last_name, birth_year: d.birth_year, is_player: d.is_player, gender: d.gender };
         createOp.set(pkey, op); ops.people.push(op); counts.people_created++;
-        state.set(pkey, { birth_year: d.birth_year, is_player: d.is_player });
+        state.set(pkey, { birth_year: d.birth_year, is_player: d.is_player, gender: d.gender });
       } else {
         const op = createOp.get(pkey)!; const st = state.get(pkey)!;
         if (st.birth_year == null && d.birth_year != null) { op.birth_year = d.birth_year; st.birth_year = d.birth_year; }
         if (!st.is_player && d.is_player) { op.is_player = true; st.is_player = true; }
+        if (st.gender == null && d.gender != null) { op.gender = d.gender; st.gender = d.gender; }
       }
     } else {
       counts.people_matched++;
       const p = lk.people.get(pkey)!;
-      const st = state.get(pkey) ?? { birth_year: p.birth_year, is_player: p.is_player };
+      const st = state.get(pkey) ?? { birth_year: p.birth_year, is_player: p.is_player, gender: p.gender };
       state.set(pkey, st);
       const f: Ops['fills'][number] = fillOp.get(pkey) ?? { person_id: pkey, row_no: n };
       let did = false;
       if (st.birth_year == null && d.birth_year != null) { f.birth_year = d.birth_year; st.birth_year = d.birth_year; did = true; }
       if (!st.is_player && d.is_player) { f.is_player = true; st.is_player = true; did = true; }
+      if (st.gender == null && d.gender != null) { f.gender = d.gender; st.gender = d.gender; did = true; }
       if (did && !fillOp.has(pkey)) { fillOp.set(pkey, f); ops.fills.push(f); counts.people_filled++; }
     }
     if (d.is_player || state.get(pkey)?.is_player) playerRows.push({ n, pkey, name: out.get(n)!.name });
@@ -427,7 +448,29 @@ export function planImport(rows: PlanRowIn[], lk: Lookup, today: string): Plan {
     // columns that are read and not applied yet
     const rn = planRoster(d);
     if (rn) { warn(n, rn); counts.roster_cells_ignored++; }
-    if (d.phones.length) counts.phones_not_stored++;
+
+    // phone numbers and the postal address: additive, nothing closed. A number the person had and lost is not added back.
+    for (const norm of d.phones) {
+      const had = !isNew && (lk.phones.get(pkey) ?? new Set()).has(norm);
+      const key = `${pkey}|${norm}`;
+      if (had || plannedPhone.has(key)) continue;
+      plannedPhone.add(key);
+      ops.phones.push({ person: pkey, norm, address: norm, row_no: n });
+      counts.phones_created++;
+    }
+    if (d.address) {
+      const k = postalKey(d.address.kind, d.address);
+      const have = isNew ? undefined : lk.postals.get(pkey);
+      const nOpen = (have?.count ?? 0) + (plannedPostalCount.get(pkey) ?? 0);
+      if (have?.open.has(k) || plannedPostal.has(`${pkey}|${k}`)) { /* already there */ }
+      else if (nOpen >= MAX_POSTAL_PER_PERSON) warn(n, { code: 'POSTAL_LIMIT', message: `Address not added: a person can have ${MAX_POSTAL_PER_PERSON} postal addresses at most`, field: 'address_line1' });
+      else {
+        plannedPostal.add(`${pkey}|${k}`);
+        plannedPostalCount.set(pkey, (plannedPostalCount.get(pkey) ?? 0) + 1);
+        ops.postals.push({ person: pkey, ...d.address, row_no: n });
+        counts.postal_addresses_created++;
+      }
+    }
   }
 
   // players that no mail would reach. Their existing links count too.

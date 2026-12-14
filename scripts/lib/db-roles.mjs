@@ -75,6 +75,8 @@ export const SERVICE_GRANTS = {
       mail_groups: RW, mail_group_members: RWD, mail_segments: RW,
       // M7a (migration 009): sends and recipients are updated, never deleted. The player rows and the log only grow.
       mail_sends: RW, mail_recipients: RW, mail_recipient_players: ['SELECT', 'INSERT'], mail_send_control: RW, mail_send_log: ['SELECT', 'INSERT'],
+      // Migration 010, postal addresses are closed (removed_at), never deleted. Club records only, no mail code reads them.
+      person_postal_addresses: RW,
     },
     extraRoles: ['mail-send', 'mail-events', 'mail-sweeper'].map((n) => `${n}-lambda`) },
   // The beat analyzer Lambda (no web API) may only read and update its result rows. It never inserts: the Publisher creates the pending row.

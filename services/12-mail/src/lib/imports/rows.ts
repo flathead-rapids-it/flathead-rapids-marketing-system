@@ -3,7 +3,8 @@
 import { isFormulaCell } from '../csv.js';
 import { HttpError } from '../errors.js';
 import { UUID_RE } from '../ids.js';
-import { normEmail } from '../validate.js';
+import { normEmail, normPhone } from '../validate.js';
+import { checkPostal, type Postal } from '../postal.js';
 
 export interface Issue { code: string; message: string; field?: string }
 
@@ -12,11 +13,12 @@ const LABELS = ['personal', 'work', 'school'] as const;
 export const MAX_EMAILS = 4;
 
 const KNOWN = new Set([
+  'gender', 'phone', 'address_kind', 'address_line1', 'address_line2', 'city', 'region', 'postal_code', 'country',
   'ref', 'first_name', 'last_name', 'birth_year', 'is_player', 'preferred_channel', 'related_to', 'relation_start', 'mail_about', 'self_mail', 'roster',
   ...Array.from({ length: MAX_EMAILS }, (_, i) => [`email${i + 1}`, `email${i + 1}_label`]).flat(),
   ...[1, 2].flatMap((i) => [`phone${i}`, `phone${i}_consent`]),
 ]);
-const PHONE_COLS = new Set(['phone1', 'phone2']);
+const PHONE_COLS = new Set(['phone', 'phone1', 'phone2']);
 
 export interface ParsedRow {
   row_no: number; // 1 = first line after the header
@@ -26,9 +28,11 @@ export interface ParsedRow {
   first_name: string;
   last_name: string;
   birth_year: number | null;
+  gender: 'female' | 'male' | null;
+  address: (Postal & { kind: string }) | null;
   is_player: boolean;
   emails: { address: string; norm: string; label: string }[];
-  phones: string[]; // E.164, stored nowhere yet (SMS is not enabled)
+  phones: string[]; // E.164, stored as contact points with channel sms (texting is not enabled)
   related_to: { ref: string; relation: string }[];
   relation_start: string | null;
   mail_about: 'all' | 'none';
@@ -65,13 +69,7 @@ function yn(v: string, field: string, errors: Issue[], dflt = false): boolean {
   return dflt;
 }
 
-/** US numbers without +1 are accepted. Returns E.164 or null. */
-export function normPhone(raw: string): string | null {
-  const digits = raw.replace(/[\s().-]/g, '');
-  if (/^\+[1-9]\d{7,14}$/.test(digits)) return digits;
-  if (/^1?\d{10}$/.test(digits)) return `+1${digits.slice(-10)}`;
-  return null;
-}
+export { normPhone };
 
 export const isRealDate = (v: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
 
@@ -135,14 +133,34 @@ export function readRow(header: string[], cells: string[], row_no: number, line:
   }
 
   const phones: string[] = [];
-  for (const c of ['phone1', 'phone2']) {
+  for (const c of ['phone', 'phone1', 'phone2']) {
     const raw = get(c);
     if (!raw) continue;
     const p = normPhone(raw);
     if (!p) warnings.push(err('BAD_PHONE', `${c} is not a phone number and is ignored`, c));
-    else phones.push(p);
+    else if (!phones.includes(p)) phones.push(p);
   }
-  if (phones.length) warnings.push(err('PHONE_NOT_STORED', 'Phone numbers are not stored yet (text messages are not enabled)', 'phone1'));
+  if (phones.length) warnings.push(err('PHONE_NOT_TEXTABLE', 'Phone numbers are saved as club records. Text messages are not enabled.', 'phone'));
+
+  // gender: female or male (f, m), any case. Blank is "not recorded". Anything else is a row problem, never guessed.
+  let gender: ParsedRow['gender'] = null;
+  const g = get('gender').toLowerCase();
+  if (g) {
+    if (g === 'female' || g === 'f') gender = 'female';
+    else if (g === 'male' || g === 'm') gender = 'male';
+    else errors.push(err('BAD_GENDER', 'gender is female or male (or f, m). Leave it blank when not recorded.', 'gender'));
+  }
+
+  // Postal address: all-blank means none. Anything filled must be a whole address.
+  let address: ParsedRow['address'] = null;
+  const AC = ['address_line1', 'address_line2', 'city', 'region', 'postal_code', 'country'] as const;
+  const kindRaw = get('address_kind').toLowerCase();
+  if (kindRaw && !['home', 'mailing', 'other'].includes(kindRaw)) errors.push(err('BAD_ADDRESS_KIND', 'address_kind is home, mailing or other', 'address_kind'));
+  if (AC.some((c) => get(c))) {
+    const chk = checkPostal({ line1: get('address_line1'), line2: get('address_line2'), city: get('city'), region: get('region'), postal_code: get('postal_code'), country: get('country') });
+    if ('error' in chk) errors.push(err(chk.error.code, chk.error.message, chk.error.field === 'line1' ? 'address_line1' : chk.error.field));
+    else address = { ...chk.ok, kind: kindRaw || 'home' };
+  } else if (kindRaw) warnings.push(err('KIND_WITHOUT_ADDRESS', 'address_kind has no address', 'address_kind'));
 
   let pref: ParsedRow['preferred_channel'] = null;
   const pc = get('preferred_channel').toLowerCase();
@@ -182,7 +200,7 @@ export function readRow(header: string[], cells: string[], row_no: number, line:
   if (errors.length) return { row: null, errors, warnings, ref, name };
   return {
     row: {
-      row_no, line, ref, name, first_name: first, last_name: last, birth_year: birth, is_player: isPlayer, emails, phones, related_to: related,
+      row_no, line, ref, name, first_name: first, last_name: last, birth_year: birth, gender, address, is_player: isPlayer, emails, phones, related_to: related,
       relation_start: rs || null, mail_about: ma === 'none' ? 'none' : 'all', self_mail: selfMail, roster, preferred_channel: pref,
     },
     errors,

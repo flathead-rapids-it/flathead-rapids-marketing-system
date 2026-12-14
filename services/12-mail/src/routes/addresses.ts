@@ -22,25 +22,25 @@ const REMOVE_REASONS = ['changed', 'not_theirs', 'requested', 'bounced', 'data_f
 // link_click, upload_code and sms_code are proven by other flows, never typed in by staff.
 const STAFF_VERIFY = ['staff', 'import_attested'] as const;
 
-const ADDRESS_SELECT = `SELECT p.id, p.person_id, p.contact_point_id, p.label, p.priority, p.is_primary, p.added_by, p.added_at, p.removed_at, p.removed_by, p.removed_reason,
+export const ADDRESS_SELECT = `SELECT p.id, p.person_id, p.contact_point_id, p.label, p.priority, p.is_primary, p.added_by, p.added_at, p.removed_at, p.removed_by, p.removed_reason,
     c.channel, c.address, c.address_norm, c.verified_at, c.verified_method,
     (SELECT COUNT(*) FROM person_contact_points o WHERE o.contact_point_id = p.contact_point_id AND o.person_id <> p.person_id AND o.removed_at IS NULL)::int AS shared_with_count
   FROM person_contact_points p JOIN contact_points c ON c.id = p.contact_point_id`;
 
 // removed, then (from mail_suppressions, M5) bounced, complained, blocked (staff) or opted_out, then verified or unverified.
 // `suppressions` lists the rows. Opt-out belongs to the address, so every person who shares it sees the same state.
-const withState = (r: any) => ({ ...r, state: r.removed_at ? 'removed' : addressMailState(r.suppressions) ?? (r.verified_at ? 'verified' : 'unverified'), shared: r.shared_with_count > 0 });
+export const withState = (r: any) => ({ ...r, state: r.removed_at ? 'removed' : addressMailState(r.suppressions) ?? (r.verified_at ? 'verified' : 'unverified'), shared: r.shared_with_count > 0 });
 
 export async function addressesOf(q: Queryable, personId: string, includeRemoved: boolean): Promise<any[]> {
   const { rows } = await q.query(
-    `${ADDRESS_SELECT} WHERE p.person_id = $1 ${includeRemoved ? '' : 'AND p.removed_at IS NULL'} ORDER BY p.is_primary DESC, p.priority, p.added_at, p.id`,
+    `${ADDRESS_SELECT} WHERE p.person_id = $1 AND c.channel = 'email' ${includeRemoved ? '' : 'AND p.removed_at IS NULL'} ORDER BY p.is_primary DESC, p.priority, p.added_at, p.id`,
     [personId]
   );
   await attachSuppressions(q, rows);
   return rows.map(withState);
 }
 
-async function oneAddress(q: Queryable, pcpId: string): Promise<any> {
+export async function oneAddress(q: Queryable, pcpId: string): Promise<any> {
   const { rows } = await q.query(`${ADDRESS_SELECT} WHERE p.id = $1`, [pcpId]);
   await attachSuppressions(q, rows);
   return withState(rows[0]);
@@ -48,7 +48,10 @@ async function oneAddress(q: Queryable, pcpId: string): Promise<any> {
 
 /** The person's own link row, 404 unless it exists and belongs to this person (the path ids must fit together). */
 async function ownLink(q: Queryable, personId: string, pcpId: string): Promise<any> {
-  const { rows } = await q.query(`SELECT id, person_id, contact_point_id, removed_at, is_primary, label, priority FROM person_contact_points WHERE id = $1 AND person_id = $2`, [pcpId, personId]);
+  // Email only: a phone number has its own routes (phones.ts).
+  const { rows } = await q.query(
+    `SELECT p.id, p.person_id, p.contact_point_id, p.removed_at, p.is_primary, p.label, p.priority FROM person_contact_points p JOIN contact_points c ON c.id = p.contact_point_id
+      WHERE p.id = $1 AND p.person_id = $2 AND c.channel = 'email'`, [pcpId, personId]);
   if (!rows[0]) throw notFound('Address');
   return rows[0];
 }
@@ -85,7 +88,7 @@ router.post('/people/:id/addresses', staff(), h(async (req, res) => {
     const person = await touchPerson(q, personId, actor);
     assertLinkable(person, 'person');
 
-    const { rows: mine } = await q.query(`SELECT COUNT(*)::int AS n FROM person_contact_points WHERE person_id = $1 AND removed_at IS NULL`, [personId]);
+    const { rows: mine } = await q.query(`SELECT COUNT(*)::int AS n FROM person_contact_points p JOIN contact_points c ON c.id = p.contact_point_id WHERE p.person_id = $1 AND p.removed_at IS NULL AND c.channel = 'email'`, [personId]);
     if (mine[0].n >= MAX_ADDRESSES_PER_PERSON) throw conflict('TOO_MANY_ADDRESSES', `A person can have at most ${MAX_ADDRESSES_PER_PERSON} addresses`);
 
     // Find or create the address itself. ON CONFLICT covers two people adding the same address at once.
