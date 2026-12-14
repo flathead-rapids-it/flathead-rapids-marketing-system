@@ -2,23 +2,32 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Wait from './Wait';
+import IdChip from './IdChip';
+import VideoClipLane from './beat/VideoClipLane';
 import { secondary } from './ui';
 import type { Asset } from '../lib/api';
-import { MAX_REEL_MS, MIN_REEL_MS, centeredCrop, videoProblems } from '../lib/reels';
+import { MAX_REEL_MS, audioTimeFor, centeredCrop, resyncTarget, videoProblems, videoSetEnd, videoSetStart, type VideoWindow } from '../lib/reels';
 
 export type TrimResult = { startMs: number; endMs: number; durationMs: number | null; crop: { x: number; y: number; w: number; h: number } | null; problems: string[] };
 
 const secs = (ms: number) => (ms / 1000).toFixed(1);
 
-/** Start and end of a video Reel, in a 9:16 frame. The crop is centred; dragging the frame is not built yet. */
-export default function ReelTrim({ asset, onResult }: { asset: Asset; onResult: (r: TrimResult) => void }) {
+/**
+ * Start and end of a video Reel, in a 9:16 frame. The crop is centred; dragging the frame is not built yet.
+ * The clip block (VideoClipLane) and the two sliders edit the same start and end. With a song, Play plays the song with the clip
+ * (the video's own sound stays off); without one the player is silent.
+ */
+export default function ReelTrim({ asset, onResult, songUrl = null, songOffsetMs = 0, volume = 1 }: { asset: Asset; onResult: (r: TrimResult) => void; /** Preview link of the song, its start in the song (ms) and its volume 0 to 1. */ songUrl?: string | null; songOffsetMs?: number; volume?: number }) {
   const video = useRef<HTMLVideoElement>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  const lastSeekAt = useRef(0);
   const [durationMs, setDurationMs] = useState<number | null>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [startMs, setStartMs] = useState(0);
   const [endMs, setEndMs] = useState(0);
   const [loadError, setLoadError] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [headMs, setHeadMs] = useState(0);
 
   const crop = useMemo(() => (size ? centeredCrop(size.w, size.h) : null), [size]);
   const result = useMemo<TrimResult>(() => {
@@ -38,20 +47,70 @@ export default function ReelTrim({ asset, onResult }: { asset: Asset; onResult: 
     setEndMs(Math.min(d, 30_000));
   };
 
-  const setStart = (ms: number) => {
-    const v = Math.max(0, Math.min(ms, (durationMs ?? ms) - 100));
-    setStartMs(v);
-    if (endMs <= v) setEndMs(Math.min(durationMs ?? v + MIN_REEL_MS, v + MIN_REEL_MS));
-    if (video.current) video.current.currentTime = v / 1000;
+  const seek = (ms: number) => {
+    if (video.current) video.current.currentTime = ms / 1000;
+    setHeadMs(ms);
   };
-  const setEnd = (ms: number) => setEndMs(Math.max(startMs + 100, Math.min(ms, durationMs ?? ms)));
+  const apply = (w: VideoWindow) => {
+    setStartMs(w.startMs);
+    setEndMs(w.endMs);
+  };
+  const setStart = (ms: number) => {
+    const w = videoSetStart({ startMs, endMs }, ms, durationMs);
+    apply(w);
+    seek(w.startMs);
+  };
+  const setEnd = (ms: number) => apply(videoSetEnd({ startMs, endMs }, ms, durationMs));
 
+  /** The song follows the video: Reel time is the video time minus the start. */
+  const songTime = (videoMs: number) => audioTimeFor((videoMs - startMs) / 1000, songOffsetMs);
   function toggle() {
     const v = video.current;
     if (!v) return;
     if (playing) return v.pause();
     if (v.currentTime * 1000 < startMs || v.currentTime * 1000 >= endMs) v.currentTime = startMs / 1000;
+    const a = audio.current;
+    if (a && songUrl) {
+      a.volume = Math.min(1, Math.max(0, volume));
+      a.currentTime = songTime(v.currentTime * 1000);
+      lastSeekAt.current = Date.now();
+      void a.play().catch(() => undefined);
+    }
     void v.play();
+  }
+  useEffect(() => {
+    if (audio.current) audio.current.volume = Math.min(1, Math.max(0, volume));
+  }, [volume]);
+  useEffect(() => {
+    if (playing) return;
+    audio.current?.pause();
+  }, [playing]);
+  // The red line follows the video while it plays.
+  useEffect(() => {
+    if (!playing) return;
+    let id = 0;
+    const tick = () => {
+      const v = video.current;
+      if (v) setHeadMs(v.currentTime * 1000);
+      id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [playing]);
+
+  function onTime(v: HTMLVideoElement) {
+    const ms = v.currentTime * 1000;
+    if (ms >= endMs) {
+      v.pause();
+      return;
+    }
+    const a = audio.current;
+    if (!a || !songUrl || a.paused) return;
+    const to = resyncTarget({ audioSec: a.currentTime, videoSec: (ms - startMs) / 1000, offsetMs: songOffsetMs, busy: a.seeking || a.readyState < 2, lastSeekAt: lastSeekAt.current, now: Date.now() });
+    if (to != null) {
+      lastSeekAt.current = Date.now();
+      a.currentTime = to;
+    }
   }
 
   const sliderCls = 'h-11 w-full';
@@ -71,21 +130,22 @@ export default function ReelTrim({ asset, onResult }: { asset: Asset; onResult: 
             onError={() => setLoadError(true)}
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
-            onTimeUpdate={(e) => {
-              if (e.currentTarget.currentTime * 1000 >= endMs) e.currentTarget.pause();
-            }}
+            onTimeUpdate={(e) => onTime(e.currentTarget)}
             className="size-full object-cover"
           />
         ) : (
           <p className="p-4 text-sm text-white">No preview link for this video.</p>
         )}
+        {songUrl && <audio ref={audio} src={songUrl} preload="auto" />}
       </div>
       <div className="grid content-start gap-3">
         {loadError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">This browser could not load the video.</p>}
         <button type="button" onClick={toggle} disabled={!durationMs} className={`${secondary} min-w-52 justify-self-start`}>
           {playing ? 'Pause' : 'Play the trimmed part'}
         </button>
-        <p className="text-xs text-neutral-600 dark:text-neutral-400">This player has no sound. To hear the song with your video, use Suggest speed changes below.</p>
+        <p className="text-xs text-neutral-600 dark:text-neutral-400">
+          {songUrl ? 'The song plays with the video here. The video’s own sound is off.' : 'This player has no sound. To hear the song with your video, use Suggest speed changes below.'}
+        </p>
         <label className="grid gap-1 text-sm">
           Start: {secs(startMs)} s
           <input type="range" className={sliderCls} min={0} max={durationMs ?? 0} step={100} value={startMs} disabled={!durationMs} onChange={(e) => setStart(Number(e.target.value))} />
@@ -99,6 +159,7 @@ export default function ReelTrim({ asset, onResult }: { asset: Asset; onResult: 
           <span aria-live="polite" className={result.problems.length ? 'font-medium text-red-700 dark:text-red-300' : ''}>
             Length {secs(endMs - startMs)} s{durationMs ? ` of ${secs(durationMs)} s` : ''}
           </span>
+          <IdChip id={asset.id} label="Video ID" />
         </div>
         {result.problems.length > 0 && (
           <ul role="alert" className="list-disc rounded-md bg-red-50 p-3 pl-7 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">
@@ -106,6 +167,9 @@ export default function ReelTrim({ asset, onResult }: { asset: Asset; onResult: 
           </ul>
         )}
       </div>
+      {durationMs != null && (
+        <VideoClipLane durationMs={durationMs} win={{ startMs, endMs }} onChange={apply} onScrub={seek} onSeek={seek} headMs={headMs} videoUrl={asset.view_url} posterUrl={asset.poster_url ?? null} />
+      )}
     </section>
   );
 }

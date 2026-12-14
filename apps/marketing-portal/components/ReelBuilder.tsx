@@ -643,7 +643,7 @@ export default function ReelBuilder() {
 
       {step === 'timing' && kind === 'video' && pickedVideo[0] && (
         <>
-          <ReelTrim asset={pickedVideo[0]} onResult={onTrim} />
+          <ReelTrim asset={pickedVideo[0]} onResult={onTrim} songUrl={songUrl} songOffsetMs={offsetMs} volume={musicVol / 100} />
           {grid && trim?.durationMs ? <VideoBeatPlan grid={grid} offsetMs={offsetMs} durationMs={trim.durationMs} value={videoBeat} onPlan={setVideoBeat} videoUrl={pickedVideo[0].view_url ?? null} crop={trim.crop} songUrl={songUrl} volume={musicVol / 100} moodStyle={appliedMood?.style ?? null} /> : null}
         </>
       )}
