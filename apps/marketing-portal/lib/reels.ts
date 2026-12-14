@@ -339,3 +339,48 @@ export function plainTrim(photoMs: number[], i: number, wantMs: number, mode: Tr
   if (v === want) return { ms: out };
   return { ms: out, blocked: want > v && v < MAX_PHOTO_MS ? `The Reel is ${MAX_REEL_MS / 1000} s at most.` : `Photos stay between ${MIN_PHOTO_MS / 1000} and ${MAX_PHOTO_MS / 1000} s.` };
 }
+
+// ---- video trim (one video Reel) ----
+export type VideoWindow = { startMs: number; endMs: number };
+/** The two range sliders and the clip block move by this much (ms). Alt on the block uses one frame. */
+export const VIDEO_STEP_MS = 100;
+const VIDEO_MIN_GAP_MS = 100;
+
+/** The start slider: start stays inside the video; an end that would be at or before it moves to start + 3 s. */
+export function videoSetStart(w: VideoWindow, ms: number, durationMs: number | null): VideoWindow {
+  const v = Math.max(0, Math.min(ms, (durationMs ?? ms) - VIDEO_MIN_GAP_MS));
+  const endMs = w.endMs <= v ? Math.min(durationMs ?? v + MIN_REEL_MS, v + MIN_REEL_MS) : w.endMs;
+  return { startMs: v, endMs };
+}
+
+/** The end slider: end stays after start and inside the video. */
+export const videoSetEnd = (w: VideoWindow, ms: number, durationMs: number | null): VideoWindow => ({ startMs: w.startMs, endMs: Math.max(w.startMs + VIDEO_MIN_GAP_MS, Math.min(ms, durationMs ?? ms)) });
+
+/**
+ * Drag one edge of the clip block. Same rules as the sliders (videoSetStart and videoSetEnd), plus the 90 s cap and a step.
+ * Ripple is the only mode: a single clip has nothing after it to roll against. `blocked` says why the edge stopped.
+ * The end stops where the video ends (no loop, no freeze).
+ */
+export function videoTrimEdge(w: VideoWindow, edge: 'start' | 'end', wantMs: number, durationMs: number | null, stepMs: number = VIDEO_STEP_MS): { win: VideoWindow; blocked?: string } {
+  const want = Math.round(Math.round(wantMs / stepMs) * stepMs);
+  if (edge === 'start') {
+    const r = videoSetStart(w, want, durationMs);
+    if (r.endMs - r.startMs > MAX_REEL_MS) return { win: { startMs: r.endMs - MAX_REEL_MS, endMs: r.endMs }, blocked: `The clip is ${MAX_REEL_MS / 1000} s at most.` };
+    return { win: r };
+  }
+  const r = videoSetEnd(w, want, durationMs);
+  if (r.endMs - r.startMs > MAX_REEL_MS) return { win: { startMs: r.startMs, endMs: r.startMs + MAX_REEL_MS }, blocked: `The clip is ${MAX_REEL_MS / 1000} s at most.` };
+  if (durationMs != null && want > durationMs) return { win: r, blocked: 'This video ends here.' };
+  return { win: r };
+}
+
+/** Slip: move start and end together by `deltaMs`. The length stays; the window stops at the start and the end of the video. */
+export function videoSlip(w: VideoWindow, deltaMs: number, durationMs: number | null, stepMs: number = VIDEO_STEP_MS): { win: VideoWindow; blocked?: string } {
+  const len = w.endMs - w.startMs;
+  const d = Math.round(Math.round(deltaMs / stepMs) * stepMs);
+  const lo = -w.startMs;
+  const hi = durationMs == null ? Infinity : Math.max(0, durationMs - w.endMs);
+  const v = Math.min(hi, Math.max(lo, d));
+  const win = { startMs: w.startMs + v, endMs: w.startMs + v + len };
+  return v === d ? { win } : { win, blocked: d > v ? 'This video ends here.' : 'This is the start of the video.' };
+}
