@@ -135,7 +135,11 @@ beforeEach(async () => {
     'GET /555': () => json({ title: 'Go Go Go', display_artist: 'Dhruv', duration_in_ms: 118000, download_url: PREVIEW }),
   };
   await db.exec('DELETE FROM reel_jobs; DELETE FROM published_posts; DELETE FROM publish_attempts; DELETE FROM audio_beat_grids; DELETE FROM audio_offset_calibrations; DELETE FROM music_catalog;');
+  // Most tests here post Instagram alone. The Facebook-first rule needs a live Facebook post for the same post id, so seed one.
+  for (const id of [CAMPAIGN, EXTRA_POST]) await seedFacebook(id, 'published');
 });
+const seedFacebook = (postId: string, status: string) =>
+  db.query("INSERT INTO published_posts (campaign_id, post_id, channel, asset_variant_ids, caption, status, attempted_by) VALUES ($1, $1, 'facebook', '[]', 'Go Rapids!', $2, 'a1b2c3d4-0000-4000-8000-00000000aaaa')", [postId, status]);
 afterEach(() => jest.restoreAllMocks());
 afterAll(() => db.close());
 
@@ -166,7 +170,7 @@ describe('Range check', () => {
     video = { ...video, ...over };
     const r = await send(reelBody({ dry_run: true }));
     expect(r.status).toBe(400);
-    expect((await q('SELECT COUNT(*) AS n FROM published_posts'))[0].n).toBe(0);
+    expect((await q("SELECT COUNT(*) AS n FROM published_posts WHERE attempt_id IS NOT NULL"))[0].n).toBe(0); // the seeded Facebook rows have no attempt
   });
 
   it('refuses a video outside our bucket or at another key, and asks for bytes 0-1023', async () => {
@@ -428,6 +432,93 @@ describe('Facebook Reel', () => {
   it('audio on a Facebook-only request is accepted and ignored', async () => {
     const r = await send(reelBody({ targets: ['facebook'] }, { audio: { audio_id: '555', audio_volume: 60, video_volume: 40 } }));
     expect(r.status).toBe(202);
+  });
+});
+
+describe('Facebook first', () => {
+  const both = async () => {
+    const r = await send(reelBody({ targets: ['instagram', 'facebook'] }));
+    expect(r.status).toBe(202);
+    const by = (c: string) => r.body.posts.find((p: any) => p.channel === c).id as string;
+    return { fb: by('facebook'), ig: by('instagram'), channels: r.body.posts.map((p: any) => p.channel) };
+  };
+  const status = async (id: string) => (await q('SELECT status, error FROM published_posts WHERE id = $1', [id]))[0];
+
+  it('refuses a real Instagram-only Reel with 409 FB_REQUIRED when Facebook is not live', async () => {
+    await db.exec('DELETE FROM published_posts');
+    const r = await send(reelBody());
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('FB_REQUIRED');
+    expect(metaWrites()).toHaveLength(0);
+    expect(queued).toHaveLength(0);
+  });
+
+  it('an Instagram-only Reel may start while the Facebook Reel is still processing; failed or unknown still refuse', async () => {
+    await db.exec('DELETE FROM published_posts');
+    await seedFacebook(CAMPAIGN, 'failed');
+    expect((await send(reelBody())).status).toBe(409);
+    await db.exec('DELETE FROM published_posts');
+    await seedFacebook(CAMPAIGN, 'pending');
+    expect((await send(reelBody())).status).toBe(202);
+  });
+
+  it('starts Facebook first and both in parallel', async () => {
+    const { channels } = await both();
+    expect(channels).toEqual(['facebook', 'instagram']);
+    expect(queued).toHaveLength(2);
+  });
+
+  it('Instagram ready while Facebook still processes: waits, publishes nothing', async () => {
+    const { fb, ig } = await both();
+    fbStatus = { video_status: 'processing', upload_status: 'in_progress' };
+    queued = [];
+    expect(await pollReel(pollerDeps(), ig)).toBe('queued');
+    expect(publishes()).toHaveLength(0);
+    expect((await status(ig)).status).toBe('pending');
+    // Facebook goes live, then Instagram follows
+    fbStatus = { video_status: 'ready', upload_status: 'complete' };
+    expect(await pollReel(pollerDeps(), fb)).toBe('published');
+    expect(await pollReel(pollerDeps(), ig)).toBe('published');
+    expect(publishes()).toHaveLength(1);
+  });
+
+  it('an old published Facebook row does not unlock a new attempt that is still pending', async () => {
+    const { ig } = await both(); // the seeded row from beforeEach is published, the new Facebook row is pending
+    fbStatus = { video_status: 'processing', upload_status: 'in_progress' };
+    expect(await pollReel(pollerDeps(), ig)).toBe('queued');
+    expect(publishes()).toHaveLength(0);
+  });
+
+  it('Instagram ends failed, nothing posted, when Facebook failed', async () => {
+    const { fb, ig } = await both();
+    fbStatus = { video_status: 'error', upload_status: 'error' };
+    expect(await pollReel(pollerDeps(), fb)).toBe('failed');
+    expect(await pollReel(pollerDeps(), ig)).toBe('failed');
+    expect((await status(ig)).error).toBe('Not posted because Facebook did not post.');
+    expect(publishes()).toHaveLength(0);
+  });
+
+  it('Instagram ends failed when Facebook is unknown', async () => {
+    const { fb, ig } = await both();
+    await db.query("UPDATE published_posts SET status = 'unknown' WHERE id = $1", [fb]);
+    expect(await pollReel(pollerDeps(), ig)).toBe('failed');
+    expect(publishes()).toHaveLength(0);
+  });
+
+  it('gives up waiting for Facebook after 25 polls, nothing posted', async () => {
+    const { ig } = await both();
+    fbStatus = { video_status: 'processing', upload_status: 'in_progress' };
+    await db.query('UPDATE reel_jobs SET polls = 24 WHERE post_id = $1', [ig]);
+    expect(await pollReel(pollerDeps({ maxPolls: undefined }), ig)).toBe('failed');
+    expect(publishes()).toHaveLength(0);
+  });
+
+  it('refuses a Facebook-only Reel when the saved item has Instagram and Instagram is at its limit', async () => {
+    handlers['GET /222/content_publishing_limit'] = () => json({ data: [{ quota_usage: 50, config: { quota_total: 50 } }] });
+    const r = await send({ ...reelBody({ targets: ['facebook'] }), post_id: EXTRA_POST });
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('IG_LIMIT');
+    expect(metaWrites()).toHaveLength(0);
   });
 });
 

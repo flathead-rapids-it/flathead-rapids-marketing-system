@@ -5,10 +5,13 @@ import { GraphError, type Graph } from './graph.js';
 import { log, scrub } from './redact.js';
 import { claimForPublish, finishJob, getJob, recordPoll, type ReelJob } from './reel-store.js';
 import { POLL_DELAY_SECONDS, type PollQueue } from './reel-publish.js';
+import { FB_DID_NOT_POST } from './fb-first.js';
 import * as store from './store.js';
 
 /** shortcut: 10 polls at 60 s. A long clip may need more than Meta's suggested 5 minutes (unverified); raise when real Reels show it. */
 export const MAX_POLLS = 10;
+/** An Instagram Reel that is ready may wait for Facebook this long (25 polls at 60 s). The Instagram container expires after 24 h. */
+export const MAX_POLLS_FB_WAIT = 25;
 
 export interface PollerDeps {
   db: store.Queryable;
@@ -96,8 +99,17 @@ export async function pollReel(deps: PollerDeps, postId: string): Promise<PollOu
     }
   }
 
+  // Facebook first. An Instagram Reel that is ready waits until the Facebook Reel of the same post is live.
+  // Facebook failed, unknown or never started: Instagram ends 'failed' and nothing goes public.
+  let waitingForFacebook = false;
+  if (r.kind === 'ready' && job.channel === 'instagram') {
+    const fb = await store.facebookState(db, post.post_id, job.attempt_id);
+    if (fb === 'pending') { r = { kind: 'working', text: 'waiting for Facebook' }; waitingForFacebook = true; }
+    else if (fb !== 'published') return fail(deps, postId, FB_DID_NOT_POST);
+  }
+
   if (r.kind === 'working') {
-    if (job.polls + 1 >= (deps.maxPolls ?? MAX_POLLS)) return fail(deps, postId, 'Meta did not finish the Reel in time. Nothing was posted.');
+    if (job.polls + 1 >= (deps.maxPolls ?? (waitingForFacebook ? MAX_POLLS_FB_WAIT : MAX_POLLS))) return fail(deps, postId, 'Meta did not finish the Reel in time. Nothing was posted.');
     await recordPoll(db, postId, r.text, POLL_DELAY_SECONDS);
     await deps.queue.send(postId, POLL_DELAY_SECONDS);
     return 'queued';

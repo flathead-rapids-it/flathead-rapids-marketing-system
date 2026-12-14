@@ -4,6 +4,7 @@ import { GraphError, planFor, type Graph, type PlannedRequest, type FetchFn } fr
 import { requireApproval, requireItemApproval, requirePostApproval } from './campaign.js';
 import { parseReel, ReelError, type ReelInput } from './reel.js';
 import { publishReel, type PollQueue } from './reel-publish.js';
+import { facebookFirst, FB_DID_NOT_POST, requireFacebookPublished, requireInstagramRoom } from './fb-first.js';
 import { checkInstagramRatio, ImageError, inspectImage } from './image.js';
 import { log, scrub } from './redact.js';
 import * as store from './store.js';
@@ -63,7 +64,7 @@ export function parseInput(body: any): PublishInput {
   if (body.dry_run === 'container' && kind !== 'reel') bad('dry_run "container" is only for a reel');
   if (!Array.isArray(body.targets) || body.targets.length < 1) bad('targets needs facebook and/or instagram');
   for (const t of body.targets) if (t !== 'facebook' && t !== 'instagram') bad(`Unknown target: ${String(t).slice(0, 20)}`);
-  const targets = [...new Set<Channel>(body.targets)];
+  const targets = facebookFirst([...new Set<Channel>(body.targets)]);
   const dryRun = body.dry_run !== false;
   const containerMode = body.dry_run === 'container';
   const key = body.idempotency_key;
@@ -120,15 +121,18 @@ export async function publish(deps: PublishDeps, input: PublishInput, userOid: s
   const url = input.variants[0].imageUrl;
 
   // 0. A real post needs an approved campaign that matches the request. Dry runs may skip this.
+  // approvedChannels: the channels the Planner saved for an item. Instagram there means the photo must pass Instagram's checks now,
+  // even when this call is Facebook only, so Facebook is never posted with a photo Instagram would refuse later.
+  let approvedChannels: unknown = null;
   if (!input.dryRun) {
     const variantIds = input.variants.map((v) => v.variantId);
     if (input.itemId) {
-      await requireItemApproval(deps.fetch, deps.plannerUrl, authorization, { objectiveId: input.campaignId, itemId: input.itemId, kind: 'image', caption: input.caption, variantIds, targets: input.targets });
+      approvedChannels = await requireItemApproval(deps.fetch, deps.plannerUrl, authorization, { objectiveId: input.campaignId, itemId: input.itemId, kind: 'image', caption: input.caption, variantIds, targets: input.targets });
     } else if (input.postId.toLowerCase() === input.campaignId.toLowerCase()) {
       await requireApproval(deps.fetch, deps.plannerUrl, authorization, { campaignId: input.campaignId, caption: input.caption, variantIds, targets: input.targets });
     } else {
       // An extra post: the Planner's saved post must equal the request.
-      await requirePostApproval(deps.fetch, deps.plannerUrl, authorization, { campaignId: input.campaignId, postId: input.postId, kind: 'image', caption: input.caption, variantIds, targets: input.targets });
+      approvedChannels = await requirePostApproval(deps.fetch, deps.plannerUrl, authorization, { campaignId: input.campaignId, postId: input.postId, kind: 'image', caption: input.caption, variantIds, targets: input.targets });
     }
   }
 
@@ -136,7 +140,7 @@ export async function publish(deps: PublishDeps, input: PublishInput, userOid: s
   try {
     for (const v of input.variants) {
       const size = await inspectImage(deps.fetch, v.imageUrl, { bucket: deps.imageBucket, storageKey: v.storageKey });
-      if (input.targets.includes('instagram')) checkInstagramRatio(size);
+      if (input.targets.includes('instagram') || (Array.isArray(approvedChannels) && approvedChannels.includes('instagram'))) checkInstagramRatio(size);
     }
   } catch (err) {
     if (err instanceof ImageError) {
@@ -169,7 +173,10 @@ export async function publish(deps: PublishDeps, input: PublishInput, userOid: s
     return { status: 200, body: { dry_run: true, posts, planned_requests: planned } };
   }
 
-  // 3. Real post. The attempt row is the lock: a repeated key never reaches Meta.
+  // 3. Real post. Facebook first: Instagram alone needs a live Facebook post. Checked before the key is spent.
+  await requireFacebookPublished(db, input.postId, input.targets);
+  await requireInstagramRoom(deps.graph, approvedChannels, input.targets);
+  // The attempt row is the lock: a repeated key never reaches Meta.
   const attemptId = await store.createAttempt(db, {
     key: input.key!,
     campaignId: input.campaignId,
@@ -184,19 +191,42 @@ export async function publish(deps: PublishDeps, input: PublishInput, userOid: s
     rows.push(await store.insertPost(db, { ...base, attemptId, channel, status: 'pending' }));
   }
 
+  // The Instagram container is made BEFORE anything goes public. A container is not a post, so if Instagram
+  // refuses the image, nothing is posted anywhere (Facebook included, because this call asked for both).
+  let container: string | null = null;
+  const igRow = rows.find((r) => r.channel === 'instagram');
+  if (igRow) {
+    try {
+      if (!deps.graph) throw new GraphError('Meta token is not configured', 'api');
+      container = await deps.graph.prepareInstagramImage(input.caption, url);
+    } catch (err) {
+      const message = scrub(err instanceof Error ? err.message : 'Unexpected error');
+      const failed = [];
+      for (const row of rows) {
+        failed.push(await store.setPostResult(db, row.id, { status: 'failed', error: row.channel === 'instagram' ? message : `Not posted because Instagram could not prepare the image. ${message}` }));
+      }
+      await store.finishAttempt(db, attemptId);
+      return { status: 201, body: { dry_run: false, posts: failed } };
+    }
+  }
+
   const posts = [];
   for (const row of rows) {
-    posts.push(await postOne(deps, row, input.caption, url));
+    if (row.channel === 'instagram' && rows.some((r) => r.channel === 'facebook') && posts.find((p) => p.channel === 'facebook')?.status !== 'published') {
+      posts.push(await store.setPostResult(db, row.id, { status: 'failed', error: FB_DID_NOT_POST }));
+      continue;
+    }
+    posts.push(await postOne(deps, row, input.caption, url, container));
   }
   await store.finishAttempt(db, attemptId);
   return { status: 201, body: { dry_run: false, posts } };
 }
 
-async function postOne(deps: PublishDeps, row: any, caption: string, url: string) {
+async function postOne(deps: PublishDeps, row: any, caption: string, url: string, container: string | null) {
   const { db, graph } = deps;
   try {
     if (!graph) throw new GraphError('Meta token is not configured', 'api');
-    const id = row.channel === 'facebook' ? await graph.postFacebook(caption, url) : await graph.postInstagram(caption, url);
+    const id = row.channel === 'facebook' ? await graph.postFacebook(caption, url) : await graph.publishInstagram(container!);
     const permalink = await graph.permalink(row.channel, id);
     const done = await store.setPostResult(db, row.id, { status: 'published', channelPostId: id, permalink });
     try { await deps.onPublished?.(done); } catch { /* the post is already live: a failure here must not change the answer */ }

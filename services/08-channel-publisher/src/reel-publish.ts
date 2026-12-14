@@ -7,6 +7,7 @@ import { PolicyError, requireItemApproval, requirePostApproval, requireReelAppro
 import { inspectReel, ReelError } from './reel.js';
 import { finishJob, insertJob } from './reel-store.js';
 import { log, scrub } from './redact.js';
+import { requireFacebookPublished, requireInstagramRoom } from './fb-first.js';
 import * as store from './store.js';
 import type { PublishDeps, PublishInput, PublishOutcome } from './publish.js';
 
@@ -31,9 +32,10 @@ export async function publishReel(deps: PublishDeps, input: PublishInput, userOi
   };
 
   // 0. A real post needs an approved Reel campaign that matches the request exactly.
+  let approvedChannels: unknown = null;
   if (!input.dryRun) {
     if (input.itemId) {
-      await requireItemApproval(deps.fetch, deps.plannerUrl, authorization, {
+      approvedChannels = await requireItemApproval(deps.fetch, deps.plannerUrl, authorization, {
         objectiveId: input.campaignId, itemId: input.itemId, kind: 'reel', caption: input.caption, targets: input.targets, variantIds: [],
         reel: { renderId: reel.renderId, audio: reel.audio },
       });
@@ -46,7 +48,7 @@ export async function publishReel(deps: PublishDeps, input: PublishInput, userOi
         audio: reel.audio,
       });
     } else {
-      await requirePostApproval(deps.fetch, deps.plannerUrl, authorization, {
+      approvedChannels = await requirePostApproval(deps.fetch, deps.plannerUrl, authorization, {
         campaignId: input.campaignId, postId: input.postId, kind: 'reel', caption: input.caption, targets: input.targets, variantIds: [],
         reel: { renderId: reel.renderId, audio: reel.audio },
       });
@@ -101,7 +103,10 @@ export async function publishReel(deps: PublishDeps, input: PublishInput, userOi
     }
   }
 
-  // 4. Real post. The attempt row is the lock: a repeated key never reaches Meta.
+  // 4. Real post. Facebook first: Instagram alone needs a live Facebook post. Checked before the key is spent.
+  await requireFacebookPublished(db, input.postId, input.targets, true);
+  if (!input.targets.includes('instagram')) await requireInstagramRoom(deps.graph, approvedChannels, input.targets);
+  // The attempt row is the lock: a repeated key never reaches Meta.
   if (!deps.queue) throw new PolicyError(503, 'NOT_CONFIGURED', 'The Reel queue is not configured (REEL_POLL_QUEUE_URL). Reels are refused.');
   const attemptId = await store.createAttempt(db, { key: input.key!, campaignId: input.campaignId, attemptedBy: userOid, targets: input.targets });
   if (!attemptId) return { status: 409, body: { dry_run: false, posts: await store.postsForKey(db, input.key!) } };
@@ -120,7 +125,7 @@ export async function publishReel(deps: PublishDeps, input: PublishInput, userOi
   for (const row of rows) {
     try {
       if (!deps.graph) throw new GraphError('Meta token is not configured', 'api');
-      if (row.channel === 'instagram' && igFull) throw new GraphError(igFull, 'api');
+      if (igFull) throw new GraphError(row.channel === 'instagram' ? igFull : `Not posted because ${igFull}`, 'api');
       const containerId = row.channel === 'instagram' ? await deps.graph.createInstagramReel(rr) : await deps.graph.startFacebookReel(reel.videoUrl);
       // Facebook gets no Meta track: audio is accepted in the request and ignored there.
       await insertJob(db, { postId: row.id, attemptId, channel: row.channel, containerId, audioConfig: row.channel === 'instagram' ? rr.audio : null, delaySeconds: POLL_DELAY_SECONDS });

@@ -200,11 +200,88 @@ describe('real post', () => {
     expect(seen).toEqual(['facebook:published', 'instagram:published']);
   });
 
-  it('records a Meta API error as failed and keeps going with the other channel', async () => {
+  it('records a Meta API error on Facebook as failed and does NOT post Instagram', async () => {
     handlers['POST /111/photos'] = () => json({ error: { message: '(#200) Permission denied', code: 200 } }, 403);
     const res = await post(body());
-    expect(res.body.posts.map((p: any) => p.status)).toEqual(['failed', 'published']);
+    expect(res.body.posts.map((p: any) => p.status)).toEqual(['failed', 'failed']);
     expect(res.body.posts[0].error).toContain('Permission denied');
+    expect(res.body.posts[1].error).toBe('Not posted because Facebook did not post.');
+    expect(metaCalls().some((c) => c.url.endsWith('/media_publish'))).toBe(false);
+  });
+
+  describe('Facebook first', () => {
+    const seedFb = (status: string, postId = CAMPAIGN) => db.query("INSERT INTO published_posts (campaign_id, post_id, channel, asset_variant_ids, caption, status, attempted_by) VALUES ($1, $1, 'facebook', '[]', 'x', $2, 'a1b2c3d4-0000-4000-8000-00000000aaaa')", [postId, status]);
+
+    it('sorts Facebook first and publishes in that order, Instagram container before the Facebook call', async () => {
+      const res = await post(body({ targets: ['instagram', 'facebook'] }));
+      expect(res.body.posts.map((p: any) => p.channel)).toEqual(['facebook', 'instagram']);
+      const order = metaWrites().map((c) => c.url.split('/v23.0')[1]);
+      expect(order).toEqual(['/222/media', '/111/photos', '/111/feed', '/222/media_publish']);
+    });
+
+    it('refuses a real Instagram-only post with 409 FB_REQUIRED, before the key is spent and with no Meta write', async () => {
+      const res = await post(body({ targets: ['instagram'] }));
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('FB_REQUIRED');
+      expect(metaWrites()).toHaveLength(0);
+      expect((await db.query('SELECT 1 FROM publish_attempts')).rows).toHaveLength(0);
+    });
+
+    it.each(['failed', 'unknown', 'pending', 'dry_run', 'deleted'])('a %s Facebook row does not unlock Instagram', async (status) => {
+      await seedFb(status);
+      const res = await post(body({ targets: ['instagram'] }));
+      expect(res.status).toBe(409);
+      expect(metaWrites()).toHaveLength(0);
+    });
+
+    it('a published Facebook row of the same post unlocks an Instagram-only post', async () => {
+      await seedFb('published');
+      const res = await post(body({ targets: ['instagram'] }));
+      expect(res.status).toBe(201);
+      expect(res.body.posts[0].status).toBe('published');
+    });
+
+    it('a published Facebook row of ANOTHER post does not unlock it', async () => {
+      await seedFb('published', EXTRA);
+      expect((await post(body({ targets: ['instagram'] }))).status).toBe(409);
+    });
+
+    it('a dry run of Instagram alone still works (the Planner fires one channel at a time)', async () => {
+      const res = await post(body({ targets: ['instagram'], dry_run: true, idempotency_key: undefined }));
+      expect(res.status).toBe(200);
+    });
+
+    it('when Instagram refuses the image, nothing is posted anywhere', async () => {
+      handlers['GET /C1'] = () => json({ status_code: 'ERROR' });
+      const res = await post(body());
+      expect(res.body.posts.map((p: any) => p.status)).toEqual(['failed', 'failed']);
+      expect(res.body.posts[0].error).toMatch(/Not posted because Instagram/);
+      expect(metaCalls().some((c) => c.url.endsWith('/111/photos') || c.url.endsWith('/111/feed') || c.url.endsWith('/media_publish'))).toBe(false);
+    });
+
+    it('a Facebook-only fire checks the Instagram ratio when the saved item also has Instagram', async () => {
+      images[IMG] = { type: 'image/jpeg', data: jpeg(3000, 1000) };
+      itemDoc = { ...itemDoc, id: EXTRA };
+      const res = await post(body({ item_id: EXTRA, campaign_id: CAMPAIGN, targets: ['facebook'] }));
+      expect(res.status).toBe(400);
+      expect(metaWrites()).toHaveLength(0);
+    });
+
+    it('refuses a saved item that has Instagram without Facebook', async () => {
+      itemDoc = { ...itemDoc, channels: ['instagram'] };
+      const res = await post(body({ item_id: EXTRA, targets: ['instagram'] }));
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('FB_REQUIRED');
+      expect(metaWrites()).toHaveLength(0);
+    });
+
+    it('refuses the whole post when Instagram is at its daily limit', async () => {
+      handlers['GET /222/content_publishing_limit'] = () => json({ data: [{ quota_usage: 50, config: { quota_total: 50 } }] });
+      const res = await post(body());
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('IG_LIMIT');
+      expect(metaWrites()).toHaveLength(0);
+    });
   });
 
   it('reports an expired token as failed and posts nothing', async () => {
@@ -218,9 +295,9 @@ describe('real post', () => {
 
   it('fails cleanly when the Instagram container never finishes, without publishing', async () => {
     handlers['GET /C1'] = () => json({ status_code: 'IN_PROGRESS' });
-    const res = await post(body({ targets: ['instagram'] }));
-    expect(res.body.posts[0].status).toBe('failed');
-    expect(res.body.posts[0].error).toContain('not ready');
+    const res = await post(body());
+    expect(res.body.posts[1].status).toBe('failed');
+    expect(res.body.posts[1].error).toContain('not ready');
     expect(metaCalls().some((c) => c.url.endsWith('/media_publish'))).toBe(false);
   });
 
@@ -328,7 +405,7 @@ describe('roles and other routes', () => {
   });
 
   describe('Instagram delete', () => {
-    const igPost = async () => (await post(body({ targets: ['instagram'] }))).body.posts[0];
+    const igPost = async () => (await post(body())).body.posts.find((p: any) => p.channel === 'instagram');
     const del = (id: string) => request(app).delete(`/posts/${id}`);
 
     it('stores the live link of a real post', async () => {

@@ -7,6 +7,13 @@ export class PolicyError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
 }
 
+/** Throws 409 FB_REQUIRED when an approved channel list has Instagram without Facebook. Facebook posts first. */
+export function requireFacebookWithInstagram(channels: unknown): void {
+  if (Array.isArray(channels) && channels.includes('instagram') && !channels.includes('facebook')) {
+    throw new PolicyError(409, 'FB_REQUIRED', 'Instagram needs Facebook on the same post. Facebook posts first. Nothing was posted.');
+  }
+}
+
 const TIMEOUT_MS = 10_000;
 
 async function get(f: FetchFn, url: string, authorization: string): Promise<any> {
@@ -50,6 +57,7 @@ async function checkCampaign(
   if (c.status !== 'approved') throw new PolicyError(409, 'NOT_APPROVED', `Campaign is ${String(c.status)}; only an approved campaign can be posted`);
   if (c.caption !== req.caption) throw new PolicyError(422, 'MISMATCH', 'Caption does not match the approved campaign');
   const campaignTargets: unknown = c.targets;
+  requireFacebookWithInstagram(campaignTargets);
   if (!Array.isArray(campaignTargets) || !req.targets.every((t) => campaignTargets.includes(t))) {
     throw new PolicyError(422, 'MISMATCH', 'Targets are not all approved for this campaign');
   }
@@ -121,7 +129,7 @@ export async function requirePostApproval(
   plannerUrl: string | undefined,
   authorization: string | undefined,
   req: PostApproval
-): Promise<void> {
+): Promise<string[]> {
   if (!plannerUrl) throw new PolicyError(503, 'NOT_CONFIGURED', 'Approval check is not configured (PLANNER_API_URL). Real posts are refused.');
   if (!authorization) throw new PolicyError(401, 'UNAUTHORIZED', 'Missing token');
   const base = `${plannerUrl.replace(/\/+$/, '')}/campaigns/${encodeURIComponent(req.campaignId)}`;
@@ -136,6 +144,7 @@ export async function requirePostApproval(
   if (p.kind !== req.kind) mismatch('The post kind');
   if (p.caption !== req.caption) mismatch('The caption');
   if (!Array.isArray(p.channels) || !req.targets.every((t) => p.channels.includes(t))) mismatch('The channels');
+  requireFacebookWithInstagram(p.channels);
   if (req.kind === 'image') {
     const approved: string[] = Array.isArray(p.assets) ? p.assets.map((r: any) => String(r.asset_variant_id).toLowerCase()) : [];
     const asked = req.variantIds.map((v) => v.toLowerCase());
@@ -143,6 +152,7 @@ export async function requirePostApproval(
   } else {
     compareReel(p.reel, { campaignId: req.campaignId, caption: req.caption, targets: req.targets, renderId: req.reel!.renderId, audio: req.reel!.audio });
   }
+  return p.channels;
 }
 
 export interface ItemApproval {
@@ -170,7 +180,7 @@ export async function requireItemApproval(
   plannerUrl: string | undefined,
   authorization: string | undefined,
   req: ItemApproval
-): Promise<void> {
+): Promise<string[]> {
   if (!plannerUrl) throw new PolicyError(503, 'NOT_CONFIGURED', 'Approval check is not configured (PLANNER_API_URL). Real posts are refused.');
   if (!authorization) throw new PolicyError(401, 'UNAUTHORIZED', 'Missing token');
   const url = `${plannerUrl.replace(/\/+$/, '')}/objectives/${encodeURIComponent(req.objectiveId)}/items/${encodeURIComponent(req.itemId)}`;
@@ -184,6 +194,7 @@ export async function requireItemApproval(
   if (p.kind !== req.kind) mismatch('The post kind');
   if (p.caption !== req.caption) mismatch('The caption');
   if (!Array.isArray(p.channels) || !req.targets.every((t) => p.channels.includes(t))) mismatch('The channels');
+  requireFacebookWithInstagram(p.channels);
   if (req.kind === 'image') {
     const approved: string[] = Array.isArray(p.assets) ? p.assets.map((r: any) => String(r.asset_variant_id).toLowerCase()) : [];
     const asked = req.variantIds.map((v) => v.toLowerCase());
@@ -191,4 +202,5 @@ export async function requireItemApproval(
   } else {
     compareReel(p.reel, { campaignId: req.objectiveId, caption: req.caption, targets: req.targets, renderId: req.reel!.renderId, audio: req.reel!.audio });
   }
+  return p.channels;
 }
