@@ -35,20 +35,30 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Migrations are never run by this workflow. Stop before any deploy so new
-      # code cannot go live ahead of its schema.
-      - name: Stop if migrations changed
+      # Migrations are never run by this workflow. When a push changes them,
+      # skip the whole deploy (no function is chosen, so every later step is
+      # skipped) so new code cannot go live ahead of its schema. The run ends
+      # green with a warning, not red. After applying the migrations on staging
+      # (npm run db:migrate), run Deploy Lambdas by hand.
+      - name: Skip deploy if migrations changed
+        id: guard
         if: github.event_name == 'push'
         run: |
           if git diff --name-only ${{ github.event.before }} ${{ github.sha }} | grep -q '/migrations/'; then
-            echo "::error title=Migrations changed::This push changes files under migrations/. Run the migrations on staging first (npm run db:migrate), then run Deploy Lambdas by hand."
-            exit 1
+            echo "blocked=true" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Deploy skipped, migrations changed::This push changes files under migrations/. No Lambda was deployed. Run the migrations on staging first (npm run db:migrate), then run: gh workflow run 'Deploy Lambdas' --ref main -f environment=staging"
+            {
+              echo "### Deploy skipped: migrations changed"
+              echo "No Lambda was updated. Apply the migrations on staging, then run:"
+              echo '`gh workflow run "Deploy Lambdas" --ref main -f environment=staging`'
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       # Pick the functions to update. A change outside a single service folder
       # (packages/, scripts/) means all of them.
       - name: Choose functions
         id: pick
+        if: steps.guard.outputs.blocked != 'true'
         run: |
           ALL="guard catalog playback reel-render reel-poller identity-api ingest-api guard-api consent-api catalog-api studio-api planner-api publisher-api analytics-api analytics-collector mail-api mail-send mail-events mail-sweeper"
           if [ "${{ github.event_name }}" != "push" ]; then echo "fns=$ALL" >> "$GITHUB_OUTPUT"; exit 0; fi
@@ -74,7 +84,7 @@ jobs:
           echo "Deploying:$FNS"
 
       - name: Nothing to deploy
-        if: steps.pick.outputs.fns == ''
+        if: steps.guard.outputs.blocked != 'true' && steps.pick.outputs.fns == ''
         run: echo "No Lambda code changed."
 
       - uses: actions/setup-node@v4
@@ -131,12 +141,19 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment || 'staging' }}
           FNS: ${{ steps.pick.outputs.fns }}
         run: |
-          for fn in $FNS; do
-            [ -f build/$fn.zip ] || { echo "Skipped $fn (no code yet)"; continue; }
+          # Up to 6 functions at once. Each runs in its own shell; xargs exits
+          # non-zero if any one of them fails (update or wait), which fails the step.
+          update_one() {
+            fn="$1"
+            [ -f build/$fn.zip ] || { echo "Skipped $fn (no code yet)"; return 0; }
             aws lambda update-function-code \
               --function-name frys-$ENVIRONMENT-$fn \
               --zip-file fileb://build/$fn.zip \
-              --region us-east-2 > /dev/null
-            aws lambda wait function-updated --function-name frys-$ENVIRONMENT-$fn --region us-east-2
+              --region us-east-2 > /dev/null || { echo "::error::Update failed: $fn"; return 1; }
+            aws lambda wait function-updated --function-name frys-$ENVIRONMENT-$fn --region us-east-2 \
+              || { echo "::error::Wait failed: $fn"; return 1; }
             echo "Updated frys-$ENVIRONMENT-$fn"
-          done
+          }
+          export -f update_one
+          export ENVIRONMENT
+          printf '%s\n' $FNS | xargs -P 6 -I{} bash -c 'update_one {}'
