@@ -88,7 +88,9 @@ const placeholders = (rows: number, cols: number): string =>
  * Re-runnable: a row that exists is kept (ON CONFLICT DO NOTHING), so a crash half way and a second call end in the same rows.
  * Skipped addresses are written too, with their reason, so every number on a report adds up.
  */
-export async function freezeSend(store: Store, send: Send, plan: AudienceResult, actor: string): Promise<void> {
+export class FreezeDeferred extends Error {}
+
+export async function freezeSend(store: Store, send: Send, plan: AudienceResult, actor: string, opts: { deadline?: number } = {}): Promise<void> {
   const cp = new Map<string, string>();
   const norms = [...new Set([...plan.addresses, ...plan.skipped].map((a) => a.address_norm))];
   for (let i = 0; i < norms.length; i += 500) {
@@ -102,6 +104,7 @@ export async function freezeSend(store: Store, send: Send, plan: AudienceResult,
     ...plan.skipped.map((s) => ({ channel: s.channel, address: s.address_norm, address_norm: s.address_norm, greeting: null, first_name: null, status: 'skipped', skip: s.reason, players: [] })),
   ];
   for (let i = 0; i < rows.length; i += CHUNK) {
+    if (opts.deadline && Date.now() > opts.deadline) throw new FreezeDeferred('out of time: the next run continues');
     const chunk = rows.slice(i, i + CHUNK);
     await inTransaction(store, async (q) => {
       const params: unknown[] = [];
@@ -123,7 +126,7 @@ export async function freezeSend(store: Store, send: Send, plan: AudienceResult,
   await inTransaction(store, async (q) => {
     const up = await q.query(
       `UPDATE mail_sends SET frozen_at = NOW(), recipient_count = $2, status = 'queued', started_at = COALESCE(started_at, NOW()), updated_by = $3, updated_at = NOW()
-       WHERE id = $1 AND frozen_at IS NULL AND status = 'draft'`, [send.id, plan.addresses.length, actor]);
+       WHERE id = $1 AND frozen_at IS NULL AND status IN ('draft', 'scheduled')`, [send.id, plan.addresses.length, actor]);
     if (up.rowCount) await sendLog(q, send.id, 'frozen', { to_mail: plan.addresses.length, skipped: plan.skipped.length, as_of: plan.as_of }, actor);
   });
 }
@@ -181,7 +184,7 @@ export interface Blocker { code: string; message: string; status: number }
 const B = (code: string, message: string, status = 409): Blocker => ({ code, message, status });
 
 /** Cheap checks that do not need the audience. Used by create (to refuse early) and by blockers(). */
-export async function inputBlockers(q: Queryable, send: Send, env: NodeJS.ProcessEnv = process.env): Promise<Blocker[]> {
+export async function inputBlockers(q: Queryable, send: Send, env: NodeJS.ProcessEnv = process.env, opts: { tokenKey?: boolean } = {}): Promise<Blocker[]> {
   const out: Blocker[] = [];
   const cv = (await q.query('SELECT lint FROM message_content_versions WHERE id = $1', [send.content_version_id])).rows[0];
   if (!cv) out.push(B('UNKNOWN_CONTENT_VERSION', 'The pinned content version does not exist', 422));
@@ -204,7 +207,7 @@ export async function inputBlockers(q: Queryable, send: Send, env: NodeJS.Proces
   if (send.type === 'guaranteed' && !send.purpose) out.push(B('PURPOSE_REQUIRED', 'A guaranteed send needs a typed purpose', 422));
   if (send.type === 'marketing') {
     if (!publicBase(env)) out.push(B('PUBLIC_BASE_URL_MISSING', 'MAIL_PUBLIC_BASE_URL is not set to an https address: a marketing mail has no unsubscribe link without it'));
-    if (!loadKeys(env).length) out.push(B('TOKEN_KEY_MISSING', 'MAIL_TOKEN_KEY is not set: unsubscribe links cannot be signed'));
+    if (opts.tokenKey !== false && !loadKeys(env).length) out.push(B('TOKEN_KEY_MISSING', 'MAIL_TOKEN_KEY is not set: unsubscribe links cannot be signed'));
   }
   return out;
 }
@@ -218,14 +221,14 @@ export async function sentToday(q: Queryable): Promise<number> {
 }
 
 /** Every reason this send cannot start now, in the order a person should fix them. Empty list = it can start. */
-export async function blockers(q: Queryable, send: Send, plan: AudienceResult | null, env: NodeJS.ProcessEnv = process.env): Promise<Blocker[]> {
+export async function blockers(q: Queryable, send: Send, plan: AudienceResult | null, env: NodeJS.ProcessEnv = process.env, opts: { tokenKey?: boolean } = {}): Promise<Blocker[]> {
   const out: Blocker[] = [];
   if (sendMode(env).mode === 'off') out.push(B('SEND_MODE_OFF', 'Sending is switched off (MAIL_SEND_MODE is off)'));
   if (await isKilled(q)) out.push(B('KILL_SWITCH_ON', 'The kill switch is on. An admin must turn it off.'));
-  if (!['draft', 'queued', 'sending'].includes(send.status)) out.push(B('BAD_STATE', `A send that is ${send.status} cannot be started`));
+  if (!['draft', 'scheduled', 'queued', 'sending'].includes(send.status)) out.push(B('BAD_STATE', `A send that is ${send.status} cannot be started`));
   if (!send.frozen_at) {
     if (!send.test_sent_at) out.push(B('TEST_SEND_REQUIRED', 'Send a test of this mail first'));
-    out.push(...(await inputBlockers(q, send, env)));
+    out.push(...(await inputBlockers(q, send, env, opts)));
     if (plan) {
       if (!plan.suppression_checked) out.push(B('SUPPRESSION_NOT_CHECKED', 'Opt-outs and bounces were not checked', 500));
       if (plan.empty) out.push(B('EMPTY_AUDIENCE', 'Nobody would get this mail. Check the audience.', 422));
