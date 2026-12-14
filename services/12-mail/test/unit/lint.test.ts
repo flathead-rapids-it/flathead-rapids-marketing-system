@@ -117,7 +117,8 @@ describe('merge tags and markers', () => {
     expect((await lint({ slots: { body: 'See {{slot:other}}' } })).codes).toContain('UNFILLED_SLOT');
   });
   it('accepts the known tags, with a fallback', async () => {
-    expect((await lint({ slots: { body: 'Hi {{first_name|there}}, {{player_first_names|your player}} {{coach_name}}' } })).codes).toEqual([]);
+    expect((await lint({ slots: { body: 'Hi {{first_name|there}}, {{player_first_names|your player}}' } })).codes).toEqual([]);
+    expect((await lint({ slots: { body: 'Ask {{coach_name}}' } })).codes).toContain('UNKNOWN_MERGE_TAG');
   });
 });
 

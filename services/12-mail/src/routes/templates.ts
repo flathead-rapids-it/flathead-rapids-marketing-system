@@ -191,12 +191,12 @@ router.post('/templates/preview', staff(), h(async (req, res) => {
   res.json({ data: { ...mine, preheader: parsed.preheader, bytes: r.bytes, lint } });
 }));
 
-const SAMPLE_DEFAULT = { first_name: 'Riley', player_first_names: ['Joey'], coach_name: 'Coach Robin', unsubscribe_url: 'https://example.org/unsubscribe/sample' };
+const SAMPLE_DEFAULT = { first_name: 'Riley', player_first_names: ['Joey'], unsubscribe_url: 'https://example.org/unsubscribe/sample' };
 
 /** Sample merge values. A key that is sent as "" stays empty, so the fallback ({{first_name|there}}) can be previewed. */
 function sampleValues(raw: unknown): MergeValues {
   const s = raw === undefined ? {} : bodyObject(raw);
-  onlyKeys(s, ['first_name', 'player_first_names', 'coach_name', 'unsubscribe_url']);
+  onlyKeys(s, ['first_name', 'player_first_names', 'unsubscribe_url']);
   const pick = (k: keyof typeof SAMPLE_DEFAULT) => (s[k] === undefined ? SAMPLE_DEFAULT[k] : s[k]);
   const names = pick('player_first_names');
   const str = (v: unknown, name: string) => {
@@ -209,7 +209,6 @@ function sampleValues(raw: unknown): MergeValues {
   return {
     first_name: str(pick('first_name'), 'first_name'),
     player_first_names: Array.isArray(names) ? joinNames(names as string[]) : str(names, 'player_first_names'),
-    coach_name: str(pick('coach_name'), 'coach_name'),
     unsubscribe_url: url,
   };
 }

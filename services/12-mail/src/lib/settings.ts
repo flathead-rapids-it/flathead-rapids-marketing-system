@@ -34,8 +34,6 @@ export const SETTING_KEYS: Record<string, Key> = {
       return z;
     },
   },
-  // The footer of marketing mail. Text, not checked beyond length and control characters.
-  postal_address: { default: '', check: (v) => text(v, 'postal_address', { required: true, max: 300 })! },
   send_rate_per_sec: { default: '5', check: whole('send_rate_per_sec', 1, 50) },
   daily_cap: { default: '5000', check: whole('daily_cap', 0, 1000000) },
 };

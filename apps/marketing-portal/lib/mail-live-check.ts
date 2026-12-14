@@ -225,7 +225,7 @@ export async function runLiveCheck(api: Pick<Api, 'request'>, o: RunOptions): Pr
 /** Test words for a layout slot. Links are https, the rest is plain words. */
 export function fill(name: string): string {
   if (name.endsWith('_url') && name !== 'image_url') return 'https://flatheadrapids.com';
-  if (name === 'image_url' || name === 'image_alt' || name === 'who_to_ask') return '';
+  if (name === 'image_url' || name === 'image_alt') return '';
   if (name === 'button_text') return 'Open the site';
   if (name === 'headline') return 'Simulator check';
   return 'This is a test for the mail system. Nobody receives it.';

@@ -226,7 +226,6 @@ components:
           properties:
             first_name: { type: string }
             player_first_names: { type: array, items: { type: string } }
-            coach_name: { type: string }
             unsubscribe_url: { type: string }
         fill: { type: boolean, default: true }
     ContentVersionInput:

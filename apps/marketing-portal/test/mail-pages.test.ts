@@ -149,8 +149,8 @@ describe('settings and sending', () => {
     expect(card(control('off', true), true)).toContain('Allow sending again');
   });
   it('shows the four settings in a fixed order and read only except postal address and time zone', () => {
-    const rows = ['daily_cap', 'timezone', 'other', 'postal_address', 'send_rate_per_sec'].map((key) => ({ key, value: '1', default: '1', is_default: true, updated_by: null, updated_at: null }));
-    expect(orderSettings(rows).map((r) => r.key)).toEqual(['postal_address', 'timezone', 'send_rate_per_sec', 'daily_cap']);
+    const rows = ['daily_cap', 'timezone', 'other', 'send_rate_per_sec'].map((key) => ({ key, value: '1', default: '1', is_default: true, updated_by: null, updated_at: null }));
+    expect(orderSettings(rows).map((r) => r.key)).toEqual(['timezone', 'send_rate_per_sec', 'daily_cap']);
   });
 });
 

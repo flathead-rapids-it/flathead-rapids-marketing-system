@@ -1,4 +1,4 @@
-<!-- Schedule change. GUARANTEED (service message): no opt-out link, an admin must approve a version before it is used. Slots: subject preheader headline change_summary new_time body button_text button_url who_to_ask. -->
+<!-- Schedule change. GUARANTEED (service message): no opt-out link, an admin must approve a version before it is used. Slots: subject preheader headline change_summary new_time body button_text button_url. -->
 <mjml lang="en" dir="ltr">
   <mj-head>
     <mj-title>{{slot:subject}}</mj-title>
@@ -45,11 +45,6 @@
 [[if:button_url]]
         <mj-button href="{{slot:button_url}}">{{slot:button_text}}</mj-button>
 [[/if:button_url]]
-[[if:who_to_ask]]
-        <mj-text css-class="dm-text">
-          [[ifmerge:coach_name]]<p style="margin:8px 0 0">{{slot:who_to_ask}}</p>[[/ifmerge:coach_name]]
-        </mj-text>
-[[/if:who_to_ask]]
       </mj-column>
     </mj-section>
     <mj-section css-class="dm-card" background-color="#ffffff" padding="16px 0 24px">

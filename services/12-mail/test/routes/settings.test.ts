@@ -18,12 +18,11 @@ describe('settings', () => {
 
   it('an admin saves, a marketing manager cannot, the change is read back', async () => {
     expect((await api().patch('/settings').set(manager()).send({ daily_cap: 100 })).status).toBe(403);
-    const r = await api().patch('/settings').set(admin()).send({ timezone: 'America/Chicago', daily_cap: 100, postal_address: 'PO Box 1, Anytown' });
+    const r = await api().patch('/settings').set(admin()).send({ timezone: 'America/Chicago', daily_cap: 100 });
     expect(r.status).toBe(200);
     const s = byKey((await api().get('/settings').set(manager())).body.data);
     expect(s.timezone).toMatchObject({ value: 'America/Chicago', is_default: false, updated_by: '11111111-1111-4111-8111-111111111111' });
     expect(s.daily_cap.value).toBe('100');
-    expect(s.postal_address.value).toBe('PO Box 1, Anytown');
   });
 
   it('checks every value and writes nothing when one is wrong', async () => {

@@ -60,12 +60,9 @@ function Row({ s, admin, api, onSaved }: { s: SettingRow; admin: boolean; api: M
   return (
     <form className="grid gap-2 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700" onSubmit={(e) => { e.preventDefault(); if (edit && value.trim()) void save(); }}>
       <Labeled label={meta.label}>
-        {s.key === 'postal_address'
-          ? <textarea className={`${field} min-h-24 py-2`} value={value} readOnly={!edit} maxLength={300} onChange={(e) => setValue(e.target.value)} />
-          : <input className={field} value={value} readOnly={!edit} onChange={(e) => setValue(e.target.value)} />}
+        <input className={field} value={value} readOnly={!edit} onChange={(e) => setValue(e.target.value)} />
       </Labeled>
       <p className={`text-sm ${muted}`}>{meta.help}</p>
-      {s.key === 'postal_address' && !s.value.trim() && <p role="alert" className="text-sm font-medium text-amber-800 dark:text-amber-200">Not set yet. News and updates cannot start until this is filled in.</p>}
       {s.updated_at && <p className={`text-sm ${muted}`}>Changed {when(s.updated_at)}</p>}
       {edit && <BusyButton type="submit" busy={busy} busyLabel="Saving…" disabled={!value.trim() || value.trim() === s.value} className="justify-self-start">Save</BusyButton>}
       {err && <Alert>{err}</Alert>}

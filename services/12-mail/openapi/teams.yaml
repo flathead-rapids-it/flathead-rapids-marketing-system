@@ -269,6 +269,5 @@ components:
       type: object
       properties:
         timezone: { type: string, example: America/Denver }
-        postal_address: { type: string }
         send_rate_per_sec: { type: integer, minimum: 1, maximum: 50 }
         daily_cap: { type: integer, minimum: 0 }

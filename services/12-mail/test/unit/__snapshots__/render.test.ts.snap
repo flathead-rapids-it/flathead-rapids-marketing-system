@@ -270,18 +270,6 @@ a.lnk { color: #0b5cad; text-decoration: underline; }
                 </td>
               </tr>
             
-              <tr>
-                <td
-                   align="left" class="dm-text" style="font-size:0px;padding:8px 24px;word-break:break-word;"
-                >
-                  
-      <div
-         style="font-family:Arial, Helvetica, sans-serif;font-size:16px;line-height:1.5;text-align:left;color:#1f2933;"
-      >[[ifmerge:coach_name]]<p style="margin:8px 0 0">Questions? Ask {{coach_name}}.</p>[[/ifmerge:coach_name]]</div>
-    
-                </td>
-              </tr>
-            
         </tbody>
       </table>
     
@@ -393,12 +381,6 @@ First line.
 Second paragraph with <b>tags</b> & an ampersand.
 
 Register now (https://example.org/register)
-
-[[ifmerge:coach_name]]
-
-Questions? Ask {{coach_name}}.
-
-[[/ifmerge:coach_name]]
 
 Flathead Rapids Youth Soccer
 
@@ -664,18 +646,6 @@ a.lnk { color: #0b5cad; text-decoration: underline; }
                 </td>
               </tr>
             
-              <tr>
-                <td
-                   align="left" class="dm-text" style="font-size:0px;padding:8px 24px;word-break:break-word;"
-                >
-                  
-      <div
-         style="font-family:Arial, Helvetica, sans-serif;font-size:16px;line-height:1.5;text-align:left;color:#1f2933;"
-      >[[ifmerge:coach_name]]<p style="margin:8px 0 0">Questions? Ask {{coach_name}}.</p>[[/ifmerge:coach_name]]</div>
-    
-                </td>
-              </tr>
-            
         </tbody>
       </table>
     
@@ -783,12 +753,6 @@ First line.
 Second paragraph with <b>tags</b> & an ampersand.
 
 Register now (https://example.org/register)
-
-[[ifmerge:coach_name]]
-
-Questions? Ask {{coach_name}}.
-
-[[/ifmerge:coach_name]]
 
 Flathead Rapids Youth Soccer
 
@@ -985,18 +949,6 @@ a.lnk { color: #0b5cad; text-decoration: underline; }
                 </td>
               </tr>
             
-              <tr>
-                <td
-                   align="left" class="dm-text" style="font-size:0px;padding:8px 24px;word-break:break-word;"
-                >
-                  
-      <div
-         style="font-family:Arial, Helvetica, sans-serif;font-size:16px;line-height:1.5;text-align:left;color:#1f2933;"
-      >[[ifmerge:coach_name]]<p style="margin:8px 0 0">Questions? Ask {{coach_name}}.</p>[[/ifmerge:coach_name]]</div>
-    
-                </td>
-              </tr>
-            
         </tbody>
       </table>
     
@@ -1103,12 +1055,6 @@ Second paragraph with <b>tags</b> & an ampersand.
 
 See you at the field,
 The club
-
-[[ifmerge:coach_name]]
-
-Questions? Ask {{coach_name}}.
-
-[[/ifmerge:coach_name]]
 
 Flathead Rapids Youth Soccer
 
@@ -1343,18 +1289,6 @@ a.lnk { color: #0b5cad; text-decoration: underline; }
                 </td>
               </tr>
             
-              <tr>
-                <td
-                   align="left" class="dm-text" style="font-size:0px;padding:8px 24px;word-break:break-word;"
-                >
-                  
-      <div
-         style="font-family:Arial, Helvetica, sans-serif;font-size:16px;line-height:1.5;text-align:left;color:#1f2933;"
-      >[[ifmerge:coach_name]]<p style="margin:8px 0 0">Questions? Ask {{coach_name}}.</p>[[/ifmerge:coach_name]]</div>
-    
-                </td>
-              </tr>
-            
         </tbody>
       </table>
     
@@ -1462,12 +1396,6 @@ First line.
 Second paragraph with <b>tags</b> & an ampersand.
 
 Register now (https://example.org/register)
-
-[[ifmerge:coach_name]]
-
-Questions? Ask {{coach_name}}.
-
-[[/ifmerge:coach_name]]
 
 Flathead Rapids Youth Soccer"
 `;
