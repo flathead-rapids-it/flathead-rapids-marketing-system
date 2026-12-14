@@ -232,7 +232,8 @@ export function createGraph(cfg: GraphConfig) {
       return String(id);
     },
 
-    async postInstagram(caption: string, imageUrl: string): Promise<string> {
+    /** Instagram photo steps 1 and 2: make the container and wait until it is FINISHED. A container is not a post, so a failure here is safe. */
+    async prepareInstagramImage(caption: string, imageUrl: string): Promise<string> {
       const p = await pageToken();
       const c = await call('POST', `/${cfg.igUserId}/media`, p.token, { body: { image_url: imageUrl, caption } });
       // A failed write here is safe: a container is not a post.
@@ -245,9 +246,7 @@ export function createGraph(cfg: GraphConfig) {
         if (i < pollAttempts - 1) await sleep(pollIntervalMs);
       }
       if (status !== 'FINISHED') throw new GraphError('Instagram image is not ready yet. Nothing was posted.', 'api');
-      const j = await call('POST', `/${cfg.igUserId}/media_publish`, p.token, { body: { creation_id: c.id } });
-      if (!j.id) throw new GraphError('Meta answered without a post id', 'unknown');
-      return String(j.id);
+      return String(c.id);
     },
 
     // ---- Reels -------------------------------------------------------------------------------------------

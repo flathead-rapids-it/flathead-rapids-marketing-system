@@ -74,6 +74,21 @@ export async function setPostResult(
   return rows[0];
 }
 
+/** Where the Facebook post of this post id stands: 'published' if any real row is published, else the newest real status, else null. */
+export async function facebookState(db: Queryable, postId: string, attemptId?: string): Promise<PostStatus | null> {
+  // The Facebook row of the same attempt decides when there is one: an old published row must not unlock a new attempt.
+  if (attemptId) {
+    const same = await db.query("SELECT status FROM published_posts WHERE attempt_id = $1 AND channel = 'facebook' AND status <> 'dry_run'", [attemptId]);
+    if (same.rows[0]) return same.rows[0].status;
+  }
+  const { rows } = await db.query(
+    "SELECT status FROM published_posts WHERE post_id = $1 AND channel = 'facebook' AND status <> 'dry_run' ORDER BY created_at DESC",
+    [postId]
+  );
+  if (rows.some((r) => r.status === 'published')) return 'published';
+  return rows[0]?.status ?? null;
+}
+
 export async function getPost(db: Queryable, id: string) {
   const { rows } = await db.query(`SELECT ${POST_COLS} FROM published_posts WHERE id = $1`, [id]);
   return rows[0] ?? null;

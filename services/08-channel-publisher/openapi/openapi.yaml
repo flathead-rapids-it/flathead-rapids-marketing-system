@@ -116,11 +116,17 @@ paths:
         '404':
           description: Campaign not found (real post)
         '409':
-          description: Same idempotency_key already used, or the campaign is not approved
+          description: >-
+            Same idempotency_key already used (body is PublishResult), or the campaign is not approved, or a Facebook-first
+            rule refusal (body is Error): code FB_REQUIRED (Instagram needs a live Facebook post of the same post id, or the
+            saved post has Instagram without Facebook) or IG_LIMIT (Instagram is at its daily cap, so nothing is posted).
+            Real posts only: Facebook always goes first, and Instagram is published only after Facebook is published.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PublishResult'
+                oneOf:
+                  - $ref: '#/components/schemas/PublishResult'
+                  - $ref: '#/components/schemas/Error'
         '422':
           description: Request does not match the approved campaign
         '502':
