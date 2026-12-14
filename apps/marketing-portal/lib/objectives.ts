@@ -179,6 +179,16 @@ export function objectivesApi(api: Pick<Api, 'request'>) {
 export const STATUS_LABEL: Record<ObjectiveStatus, string> = { draft: 'Draft', active: 'Active', paused: 'Paused', ended: 'Ended', archived: 'Archived' };
 export const ITEM_STATE_LABEL: Record<ItemState, string> = { draft: 'Draft', pending_approval: 'Waiting for approval', approved: 'Approved', rejected: 'Rejected', posted: 'Posted', removed: 'Removed' };
 export const KIND_LABEL: Record<ItemKind, string> = { image: 'Post', reel: 'Reel' };
+/**
+ * Facebook first: Instagram posts only after Facebook, so Instagram never goes alone. Ticking Instagram ticks Facebook too,
+ * and unticking Facebook unticks Instagram. The server refuses Instagram without Facebook (FB_REQUIRED).
+ */
+export function toggleChannel(list: Channel[], c: Channel): Channel[] {
+  if (list.includes(c)) return c === 'facebook' ? [] : list.filter((x) => x !== c);
+  return c === 'instagram' ? ['facebook', 'instagram'] : [...list, c];
+}
+export const FACEBOOK_FIRST_NOTE = 'Facebook posts first. Instagram posts after Facebook is live.';
+
 export const CHANNEL_LABEL: Record<Channel, string> = { facebook: 'Facebook', instagram: 'Instagram' };
 export const CAPTION_MAX = 2200;
 

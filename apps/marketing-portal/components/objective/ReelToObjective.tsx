@@ -25,7 +25,7 @@ export default function ReelToObjective({ reelId, onClose, onDone }: { reelId: s
     setError(null);
     try {
       // The caption and channels are filled in on the post's own screen.
-      const item = await api.createItem(o.id, { kind: 'reel', channels: ['instagram'], caption: '' });
+      const item = await api.createItem(o.id, { kind: 'reel', channels: ['facebook', 'instagram'], caption: '' });
       try {
         await api.setReel(o.id, item.id, reelId);
       } catch (e) {
