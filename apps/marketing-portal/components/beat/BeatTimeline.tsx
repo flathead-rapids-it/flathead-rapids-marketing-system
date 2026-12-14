@@ -9,7 +9,8 @@ import {
   centreMs, defaultZoom, handleHitWidth, nudgeCut, preciseClock, scrollForMs, type BeatClip, type Grid, type Snap,
 } from '../../lib/beat-grid';
 
-import { edgeScrollDelta, endLimit, trimEdge, trimReadout } from '../../lib/timeline-edit';
+import { edgeScrollDelta, endLimit, moveClip, trimEdge, trimReadout } from '../../lib/timeline-edit';
+import { useClipReorder } from './useClipReorder';
 
 export type TimelinePhoto = { name: string; thumbUrl: string | null };
 
@@ -47,12 +48,14 @@ type Props = {
   /** The selected photo (0 = the first), when the parent owns a photo sheet. Tapping a photo block calls `onSelectClip`. */
   selectedClip?: number | null;
   onSelectClip?: (clip: number) => void;
+  /** Called after a photo was dragged to a new place, with its new index (so the parent can keep it selected). */
+  onMovedClip?: (clip: number) => void;
 };
 
 const nudgeBtn = 'min-h-11 min-w-11 rounded-lg border border-neutral-300 px-3 text-sm font-medium disabled:opacity-40 dark:border-neutral-700';
 
 /** Lanes 1 to 5 of the beat timeline: ruler, sections, energy, waveform with beat grid, clips with cut handles. */
-export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked, playheadMs = null, playing = false, ramps, windowMs, onSeek, selected, onSelect, selectedClip = null, onSelectClip }: Props) {
+export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked, playheadMs = null, playing = false, ramps, windowMs, onSeek, selected, onSelect, selectedClip = null, onSelectClip, onMovedClip }: Props) {
   const [pxPerSec, setPxPerSec] = useState(80);
   const centred = !!onSeek;
   const [viewW, setViewW] = useState(0);
@@ -102,6 +105,19 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
   const lowPath = useMemo(() => mirrored(lows, hop, offsetMs, spanMs), [lows, hop, offsetMs, spanMs]);
 
   const conf = CONFIDENCE_TEXT[grid.confidence.label];
+
+  // Drag a photo to a new place. It keeps its own length; later photos shift, the total stays.
+  const reorder = useClipReorder({
+    enabled: clips.length > 1,
+    scroller,
+    msAt: (cx) => pxToMs(cx - (laneRef.current?.getBoundingClientRect().left ?? 0), zRef.current),
+    times,
+    onMove: (from, to) => {
+      onChange(moveClip(clips, from, to), `Photo ${from + 1} moved to place ${to + 1} of ${clips.length}, with its length. Total unchanged.`);
+      onMovedClip?.(to);
+    },
+  });
+  const lifted = reorder.state;
 
   const apply = useCallback(
     (i: number, to: number) => {
@@ -432,13 +448,14 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
               return (
                 <div
                   key={`${c.photoId}-${i}`}
+                  {...reorder.bind(i)}
                   {...(onSelectClip
                     ? {
                         role: 'button',
                         tabIndex: 0,
                         'aria-pressed': selectedClip === i,
                         'aria-label': `Photo ${i + 1}, ${c.lenBeats} ${c.lenBeats === 1 ? 'beat' : 'beats'}. Select to edit.`,
-                        onClick: () => onSelectClip(i),
+                        onClick: () => { if (!reorder.consumeClick()) onSelectClip(i); },
                         onKeyDown: (e: React.KeyboardEvent) => {
                           if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                             e.preventDefault();
@@ -447,8 +464,8 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
                         },
                       }
                     : {})}
-                  className={`absolute top-0 h-full overflow-hidden rounded border bg-neutral-100 dark:bg-neutral-900 ${selectedClip === i ? 'border-2 border-amber-500 ring-2 ring-amber-500' : 'border-neutral-500'} ${onSelectClip ? 'cursor-pointer' : ''}`}
-                  style={{ left: x(tt.startMs), width: Math.max(2, x(tt.endMs) - x(tt.startMs)) }}>
+                  className={`absolute top-0 h-full overflow-hidden rounded border bg-neutral-100 dark:bg-neutral-900 ${selectedClip === i ? 'border-2 border-amber-500 ring-2 ring-amber-500' : 'border-neutral-500'} ${onSelectClip ? 'cursor-pointer' : ''} select-none ${lifted?.from === i ? 'z-30 opacity-70 shadow-lg ring-2 ring-brand' : ''}`}
+                  style={{ left: x(tt.startMs), width: Math.max(2, x(tt.endMs) - x(tt.startMs)), ...(lifted?.from === i ? { transform: `translateX(${lifted.dx}px)` } : {}) }}>
                   {p?.thumbUrl && <img src={p.thumbUrl} alt="" draggable={false} className="size-full object-cover" />}
                   <span className="absolute bottom-0 left-0 max-w-full truncate bg-white/85 px-1 text-xs leading-tight dark:bg-black/70">
                     {i + 1}. {c.lenBeats} {c.lenBeats === 1 ? 'beat' : 'beats'}, {((tt.endMs - tt.startMs) / 1000).toFixed(1)} s
@@ -461,6 +478,9 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
               <div ref={readout} aria-hidden data-testid="drag-readout" className="pointer-events-none absolute -top-6 z-30 -translate-x-1/2 whitespace-nowrap rounded bg-black px-2 py-0.5 text-xs font-medium tabular-nums text-white" style={{ left: x(at(beatOf(dragging))) }}>
                 {readoutText(beatOf(dragging), dragging)}
               </div>
+            )}
+            {lifted && lifted.to !== lifted.from && times[lifted.to] && (
+              <span aria-hidden data-testid="drop-line" className="pointer-events-none absolute top-0 z-30 h-full w-1 -translate-x-1/2 rounded bg-brand" style={{ left: x(lifted.to > lifted.from ? times[lifted.to].endMs : times[lifted.to].startMs) }} />
             )}
             {limit.reason && at(limit.maxEndBeat) >= 0 && (
               <span aria-hidden data-testid="end-limit" className="pointer-events-none absolute top-0 z-10 h-full border-l-2 border-dashed border-red-600" style={{ left: x(at(limit.maxEndBeat)) }}>

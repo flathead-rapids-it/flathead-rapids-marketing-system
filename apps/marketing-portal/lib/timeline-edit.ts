@@ -133,5 +133,21 @@ export function lenForSeconds(clips: BeatClip[], i: number, seconds: number, bea
   return end == null ? null : Math.max(1, end - clips[i].startBeat);
 }
 
+export const LIFT_HOLD_MS = 400;
+export const MOUSE_LIFT_PX = 6;
+export const TOUCH_SLOP_PX = 10;
+
+/**
+ * What a press on a photo block turns into. Mouse and pen lift the photo once it moves 6 px.
+ * A finger lifts it after a 400 ms hold; moving more than 10 px before that is a scroll, so the gesture is dropped.
+ */
+export function liftDecision(pointerType: string, distPx: number, heldMs: number): 'wait' | 'lift' | 'cancel' {
+  if (pointerType === 'touch') {
+    if (distPx > TOUCH_SLOP_PX) return heldMs >= LIFT_HOLD_MS ? 'lift' : 'cancel';
+    return heldMs >= LIFT_HOLD_MS ? 'lift' : 'wait';
+  }
+  return distPx > MOUSE_LIFT_PX ? 'lift' : 'wait';
+}
+
 /** True when the clips cover [first start, end) with no gap or overlap and every clip is at least one beat. */
 export const isGapless = (clips: BeatClip[]) => clips.every((c, i) => c.lenBeats >= 1 && (i === 0 || c.startBeat === clipEnd(clips[i - 1])));

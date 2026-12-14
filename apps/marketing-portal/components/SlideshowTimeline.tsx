@@ -401,6 +401,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
       onBlocked={setMessage}
       selectedClip={ci}
       onSelectClip={selectClip}
+      onMovedClip={setClipSel}
       {...(phone ? { onSeek: (ms: number) => pane.current?.seek(ms), selected: selIdx, onSelect: selectCut } : {})}
     />
     </div>
