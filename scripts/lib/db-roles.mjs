@@ -58,7 +58,13 @@ export const SERVICE_GRANTS = {
   },
   // The mail service (services/12-mail, infra/terraform/mail.tf). Its web API and three worker Lambdas all sign in as frys_mail.
   // Tables are added here by each migration PR (a test keeps this list equal to the SQL). None exist yet.
-  mail: { tables: {}, extraRoles: ['mail-send', 'mail-events', 'mail-sweeper'].map((n) => `${n}-lambda`) },
+  // M2a (migrations 001, 002): no deletes yet. people_audit_log only grows, like consent_audit_log. A hard-delete PR widens people and the link tables.
+  mail: {
+    tables: {
+      people: RW, contact_points: RW, person_contact_points: RW, person_relationships: RW, player_recipients: RW,
+      people_audit_log: ['SELECT', 'INSERT'],
+    },
+    extraRoles: ['mail-send', 'mail-events', 'mail-sweeper'].map((n) => `${n}-lambda`) },
   // The beat analyzer Lambda (no web API) may only read and update its result rows. It never inserts: the Publisher creates the pending row.
   beat: { tables: { audio_beat_grids: ['SELECT', 'UPDATE'] }, noApiRole: true, extraRoles: ['beat-analyze-lambda'] },
 };
