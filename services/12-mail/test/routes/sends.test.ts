@@ -284,6 +284,9 @@ describe('start refuses', () => {
     await w.go(first.id);
     await w.drain();
     expect(w.mails()).toHaveLength(3);
+    // The worker stamps sent_at with the database clock, but "today" comes from the fake clock. Pin the stamp to the fake
+    // clock, or this test flips when the real Denver date passes TODAY.
+    await getStore().query(`UPDATE mail_recipients SET sent_at = $1 WHERE status = 'sent'`, [`${TODAY}T12:00:00Z`]);
     await api().patch('/settings').set(as('admin')).send({ daily_cap: 5 });
     const second = await w.mkSend({ team, name: 'Second' });
     await w.test(second.id);
