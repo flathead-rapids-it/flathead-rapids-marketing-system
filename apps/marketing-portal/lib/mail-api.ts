@@ -201,12 +201,11 @@ export const eventText = (e: string) => EVENT_LABEL[e] ?? e.replace(/_/g, ' ');
 // ---- Settings ----
 
 export const SETTING_LABEL: Record<string, { label: string; help: string; editable: boolean }> = {
-  postal_address: { label: 'Club postal address', help: 'Printed at the bottom of news and updates. The law asks for a real mailing address.', editable: true },
   timezone: { label: 'Time zone', help: 'Scheduled sends use this clock. Example: America/Denver.', editable: true },
   send_rate_per_sec: { label: 'Mails per second', help: 'How fast one send goes out. Changed in the service, not here.', editable: false },
   daily_cap: { label: 'Daily limit', help: 'Most mails the club sends in one day, counted across all sends. Changed in the service, not here.', editable: false },
 };
-export const SETTING_ORDER = ['postal_address', 'timezone', 'send_rate_per_sec', 'daily_cap'];
+export const SETTING_ORDER = ['timezone', 'send_rate_per_sec', 'daily_cap'];
 export const orderSettings = (rows: SettingRow[]): SettingRow[] =>
   [...rows].filter((r) => r.key in SETTING_LABEL).sort((a, b) => SETTING_ORDER.indexOf(a.key) - SETTING_ORDER.indexOf(b.key));
 

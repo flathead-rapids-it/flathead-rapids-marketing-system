@@ -1,4 +1,4 @@
-<!-- Plain letter. Marketing. Slots: subject preheader headline body signoff who_to_ask. No image, no button. -->
+<!-- Plain letter. Marketing. Slots: subject preheader headline body signoff. No image, no button. -->
 <mjml lang="en" dir="ltr">
   <mj-head>
     <mj-title>{{slot:subject}}</mj-title>
@@ -39,11 +39,6 @@
           <p style="margin:8px 0">{{slot_p:body}}</p>
           <p style="margin:16px 0 8px">{{slot_p:signoff}}</p>
         </mj-text>
-[[if:who_to_ask]]
-        <mj-text css-class="dm-text">
-          [[ifmerge:coach_name]]<p style="margin:8px 0 0">{{slot:who_to_ask}}</p>[[/ifmerge:coach_name]]
-        </mj-text>
-[[/if:who_to_ask]]
       </mj-column>
     </mj-section>
     <mj-section css-class="dm-card" background-color="#ffffff" padding="16px 0 24px">

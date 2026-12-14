@@ -8,7 +8,7 @@ const post = (url: string, body: unknown, who = manager()) => api().post(url).se
 const FULL = {
   subject: 'Fall registration is open',
   preheader: 'Sign up before the first of September and pick your practice night.',
-  slots: { headline: 'Fall registration', intro: 'Sign-ups close soon.', body: 'Pick a night.', who_to_ask: 'Questions? Ask {{coach_name}}.' },
+  slots: { headline: 'Fall registration', intro: 'Sign-ups close soon.', body: 'Pick a night.' },
 };
 
 async function mkTemplate(starter_key = 'newsletter', name = 'Newsletter') {
@@ -129,7 +129,7 @@ describe('preview', () => {
     const d = r.body.data;
     expect(d.subject).toBe(FULL.subject);
     expect(d.html).toContain('Hi Riley,');
-    expect(d.html).toContain('Questions? Ask Coach Robin.');
+    expect(d.html).not.toContain('Questions?');
     expect(d.html).toContain('href="https://example.org/unsubscribe/sample"');
     expect(d.html).toContain('PO Box 2336, Columbia Falls, MT 59912');
     expect(d.text).toContain('Hi Riley,');
@@ -137,9 +137,9 @@ describe('preview', () => {
     expect(d.lint.ok).toBe(true);
   });
 
-  it('falls back to "there", drops the who-to-ask line when the sample has no coach', async () => {
+  it('falls back to "there" and has no who-to-ask line', async () => {
     const { version } = await mkTemplate();
-    const r = await post('/templates/preview', { template_version_id: version.id, content: FULL, sample: { first_name: '', coach_name: '' } });
+    const r = await post('/templates/preview', { template_version_id: version.id, content: FULL, sample: { first_name: '' } });
     expect(r.body.data.html).toContain('Hi there,');
     expect(r.body.data.html).not.toContain('Questions?');
     expect(r.body.data.text).not.toContain('Questions?');

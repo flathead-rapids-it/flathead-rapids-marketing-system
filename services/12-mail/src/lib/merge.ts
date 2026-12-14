@@ -3,12 +3,12 @@
 // Two stages, so what is previewed is what is sent:
 //   1. fillSlots (when a content version is rendered): the staff's words go into the layout. {{slot:x}} is one line of
 //      text, {{slot_p:x}} is paragraphs (blank line = new paragraph). [[if:x]]...[[/if:x]] is kept only when slot x has text.
-//   2. fillMerge (per recipient, at send or preview): {{first_name|there}}, {{player_first_names}}, {{coach_name}},
-//      {{unsubscribe_url}}. [[ifmerge:coach_name]]...[[/ifmerge:coach_name]] is dropped when the recipient has no value,
-//      which is how the optional "who to ask" line disappears for a recipient with no coach.
+//   2. fillMerge (per recipient, at send or preview): {{first_name|there}}, {{player_first_names}},
+//      {{unsubscribe_url}}. [[ifmerge:x]]...[[/ifmerge:x]] is dropped when the recipient has no value for x. No layout uses it now;
+//      it stays so an older saved layout still renders (an old coach_name block is always dropped: there is no coach value).
 // Nothing is inserted twice: each stage is one pass, so a value that looks like a tag is not expanded again.
 
-export const MERGE_TAGS = ['first_name', 'player_first_names', 'coach_name', 'unsubscribe_url'] as const;
+export const MERGE_TAGS = ['first_name', 'player_first_names', 'unsubscribe_url'] as const;
 export type MergeTag = (typeof MERGE_TAGS)[number];
 export type MergeValues = Partial<Record<MergeTag, string>>;
 

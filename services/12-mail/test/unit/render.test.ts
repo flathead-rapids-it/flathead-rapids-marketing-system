@@ -13,7 +13,7 @@ const FULL = {
   slots: {
     headline: 'Fall registration is open', intro: 'Sign-ups close soon.', body: 'First line.\n\nSecond paragraph with <b>tags</b> & an ampersand.',
     image_url: 'https://example.org/team.jpg', image_alt: 'The U10 team after a game', button_text: 'Register now', button_url: 'https://example.org/register',
-    who_to_ask: 'Questions? Ask {{coach_name}}.', event_when: 'Saturday, 10:00 AM', event_where: 'Field 3', signoff: 'See you at the field,\nThe club', change_summary: 'Practice moved.', new_time: 'Tuesday 6 PM, Field 2',
+    event_when: 'Saturday, 10:00 AM', event_where: 'Field 3', signoff: 'See you at the field,\nThe club', change_summary: 'Practice moved.', new_time: 'Tuesday 6 PM, Field 2',
   },
 };
 const lintOf = async (key: string, content = FULL) => {
@@ -102,29 +102,21 @@ describe('merge tags', () => {
   it('fills {{player_first_names}} and escapes values in HTML but not in the text part', () => {
     expect(fillMerge('Hi {{player_first_names}}', { player_first_names: joinNames(['Joey', 'Jo']) }, true)).toBe('Hi Joey and Jo');
     expect(joinNames(['Joey', 'Jo', 'Jane'])).toBe('Joey, Jo and Jane');
-    expect(fillMerge('<p>{{coach_name}}</p>', { coach_name: 'A <b> & "C"' }, true)).toBe('<p>A &lt;b&gt; &amp; &quot;C&quot;</p>');
-    expect(fillMerge('{{coach_name}}', { coach_name: 'A & B' }, false)).toBe('A & B');
+    expect(fillMerge('<p>{{player_first_names}}</p>', { player_first_names: 'A <b> & "C"' }, true)).toBe('<p>A &lt;b&gt; &amp; &quot;C&quot;</p>');
+    expect(fillMerge('{{player_first_names}}', { player_first_names: 'A & B' }, false)).toBe('A & B');
   });
 
   it('a value that looks like a tag is not expanded again, and unknown tags are left alone', () => {
-    expect(fillMerge('{{first_name}} {{nope}}', { 'first_name': '{{coach_name}}', coach_name: 'X' }, false)).toBe('{{coach_name}} {{nope}}');
+    expect(fillMerge('{{player_first_names}} {{nope}}', { player_first_names: '{{unsubscribe_url}}', unsubscribe_url: 'X' }, false)).toBe('{{unsubscribe_url}} {{nope}}');
   });
 
-  it('the "who to ask" line shows only for a recipient with a coach', async () => {
-    const { r } = await lintOf('newsletter');
-    expect(r.html).toMatch(/\[\[ifmerge:coach_name\]\]/); // still conditional until a recipient is filled
-    const withCoach = forRecipient(r, 'x', { coach_name: 'Robin' });
-    expect(withCoach.html).toContain('Questions? Ask Robin.');
-    expect(withCoach.text).toContain('Questions? Ask Robin.');
-    const without = forRecipient(r, 'x', { coach_name: '' });
-    expect(without.html).not.toContain('Questions?');
-    expect(without.text).not.toContain('Questions?');
-    expect(without.html + without.text).not.toMatch(/\[\[|\{\{coach_name/);
-  });
-
-  it('a content with no who_to_ask text has no such line for anyone', async () => {
-    const { r } = await lintOf('newsletter', { ...FULL, slots: { ...FULL.slots, who_to_ask: '' } });
-    expect(forRecipient(r, 'x', { coach_name: 'Robin' }).html).not.toContain('Questions?');
+  it('no starter layout renders a who-to-ask line, even for an old content that still has the slot', async () => {
+    for (const key of Object.keys(STARTER_MJML)) {
+      const content = { ...FULL, slots: { ...FULL.slots, who_to_ask: 'Questions? Ask Coach Robin.' } };
+      const { r } = await lintOf(key, content);
+      const mail = forRecipient(r, 'x', { player_first_names: 'Joey' });
+      expect(mail.html + mail.text).not.toMatch(/who_to_ask|coach_name|\[\[ifmerge|Questions\?|Ask Coach|Ask your/i);
+    }
   });
 
   it('fills the opt-out link per recipient', async () => {

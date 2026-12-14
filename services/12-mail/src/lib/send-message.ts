@@ -57,7 +57,7 @@ export interface BuildOptions { subjectPrefix?: string; env?: NodeJS.ProcessEnv 
 /** Builds the mail. Throws when a merge tag or marker is left in it, or a marketing mail cannot carry its unsubscribe link. */
 export function buildMail(send: SendLike, sender: SenderRow, c: RenderedContent, r: RecipientValues, opts: BuildOptions = {}): OutMail {
   const env = opts.env ?? process.env;
-  const values: Record<string, string> = { first_name: r.first_name ?? '', player_first_names: joinNames(r.players), coach_name: '' };
+  const values: Record<string, string> = { first_name: r.first_name ?? '', player_first_names: joinNames(r.players) };
   const headers: Record<string, string> = {};
   if (send.type === 'marketing') {
     const base = publicBase(env);

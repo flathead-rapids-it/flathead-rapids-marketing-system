@@ -51,7 +51,6 @@ export function sampleContent(mjml: string): Content {
     if (n === 'subject' || n === 'preheader') continue;
     if (n.endsWith('_url')) slots[n] = `https://example.org/${n}`;
     else if (n === 'image_alt') slots[n] = 'Players warming up on the field';
-    else if (n === 'who_to_ask') slots[n] = 'Questions about this? Ask {{coach_name}}.';
     else if (n.endsWith('_text')) slots[n] = 'See the details';
     else slots[n] = `Sample words for the ${n.replace(/_/g, ' ')} part of the email. They only show how the layout looks.`;
   }
