@@ -44,12 +44,15 @@ type Props = {
   selected?: number | null;
   /** Called when a cut is tapped or focused. When given, the parent shows the nudge buttons (for example in a sheet) and the timeline does not. */
   onSelect?: (cut: number | null) => void;
+  /** The selected photo (0 = the first), when the parent owns a photo sheet. Tapping a photo block calls `onSelectClip`. */
+  selectedClip?: number | null;
+  onSelectClip?: (clip: number) => void;
 };
 
 const nudgeBtn = 'min-h-11 min-w-11 rounded-lg border border-neutral-300 px-3 text-sm font-medium disabled:opacity-40 dark:border-neutral-700';
 
 /** Lanes 1 to 5 of the beat timeline: ruler, sections, energy, waveform with beat grid, clips with cut handles. */
-export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked, playheadMs = null, playing = false, ramps, windowMs, onSeek, selected, onSelect }: Props) {
+export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked, playheadMs = null, playing = false, ramps, windowMs, onSeek, selected, onSelect, selectedClip = null, onSelectClip }: Props) {
   const [pxPerSec, setPxPerSec] = useState(80);
   const centred = !!onSeek;
   const [viewW, setViewW] = useState(0);
@@ -325,6 +328,15 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
     };
   }, [zoomTo, centred]);
 
+  // Selecting a photo brings it into view. (The centre line follows the preview, which the parent moves to the photo.)
+  useEffect(() => {
+    const el = scroller.current;
+    if (centred || selectedClip == null || !el || !times[selectedClip]) return;
+    const l = x(times[selectedClip].startMs);
+    const r = x(times[selectedClip].endMs);
+    if (l < el.scrollLeft || r > el.scrollLeft + el.clientWidth) el.scrollLeft = Math.max(0, l - 24);
+  }, [selectedClip]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // While playing, keep the playhead in view (the centre line does this itself).
   useEffect(() => {
     const el = scroller.current;
@@ -418,7 +430,25 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
               const tt = times[i];
               const p = photos[c.photoId];
               return (
-                <div key={`${c.photoId}-${i}`} className="absolute top-0 h-full overflow-hidden rounded border border-neutral-500 bg-neutral-100 dark:bg-neutral-900" style={{ left: x(tt.startMs), width: Math.max(2, x(tt.endMs) - x(tt.startMs)) }}>
+                <div
+                  key={`${c.photoId}-${i}`}
+                  {...(onSelectClip
+                    ? {
+                        role: 'button',
+                        tabIndex: 0,
+                        'aria-pressed': selectedClip === i,
+                        'aria-label': `Photo ${i + 1}, ${c.lenBeats} ${c.lenBeats === 1 ? 'beat' : 'beats'}. Select to edit.`,
+                        onClick: () => onSelectClip(i),
+                        onKeyDown: (e: React.KeyboardEvent) => {
+                          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            onSelectClip(i);
+                          }
+                        },
+                      }
+                    : {})}
+                  className={`absolute top-0 h-full overflow-hidden rounded border bg-neutral-100 dark:bg-neutral-900 ${selectedClip === i ? 'border-2 border-amber-500 ring-2 ring-amber-500' : 'border-neutral-500'} ${onSelectClip ? 'cursor-pointer' : ''}`}
+                  style={{ left: x(tt.startMs), width: Math.max(2, x(tt.endMs) - x(tt.startMs)) }}>
                   {p?.thumbUrl && <img src={p.thumbUrl} alt="" draggable={false} className="size-full object-cover" />}
                   <span className="absolute bottom-0 left-0 max-w-full truncate bg-white/85 px-1 text-xs leading-tight dark:bg-black/70">
                     {i + 1}. {c.lenBeats} {c.lenBeats === 1 ? 'beat' : 'beats'}, {((tt.endMs - tt.startMs) / 1000).toFixed(1)} s

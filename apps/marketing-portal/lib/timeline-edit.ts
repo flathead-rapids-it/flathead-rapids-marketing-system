@@ -103,5 +103,35 @@ export function trimReadout(deltaBeats: number, lenMs: number, totalMs: number):
   return `${d} · ${(lenMs / 1000).toFixed(1)} s · Total ${(totalMs / 1000).toFixed(1)} s`;
 }
 
+/** Removes clip `i`; later clips move up by its length (the total shrinks). Blocked when it is the only clip. */
+export function removeClip(clips: BeatClip[], i: number): { clips: BeatClip[]; blocked?: string } {
+  if (i < 0 || i >= clips.length) return { clips, blocked: 'There is no photo there.' };
+  if (clips.length <= 1) return { clips, blocked: 'A Reel needs at least one photo.' };
+  const gone = clips[i].lenBeats;
+  return { clips: clips.filter((_, k) => k !== i).map((c, k) => (k >= i ? { ...c, startBeat: c.startBeat - gone } : { ...c })) };
+}
+
+/** The beat index nearest to Reel time `reelMs` (any beat, no snap setting). Null for an empty grid. */
+export function nearestBeat(beatsMs: number[], offsetMs: number, reelMs: number): number | null {
+  let best: number | null = null;
+  let bestD = Infinity;
+  for (let i = 0; i < beatsMs.length; i++) {
+    const d = Math.abs(beatsMs[i] - offsetMs - reelMs);
+    if (d < bestD) {
+      best = i;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** Length in beats (at least 1) that makes clip `i` about `seconds` long, counted from its start. Null for an empty grid or a bad number. */
+export function lenForSeconds(clips: BeatClip[], i: number, seconds: number, beatsMs: number[], offsetMs: number): number | null {
+  if (!clips[i] || !Number.isFinite(seconds) || seconds <= 0) return null;
+  const startMs = i === 0 ? 0 : Math.max(0, (beatsMs[clips[i].startBeat] ?? 0) - offsetMs);
+  const end = nearestBeat(beatsMs, offsetMs, startMs + seconds * 1000);
+  return end == null ? null : Math.max(1, end - clips[i].startBeat);
+}
+
 /** True when the clips cover [first start, end) with no gap or overlap and every clip is at least one beat. */
 export const isGapless = (clips: BeatClip[]) => clips.every((c, i) => c.lenBeats >= 1 && (i === 0 || c.startBeat === clipEnd(clips[i - 1])));

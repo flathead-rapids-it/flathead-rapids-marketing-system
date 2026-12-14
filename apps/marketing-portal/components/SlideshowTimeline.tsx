@@ -9,12 +9,14 @@ import { useReveal } from './useReveal';
 import { REVEAL_MARGIN } from '../lib/scroll';
 import BeatTimeline from './beat/BeatTimeline';
 import SecondsTimeline from './beat/SecondsTimeline';
+import IdChip from './IdChip';
 import ReelPreviewPane, { Sheet, useEditorLayout, type PreviewPaneHandle } from './ReelPreviewPane';
 import { beatSlideshowProblems, pacedClips, slideshowBeatBody } from '../lib/beat-plan';
 import { ApiError, type BeatBody, type BeatGridData } from '../lib/api';
 import {
-  CONFIDENCE_TEXT, SNAP_LABEL, barBeat, clampCustom, clipTimes, gridSummary, nudgeCut, preciseClock, commit, cutOnDrop, dropTimes, lengthToReachDrop, reorderPhotos, redo, setLength, snapBeats, startHistory, totalMs, undo, type BeatClip, type SnapUnit,
+  CONFIDENCE_TEXT, SNAP_LABEL, barBeat, clampCustom, clipEnd, clipTimes, gridSummary, nudgeCut, preciseClock, commit, cutOnDrop, dropTimes, lengthToReachDrop, reorderPhotos, redo, setLength, snapBeats, startHistory, totalMs, undo, type BeatClip, type SnapUnit,
 } from '../lib/beat-grid';
+import { endLimit, lenForSeconds, moveClip, nearestBeat, removeClip, swapPhotos, trimEdge } from '../lib/timeline-edit';
 import {
   DEFAULT_PHOTO_MS, FADE_CHOICES, MAX_PHOTO_MS, MIN_PHOTO_MS, MOTION_LABEL, STYLE_LABEL, beatClipsToPhotoMs, cropsToSend, defaultFadeMs, fixedPlan, medianBeatMs, planRequest, planToClips, slideshowProblems,
   slideshowTotalMs, totalOutOfRange, type Crop, type Motion, type Photo, type Style,
@@ -40,7 +42,18 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const [tab, setTab] = useState<'timeline' | 'list'>('timeline');
   const [snapUnit, setSnapUnit] = useState<SnapUnit>(moodStyle?.snap ?? '2');
   const [custom, setCustom] = useState(3);
-  const [ripple, setRipple] = useState(false);
+  // Trim mode for the cuts between photos: Roll (the neighbour absorbs the change, total stays) or Ripple (later photos shift). Remembered on this device.
+  const [ripple, setRippleState] = useState(false);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('reel.trimMode') === 'ripple') setRippleState(true);
+    } catch { /* storage blocked: keep the default */ }
+  }, []);
+  const setRipple = (on: boolean) => {
+    setRippleState(on);
+    try { localStorage.setItem('reel.trimMode', on ? 'ripple' : 'roll'); } catch { /* storage blocked */ }
+  };
+  const [clipSel, setClipSel] = useState<number | null>(null);
   const [fadeMs, setFadeMs] = useState(() => initial?.fadeMs ?? defaultFadeMs(medianBeatMs(grid?.beats_ms ?? [])));
   const [motion, setMotion] = useState<Motion>(initial?.motion ?? 'zoom_in');
   const [style, setStyle] = useState<Style>(moodStyle?.style ?? 'calm');
@@ -154,6 +167,12 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
     } else if (e.key === 'a' || e.key === 'A') {
       if (phone) setSheet('fit');
       else setFitOpen(true);
+    } else if (ci != null && !(e.target as HTMLElement).closest('[role="slider"]')) {
+      if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); moveSel(-1); }
+      else if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); moveSel(1); }
+      else if (e.key === '[') { e.preventDefault(); toPlayhead('start'); }
+      else if (e.key === ']') { e.preventDefault(); toPlayhead('end'); }
+      else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSel(); }
     }
   }
 
@@ -179,6 +198,98 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
     edit(r.clips, r.text ?? '');
   };
   const barStep = grid ? snapBeats({ unit: 'bar', custom: 4 }, grid.downbeats) : 4;
+
+  // ---- the photo sheet: tap a photo block to edit its length and place (also the non-drag way to do everything a drag does) ----
+  const ci = grid && clipSel != null && clipSel < clips.length ? clipSel : null;
+  const selectClip = (i: number) => {
+    setSel(null);
+    setClipSel(i);
+    const t = clipTimes(clips, beats, offsetMs)[i];
+    if (t) pane.current?.seek(t.startMs);
+  };
+  const selectCut = (c: number | null) => {
+    setSel(c);
+    if (c != null) setClipSel(null);
+  };
+  const moveSel = (d: number) => {
+    if (ci == null) return;
+    const j = ci + d;
+    if (j < 0 || j >= clips.length) return setMessage(d < 0 ? 'This photo is already first.' : 'This photo is already last.');
+    edit(moveClip(clips, ci, j), `Photo moved to place ${j + 1} of ${clips.length}, with its length.`);
+    setClipSel(j);
+  };
+  const swapSel = (d: number) => {
+    if (ci == null) return;
+    const j = ci + d;
+    if (j < 0 || j >= clips.length) return setMessage('There is no photo there to swap with.');
+    edit(swapPhotos(clips, ci, j), `Photos ${ci + 1} and ${j + 1} swapped. Lengths stay.`);
+  };
+  const removeSel = () => {
+    if (ci == null) return;
+    const r = removeClip(clips, ci);
+    if (r.blocked) return setMessage(r.blocked);
+    edit(r.clips, `Photo ${ci + 1} removed. Later photos moved up.`);
+    setMessage('Photo removed. Press Undo to bring it back.');
+    setClipSel(null);
+  };
+  const lenSel = (beatsLen: number | null) => {
+    if (ci == null || beatsLen == null) return;
+    const r = setLength(clips, ci, beatsLen, beats.length);
+    if (r.blocked) return setMessage(r.blocked);
+    if (r.clips !== clips) edit(r.clips, `Photo ${ci + 1} is now ${r.clips[ci].lenBeats} ${r.clips[ci].lenBeats === 1 ? 'beat' : 'beats'}.`);
+  };
+  /** "Start here" / "End here": the photo's edge goes to the beat nearest the red line. */
+  const toPlayhead = (edge: 'start' | 'end') => {
+    if (ci == null || !grid) return;
+    if (edge === 'start' && ci === 0) return setMessage('The first photo always starts at 0.');
+    const b = nearestBeat(beats, offsetMs, head);
+    if (b == null) return;
+    const cap = Math.max(endLimit(beats, offsetMs, grid.analyzed_to_ms ?? null).maxEndBeat, clipEnd(clips[clips.length - 1]));
+    const r = trimEdge(clips, ci, edge, b, ripple ? 'ripple' : 'roll', beats.length, cap);
+    if (r.blocked) return setMessage(r.blocked);
+    if (r.clips !== clips) edit(r.clips, `Photo ${ci + 1} ${edge === 'start' ? 'starts' : 'ends'} at the red line.`);
+  };
+
+  const ct = ci != null ? clipTimes(clips, beats, offsetMs)[ci] : null;
+  const field = 'min-h-11 w-20 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900';
+  const photoSheet = ci != null && ct && (
+    <div role="region" aria-label={`Photo ${ci + 1}`} data-testid="photo-sheet" className="grid max-h-[45dvh] shrink-0 gap-2 overflow-y-auto rounded-xl border-2 border-amber-500 bg-white p-2 dark:bg-neutral-950">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="min-w-0 text-sm font-semibold tabular-nums">
+          Photo {ci + 1} of {clips.length}: starts {(ct.startMs / 1000).toFixed(1)} s, bar {where(ci).bar} beat {where(ci).beat}
+        </p>
+        <span className="flex items-center gap-2">
+          <IdChip id={clips[ci].photoId} label="Photo ID" />
+          <button type="button" className={`${tight} bg-brand px-4 text-white`} onClick={() => setClipSel(null)}>Done</button>
+        </span>
+      </div>
+      <div className="flex flex-wrap items-end gap-3 text-sm">
+        <label className="grid gap-1">
+          Length (beats)
+          <input key={`b${ci}-${clips[ci].lenBeats}`} type="number" min={1} defaultValue={clips[ci].lenBeats} className={field}
+            onBlur={(e) => lenSel(Number(e.target.value))} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        </label>
+        <label className="grid gap-1">
+          Length (seconds)
+          <input key={`s${ci}-${clips[ci].lenBeats}`} type="number" min={0.1} step={0.1} defaultValue={((ct.endMs - ct.startMs) / 1000).toFixed(1)} className={field}
+            onBlur={(e) => lenSel(lenForSeconds(clips, ci, Number(e.target.value), beats, offsetMs))} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        </label>
+      </div>
+      <div className="grid grid-cols-4 gap-1">
+        <button type="button" className={tight} onClick={() => shorten(ci, -1)}>Shorter</button>
+        <button type="button" className={tight} onClick={() => shorten(ci, 1)}>Longer</button>
+        <button type="button" className={tight} disabled={ci === 0} onClick={() => moveSel(-1)}><span aria-hidden>◀ </span>Earlier<span className="sr-only"> (move this photo earlier, with its length)</span></button>
+        <button type="button" className={tight} disabled={ci === clips.length - 1} onClick={() => moveSel(1)}>Later<span className="sr-only"> (move this photo later, with its length)</span><span aria-hidden> ▶</span></button>
+        <button type="button" className={tight} disabled={ci === 0} onClick={() => swapSel(-1)}>Swap<span aria-hidden> ◀</span><span className="sr-only"> pictures with the previous photo, times stay</span></button>
+        <button type="button" className={tight} disabled={ci === clips.length - 1} onClick={() => swapSel(1)}>Swap<span aria-hidden> ▶</span><span className="sr-only"> pictures with the next photo, times stay</span></button>
+        <button type="button" className={tight} disabled={ci === 0} onClick={() => toPlayhead('start')}>Start here<span className="sr-only"> (at the red line)</span></button>
+        <button type="button" className={tight} onClick={() => toPlayhead('end')}>End here<span className="sr-only"> (at the red line)</span></button>
+        <button type="button" className={tight} disabled={!byId[clips[ci].photoId]?.originalUrl || !byId[clips[ci].photoId]?.storyCrop} onClick={() => pane.current?.openCrop(ci)}>Crop<span className="sr-only"> photo {ci + 1}</span></button>
+        <button type="button" className={`${tight} text-red-700 dark:text-red-300`} disabled={clips.length <= 1} onClick={removeSel}>Remove<span className="sr-only"> photo {ci + 1}</span></button>
+      </div>
+      {!phone && <p className="text-xs text-neutral-600 dark:text-neutral-400">Keys: Alt + arrows move the photo, [ and ] set its start and end to the red line, Delete removes it.</p>}
+    </div>
+  );
 
   const undoRedo = grid && (
     <>
@@ -257,15 +368,18 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
           <input type="number" min={1} max={16} value={custom} onChange={(e) => setCustom(clampCustom(Number(e.target.value)))} className="min-h-11 w-20 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
         </label>
       )}
-      <label className="flex min-h-11 items-center gap-2">
-        <input type="checkbox" checked={ripple} onChange={(e) => setRipple(e.target.checked)} className="size-5" /> Ripple (move later cuts too)
-      </label>
+      <div role="group" aria-label="Trim mode for cuts" className="flex items-center gap-1">
+        Trim
+        {([['Roll', false, 'The next photo gives or takes the time. The Reel stays the same length.'], ['Ripple', true, 'Later photos shift. The Reel gets longer or shorter.']] as const).map(([label, on, tip]) => (
+          <button key={label} type="button" aria-pressed={ripple === on} title={tip} onClick={() => setRipple(on)} className={`${btn} text-sm ${ripple === on ? 'border-brand bg-brand/10' : ''}`}>{label}</button>
+        ))}
+      </div>
     </div>
   );
 
   const help = (
     <p className="text-xs text-neutral-600 dark:text-neutral-400">
-      {phone ? 'Swipe the timeline to move the red line. Tap a cut to nudge it by a beat or a bar, or drag it. Pinch or use + and − to zoom.' : 'Drag a cut, or focus it and use the arrow keys (Shift = one bar, Home and End = the limits). Pinch, Ctrl + wheel or the zoom buttons zoom.'}{' '}
+      {phone ? 'Swipe the timeline to move the red line. Tap a photo to edit its length and place. Tap a cut to nudge it by a beat or a bar, or drag it. Pinch or use + and − to zoom.' : 'Click a photo to edit its length and place. Drag a cut or the end of the last photo, or focus it and use the arrow keys (Shift = one bar, Home and End = the limits). Pinch, Ctrl + wheel or the zoom buttons zoom.'}{' '}
       Stars mark good places to cut. The box shows the part of the song the Reel uses. Instagram starts the track at 0:00 (not yet checked) and cannot start it later, so the Reel always uses the start of the song.
     </p>
   );
@@ -285,7 +399,9 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
       ripple={ripple}
       onChange={edit}
       onBlocked={setMessage}
-      {...(phone ? { onSeek: (ms: number) => pane.current?.seek(ms), selected: selIdx, onSelect: setSel } : {})}
+      selectedClip={ci}
+      onSelectClip={selectClip}
+      {...(phone ? { onSeek: (ms: number) => pane.current?.seek(ms), selected: selIdx, onSelect: selectCut } : {})}
     />
     </div>
   );
@@ -403,7 +519,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
             </div>
           )}
           <div className={`flex shrink-0 flex-col justify-end ${layout === 'phone' && grid ? 'min-h-36' : ''}`}>
-          {selIdx != null && grid ? (
+          {ci != null ? photoSheet : selIdx != null && grid ? (
             <div role="region" aria-label={`Cut ${selIdx}`} data-testid="clip-sheet" className="grid shrink-0 gap-2 rounded-t-xl border-2 border-amber-500 bg-white p-2 dark:bg-neutral-950">
               <div className="flex items-center justify-between gap-2">
                 <p className={`${layout === 'landscape' ? 'text-sm' : 'text-base'} font-semibold tabular-nums`}>
@@ -470,6 +586,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
         <>
           {snapRow}
           {timelineEl}
+          {photoSheet}
           {help}
         </>
       )}
