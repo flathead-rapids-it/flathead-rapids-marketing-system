@@ -194,6 +194,11 @@ resource "aws_sesv2_configuration_set" "mail" {
   suppression_options {
     suppressed_reasons = each.key == "marketing" ? ["BOUNCE", "COMPLAINT"] : ["BOUNCE"]
   }
+
+  # Provider reports max_delivery_seconds 0 -> null on every plan.
+  lifecycle {
+    ignore_changes = [delivery_options]
+  }
 }
 
 # Events for the two mail sets. The OTP set has none: the ingest Lambda does not read events.
@@ -449,7 +454,7 @@ data "aws_iam_policy_document" "mail_api" {
 }
 
 resource "aws_iam_role_policy" "mail_api" {
-  name   = "mail"
+  name   = "mail-extra" # not "mail": lambda_api.tf already writes "mail" on this role
   role   = aws_iam_role.api["mail"].id
   policy = data.aws_iam_policy_document.mail_api.json
 }
