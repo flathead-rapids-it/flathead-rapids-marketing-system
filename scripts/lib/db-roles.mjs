@@ -65,6 +65,8 @@ export const SERVICE_GRANTS = {
       people_audit_log: ['SELECT', 'INSERT'],
       // M2b (migrations 003, 004): no deletes. Seasons, teams and roster rows are closed, never removed.
       seasons: RW, teams: RW, roster_memberships: RW, mail_settings: RW,
+      // M4 (migration 006): imports are kept, never deleted.
+      mail_imports: RW, mail_import_rows: RW, mail_import_changes: RW,
     },
     extraRoles: ['mail-send', 'mail-events', 'mail-sweeper'].map((n) => `${n}-lambda`) },
   // The beat analyzer Lambda (no web API) may only read and update its result rows. It never inserts: the Publisher creates the pending row.
