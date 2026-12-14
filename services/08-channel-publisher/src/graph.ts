@@ -1,6 +1,7 @@
 // Meta Graph API client. fetch is injected so tests use recorded responses.
 // The secret goes only in the Authorization header: never in a URL, a log or an error.
 import { addSecret, scrub } from './redact.js';
+import { rankAudio } from './audio-rank.js';
 
 export type FetchFn = typeof fetch;
 
@@ -331,8 +332,19 @@ export function createGraph(cfg: GraphConfig) {
     async searchAudio(query?: string): Promise<AudioTrack[]> {
       const q: Record<string, string> = { audio_type: 'music', user_id: cfg.igUserId };
       if (query) q.search_query = query;
-      const j = await call('GET', '/ig_audio', cfg.systemToken, { query: q });
-      return (Array.isArray(j.audio) ? j.audio : []).map(toTrack).filter((t: AudioTrack) => NUMERIC_ID.test(t.audio_id));
+      // A search reads every page (up to 8, one request at a time) so the best match is not stuck on a later page. Trending reads one.
+      const maxPages = query ? 8 : 1;
+      const rows: any[] = [];
+      for (let page = 0; page < maxPages; page++) {
+        const j = await call('GET', '/ig_audio', cfg.systemToken, { query: q });
+        rows.push(...(Array.isArray(j.audio) ? j.audio : []));
+        const after = j.paging?.next ? j.paging?.cursors?.after : undefined;
+        if (typeof after !== 'string' || !after) break;
+        q.after = after;
+      }
+      const seen = new Set<string>();
+      const tracks = rows.map(toTrack).filter((t: AudioTrack) => NUMERIC_ID.test(t.audio_id) && !seen.has(t.audio_id) && !!seen.add(t.audio_id));
+      return rankAudio(tracks, query);
     },
 
     async audioMeta(audioId: string): Promise<AudioTrack> {
