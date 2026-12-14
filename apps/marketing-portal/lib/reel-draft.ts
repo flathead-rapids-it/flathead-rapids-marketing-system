@@ -43,6 +43,21 @@ export function parseStep(v: string | null | undefined): Step | null {
   return STEP_ORDER.includes(v as Step) ? (v as Step) : null;
 }
 
+/** The timeline view kept in the address: `?clip=<photo id>&t=<playhead ms>&zoom=<px per second>`. Each part is null when absent or not usable. */
+export type TimelineView = { clip: string | null; t: number | null; zoom: number | null };
+
+/** Reads `clip`, `t` and `zoom` from a search string. A hand-typed odd value gives null for that part, never a throw. */
+export function parseView(search: string): TimelineView {
+  const p = new URLSearchParams(search);
+  const clip = p.get('clip');
+  const num = (name: string, min: number, max: number) => {
+    const raw = p.get(name);
+    const n = raw && /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : NaN;
+    return Number.isFinite(n) && n >= min && n <= max ? n : null;
+  };
+  return { clip: clip && /^[\w-]{1,64}$/.test(clip) ? clip : null, t: num('t', 0, 600_000), zoom: num('zoom', 20, 3000) };
+}
+
 /** What the maker has, to know which steps can be opened. */
 export type Have = { kind: 'slideshow' | 'video'; photosReady: boolean; hasVideo: boolean };
 
@@ -74,6 +89,9 @@ export type ReelDraft = {
   origVol: number;
   /** Set once a Reel was made from this draft (its render ID): it is then not offered back as unfinished. */
   madeId?: string;
+  /** The photo that was selected on the timeline and the playhead (Reel ms), so a draft opened on another device lands in the same place. */
+  clip?: string;
+  t?: number;
 };
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;

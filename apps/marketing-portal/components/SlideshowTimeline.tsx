@@ -16,6 +16,8 @@ import { ApiError, type BeatBody, type BeatGridData } from '../lib/api';
 import {
   CONFIDENCE_TEXT, SNAP_LABEL, barBeat, clampCustom, clipEnd, clipTimes, gridSummary, nudgeCut, preciseClock, commit, cutOnDrop, dropTimes, lengthToReachDrop, reorderPhotos, redo, setLength, snapBeats, startHistory, totalMs, undo, type BeatClip, type SnapUnit,
 } from '../lib/beat-grid';
+import { parseView } from '../lib/reel-draft';
+import { setParams } from '../lib/deeplink';
 import { endLimit, lenForSeconds, moveClip, nearestBeat, removeClip, swapPhotos, trimEdge } from '../lib/timeline-edit';
 import {
   DEFAULT_PHOTO_MS, FADE_CHOICES, MAX_PHOTO_MS, MIN_PHOTO_MS, MOTION_LABEL, STYLE_LABEL, beatClipsToPhotoMs, cropsToSend, defaultFadeMs, fixedPlan, medianBeatMs, planRequest, planToClips, slideshowProblems,
@@ -54,6 +56,14 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
     try { localStorage.setItem('reel.trimMode', on ? 'ripple' : 'roll'); } catch { /* storage blocked */ }
   };
   const [clipSel, setClipSel] = useState<number | null>(null);
+  // The view lives in the address (?clip=<photo id>&t=<ms>&zoom=<px/s>), so a reload or a shared link lands in the same place.
+  const [view0] = useState(() => (typeof window === 'undefined' ? { clip: null, t: null, zoom: null } : parseView(window.location.search)));
+  const [hintGone, setHintGone] = useState(true); // shown once per device; read after mount to match the server render
+  useEffect(() => {
+    try { if (!localStorage.getItem('reel.timelineHint')) setHintGone(false); } catch { /* storage blocked: no hint */ }
+  }, []);
+  const [missingClip, setMissingClip] = useState<string | null>(null);
+  const restored = useRef(false);
   const [fadeMs, setFadeMs] = useState(() => initial?.fadeMs ?? defaultFadeMs(medianBeatMs(grid?.beats_ms ?? [])));
   const [motion, setMotion] = useState<Motion>(initial?.motion ?? 'zoom_in');
   const [style, setStyle] = useState<Style>(moodStyle?.style ?? 'calm');
@@ -203,9 +213,15 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const ci = grid && clipSel != null && clipSel < clips.length ? clipSel : null;
   const selectClip = (i: number) => {
     setSel(null);
-    setClipSel(i);
+    setMissingClip(null);
+    pickClip(i);
     const t = clipTimes(clips, beats, offsetMs)[i];
     if (t) pane.current?.seek(t.startMs);
+  };
+  /** Select a photo (or none) and keep it in the address. */
+  const pickClip = (i: number | null) => {
+    setClipSel(i);
+    setParams({ clip: i != null ? clips[i]?.photoId ?? null : null });
   };
   const selectCut = (c: number | null) => {
     setSel(c);
@@ -230,7 +246,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
     if (r.blocked) return setMessage(r.blocked);
     edit(r.clips, `Photo ${ci + 1} removed. Later photos moved up.`);
     setMessage('Photo removed. Press Undo to bring it back.');
-    setClipSel(null);
+    pickClip(null);
   };
   const lenSel = (beatsLen: number | null) => {
     if (ci == null || beatsLen == null) return;
@@ -250,6 +266,26 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
     if (r.clips !== clips) edit(r.clips, `Photo ${ci + 1} ${edge === 'start' ? 'starts' : 'ends'} at the red line.`);
   };
 
+  // Restore from the address once, when the timeline opens. A photo that is not in this Reel gets a notice, not a silent miss.
+  useEffect(() => {
+    if (view0.clip) {
+      const i = clips.findIndex((c) => c.photoId === view0.clip);
+      if (grid && i >= 0) setClipSel(i);
+      else if (grid) setMissingClip(view0.clip);
+    }
+    const timer = window.setTimeout(() => {
+      if (view0.t != null) pane.current?.seek(view0.t);
+      restored.current = true;
+    }, view0.t != null ? 400 : 0);
+    return () => window.clearTimeout(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, on open
+  // Keep the playhead in the address once it rests (not while playing).
+  useEffect(() => {
+    if (!restored.current || playing) return;
+    const timer = window.setTimeout(() => setParams({ t: head > 0 ? String(Math.round(head)) : null }), 600);
+    return () => window.clearTimeout(timer);
+  }, [head, playing]);
+
   const ct = ci != null ? clipTimes(clips, beats, offsetMs)[ci] : null;
   const field = 'min-h-11 w-20 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900';
   const photoSheet = ci != null && ct && (
@@ -260,7 +296,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
         </p>
         <span className="flex items-center gap-2">
           <IdChip id={clips[ci].photoId} label="Photo ID" />
-          <button type="button" className={`${tight} bg-brand px-4 text-white`} onClick={() => setClipSel(null)}>Done</button>
+          <button type="button" className={`${tight} bg-brand px-4 text-white`} onClick={() => pickClip(null)}>Done</button>
         </span>
       </div>
       <div className="flex flex-wrap items-end gap-3 text-sm">
@@ -344,6 +380,19 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const alerts = (
     <>
       {message && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{message}</p>}
+      {missingClip && (
+        <div role="alert" data-testid="clip-not-found" className="flex flex-wrap items-center gap-2 rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          <span className="min-w-0 flex-1">That photo is not in this Reel.</span>
+          <IdChip id={missingClip} label="Photo ID" length={Math.max(missingClip.length, 1)} />
+          <button type="button" className={btn} onClick={() => { setMissingClip(null); setParams({ clip: null }); }}>Clear</button>
+        </div>
+      )}
+      {grid && !hintGone && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md bg-neutral-50 p-3 text-sm dark:bg-neutral-900">
+          <span className="min-w-0 flex-1">Tap a photo, then drag its edges or use the buttons.</span>
+          <button type="button" className={btn} onClick={() => { setHintGone(true); try { localStorage.setItem('reel.timelineHint', '1'); } catch { /* storage blocked */ } }}>Got it</button>
+        </div>
+      )}
       <p className="sr-only" role="status" aria-live="polite">{announce}</p>
       {grid && grid.confidence.label === 'low' && (
         <div role="alert" className="grid gap-2 rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
@@ -402,6 +451,8 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
       selectedClip={ci}
       onSelectClip={selectClip}
       onMovedClip={setClipSel}
+      initialZoom={view0.zoom}
+      onZoom={(z) => setParams({ zoom: String(z) })}
       {...(phone ? { onSeek: (ms: number) => pane.current?.seek(ms), selected: selIdx, onSelect: selectCut } : {})}
     />
     </div>
