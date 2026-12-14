@@ -1,5 +1,5 @@
 import { clipEnd, type BeatClip } from '../lib/beat-grid';
-import { dropIndex, edgeScrollDelta, trimReadout, endLimit, lenForSeconds, nearestBeat, removeClip, isGapless, moveClip, snapTo, swapPhotos, trimEdge } from '../lib/timeline-edit';
+import { dropIndex, liftDecision, edgeScrollDelta, trimReadout, endLimit, lenForSeconds, nearestBeat, removeClip, isGapless, moveClip, snapTo, swapPhotos, trimEdge } from '../lib/timeline-edit';
 
 // 24 beats, 500 ms apart.
 const beats = Array.from({ length: 24 }, (_, i) => i * 500);
@@ -153,6 +153,20 @@ describe('removeClip, nearestBeat, lenForSeconds', () => {
     expect(lenForSeconds(clips(), 1, 0.1, beats, 0)).toBe(1);
     expect(lenForSeconds(clips(), 1, -1, beats, 0)).toBeNull();
     expect(lenForSeconds(clips(), 9, 2, beats, 0)).toBeNull();
+  });
+});
+
+describe('liftDecision', () => {
+  it('mouse lifts after 6 px', () => {
+    expect(liftDecision('mouse', 3, 0)).toBe('wait');
+    expect(liftDecision('mouse', 7, 10)).toBe('lift');
+    expect(liftDecision('pen', 7, 10)).toBe('lift');
+  });
+  it('a finger needs a hold; moving first is a scroll', () => {
+    expect(liftDecision('touch', 2, 100)).toBe('wait');
+    expect(liftDecision('touch', 2, 400)).toBe('lift');
+    expect(liftDecision('touch', 30, 100)).toBe('cancel');
+    expect(liftDecision('touch', 30, 500)).toBe('lift');
   });
 });
 
