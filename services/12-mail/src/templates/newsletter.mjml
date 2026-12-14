@@ -1,0 +1,67 @@
+<!-- Newsletter. Marketing. Slots: subject preheader headline intro image_url image_alt body button_text button_url who_to_ask. -->
+<mjml lang="en" dir="ltr">
+  <mj-head>
+    <mj-title>{{slot:subject}}</mj-title>
+    <mj-preview>{{slot:preheader}}</mj-preview>
+    <mj-attributes>
+      <mj-all font-family="Arial, Helvetica, sans-serif" padding="0" />
+      <mj-text font-size="16px" line-height="1.5" color="#1f2933" padding="8px 24px" />
+      <mj-button height="44px" inner-padding="12px 24px" font-size="16px" font-weight="bold" background-color="#0b5cad" color="#ffffff" border-radius="6px" />
+      <mj-image padding="0" />
+    </mj-attributes>
+    <mj-style>
+      a.lnk { color: #0b5cad; text-decoration: underline; }
+      @media (prefers-color-scheme: dark) {
+        .dm-bg, .dm-bg > table { background-color: #14181d !important; }
+        .dm-card { background-color: #1e242b !important; }
+        .dm-text div, .dm-text p, .dm-text h1, .dm-text h2 { color: #e6e9ec !important; }
+        .dm-text a.lnk { color: #9ec5fe !important; }
+      }
+    </mj-style>
+    <mj-raw>
+      <meta name="color-scheme" content="light dark">
+      <meta name="supported-color-schemes" content="light dark">
+    </mj-raw>
+  </mj-head>
+  <mj-body width="600px" background-color="#f4f6f8" css-class="dm-bg">
+    <mj-section background-color="#1d3557" padding="0">
+      <mj-column>
+        <mj-text color="#ffffff" container-background-color="#1d3557" font-size="18px" font-weight="bold" padding="16px 24px">Flathead Rapids Youth Soccer</mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-section css-class="dm-card" background-color="#ffffff" padding="8px 0">
+      <mj-column>
+        <mj-text css-class="dm-text">
+          <h1 style="margin:16px 0 8px;font-size:26px;line-height:1.25;color:#1d3557">{{slot:headline}}</h1>
+        </mj-text>
+        <mj-text css-class="dm-text">
+          <p style="margin:8px 0">Hi {{first_name|there}},</p>
+          <p style="margin:8px 0">{{slot_p:intro}}</p>
+        </mj-text>
+[[if:image_url]]
+        <mj-image src="{{slot:image_url}}" alt="{{slot:image_alt}}" width="600px" padding="8px 0" />
+[[/if:image_url]]
+        <mj-text css-class="dm-text">
+          <p style="margin:8px 0">{{slot_p:body}}</p>
+        </mj-text>
+[[if:button_url]]
+        <mj-button href="{{slot:button_url}}">{{slot:button_text}}</mj-button>
+[[/if:button_url]]
+[[if:who_to_ask]]
+        <mj-text css-class="dm-text">
+          [[ifmerge:coach_name]]<p style="margin:8px 0 0">{{slot:who_to_ask}}</p>[[/ifmerge:coach_name]]
+        </mj-text>
+[[/if:who_to_ask]]
+      </mj-column>
+    </mj-section>
+    <mj-section css-class="dm-card" background-color="#ffffff" padding="16px 0 24px">
+      <mj-column>
+        <mj-text css-class="dm-text" font-size="14px" color="#4a5568">
+          <p style="margin:0 0 4px">Flathead Rapids Youth Soccer</p>
+          <p style="margin:0 0 4px">PO Box 2336, Columbia Falls, MT 59912</p>
+          <p style="margin:0"><a class="lnk" href="{{unsubscribe_url}}" style="color:#0b5cad;text-decoration:underline">Unsubscribe from club emails</a></p>
+        </mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>
