@@ -12,10 +12,15 @@ export const facebookFirst = (targets: Channel[]): Channel[] => [...targets].sor
 export const FB_REQUIRED_MESSAGE = 'Instagram posts only after Facebook. This post is not on Facebook yet. Nothing was posted.';
 export const FB_DID_NOT_POST = 'Not posted because Facebook did not post.';
 
-/** A real Instagram-only call needs a live Facebook post for the same post id. Dry-run rows never count. */
-export async function requireFacebookPublished(db: store.Queryable, postId: string, targets: Channel[]): Promise<void> {
+/**
+ * A real Instagram-only call needs a live Facebook post for the same post id. Dry-run rows never count.
+ * allowPending (Reels only): a Facebook Reel that Meta is still processing is enough to START the Instagram Reel,
+ * because the poller publishes Instagram only after the Facebook Reel is live.
+ */
+export async function requireFacebookPublished(db: store.Queryable, postId: string, targets: Channel[], allowPending = false): Promise<void> {
   if (!targets.includes('instagram') || targets.includes('facebook')) return; // not Instagram, or Facebook goes first in this same call
-  if ((await store.facebookState(db, postId)) !== 'published') throw new PolicyError(409, 'FB_REQUIRED', FB_REQUIRED_MESSAGE);
+  const fb = await store.facebookState(db, postId);
+  if (fb !== 'published' && !(allowPending && fb === 'pending')) throw new PolicyError(409, 'FB_REQUIRED', FB_REQUIRED_MESSAGE);
 }
 
 /**

@@ -104,7 +104,7 @@ export async function publishReel(deps: PublishDeps, input: PublishInput, userOi
   }
 
   // 4. Real post. Facebook first: Instagram alone needs a live Facebook post. Checked before the key is spent.
-  await requireFacebookPublished(db, input.postId, input.targets);
+  await requireFacebookPublished(db, input.postId, input.targets, true);
   if (!input.targets.includes('instagram')) await requireInstagramRoom(deps.graph, approvedChannels, input.targets);
   // The attempt row is the lock: a repeated key never reaches Meta.
   if (!deps.queue) throw new PolicyError(503, 'NOT_CONFIGURED', 'The Reel queue is not configured (REEL_POLL_QUEUE_URL). Reels are refused.');

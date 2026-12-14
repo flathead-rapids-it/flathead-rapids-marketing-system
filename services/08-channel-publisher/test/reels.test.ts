@@ -453,6 +453,15 @@ describe('Facebook first', () => {
     expect(queued).toHaveLength(0);
   });
 
+  it('an Instagram-only Reel may start while the Facebook Reel is still processing; failed or unknown still refuse', async () => {
+    await db.exec('DELETE FROM published_posts');
+    await seedFacebook(CAMPAIGN, 'failed');
+    expect((await send(reelBody())).status).toBe(409);
+    await db.exec('DELETE FROM published_posts');
+    await seedFacebook(CAMPAIGN, 'pending');
+    expect((await send(reelBody())).status).toBe(202);
+  });
+
   it('starts Facebook first and both in parallel', async () => {
     const { channels } = await both();
     expect(channels).toEqual(['facebook', 'instagram']);
