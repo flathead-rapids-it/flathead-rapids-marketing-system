@@ -5,8 +5,8 @@ import { useApi } from '../Shell';
 import { ApiError } from '../../lib/api';
 import { useQueryParam } from '../useQueryParam';
 import { Badge, LoadState, NotFoundPanel, PeoplePage, Tabs, useLoad } from './parts';
-import { AuditTab, DetailsTab, EmailsTab, LinksTab, RelationshipsTab, RosterTab } from './PersonTabs';
-import { fullName, parseTab, peopleApi, type Tab } from '../../lib/people-api';
+import { AuditTab, DetailsTab, EmailsTab, LinksTab, PhoneTab, PostalTab, RelationshipsTab, RosterTab } from './PersonTabs';
+import { GENDER_LABEL, fullName, parseTab, peopleApi, type Tab } from '../../lib/people-api';
 
 /** One person. The id and the open tab are in the address (?id=&tab=), so the page can be shared and reloaded. */
 export default function PersonView() {
@@ -29,12 +29,15 @@ export default function PersonView() {
       <>
         <div className="flex flex-wrap items-center gap-2">
           {person.is_player && <Badge tone="plain">Player</Badge>}
+          {person.gender && <Badge tone="plain">{GENDER_LABEL[person.gender]}</Badge>}
           <Badge tone={person.status === 'active' ? 'ok' : 'warn'}>{person.status}</Badge>
         </div>
         <Tabs tab={tab} onTab={(t: Tab) => setTab(t === 'details' ? null : t, 'push')} />
         <div id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="grid gap-4">
           {tab === 'details' && <DetailsTab key={person.updated_at} {...props} />}
           {tab === 'emails' && <EmailsTab {...props} />}
+          {tab === 'phone' && <PhoneTab {...props} />}
+          {tab === 'postal' && <PostalTab {...props} />}
           {tab === 'relationships' && <RelationshipsTab {...props} />}
           {tab === 'links' && <LinksTab {...props} />}
           {tab === 'roster' && <RosterTab {...props} />}

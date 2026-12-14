@@ -10,6 +10,8 @@ import { uuid } from '../lib/ids.js';
 import { endRelationship, getPerson, PERSON_COLS, REC_COLS, REL_COLS } from '../lib/people.js';
 import { inTransaction } from '../lib/tx.js';
 import { addressesOf } from './addresses.js';
+import { phonesOf } from './phones.js';
+import { postalOf } from './postal-addresses.js';
 import { bodyObject, bool, int, oneOf, onlyKeys, text } from '../lib/validate.js';
 
 export const router = Router();
@@ -17,10 +19,11 @@ export const router = Router();
 export const STATUSES = ['active', 'inactive', 'archived', 'deceased', 'merged'] as const;
 const SETTABLE = ['active', 'inactive', 'archived', 'deceased'] as const; // merged is set only by the merge action (later PR)
 const CHANNEL_MODES = ['all', 'best'] as const;
+export const GENDERS = ['female', 'male'] as const; // NULL = not recorded. Never read by audience or send code.
 const SOURCES = ['manual', 'csv', 'upload_suggest', 'consent_match'] as const;
 
-const CREATE_KEYS = ['first_name', 'last_name', 'birth_year', 'is_player', 'channel_mode', 'source', 'notes', 'consent_player_id', 'status'];
-const PATCH_KEYS = ['first_name', 'last_name', 'birth_year', 'is_player', 'status', 'channel_mode', 'notes', 'consent_player_id'];
+const CREATE_KEYS = ['first_name', 'last_name', 'birth_year', 'is_player', 'channel_mode', 'source', 'notes', 'consent_player_id', 'status', 'gender'];
+const PATCH_KEYS = ['first_name', 'last_name', 'birth_year', 'is_player', 'status', 'channel_mode', 'notes', 'consent_player_id', 'gender'];
 
 // GET /people?q=&status=&is_player=&limit=&offset= . Merged people are hidden unless asked for.
 router.get('/people', staff(), h(async (req, res) => {
@@ -39,6 +42,10 @@ router.get('/people', staff(), h(async (req, res) => {
     if (req.query.is_player !== 'true' && req.query.is_player !== 'false') throw badRequest('is_player must be true or false');
     params.push(req.query.is_player === 'true');
     where.push(`is_player = $${params.length}`);
+  }
+  if (typeof req.query.gender === 'string') {
+    if (req.query.gender === 'none') where.push('gender IS NULL');
+    else { params.push(oneOf(req.query.gender, 'gender', GENDERS)); where.push(`gender = $${params.length}`); }
   }
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (q) {
@@ -69,12 +76,13 @@ router.post('/people', staff(), h(async (req, res) => {
     notes: text(b.notes, 'notes', { max: 500 }) ?? null,
     consent_player_id: b.consent_player_id == null ? null : uuid(b.consent_player_id, 'consent_player_id'),
     status: oneOf(b.status, 'status', SETTABLE) ?? 'active',
+    gender: b.gender === null ? null : oneOf(b.gender, 'gender', GENDERS) ?? null,
   };
   const created = await inTransaction(getStore(), async (q) => {
     const { rows } = await q.query(
-      `INSERT INTO people (first_name, last_name, birth_year, is_player, channel_mode, source, notes, consent_player_id, status, created_by, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10) RETURNING ${PERSON_COLS}`,
-      [row.first_name, row.last_name, row.birth_year, row.is_player, row.channel_mode, row.source, row.notes, row.consent_player_id, row.status, actor]
+      `INSERT INTO people (first_name, last_name, birth_year, is_player, channel_mode, source, notes, consent_player_id, status, gender, created_by, updated_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11) RETURNING ${PERSON_COLS}`,
+      [row.first_name, row.last_name, row.birth_year, row.is_player, row.channel_mode, row.source, row.notes, row.consent_player_id, row.status, row.gender, actor]
     );
     await writeAudit(q, { entity: 'person', entity_id: rows[0].id, person_id: rows[0].id, action: 'create', actor, changes: Object.fromEntries(Object.entries(row).map(([k, v]) => [k, [null, v]])) });
     return rows[0];
@@ -87,13 +95,15 @@ router.get('/people/:id', staff(), h(async (req, res) => {
   const id = uuid(req.params.id, 'id');
   const store = getStore();
   const person = await getPerson(store, id);
-  const [addresses, asPlayer, asContact, recipients] = await Promise.all([
+  const [addresses, phones, postal_addresses, asPlayer, asContact, recipients] = await Promise.all([
     addressesOf(store, id, false),
+    phonesOf(store, id, false),
+    postalOf(store, id, false),
     store.query(`SELECT ${REL_COLS} FROM person_relationships WHERE player_id = $1 ORDER BY started_on DESC, set_at DESC`, [id]),
     store.query(`SELECT ${REL_COLS} FROM person_relationships WHERE contact_id = $1 ORDER BY started_on DESC, set_at DESC`, [id]),
     store.query(`SELECT ${REC_COLS} FROM player_recipients WHERE player_id = $1 AND ended_on IS NULL ORDER BY started_on, id`, [id]),
   ]);
-  res.json({ data: { ...person, addresses, relationships: { as_player: asPlayer.rows, as_contact: asContact.rows }, recipients: recipients.rows } });
+  res.json({ data: { ...person, addresses, phones, postal_addresses, relationships: { as_player: asPlayer.rows, as_contact: asContact.rows }, recipients: recipients.rows } });
 }));
 
 // PATCH /people/:id
@@ -111,6 +121,7 @@ router.patch('/people/:id', staff(), h(async (req, res) => {
   if ('channel_mode' in b) next.channel_mode = oneOf(b.channel_mode, 'channel_mode', CHANNEL_MODES, { required: true });
   if ('notes' in b) next.notes = text(b.notes, 'notes', { max: 500 }) ?? null;
   if ('consent_player_id' in b) next.consent_player_id = b.consent_player_id === null ? null : uuid(b.consent_player_id, 'consent_player_id');
+  if ('gender' in b) next.gender = b.gender === null ? null : oneOf(b.gender, 'gender', GENDERS, { required: true });
   if (!Object.keys(next).length) throw badRequest('Nothing to change');
 
   const out = await inTransaction(getStore(), async (q) => {

@@ -125,3 +125,10 @@ If SES refuses the call for a production account, open an AWS Support case (Serv
 - SNS topic has no encryption of its own (SES cannot publish to a topic using the AWS-managed SNS key). Events hold recipient addresses and sit encrypted in SQS after delivery.
 - The SES identity, MAIL FROM and account settings stay outside Terraform (set by CLI on 2026-12-07). Only the configuration sets and events are in Terraform.
 - `frys-otp` exists but the ingest Lambda still uses the account default set `my-first-configuration-set`. Moving it is a separate change.
+
+## Contact fields (migration 010)
+
+- **Phone**: a `contact_points` row with channel `sms`, stored as E.164, linked to a person like an email. Routes `/people/:id/phones`. Texting is not built: no consent flow, no sends, and `ENABLED_CHANNELS` stays `['email']`, so the audience resolver never reads these rows. Email routes and relationship auto-links only see channel `email`; `createRecipient` refuses a non-email link.
+- **Postal address**: table `person_postal_addresses`, routes `/people/:id/postal-addresses`. Closed with `removed_at`, never deleted. Club records only: no sending code reads it. Audit rows use entity `person` (the audit table's entity list cannot grow on DSQL) with `changes.postal_address_id`.
+- **Gender**: nullable `people.gender`, `female` or `male` (checked in code, DSQL cannot add a CHECK with ADD COLUMN). NULL means not recorded. Never read by audience or send code.
+- **CSV**: optional columns `gender`, `phone`, `address_kind`, `address_line1`, `address_line2`, `city`, `region`, `postal_code`, `country`. Older files import unchanged. Import changes for postal addresses are logged as `person_fill` with `detail.postal_address_id` for the same reason.

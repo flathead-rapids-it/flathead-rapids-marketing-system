@@ -15,7 +15,9 @@ info:
 
     CSV columns: ref, first_name, last_name (required); birth_year, is_player (y/n), email1..email4 and email1_label..email4_label
     (personal, work, school), related_to (`ref:relation` joined by `;`, a ref may be a UUID or `First Last|birth_year` of a known person),
-    relation_start, mail_about (all or none), self_mail (y/n). phone1, phone2, preferred_channel are read and not used yet.
+    relation_start, mail_about (all or none), self_mail (y/n). Optional contact columns: gender (female, male, f, m, any case; blank = not recorded; anything else is a row error),
+    phone, phone1, phone2 (saved as club records, texting is not enabled), address_kind (home, mailing, other), address_line1, address_line2, city, region, postal_code, country
+    (a filled address needs address_line1 and city; US also needs a two letter state and a ZIP). Files without these columns import as before. preferred_channel is read and not used yet.
     roster is read and not applied until seasons and teams exist (M2b).
 servers:
   - url: /mail/v1

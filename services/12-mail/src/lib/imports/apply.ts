@@ -11,7 +11,8 @@ import { today } from '../clock.js';
 import type { Queryable, Store } from '../db.js';
 import { HttpError } from '../errors.js';
 import { createRecipient, endRecipients, endRelationship, touchPerson } from '../people.js';
-import { inTransaction, MAX_ADDRESSES_PER_PERSON } from '../tx.js';
+import { MAX_POSTAL_PER_PERSON, postalKey } from '../postal.js';
+import { inTransaction, MAX_ADDRESSES_PER_PERSON, MAX_PHONES_PER_PERSON } from '../tx.js';
 import { COUNT_KEYS, loadLookup, planImport, type CountKey, type Decision, type Plan, type PlanRowIn } from './plan.js';
 
 export const CHUNK_PEOPLE = 200;
@@ -103,13 +104,13 @@ export async function applySlice(store: Store, importId: string, plan: Plan, dea
   await run(plan.ops.people, CHUNK_PEOPLE, async (q, batch, c) => {
     for (const op of batch) {
       const { rows } = await q.query(
-        `INSERT INTO people (first_name, last_name, birth_year, is_player, source, created_by, updated_by) VALUES ($1, $2, $3, $4, 'csv', $5, $5) RETURNING id`,
-        [op.first_name, op.last_name, op.birth_year, op.is_player, actor]
+        `INSERT INTO people (first_name, last_name, birth_year, is_player, gender, source, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, 'csv', $6, $6) RETURNING id`,
+        [op.first_name, op.last_name, op.birth_year, op.is_player, op.gender, actor]
       );
       const id = rows[0].id;
       personIds.set(op.key, id);
       await q.query(`UPDATE mail_import_rows SET person_id = $3 WHERE import_id = $1 AND row_no = $2`, [importId, op.row_no, id]);
-      await writeAudit(q, { entity: 'person', entity_id: id, person_id: id, action: 'create', actor, changes: { first_name: [null, op.first_name], last_name: [null, op.last_name], birth_year: [null, op.birth_year], is_player: [null, op.is_player], source: [null, 'csv'] } });
+      await writeAudit(q, { entity: 'person', entity_id: id, person_id: id, action: 'create', actor, changes: { first_name: [null, op.first_name], last_name: [null, op.last_name], birth_year: [null, op.birth_year], is_player: [null, op.is_player], gender: [null, op.gender], source: [null, 'csv'] } });
       await change(q, importId, 'person', id, id, op.row_no);
       c.people_created = (c.people_created ?? 0) + 1;
     }
@@ -121,6 +122,10 @@ export async function applySlice(store: Store, importId: string, plan: Plan, dea
       if (op.birth_year !== undefined) {
         const r = await q.query(`UPDATE people SET birth_year = $2, updated_at = NOW(), updated_by = $3 WHERE id = $1 AND birth_year IS NULL`, [op.person_id, op.birth_year, actor]);
         if (r.rowCount) changes.birth_year = [null, op.birth_year];
+      }
+      if (op.gender !== undefined) {
+        const r = await q.query(`UPDATE people SET gender = $2, updated_at = NOW(), updated_by = $3 WHERE id = $1 AND gender IS NULL`, [op.person_id, op.gender, actor]);
+        if (r.rowCount) changes.gender = [null, op.gender];
       }
       if (op.is_player) {
         const r = await q.query(`UPDATE people SET is_player = true, updated_at = NOW(), updated_by = $2 WHERE id = $1 AND is_player = false`, [op.person_id, actor]);
@@ -167,6 +172,46 @@ export async function applySlice(store: Store, importId: string, plan: Plan, dea
       await writeAudit(q, { entity: 'person_email', entity_id: rows[0].id, person_id: person, action: 'create', actor, changes: { contact_point_id: [null, cp], label: [null, op.label], is_primary: [null, op.is_primary] } });
       await change(q, importId, 'person_contact_point', rows[0].id, person, op.row_no);
       c.address_links_created = (c.address_links_created ?? 0) + 1;
+    }
+  });
+  if (timedOut) return finish(false);
+
+  // B2. phone numbers (contact point channel sms) and postal addresses. Club records: nothing here is read by a send.
+  await run(plan.ops.phones, CHUNK_OTHER, async (q, batch, c) => {
+    for (const op of batch) {
+      const person = pid(op.person);
+      if (!person) continue;
+      const ins = await q.query(`INSERT INTO contact_points (channel, address, address_norm) VALUES ('sms', $1, $2) ON CONFLICT (channel, address_norm) DO NOTHING RETURNING id`, [op.address, op.norm]);
+      let cp = ins.rows[0]?.id as string | undefined;
+      if (cp) {
+        await writeAudit(q, { entity: 'email', entity_id: cp, person_id: null, action: 'create', actor, changes: { channel: [null, 'sms'], address_norm: [null, op.norm] } });
+        await change(q, importId, 'contact_point', cp, null, op.row_no, { channel: 'sms' });
+      } else cp = (await q.query(`SELECT id FROM contact_points WHERE channel = 'sms' AND address_norm = $1`, [op.norm])).rows[0]?.id;
+      if (!cp) continue;
+      const { rows: ex } = await q.query(`SELECT id FROM person_contact_points WHERE person_id = $1 AND contact_point_id = $2`, [person, cp]);
+      if (ex[0]) continue;
+      const { rows: n } = await q.query(`SELECT COUNT(*)::int AS n FROM person_contact_points p JOIN contact_points k ON k.id = p.contact_point_id WHERE p.person_id = $1 AND p.removed_at IS NULL AND k.channel = 'sms'`, [person]);
+      if (n[0].n >= MAX_PHONES_PER_PERSON) continue;
+      const { rows } = await q.query(`INSERT INTO person_contact_points (person_id, contact_point_id, label, added_by) VALUES ($1, $2, 'mobile', $3) RETURNING id`, [person, cp, actor]);
+      await writeAudit(q, { entity: 'person_email', entity_id: rows[0].id, person_id: person, action: 'create', actor, changes: { contact_point_id: [null, cp], channel: [null, 'sms'], label: [null, 'mobile'] } });
+      await change(q, importId, 'person_contact_point', rows[0].id, person, op.row_no, { channel: 'sms' });
+      c.phones_created = (c.phones_created ?? 0) + 1;
+    }
+  });
+  if (timedOut) return finish(false);
+  await run(plan.ops.postals, CHUNK_OTHER, async (q, batch, c) => {
+    for (const op of batch) {
+      const person = pid(op.person);
+      if (!person) continue;
+      const { rows: have } = await q.query(`SELECT kind, line1, line2, postal_code, country FROM person_postal_addresses WHERE person_id = $1 AND removed_at IS NULL`, [person]);
+      if (have.length >= MAX_POSTAL_PER_PERSON || have.some((r) => postalKey(r.kind, r) === postalKey(op.kind, op))) continue;
+      const { rows } = await q.query(
+        `INSERT INTO person_postal_addresses (person_id, kind, line1, line2, city, region, postal_code, country, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) RETURNING id`,
+        [person, op.kind, op.line1, op.line2, op.city, op.region, op.postal_code, op.country, actor]);
+      await writeAudit(q, { entity: 'person', entity_id: rows[0].id, person_id: person, action: 'create', actor, changes: { postal_address_id: [null, rows[0].id], kind: [null, op.kind], line1: [null, op.line1], city: [null, op.city], postal_code: [null, op.postal_code] } });
+      // The import log's entity list cannot grow on DSQL, so the address is recorded as a person_fill whose detail names it.
+      await change(q, importId, 'person_fill', person, person, op.row_no, { postal_address_id: rows[0].id });
+      c.postal_addresses_created = (c.postal_addresses_created ?? 0) + 1;
     }
   });
   if (timedOut) return finish(false);
@@ -269,6 +314,14 @@ export async function undoSlice(store: Store, importId: string, deadline: number
             if (d.birth_year) {
               const r = await q.query(`UPDATE people SET birth_year = NULL, updated_by = $3, updated_at = NOW() WHERE id = $1 AND birth_year = $2`, [ch.entity_id, d.birth_year[1], actor]);
               if (r.rowCount) back.birth_year = [d.birth_year[1], null];
+            }
+            if (d.gender) {
+              const r = await q.query(`UPDATE people SET gender = NULL, updated_by = $3, updated_at = NOW() WHERE id = $1 AND gender = $2`, [ch.entity_id, d.gender[1], actor]);
+              if (r.rowCount) back.gender = [d.gender[1], null];
+            }
+            if (d.postal_address_id) {
+              const r = await q.query(`UPDATE person_postal_addresses SET removed_at = NOW(), removed_by = $2, removed_reason = 'data_fix', updated_at = NOW(), updated_by = $2 WHERE id = $1 AND removed_at IS NULL`, [d.postal_address_id, actor]);
+              if (r.rowCount) await writeAudit(q, { entity: 'person', entity_id: d.postal_address_id, person_id: ch.entity_id, action: 'end', actor, changes: { postal_address_id: [d.postal_address_id, d.postal_address_id], removed_reason: [null, 'data_fix'] } });
             }
             if (d.is_player) {
               // Only while the person has no relationship or mail link that needs the flag.

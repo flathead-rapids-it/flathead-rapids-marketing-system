@@ -33,3 +33,4 @@ export async function inTransaction<T>(store: Store, fn: (q: Queryable) => Promi
 
 /** A person has at most this many addresses, so one transaction that touches them all stays tiny. */
 export const MAX_ADDRESSES_PER_PERSON = 25;
+export const MAX_PHONES_PER_PERSON = 5;

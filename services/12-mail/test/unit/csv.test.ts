@@ -37,7 +37,7 @@ describe('readRow', () => {
     expect(r.errors).toEqual([]);
     expect(r.row).toMatchObject({ first_name: 'Joey', birth_year: 2015, is_player: true, self_mail: true, phones: ['+14065550123'] });
     expect(r.row!.emails[0].norm).toBe('joey.doe@example.org');
-    expect(r.warnings.map((w) => w.code)).toContain('PHONE_NOT_STORED');
+    expect(r.warnings.map((w) => w.code)).toContain('PHONE_NOT_TEXTABLE');
   });
   it.each([
     [['', 'Joey', 'Doe'], 'MISSING_REF'],

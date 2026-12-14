@@ -1,6 +1,6 @@
 import { ApiError } from '../lib/api';
 import {
-  ADDRESS_BADGE, applyProgress, applyUntilDone, countLines, fetchProblems, parsePlayer, parseStatus, parseTab, peopleApi, peopleQuery, personHref,
+  ADDRESS_BADGE, createPersonWithContacts, emailLooksValid, parseGender, phoneLooksValid, postalLine, applyProgress, applyUntilDone, countLines, fetchProblems, parsePlayer, parseStatus, parseTab, peopleApi, peopleQuery, personHref,
   ruleFrom, ruleText, serviceDown, skipText, teamHref, uploadCsv, type ApplyStep,
 } from '../lib/people-api';
 
@@ -131,5 +131,46 @@ describe('words', () => {
     expect(ruleFrom({ team_id: ' ', season_id: 's1', age_group: 'U12', role: '' })).toEqual({ season_id: 's1', age_group: 'U12' });
     expect(ruleText({ age_group: 'U12', role: 'coach' })).toBe('Age group U12, Role Coach');
     expect(ruleText({})).toBe('Everyone active');
+  });
+});
+
+describe('contact fields helpers', () => {
+  it('checks phone and email text like the API does', () => {
+    for (const ok of ['(406) 555-0123', '406-555-0123', '+14065550123', '1 406 555 0123', '+44 20 7946 0958']) expect(phoneLooksValid(ok)).toBe(true);
+    for (const bad of ['555-0123', 'call me', '+0123456789']) expect(phoneLooksValid(bad)).toBe(false);
+    expect(emailLooksValid('a@b.co')).toBe(true);
+    expect(emailLooksValid('a@b')).toBe(false);
+  });
+  it('writes a postal address on one line', () => {
+    expect(postalLine({ line1: '1 A St', line2: null, city: 'X', region: 'MT', postal_code: '59901', country: 'US' })).toBe('1 A St, X, MT 59901');
+    expect(postalLine({ line1: '1 Rue', line2: null, city: 'Paris', region: null, postal_code: '75001', country: 'FR' })).toBe('1 Rue, Paris, 75001, FR');
+  });
+  it('parses the gender filter and the url tabs', () => {
+    expect(parseGender('female')).toBe('female');
+    expect(parseGender('x')).toBe('all');
+    expect(parseTab('phone')).toBe('phone');
+    expect(parseTab('postal')).toBe('postal');
+  });
+  it('sends gender in the list query only when chosen', async () => {
+    const request = jest.fn().mockResolvedValue({ data: [] });
+    await peopleApi({ request } as never).people(peopleQuery({ q: null, status: 'all', player: 'all', page: 0, gender: 'none' }));
+    expect(request.mock.calls[0][1]).toContain('gender=none');
+    await peopleApi({ request } as never).people(peopleQuery({ q: null, status: 'all', player: 'all', page: 0 }));
+    expect(request.mock.calls[1][1]).not.toContain('gender');
+  });
+  it('creates the person, then email and phone, and reports a failed contact without undoing the person', async () => {
+    const calls: string[] = [];
+    const api = {
+      createPerson: jest.fn(async (b: object) => { calls.push('person'); expect(b).not.toHaveProperty('email'); return { data: { id: 'p1' } as never }; }),
+      addAddress: jest.fn(async () => { calls.push('email'); throw new ApiError('That is not an email (400)', 400); }),
+      addPhone: jest.fn(async () => { calls.push('phone'); return { data: {} as never }; }),
+    };
+    const r = await createPersonWithContacts(api, { first_name: 'A', last_name: 'B', birth_year: null, is_player: false, gender: null, email: 'x@y.zz', phone: '4065550123' });
+    expect(calls).toEqual(['person', 'email', 'phone']);
+    expect(r.person.id).toBe('p1');
+    expect(r.problems).toEqual(['The email was not saved: That is not an email (400)']);
+    const none = await createPersonWithContacts(api, { first_name: 'A', last_name: 'B', birth_year: null, is_player: false });
+    expect(none.problems).toEqual([]);
+    expect(api.addPhone).toHaveBeenCalledTimes(1);
   });
 });

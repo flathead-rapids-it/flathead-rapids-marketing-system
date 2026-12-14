@@ -18,6 +18,7 @@ paths:
         - { name: q, in: query, schema: { type: string }, description: Name search (also finds former names) }
         - { name: status, in: query, schema: { $ref: '#/components/schemas/PersonStatus' }, description: Merged people are hidden unless asked for }
         - { name: is_player, in: query, schema: { type: boolean } }
+        - { name: gender, in: query, schema: { type: string, enum: [female, male, none] }, description: none = not recorded }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
       responses:
@@ -33,7 +34,7 @@ paths:
   /people/{id}:
     parameters: [{ $ref: '#/components/parameters/id' }]
     get:
-      summary: One person with addresses, relationships (both sides) and open recipient links
+      summary: One person with addresses (email), phones, postal_addresses, relationships (both sides) and open recipient links
       responses:
         '200': { description: The person, content: { application/json: { schema: { type: object, properties: { data: { type: object } } } } } }
         '404': { $ref: '#/components/responses/Error' }
@@ -97,6 +98,74 @@ paths:
         - { name: reason, in: query, required: true, schema: { type: string, enum: [changed, not_theirs, requested, bounced, data_fix] } }
       responses:
         '200': { description: Removed, content: { application/json: { schema: { type: object } } } }
+        '409': { $ref: '#/components/responses/Error' }
+  /people/{id}/phones:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: Phone numbers of a person. Texting is not enabled. These are club records.
+      parameters: [{ name: include_removed, in: query, schema: { type: boolean } }]
+      responses:
+        '200': { description: Phones, content: { application/json: { schema: { type: object } } } }
+    post:
+      summary: Add a phone number (stored as a contact point with channel sms, E.164). Sends nothing, asks for no consent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string, description: 'US number with or without +1, or +country number. Stored as E.164.' }
+                label: { type: string, enum: [mobile, home, work, other], default: mobile }
+      responses:
+        '201': { description: Added, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /people/{id}/phones/{pcpId}:
+    parameters: [{ $ref: '#/components/parameters/id' }, { name: pcpId, in: path, required: true, schema: { type: string, format: uuid } }]
+    delete:
+      summary: Remove the phone number from this person (soft)
+      parameters:
+        - { name: reason, in: query, required: true, schema: { type: string, enum: [changed, not_theirs, requested, data_fix] } }
+      responses:
+        '200': { description: Removed, content: { application/json: { schema: { type: object } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /people/{id}/postal-addresses:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: Physical addresses of a person. Club records only, never used for sending.
+      parameters: [{ name: include_removed, in: query, schema: { type: boolean } }]
+      responses:
+        '200': { description: Postal addresses, content: { application/json: { schema: { type: object } } } }
+    post:
+      summary: Add a postal address (line1 and city required, US needs a state and ZIP)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PostalAddressInput' } } }
+      responses:
+        '201': { description: Added, content: { application/json: { schema: { type: object } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /people/{id}/postal-addresses/{addrId}:
+    parameters: [{ $ref: '#/components/parameters/id' }, { name: addrId, in: path, required: true, schema: { type: string, format: uuid } }]
+    patch:
+      summary: Change a postal address. The old values stay in the audit log.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PostalAddressInput' } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { type: object } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+    delete:
+      summary: Remove the postal address from this person (soft)
+      parameters:
+        - { name: reason, in: query, required: true, schema: { type: string, enum: [changed, not_theirs, requested, data_fix] } }
+      responses:
+        '200': { description: Removed, content: { application/json: { schema: { type: object } } } }
+        '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
   /relationships:
     get:
@@ -211,6 +280,17 @@ components:
         source: { type: string, enum: [manual, csv, upload_suggest, consent_match] }
         notes: { type: string }
         consent_player_id: { type: string, format: uuid, nullable: true }
+        gender: { type: string, enum: [female, male], nullable: true, description: 'Optional. null means not recorded. A club record only: it never changes who gets mail.' }
+    PostalAddressInput:
+      type: object
+      properties:
+        kind: { type: string, enum: [home, mailing, other], default: home }
+        line1: { type: string, maxLength: 120 }
+        line2: { type: string, maxLength: 120 }
+        city: { type: string, maxLength: 80 }
+        region: { type: string, description: 'US: two letter state code' }
+        postal_code: { type: string, description: 'US: 12345 or 12345-6789' }
+        country: { type: string, default: US, description: ISO 3166-1 alpha-2 }
     PersonOne:
       type: object
       properties: { data: { type: object } }
