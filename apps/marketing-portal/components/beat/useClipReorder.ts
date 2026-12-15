@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { dropIndex, edgeScrollDelta, liftDecision, LIFT_HOLD_MS } from '../../lib/timeline-edit';
+import { dwellScroll, ghostDx } from '../../lib/timeline-fixes';
 
 export type ReorderState = { from: number; to: number; dx: number } | null;
 
@@ -21,7 +22,7 @@ export function useClipReorder(o: {
   onMove: (from: number, to: number) => void;
 }) {
   const [state, setState] = useState<ReorderState>(null);
-  const live = useRef<{ i: number; id: number; type: string; x0: number; y0: number; t0: number; x: number; lifted: boolean; timer: number; raf: number; el: HTMLElement } | null>(null);
+  const live = useRef<{ i: number; id: number; type: string; x0: number; y0: number; t0: number; x: number; lifted: boolean; timer: number; raf: number; el: HTMLElement; sc0: number; zoneSince: number | null } | null>(null);
   const suppressClick = useRef(false);
   const opts = useRef(o);
   opts.current = o;
@@ -49,6 +50,7 @@ export function useClipReorder(o: {
 
   const lift = (d: NonNullable<typeof live.current>) => {
     d.lifted = true;
+    d.sc0 = opts.current.scroller.current?.scrollLeft ?? 0;
     try { d.el.setPointerCapture(d.id); } catch { /* the pointer is already gone */ }
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(12);
     show({ from: d.i, to: d.i, dx: 0 });
@@ -63,12 +65,17 @@ export function useClipReorder(o: {
     const sc = scroller.current;
     if (sc) {
       const r = sc.getBoundingClientRect();
-      const dx = edgeScrollDelta(d.x, r.left, r.right);
+      // Slow, and only after the finger has rested in the edge zone for a moment, so a drag near the edge does not run away to the end.
+      const raw = edgeScrollDelta(d.x, r.left, r.right, 48, 8);
+      const now = Date.now();
+      d.zoneSince = raw === 0 ? null : d.zoneSince ?? now;
+      const dx = dwellScroll(raw, d.zoneSince, now);
       if (dx) sc.scrollLeft += dx;
     }
     const to = dropIndex(times, msAt(d.x));
     const s = lastState.current;
-    if (!s || s.to !== to || s.dx !== d.x - d.x0) show({ from: d.i, to, dx: d.x - d.x0 });
+    const dx = ghostDx(d.x, d.x0, sc?.scrollLeft ?? 0, d.sc0); // the photo follows the finger even while the lane scrolls under it
+    if (!s || s.to !== to || s.dx !== dx) show({ from: d.i, to, dx });
     d.raf = requestAnimationFrame(tick);
   };
 
@@ -94,7 +101,7 @@ export function useClipReorder(o: {
   const bind = (i: number) => ({
     onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
       if (!opts.current.enabled || (e.pointerType === 'mouse' && e.button !== 0) || live.current) return;
-      const d = { i, id: e.pointerId, type: e.pointerType, x0: e.clientX, y0: e.clientY, t0: Date.now(), x: e.clientX, lifted: false, timer: 0, raf: 0, el: e.currentTarget };
+      const d = { i, id: e.pointerId, type: e.pointerType, x0: e.clientX, y0: e.clientY, t0: Date.now(), x: e.clientX, lifted: false, timer: 0, raf: 0, el: e.currentTarget, sc0: 0, zoneSince: null };
       live.current = d;
       if (e.pointerType === 'touch') d.timer = window.setTimeout(() => { if (live.current === d && !d.lifted) lift(d); }, LIFT_HOLD_MS);
     },

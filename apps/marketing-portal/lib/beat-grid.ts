@@ -342,13 +342,14 @@ export function nudgeTarget(current: number, move: number, inRange: number[]): n
  * The nudge buttons: moves the cut in front of clip `i` by `move` beats (every beat allowed), inside its range.
  * Returns the new clips and the live-region sentence, or a reason it cannot move.
  */
-export function nudgeCut(clips: BeatClip[], i: number, move: number, ripple: boolean, beatsMs: number[], downbeats: number[], offsetMs: number): { clips: BeatClip[]; text?: string; blocked?: string } {
+export function nudgeCut(clips: BeatClip[], i: number, move: number, ripple: boolean, beatsMs: number[], downbeats: number[], offsetMs: number, count = beatsMs.length): { clips: BeatClip[]; text?: string; blocked?: string } {
+  // `count` is the beat count the Reel may run to: beatsMs.length, or the 90 s and song limit + 1 (see editCap).
   if (i < 1 || i >= clips.length) return { clips, blocked: 'There is no cut there.' };
-  const [lo, hi] = cutRange(clips, i, ripple, beatsMs.length);
-  const inRange = allowedCuts(beatsMs.length, downbeats, 1).filter((b) => b >= lo && b <= hi);
+  const [lo, hi] = cutRange(clips, i, ripple, count);
+  const inRange = allowedCuts(Math.min(count, beatsMs.length), downbeats, 1).filter((b) => b >= lo && b <= hi);
   const to = nudgeTarget(clips[i].startBeat, move, inRange);
   if (to == null) return { clips, blocked: 'That cut cannot move any further.' };
-  const r = moveCut(clips, i, to, ripple, beatsMs.length);
+  const r = moveCut(clips, i, to, ripple, count);
   if (r.blocked) return r;
   const { bar, beat } = barBeat(to, downbeats);
   const t = clipTimes(r.clips, beatsMs, offsetMs);
