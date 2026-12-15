@@ -200,9 +200,10 @@ export default function SendActions({ send, api, admin, review = false, onChange
   useReveal(ref, note ?? err);
   useEffect(() => { if (review) setOpen(true); }, [review]);
   const show = (v: boolean) => { setOpen(v); setParams({ review: v ? '1' : null }); };
-  async function run(key: string, fn: () => Promise<string | void>) {
+  /** `rethrow` is for Confirm: when the call fails the question stays open (Confirm's contract) and the error shows below. */
+  async function run(key: string, fn: () => Promise<string | void>, rethrow = false) {
     setBusy(key); setErr(null); setNote(null);
-    try { const t = await fn(); if (t) { setNote(t); pushToast({ text: t }); } onChanged(); } catch (e) { setErr(msg(e, 'That did not work.')); } finally { setBusy(null); }
+    try { const t = await fn(); if (t) { setNote(t); pushToast({ text: t }); } onChanged(); } catch (e) { setErr(msg(e, 'That did not work.')); if (rethrow) throw e; } finally { setBusy(null); }
   }
   const test = () => run('test', async () => {
     const r = await api.testSend(send.id);
@@ -226,11 +227,11 @@ export default function SendActions({ send, api, admin, review = false, onChange
     : <a href={reportHref(send.id)} className="inline-flex min-h-11 items-center rounded-lg bg-brand px-4 font-semibold text-white">View report</a>;
   const slot2 = <BusyButton variant="secondary" busy={busy === 'duplicate'} busyLabel="Copying…" onClick={duplicate}>Duplicate</BusyButton>;
   const slot3 = s === 'scheduled'
-    ? <Confirm text="Cancel the schedule? The email goes back to a draft." yes="Yes, cancel the schedule" busy={busy === 'unschedule'} onYes={() => run('unschedule', async () => { await api.unscheduleSend(send.id); return 'Taken off the calendar. It is a draft again.'; })}>
+    ? <Confirm text="Cancel the schedule? The email goes back to a draft." yes="Yes, cancel the schedule" busy={busy === 'unschedule'} onYes={() => run('unschedule', async () => { await api.unscheduleSend(send.id); return 'Taken off the calendar. It is a draft again.'; }, true)}>
         {(o) => <button type="button" className={secondary} onClick={o}>Cancel schedule</button>}
       </Confirm>
     : canCancel(s)
-      ? <Confirm text={CANCEL_TEXT} yes="Yes, cancel it" busy={busy === 'cancel'} onYes={() => run('cancel', async () => { await api.cancelSend(send.id); return 'Canceled.'; })}>
+      ? <Confirm text={CANCEL_TEXT} yes="Yes, cancel it" busy={busy === 'cancel'} onYes={() => run('cancel', async () => { await api.cancelSend(send.id); return 'Canceled.'; }, true)}>
           {(o) => <button type="button" className={secondary} onClick={o}>{canPause(s) || s === 'paused' ? 'Cancel sending' : 'Cancel'}</button>}
         </Confirm>
       : null;
