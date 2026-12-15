@@ -72,8 +72,8 @@ describe('emails list', () => {
     expect(parseTab('nope')).toBe('all');
     expect(html(createElement(SendRows, { rows: [SEND] }))).toContain('Saturday games');
   });
-  it('opens a copy at the detail page until the checklist exists', () => {
-    expect(copyHref('a b')).toBe(`${EMAIL_VIEW}?id=a%20b`);
+  it('opens a copy on the checklist page', () => {
+    expect(copyHref('a b')).toBe('/mail/emails/edit/?id=a%20b');
   });
   it('builds the page address from the page state and leaves the defaults out', () => {
     expect(emailsHref()).toBe(EMAILS_LIST);

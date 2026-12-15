@@ -4,7 +4,7 @@ import { join } from 'path';
 import { LayoutRows, MessageRows } from '../components/mail/TemplatesPage';
 import { LintPanel, PreviewFrame } from '../components/mail/parts';
 import { contentBody, lintSummary, namesFor, needsApproval, slotField, slotNames, type Content, type ContentVersion } from '../lib/mail-api';
-import { LIBRARY_PAGE, OLD_WIZARD, isDirty, limiter, matchName, oldView, pageOf, parseStart, startValue, templateUseHref } from '../lib/mail-api-templates';
+import { LIBRARY_PAGE, isDirty, limiter, matchName, oldView, pageOf, parseStart, startValue, templateUseHref } from '../lib/mail-api-templates';
 import * as routes from '../lib/mail-routes';
 import { html, ID, lint, tpl } from './helpers/mail';
 
@@ -85,9 +85,9 @@ describe('library helpers', () => {
     expect(parseStart('other:x')).toBeNull();
     expect(parseStart('starter:')).toBeNull();
   });
-  it('sends Use this template to the page that exists: content for the old wizard, template for the new Start page', () => {
-    expect(routes.EMAIL_NEW).toBe(OLD_WIZARD);
-    expect(templateUseHref('a b')).toBe(`${OLD_WIZARD}?content=a%20b`);
+  it('sends Use this template to the Start page, with the template param', () => {
+    expect(routes.EMAIL_NEW).toBe('/mail/emails/new/');
+    expect(templateUseHref('a b')).toBe('/mail/emails/new/?template=a%20b');
   });
   it('runs at most four thumbnail jobs at once, in order', async () => {
     const run = limiter(4);

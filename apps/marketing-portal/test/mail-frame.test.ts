@@ -211,8 +211,8 @@ describe('BusyButton and Confirm', () => {
 describe('route constants', () => {
   const consts = Object.entries(routes).filter(([, v]) => typeof v === 'string' && v.startsWith('/')) as [string, string][];
   it('has every constant the design lists', () => {
-    for (const k of ['OVERVIEW', 'EMAILS_LIST', 'EMAIL_CALENDAR', 'EMAIL_VIEW', 'EMAIL_NEW', 'TEMPLATES', 'TEMPLATE_DESIGN', 'TEMPLATE_LAYOUT', 'TEMPLATE_LAYOUTS', 'REPORTS', 'REPORT_VIEW', 'SETTINGS', 'LIVE_CHECK', 'OPTED_OUT', 'OPTED_OUT_VIEW']) expect(consts.map(([n]) => n)).toContain(k);
-    expect(routes.EMAIL_EDIT).toBeNull();
+    for (const k of ['OVERVIEW', 'EMAILS_LIST', 'EMAIL_CALENDAR', 'EMAIL_VIEW', 'EMAIL_NEW', 'EMAIL_EDIT', 'TEMPLATES', 'TEMPLATE_DESIGN', 'TEMPLATE_LAYOUT', 'TEMPLATE_LAYOUTS', 'REPORTS', 'REPORT_VIEW', 'SETTINGS', 'LIVE_CHECK', 'OPTED_OUT', 'OPTED_OUT_VIEW']) expect(consts.map(([n]) => n)).toContain(k);
+    expect(routes.EMAIL_EDIT).toBe('/mail/emails/edit/');
   });
   it.each(consts)('%s (%s) is a page that exists, so no tab can lead to a 404', (_n, path) => {
     expect(existsSync(join(root, 'app', path, 'page.tsx'))).toBe(true);
@@ -232,7 +232,6 @@ describe('route constants', () => {
   // Ratchet: these files still hold a hard-coded /mail/ or /people/ link. Their owner PR replaces them with the constants and deletes the line here.
   // A file not in this list may not add one.
   const LEGACY = [
-    'components/mail/SendWizard.tsx',
     'components/people/GroupsPage.tsx', 'components/people/ImportPage.tsx', 'components/people/PeopleList.tsx',
     'components/people/PersonView.tsx', 'components/people/SeasonsPage.tsx', 'components/people/TeamView.tsx', 'components/people/TeamsPage.tsx',
   ];
