@@ -2,5 +2,9 @@
 import { IDS, runScreens } from './mail-screens-lib.mjs';
 
 await runScreens([
-  ['sends', '/mail/sends/'],
+  ['emails', '/mail/emails/'],
+  ['emails-drafts', '/mail/emails/?tab=drafts'],
+  ['emails-calendar', '/mail/emails/?view=calendar&month=2026-12'],
+  ['emails-calendar-day', '/mail/emails/?view=calendar&month=2026-12&day=2026-12-20'],
+  ['sends-old-address', '/mail/sends/?status=draft'],
 ]);
