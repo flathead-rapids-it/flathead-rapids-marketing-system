@@ -87,12 +87,13 @@ export default function EmailStart() {
 
   const blankLayouts = (layouts.data ?? []).filter((l) => l.kind === type);
   const hasSource = mode === 'blank' || !!src.data;
-  const problem = startProblem({ name, type, purpose, hasSource, hasLayout: mode !== 'blank' || blankLayouts.some((l) => l.templateId === layoutId), sender, audience: aud });
+  const srcKind = src.data ? layoutOf(src.data.version.email_template_version_id)?.kind ?? null : null;
+  const problem = startProblem({ name, type, purpose, hasSource, hasLayout: mode !== 'blank' || blankLayouts.some((l) => l.templateId === layoutId), sender, audience: aud, layoutKind: srcKind });
   const usable = matchName((contents.data?.data ?? []).filter((c) => c.current_version > 0), q);
 
   const pick = (changes: Record<string, string | null>) => { memo.current = {}; setParams(changes, 'replace'); };
   async function create() {
-    if (problem || !sender || !aud) return;
+    if (busy || problem || !sender || !aud) return;
     setBusy(true); setErr(null);
     try {
       let layoutVersionId: string; let words; let names: string[];
@@ -105,19 +106,19 @@ export default function EmailStart() {
       }
       const r = await startEmail(shared, { name, type, senderId: sender, audience: aud, purpose, layoutVersionId, words, names }, memo.current);
       router.push(editHref(r.send.id, { content: r.contentId, step: words.subject.trim() ? null : 'subject', date: p.date }));
-    } catch (e) { setErr(msg(e, 'Could not create the email.')); setBusy(false); }
+    } catch (e) { setErr(msg(e, 'Could not create the email.')); setBusy(false); } // on success it stays busy until the page changes, so a second tap cannot make a second draft
   }
 
   return (
     <PeoplePage title="New email" linkParams={{ template: p.blank ? 'blank' : p.template, from: p.from, date: p.date }} actions={<a href={EMAILS_LIST} className={`${secondary} inline-flex items-center`}>All emails</a>}>
       <form className="grid gap-4" aria-label="New email" onSubmit={(e) => { e.preventDefault(); void create(); }}>
         <section className={card}>
-          <Labeled label="Name (private, staff only)"><input className={field} value={name} maxLength={160} onChange={(e) => setName(e.target.value)} /></Labeled>
+          <Labeled label="Name (private, staff only)"><input className={field} value={name} maxLength={160} onChange={(e) => { memo.current = {}; setName(e.target.value); }} /></Labeled>
           <fieldset className="grid gap-2">
             <legend className="font-medium">Type</legend>
             {(['marketing', 'guaranteed'] as const).map((k) => (
               <label key={k} className={radio}>
-                <input type="radio" name="kind" className="mt-1 size-5" checked={type === k} onChange={() => { setType(k); setNote(null); }} />
+                <input type="radio" name="kind" className="mt-1 size-5" checked={type === k} onChange={() => { memo.current = {}; setType(k); setNote(null); }} />
                 <span className="grid gap-1"><span className="font-semibold">{KIND_LABEL[k]}</span><span className={`text-sm ${muted}`}>{KIND_MEANS[k]}</span></span>
               </label>
             ))}
@@ -173,7 +174,7 @@ export default function EmailStart() {
               <LoadState busy={layouts.busy} error={layouts.error} onRetry={layouts.reload} message="Loading layouts" />
               {!layouts.busy && !blankLayouts.length && <p className={muted}>No ready layout for this kind of email.</p>}
               {blankLayouts.length > 0 && (
-                <Labeled label="Layout"><select className={field} value={layoutId} onChange={(e) => setLayoutId(e.target.value)}><option value="">Pick a layout</option>{blankLayouts.map((l) => <option key={l.templateId} value={l.templateId}>{l.name}</option>)}</select></Labeled>
+                <Labeled label="Layout"><select className={field} value={layoutId} onChange={(e) => { memo.current = {}; setLayoutId(e.target.value); }}><option value="">Pick a layout</option>{blankLayouts.map((l) => <option key={l.templateId} value={l.templateId}>{l.name}</option>)}</select></Labeled>
               )}
             </div>
           )}

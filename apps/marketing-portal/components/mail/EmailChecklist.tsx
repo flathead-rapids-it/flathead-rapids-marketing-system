@@ -20,7 +20,7 @@ import SendActions from './SendActions';
 import { EMAILS_LIST, EMAIL_NEW, sendHref } from '../../lib/mail-routes';
 import { timeLabel, validZone } from '../../lib/mail-calendar';
 import {
-  EDIT_STEPS, STATE_LABEL, checklistRows, findContent, makeCopy, missingText, namesOf, parseEditStep, saveChanges, sameAudience, sameWords, senderBlocked, wordsOf, audienceOf,
+  EDIT_STEPS, STATE_LABEL, checklistRows, findContent, leavesPage, makeCopy, missingText, namesOf, parseEditStep, saveChanges, sameAudience, sameWords, senderBlocked, wordsOf, audienceOf,
   type Changes, type EditStep, type Row,
 } from '../../lib/mail-api-compose';
 import {
@@ -119,11 +119,11 @@ export default function EmailChecklist() {
     if (purposeBad) { setErr('Say why everyone must get this (at least 5 characters).'); return false; }
     setSaving(true); setErr(null);
     try {
-      const x = await saveChanges(shared, s, found.content.id, v.email_template_version_id, changes);
+      const x = await saveChanges(shared, s, found.content, v.email_template_version_id, changes);
       if (x.testCleared) setTestCleared(true);
       setProblems(x.problems);
       setSavedAt(new Date().toISOString());
-      if (contentParam !== found.content.id) setContentParam(found.content.id);
+      if (contentParam !== x.contentId) setContentParam(x.contentId);
       send.reload(); review.reload();
       return true;
     } catch (e) { setErr(msg(e, 'Could not save.')); return false; } finally { setSaving(false); }
@@ -134,7 +134,16 @@ export default function EmailChecklist() {
     if (!dirty) return;
     const on = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', on);
-    return () => window.removeEventListener('beforeunload', on);
+    // The left nav and tabs navigate inside the page (next/link), which beforeunload never sees: ask on the click.
+    const click = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!leavesPage(a && { href: a.href, target: a.target, download: a.hasAttribute('download') }, window.location.href, e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
+      if (!window.confirm('Save before leaving? You have changes that are not saved. OK stays here so you can save; Cancel leaves without saving.')) return;
+      e.preventDefault(); e.stopPropagation();
+    };
+    window.addEventListener('beforeunload', on);
+    document.addEventListener('click', click, true);
+    return () => { window.removeEventListener('beforeunload', on); document.removeEventListener('click', click, true); };
   }, [dirty]);
 
   // After Send now or Schedule the email is no longer a draft: go to its page.
@@ -232,7 +241,7 @@ export default function EmailChecklist() {
     return (
       <>
         <p>Send now, or pick a date and time in Review (club time zone: {zone}). A time must be 10 minutes to 120 days ahead.</p>
-        <p className={`text-sm ${muted}`}>The audience is read again when sending starts, not when you schedule it. If it has grown by more than 10% (and at least 5 people) since you confirmed, the email goes back to draft.</p>
+        <p className={`text-sm ${muted}`}>The audience is read again when sending starts, not when you schedule it. If it has grown by more than 10% (and at least 5 addresses) since you confirmed, the email goes back to draft.</p>
         <button type="button" className={`${secondary} justify-self-start`} disabled={!!reason} onClick={startReview}>Review and send</button>
       </>
     );
@@ -264,6 +273,7 @@ export default function EmailChecklist() {
             {guaranteed && <Labeled label="Why must everyone get this?"><input className={field} value={purpose} maxLength={200} onChange={(e) => setPurpose(e.target.value)} /></Labeled>}
             <p className={`text-sm ${muted}`}>The kind of email ({KIND_LABEL[s.type]}) is fixed. To change it, start a new email.</p>
           </div>
+          {words.busy && <WordsStatus />}
           <ol className="grid gap-2" aria-label="Checklist">
             {rows.map((row, i) => (
               <li key={row.key} id={`row-${row.key}`} className={`${card} gap-2`}>
@@ -279,7 +289,10 @@ export default function EmailChecklist() {
             ))}
           </ol>
           {err && <Alert>{err}</Alert>}
-          <div ref={actionsRef}><SendActions send={s} api={api} admin={admin} review={reviewParam === '1'} onChanged={changed} layout="checklist" /></div>
+          <div ref={actionsRef} className="grid gap-1">
+            {(dirty || saving) && <p role="status" className={`text-sm ${muted}`}>Save your changes first. A test or a review would use the saved words, not what is on the screen.</p>}
+            <fieldset disabled={dirty || saving} className="contents"><SendActions send={s} api={api} admin={admin} review={reviewParam === '1' && !dirty && !saving} onChanged={changed} layout="checklist" /></fieldset>
+          </div>
           <div className="sticky bottom-[var(--tabbar-space,0px)] z-20 -mx-4 grid gap-1 border-t border-neutral-300 bg-white px-4 py-2 dark:border-neutral-700 dark:bg-neutral-950" aria-label="Save and review">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p role="status" aria-live="polite" className={`text-sm ${muted}`}>{dirty ? 'Unsaved changes' : savedAt ? `Saved ${timeLabel(savedAt, zone)}` : 'Nothing changed yet'}</p>
@@ -309,6 +322,11 @@ export default function EmailChecklist() {
       {body()}
     </PeoplePage>
   );
+}
+
+/** Shown while the message that holds the words is being looked up. */
+export function WordsStatus() {
+  return <p role="status" className="flex items-center gap-2 text-sm"><span aria-hidden className="size-4 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin" />Looking for the words…</p>;
 }
 
 /** "Changes here will not change the template." Saves the words as a new template (a message that stays in the library). */

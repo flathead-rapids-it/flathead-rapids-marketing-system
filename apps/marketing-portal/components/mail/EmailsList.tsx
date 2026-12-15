@@ -36,8 +36,8 @@ export function rowTime(s: Pick<Send, 'status' | 'scheduled_at' | 'finished_at' 
   return `Made ${whenIn(s.created_at, zone)}`;
 }
 
-/** The address a copy opens at: the checklist once it exists (PR 6), else the detail page. */
-export const copyHref = (id: string): string => (EMAIL_EDIT ? `${EMAIL_EDIT}?id=${encodeURIComponent(id)}` : sendHref(id));
+/** The address a copy opens at: its checklist. */
+export const copyHref = (id: string): string => `${EMAIL_EDIT}?id=${encodeURIComponent(id)}`;
 
 export function EmailRow({ send: s, stat, audience, zone, onCancel, onDuplicate, dupBusy, cancelBusy }: {
   send: Send; stat?: ReportRow; audience: string; zone: string;

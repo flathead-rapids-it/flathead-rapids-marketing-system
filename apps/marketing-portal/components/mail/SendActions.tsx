@@ -15,7 +15,7 @@ import { useReveal } from '../useReveal';
 import { Badge, Labeled, card, field, muted, when } from '../people/parts';
 import { BusyButton, ButtonRow, Confirm } from './parts';
 import { duplicateBody } from '../../lib/mail-calendar';
-import { EMAIL_EDIT, EMAIL_VIEW, reportHref } from '../../lib/mail-routes';
+import { EMAIL_EDIT, reportHref } from '../../lib/mail-routes';
 import {
   blockerText, cancelText, canCancel, canPause, canScheduleNow, canStartNow, looksLikeClubTime, type Blocker, type MailApi, type Review, type Send,
 } from '../../lib/mail-api';
@@ -218,7 +218,7 @@ export default function SendActions({ send, api, admin, review = false, onChange
   });
   const duplicate = () => run('duplicate', async () => {
     const x = await api.createSend(duplicateBody(send));
-    router.push(`${EMAIL_EDIT ?? EMAIL_VIEW}?id=${encodeURIComponent(x.data.id)}`);
+    router.push(`${EMAIL_EDIT}?id=${encodeURIComponent(x.data.id)}`);
     return 'Copied to a new draft. It has not been tested or scheduled.';
   });
   const s = send.status;

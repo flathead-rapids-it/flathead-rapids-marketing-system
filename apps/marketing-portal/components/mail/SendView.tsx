@@ -147,7 +147,7 @@ export default function SendView() {
   };
   return (
     <PeoplePage title={s ? s.name : 'Email'} id={id ?? undefined} idLabel="Email ID" linkParams={{ id, size: sizeParam, review: reviewParam }}
-      actions={<>{s?.status === 'draft' && EMAIL_EDIT && <a href={`${EMAIL_EDIT}?id=${encodeURIComponent(s.id)}`} className={`${secondary} inline-flex items-center`}>Edit</a>}<a href={EMAILS_LIST} className={`${secondary} inline-flex items-center`}>All emails</a></>}>
+      actions={<>{s?.status === 'draft' && <a href={`${EMAIL_EDIT}?id=${encodeURIComponent(s.id)}`} className={`${secondary} inline-flex items-center`}>Edit</a>}<a href={EMAILS_LIST} className={`${secondary} inline-flex items-center`}>All emails</a></>}>
       {body()}
     </PeoplePage>
   );
