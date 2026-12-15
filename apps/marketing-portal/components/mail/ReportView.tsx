@@ -56,10 +56,10 @@ export function Numbers({ r, young }: { r: Report; young: boolean }) {
   return (
     <section className="grid gap-2" aria-label="Numbers">
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <Tile label="Delivered" n={h.delivered} note={`${pct(h.delivered_rate)} of ${h.mailed} accepted`} />
+        <Tile label="Delivered" n={h.delivered} note={`${pct(h.delivered_rate)} of ${h.mailed} addresses mailed`} />
         <Tile label="Bounced" n={h.bounced} note={`${pct(h.bounce_rate)} (${bounceSplit(r.bounces)})`} bad={!young && h.bounced > 0} />
         <Tile label="Complaints" n={h.complained} note={`${pct(h.complaint_rate)}. A complaint blocks the address.`} bad={!young && h.complained > 0} />
-        {trackingSeen(r) && <Tile label="Clicked" n={e.clicks_estimated.recipients} note={`${pct(e.clicked_rate)} of delivered. People reached.`} />}
+        {trackingSeen(r) && <Tile label="Clicked" n={e.clicks_estimated.recipients} note={`${pct(e.clicked_rate)} of delivered. Counts addresses.`} />}
         {trackingSeen(r) && <Tile label="Opened (estimate)" n={e.opens_estimated.recipients} note={`${pct(e.opened_rate)} of delivered. Not reliable.`} />}
       </dl>
       {young && <p className={`text-sm ${muted}`}>Started less than an hour ago. Results are still arriving, so these numbers will change.</p>}
@@ -105,19 +105,19 @@ export function LinksTab({ r }: { r: Report }) {
       {!trackingSeen(r) && <p className="text-sm">Opens and clicks are not tracked for this email. Nothing is counted, so a zero here means nothing.</p>}
       {trackingSeen(r) && (
         <>
-          <p className="text-sm">{e.clicks_estimated.events} clicks in all, from {e.clicks_estimated.recipients} people reached. {e.opens_estimated.events} opens in all.</p>
+          <p className="text-sm">{e.clicks_estimated.events} clicks in all, from {e.clicks_estimated.recipients} {e.clicks_estimated.recipients === 1 ? 'address' : 'addresses'}. {e.opens_estimated.events} opens in all.</p>
           {links.length === 0 && <p className={muted}>No link was clicked yet.</p>}
           {links.length > 0 && (
             <ol className="grid gap-1 text-sm">
               {links.map((l) => (
                 <li key={l.link} className="flex flex-wrap items-baseline justify-between gap-x-3">
                   <span className="min-w-0 break-all">{l.link}</span>
-                  <span className="font-medium">{l.clicks} {l.clicks === 1 ? 'click' : 'clicks'}{l.recipients !== undefined ? `, ${l.recipients} ${l.recipients === 1 ? 'person' : 'people'}` : ''}</span>
+                  <span className="font-medium">{l.clicks} {l.clicks === 1 ? 'click' : 'clicks'}{l.recipients !== undefined ? `, ${l.recipients} ${l.recipients === 1 ? 'address' : 'addresses'}` : ''}</span>
                 </li>
               ))}
             </ol>
           )}
-          <p className="text-sm">Opens are not reliable: some mail apps load the pictures on their own, so they count as opens, and others block pictures. Clicks are reliable. A mail scanner can click a link too, but that is rare.</p>
+          <p className="text-sm">Opens are not reliable: some mail apps load the pictures on their own, so they count as opens, and others block pictures. Clicks are more reliable than opens, but a mail security scanner can click a link before the person does.</p>
         </>
       )}
     </section>

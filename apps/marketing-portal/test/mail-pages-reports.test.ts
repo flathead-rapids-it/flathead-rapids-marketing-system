@@ -98,12 +98,12 @@ describe('report numbers', () => {
     expect(out).toContain('97.8%');
     expect(out).not.toContain('Opened');
   });
-  it('shows clicks and opens as people reached, and opens as an estimate, once tracking is on', () => {
+  it('shows clicks and opens out of addresses mailed, and opens as an estimate, once tracking is on', () => {
     const on = { ...REPORT, engagement: { ...REPORT.engagement, tracking_on: true, clicked_rate: 0.25, clicks_estimated: { recipients: 2, events: 3, top_links: [] } } };
     const out = html(createElement(Numbers, { r: on, young: false }));
     expect(out).toContain('Clicked');
     expect(out).toContain('Opened (estimate)');
-    expect(out).toContain('People reached');
+    expect(out).toContain('addresses mailed');
     expect(out).toContain('25.0%');
   });
   it('paints nothing red and says results are arriving while the send is under an hour old', () => {
@@ -123,11 +123,13 @@ describe('report numbers', () => {
     const on = { ...REPORT, engagement: { ...REPORT.engagement, tracking_on: true, clicks_estimated: { recipients: 1, events: 2, top_links: [{ link: 'https://example.org/schedule', clicks: 2, recipients: 1 }] } } };
     const out = html(createElement(LinksTab, { r: on }));
     expect(out).toContain('https://example.org/schedule');
-    expect(out).toContain('2 clicks, 1 person');
+    expect(out).toContain('2 clicks, 1 address');
     expect(out).toContain('Opens are not reliable');
+    expect(out).toContain('a mail security scanner can click a link before the person does');
+    expect(out).not.toContain('that is rare');
   });
-  it('shows rates as n/a when nothing was mailed', () => {
-    expect(pct(null)).toBe('n/a');
+  it('shows rates as a dash (the same as the Overview) when nothing was mailed', () => {
+    expect(pct(null)).toBe('–');
   });
 });
 
@@ -157,7 +159,7 @@ describe('the Sent list', () => {
   it('words the period numbers as the review asked', () => {
     const out = html(createElement(TotalsStrip, { t: TOTALS }));
     expect(out).toContain('Opted out in this period');
-    expect(out).toContain('People reached');
+    expect(out).toContain('addresses mailed');
     expect(out).toContain('from 2026-11-16 to 2026-12-15');
     expect(out).toContain('4 sends started');
     expect(out).not.toMatch(/emails sent/i);

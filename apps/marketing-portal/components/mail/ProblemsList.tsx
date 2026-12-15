@@ -7,7 +7,7 @@ import { useApi } from '../Shell';
 import IdChip from '../IdChip';
 import { Badge, LoadState, card, muted, useLoad } from '../people/parts';
 import { SCOPE_LABEL, SOURCE_LABEL, sendHref, type Send, type Suppression } from '../../lib/mail-api';
-import { whenIn } from '../../lib/mail-calendar';
+import { dayLabel, whenIn } from '../../lib/mail-calendar';
 import { reportsApi } from '../../lib/mail-api-reports';
 import { PERSON_VIEW, reportHref, suppressionHref } from '../../lib/mail-routes';
 
@@ -69,7 +69,7 @@ export function ProblemsPanel({ fromDay, zone }: { fromDay: string; zone: string
         {!returned.busy && !returned.error && <ReturnedRows rows={returned.data ?? []} zone={zone} />}
       </section>
       <section className={card} aria-label="Blocked addresses">
-        <h2 className="text-lg font-semibold">Blocked addresses added since {fromDay}</h2>
+        <h2 className="text-lg font-semibold">Blocked addresses added since {dayLabel(fromDay)}</h2>
         <p className={`text-sm ${muted}`}>Bounces, spam reports and opt-outs. A soft bounce or a delivery delay does not block an address, so it is not here.</p>
         <LoadState busy={blocked.busy} error={blocked.error} onRetry={blocked.reload} message="Loading blocked addresses" />
         {!blocked.busy && !blocked.error && <BlockedRows rows={blocked.data?.rows ?? []} zone={zone} />}

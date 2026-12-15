@@ -10,12 +10,12 @@ import { useReveal } from '../useReveal';
 import { secondary } from '../ui';
 import { Badge, LoadState, PeoplePage, card, muted, useLoad } from '../people/parts';
 import { SuppressionRows } from '../people/OptedOutPage';
-import { mailApi, modeWarning, sendHref, SEND_STATUS_LABEL, SEND_STATUS_TONE, type ReportRow, type Send, type Suppression } from '../../lib/mail-api';
+import { SEND_PAGE, SUPPRESSION_PAGE, mailApi, modeWarning, sendHref, SEND_STATUS_LABEL, SEND_STATUS_TONE, type ReportRow, type Send, type Suppression } from '../../lib/mail-api';
 import { rangeDates, totalsApi, type Totals } from '../../lib/mail-api-totals';
 import { DEFAULT_ZONE, dayLabel, validZone, whenIn } from '../../lib/mail-calendar';
 import { EMAIL_NEW, OPTED_OUT, REPORTS, emailsHref, reportHref } from '../../lib/mail-routes';
 import {
-  RANGE_KEYS, RANGE_LABEL, RECENT, TRACKING_SINCE, comingUp, fallbackTotals, isFresh, num, parseRange, rate, returnedDrafts, tiles, type Tile,
+  RANGE_KEYS, RANGE_LABEL, TRACKING_SINCE, comingUp, pageCount, startedRecent, fallbackTotals, isFresh, num, parseRange, rate, returnedDrafts, tiles, type Tile,
 } from '../../lib/mail-overview';
 
 const dayRange = (from: string, to: string) => `${dayLabel(from)} to ${dayLabel(to)}`;
@@ -61,7 +61,7 @@ export function RecentRows({ rows, zone, now }: { rows: ReportRow[]; zone: strin
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={SEND_STATUS_TONE[r.status]}>{SEND_STATUS_LABEL[r.status]}</Badge>
-            {r.recipient_count !== null && <span className="text-sm">{num(r.recipient_count)} people</span>}
+            {r.recipient_count !== null && <span className="text-sm">{num(r.recipient_count)} {r.recipient_count === 1 ? 'address' : 'addresses'}</span>}
             {r.started_at && <span className={`text-sm ${muted}`}>Started {whenIn(r.started_at, zone)}</span>}
           </div>
           {isFresh(r, now)
@@ -88,7 +88,7 @@ export default function MailHome() {
   const control = useLoad(() => api.sendControl(), [api]);
   const scheduled = useLoad(() => api.sends({ status: 'scheduled' }), [api]);
   const drafts = useLoad(() => api.sends({ status: 'draft' }), [api]);
-  const recent = useLoad(() => totalsClient.reportSendsInRange({ limit: RECENT }), [totalsClient]);
+  const recent = useLoad(async () => ({ data: startedRecent((await totalsClient.reportSendsInRange({ limit: 50 })).data) }), [totalsClient]);
   const blocked = useLoad(() => api.suppressions({ page: 0 }), [api]);
   // The numbers: the totals route; if it fails, the three tiles that the report list can give (design 3.1).
   const numbers = useLoad(async () => {
@@ -144,7 +144,7 @@ export default function MailHome() {
             {!scheduled.busy && !scheduled.error && <UpcomingList rows={upcoming} zone={zone} />}
             <LoadState busy={drafts.busy} error={drafts.error} onRetry={drafts.reload} message="Loading drafts" />
             {!drafts.busy && !drafts.error && draftRows.length > 0 && (
-              <p className="flex flex-wrap items-center gap-2">Drafts to finish: {draftRows.length}
+              <p className="flex flex-wrap items-center gap-2">Drafts to finish: {pageCount(draftRows.length, SEND_PAGE)}
                 <a href={emailsHref({ tab: 'drafts' })} className={`${secondary} inline-flex items-center`}>Resume</a>
               </p>
             )}
@@ -166,7 +166,7 @@ export default function MailHome() {
               <>
                 <TileGrid items={tiles(t)} />
                 <p className={`text-sm ${muted}`}>
-                  {num(t.sends)} emails started in this period, {num(t.mailed)} people reached. Percentages are out of the people reached.
+                  {num(t.sends)} emails started in this period, {num(t.mailed)} addresses mailed. Percentages are out of the addresses mailed.
                   {t.tracking_on ? ` Tracking on since ${TRACKING_SINCE}, so early opens and clicks are small.` : ' Tracking is off, so opens and clicks are not shown.'}
                 </p>
               </>
@@ -203,7 +203,7 @@ export default function MailHome() {
             <p className={`text-sm ${muted}`}>Addresses blocked since {dayLabel(from)}: bounces, spam reports and opt-outs. Read only. Soft bounces and delays are not listed.</p>
             <LoadState busy={blocked.busy} error={blocked.error} onRetry={blocked.reload} message="Loading blocked addresses" />
             {!blocked.busy && !blocked.error && (inRange.length ? <SuppressionRows rows={inRange.slice(0, 10)} /> : <p className={muted}>No address was blocked in this period.</p>)}
-            {!blocked.busy && inRange.length > 10 && <p className={`text-sm ${muted}`}>Showing the newest 10 of {inRange.length}.</p>}
+            {!blocked.busy && inRange.length > 10 && <p className={`text-sm ${muted}`}>Showing the newest 10 of {inRange.length}{(blocked.data?.data.length ?? 0) >= SUPPRESSION_PAGE ? '+' : ''}.</p>}
             <a href={OPTED_OUT} className={`${secondary} inline-flex items-center justify-self-start`}>All opted-out addresses</a>
           </section>
         </>
