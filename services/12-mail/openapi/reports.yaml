@@ -43,10 +43,25 @@ paths:
     get:
       summary: The newest sends that left draft, each with mailed, delivered, bounced and complained
       parameters:
+        - { name: from, in: query, description: 'First day (YYYY-MM-DD, UTC). Keeps sends with started_at on or after it.', schema: { type: string, format: date } }
+        - { name: to, in: query, description: 'Last day (YYYY-MM-DD, UTC), included. Keeps sends with started_at before the end of it.', schema: { type: string, format: date } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
       responses:
         '200': { description: Sends with headline numbers, content: { application/json: { schema: { type: object } } } }
+        '403': { description: Not marketing manager or admin }
+  /reports/totals:
+    get:
+      summary: Totals for a period (sends, mailed, delivered, bounced, complained, clicked, opened, opted out, and rates)
+      description: |
+        Counts every send that left draft and started in the range. Rates are of `mailed`. `clicked` and `opened` are recipients with at
+        least one such event (opens are an estimate). `opted_out` counts addresses that opted out themselves in the range (mail_contact_events).
+      parameters:
+        - { name: from, in: query, description: 'First day, YYYY-MM-DD UTC. Default: 29 days before `to`.', schema: { type: string, format: date } }
+        - { name: to, in: query, description: 'Last day, YYYY-MM-DD UTC, included. Default: today.', schema: { type: string, format: date } }
+      responses:
+        '200': { description: The totals, content: { application/json: { schema: { $ref: '#/components/schemas/Totals' } } } }
+        '400': { description: 'Bad date, from after to, or a range over 366 days' }
         '403': { description: Not marketing manager or admin }
 components:
   securitySchemes:
@@ -79,3 +94,26 @@ components:
               type: object
               description: Clicks and opens (people and totals), the top links, and tracking_on. Opens are not reliable (mail apps load images on their own). Zero while tracking is off (MAIL_TRACKING).
             delays: { type: integer }
+    Totals:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            from: { type: string, format: date }
+            to: { type: string, format: date }
+            sends: { type: integer }
+            mailed: { type: integer }
+            delivered: { type: integer }
+            bounced: { type: integer }
+            complained: { type: integer }
+            clicked: { type: integer }
+            opened: { type: integer, description: Estimate }
+            opted_out: { type: integer }
+            rates:
+              type: object
+              properties:
+                delivered: { type: number, nullable: true }
+                bounced: { type: number, nullable: true }
+                complained: { type: number, nullable: true }
+            tracking_on: { type: boolean }
