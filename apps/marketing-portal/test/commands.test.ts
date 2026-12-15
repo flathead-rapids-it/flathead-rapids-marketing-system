@@ -36,7 +36,7 @@ describe('idTargets', () => {
   it('opens an Email, Template, Person, Team, Group and Opted-out ID on its own page, not the Overview', () => {
     const t = idTargets(id, manager).map((x) => x.href);
     expect(t).toEqual(expect.arrayContaining([
-      `/mail/sends/view/?id=${id}`, `/mail/messages/edit/?id=${id}`, `/people/view/?id=${id}`, `/people/teams/view/?id=${id}`, `/people/groups/?open=${id}`, `/mail/suppressions/view/?id=${id}`,
+      `/mail/sends/view/?id=${id}`, `/mail/templates/design/?id=${id}`, `/people/view/?id=${id}`, `/people/teams/view/?id=${id}`, `/people/groups/?open=${id}`, `/mail/suppressions/view/?id=${id}`,
     ]));
     expect(t).not.toContain(`/mail/?id=${id}`);
   });
