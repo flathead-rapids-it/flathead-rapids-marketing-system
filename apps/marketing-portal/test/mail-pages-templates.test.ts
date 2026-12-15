@@ -40,6 +40,17 @@ describe('route files', () => {
   });
 });
 
+describe('advanced layout editor', () => {
+  it('links "MJML code" to the official docs and try-it-live in a new tab', () => {
+    const src = readFileSync(join(root, 'components/mail/TemplateEdit.tsx'), 'utf8');
+    for (const [url, text] of [['https://documentation.mjml.io/', 'MJML code'], ['https://mjml.io/try-it-live', 'Try MJML live']]) {
+      const a = src.match(new RegExp(`<a [^>]*href="${url.replace(/[./]/g, '\\$&')}"[^>]*>${text}<span className="sr-only">[^<]*opens in a new tab`));
+      expect(a).not.toBeNull();
+      expect(a![0]).toContain('target="_blank" rel="noopener noreferrer"');
+    }
+  });
+});
+
 describe('old addresses are stubs', () => {
   it('keeps message and layout IDs and drops the rest', () => {
     expect(routes.stubTarget('?id=m1&layout=l1&size=desktop&x=1', { to: routes.TEMPLATE_DESIGN, keep: ['id', 'layout', 'size'] })).toEqual({ ok: true, href: '/mail/templates/design/?id=m1&layout=l1&size=desktop' });

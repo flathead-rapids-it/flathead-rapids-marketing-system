@@ -126,7 +126,9 @@ export default function TemplateEdit() {
         <Versions id={t.id} kind={t.kind} api={api} admin={admin} reloadKey={versionKey} onChanged={load.reload} />
         <section className={card} aria-label="Layout code">
           <h2 className="text-lg font-semibold">Layout code (advanced)</h2>
-          <p className={`text-sm ${muted}`}>MJML code. Keep the <code>{'{{slot:name}}'}</code> markers: they are the places a message fills in. Saving makes a new version{t.kind === 'guaranteed' ? ' that an admin must approve before use' : ''}.</p>
+          <p className={`text-sm ${muted}`}>
+            <a className="hit underline" href="https://documentation.mjml.io/" target="_blank" rel="noopener noreferrer">MJML code<span className="sr-only"> (MJML documentation, opens in a new tab)</span></a>
+            {' '}(<a className="hit underline" href="https://mjml.io/try-it-live" target="_blank" rel="noopener noreferrer">Try MJML live<span className="sr-only"> (opens in a new tab)</span></a>). Keep the <code>{'{{slot:name}}'}</code> markers: they are the places a message fills in. Saving makes a new version{t.kind === 'guaranteed' ? ' that an admin must approve before use' : ''}.</p>
           <LoadState busy={fullVer.busy} error={fullVer.error} onRetry={fullVer.reload} message="Loading the code" />
           {code !== null && (
             <>
