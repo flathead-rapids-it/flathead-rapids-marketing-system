@@ -1,4 +1,4 @@
-// Owner: PR 2 (Opted out moves to People). Today's values until then.
-export const OPTED_OUT = '/mail/suppressions/';
-export const OPTED_OUT_VIEW = '/mail/suppressions/view/';
+// Owner: PR 2 (Opted out moves to People). The list and the detail page live under /people/. The old /mail/suppressions/ pages are stubs.
+export const OPTED_OUT = '/people/opted-out/';
+export const OPTED_OUT_VIEW = '/people/opted-out/view/';
 export const suppressionHref = (id: string) => `${OPTED_OUT_VIEW}?id=${encodeURIComponent(id)}`;

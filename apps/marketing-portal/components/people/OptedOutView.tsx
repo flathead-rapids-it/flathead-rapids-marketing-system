@@ -7,10 +7,11 @@ import { ApiError } from '../../lib/api';
 import { Alert, secondary } from '../ui';
 import { pushToast } from '../../lib/toast';
 import IdChip from '../IdChip';
-import { Badge, LoadState, NotFoundPanel, PeoplePage, card, muted, useLoad, when } from '../people/parts';
-import { Confirm, useIsAdmin } from './parts';
+import { Badge, LoadState, NotFoundPanel, PeoplePage, card, muted, useLoad, when } from './parts';
+import { Confirm, useIsAdmin } from '../mail/parts';
 import { SCOPE_LABEL, SOURCE_LABEL, canLift, eventText, mailApi, reasonText } from '../../lib/mail-api';
 import { fullName, personHref } from '../../lib/people-api';
+import { OPTED_OUT, sendHref } from '../../lib/mail-routes';
 
 /** One blocked address: its state, the reason, who owns it and what happened to it. An admin can lift an opt-out. */
 export default function SuppressionView() {
@@ -32,9 +33,9 @@ export default function SuppressionView() {
     catch (e) { setErr(e instanceof ApiError ? e.message : 'Could not lift this block.'); } finally { setBusy(false); }
   }
   const body = () => {
-    if (missing) return <NotFoundPanel what="blocked address" id="(none in the address)" backHref="/mail/suppressions/" backLabel="Back to the list" />;
-    if (lifted) return <div role="status" className={card}><p className="font-medium">This block is gone. The address can get mail again.</p><a href="/mail/suppressions/" className="inline-flex min-h-11 items-center underline underline-offset-2">Back to the list</a></div>;
-    if (notFound && id) return <NotFoundPanel what="blocked address" id={id} backHref="/mail/suppressions/" backLabel="Back to the list" />;
+    if (missing) return <NotFoundPanel what="opted-out address" id="(none in the address)" backHref={OPTED_OUT} backLabel="Back to Opted out" />;
+    if (lifted) return <div role="status" className={card}><p className="font-medium">This block is gone. The address can get mail again.</p><a href={OPTED_OUT} className="inline-flex min-h-11 items-center underline underline-offset-2">Back to Opted out</a></div>;
+    if (notFound && id) return <NotFoundPanel what="opted-out address" id={id} backHref={OPTED_OUT} backLabel="Back to Opted out" />;
     if (!s) return <LoadState busy={load.busy || !ready} error={load.error} onRetry={load.reload} message="Loading this address" />;
     return (
       <>
@@ -47,7 +48,7 @@ export default function SuppressionView() {
           <div><dt className={`text-sm ${muted}`}>Since</dt><dd>{when(s.created_at)}</dd></div>
           <div><dt className={`text-sm ${muted}`}>What this stops</dt><dd>{s.scope === 'all' ? 'All mail, including service messages.' : 'News and updates. Service messages still go to this address.'}</dd></div>
           <div><dt className={`text-sm ${muted}`}>People with this address</dt><dd>{s.people.length ? s.people.map((p, i) => <span key={p.id}>{i > 0 && ', '}<a href={personHref(p.id)} className="underline underline-offset-2">{fullName(p)}</a></span>) : 'Nobody has this address on file.'}</dd></div>
-          {s.send_id && <div><dt className={`text-sm ${muted}`}>From the send</dt><dd className="flex flex-wrap items-center gap-2"><a href={`/mail/sends/view/?id=${encodeURIComponent(s.send_id)}`} className="inline-flex min-h-11 items-center underline underline-offset-2">Open the send</a><IdChip id={s.send_id} label="Send ID" /></dd></div>}
+          {s.send_id && <div><dt className={`text-sm ${muted}`}>From the send</dt><dd className="flex flex-wrap items-center gap-2"><a href={sendHref(s.send_id)} className="inline-flex min-h-11 items-center underline underline-offset-2">Open the send</a><IdChip id={s.send_id} label="Send ID" /></dd></div>}
         </dl>
         {canLift(s)
           ? admin
@@ -65,8 +66,8 @@ export default function SuppressionView() {
     );
   };
   return (
-    <PeoplePage title={s ? (s.address ?? s.address_norm) : 'Blocked address'} id={id ?? undefined} idLabel="Block ID" linkParams={{ id }}
-      actions={<a href="/mail/suppressions/" className={`${secondary} inline-flex items-center`}>All blocked addresses</a>}>
+    <PeoplePage title={s ? (s.address ?? s.address_norm) : 'Opted-out address'} id={id ?? undefined} idLabel="Block ID" linkParams={{ id }}
+      actions={<a href={OPTED_OUT} className={`${secondary} inline-flex items-center`}>All opted out</a>}>
       {body()}
     </PeoplePage>
   );

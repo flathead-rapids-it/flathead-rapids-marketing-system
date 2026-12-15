@@ -1,12 +1,15 @@
 import Shell from '../../../components/Shell';
-import SuppressionsPage from '../../../components/mail/SuppressionsPage';
+import RouteStub from '../../../components/mail/RouteStub';
+import { OPTED_OUT, type StubSpec } from '../../../lib/mail-routes';
 
-export const metadata = { title: 'Opted-out addresses | Flathead Rapids Marketing' };
+export const metadata = { title: 'Opted out moved | Flathead Rapids Marketing' };
+
+const SPEC: StubSpec = { to: OPTED_OUT, keep: ['q', 'scope', 'source', 'page'] };
 
 export default function Page() {
   return (
     <Shell>
-      <SuppressionsPage />
+      <RouteStub spec={SPEC} what="opted out" />
     </Shell>
   );
 }

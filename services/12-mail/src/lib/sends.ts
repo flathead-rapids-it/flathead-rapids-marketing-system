@@ -232,7 +232,7 @@ export async function editDraft(q: Store, id: string, raw: unknown, actor: strin
   const changed: string[] = [];
   let resetTest = false;
 
-  if (b.name !== undefined) { set('name', text(b.name, 'name', { required: true, max: 160 })); if (b.name !== send.name) changed.push('name'); }
+  if (b.name !== undefined) { const name = text(b.name, 'name', { required: true, max: 160 }); set('name', name); if (name !== send.name) changed.push('name'); }
   if (b.purpose !== undefined) {
     const purpose = text(b.purpose, 'purpose', { max: 200 }) ?? null;
     if (send.type === 'guaranteed' && (!purpose || purpose.length < 5)) throw badRequest('A guaranteed send needs a typed purpose (at least 5 characters): why must everyone get it?', 'PURPOSE_REQUIRED');

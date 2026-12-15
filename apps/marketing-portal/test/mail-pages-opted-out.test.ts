@@ -1,49 +1,37 @@
+// The old /mail/suppressions/ pages are stubs that send an old link to /people/opted-out/. The real pages are tested in people-opted-out.test.ts.
 import { createElement } from 'react';
-import { SuppressionRows } from '../components/mail/SuppressionsPage';
-import { canLift, mailApi, reasonText } from '../lib/mail-api';
-import { html, sup } from './helpers/mail';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { html } from './helpers/mail';
+import { OPTED_OUT, OPTED_OUT_VIEW, stubTarget } from '../lib/mail-routes';
 
 jest.mock('../components/Shell', () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => children,
   useApi: () => ({ request: () => new Promise(() => {}) }),
 }));
-jest.mock('../components/AuthProvider', () => ({ API_URL: 'https://api.test', useAuth: () => ({ getToken: async () => 'tok', account: null }) }));
 
-describe('route files', () => {
-  const pages: [string, string, string][] = [
-    ['suppressions', '../app/mail/suppressions/page', 'Loading addresses'],
-    ['suppressions/view', '../app/mail/suppressions/view/page', 'Loading this address'],
+describe('old opted-out stubs', () => {
+  const stubs: [string, string, string][] = [
+    ['list', '../app/mail/suppressions/page', OPTED_OUT],
+    ['view', '../app/mail/suppressions/view/page', OPTED_OUT_VIEW],
   ];
-  it.each(pages)('%s renders a heading, a Copy link button and a wait notice', (_n, path, text) => {
+  it.each(stubs)('%s stub shows a link to the new page', (_n, path, to) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const Page = require(path).default as () => React.ReactElement;
     const out = html(createElement(Page));
-    expect(out).toMatch(/<h1[^>]*>/);
-    expect(out).toContain('Copy link');
-    expect(out).toContain(text);
+    expect(out).toContain('This page moved');
+    expect(out).toContain(`href="${to}"`);
   });
-});
-
-describe('suppressions', () => {
-  it('shows the reason in plain words and who owns the address', () => {
-    expect(reasonText('too_many', null)).toBe('Too many emails');
-    expect(reasonText('other', 'moved away')).toBe('Other: moved away');
-    expect(reasonText(null, null)).toBe('No reason given');
-    const out = html(createElement(SuppressionRows, { rows: [sup] }));
-    expect(out).toContain('a@b.org');
-    expect(out).toContain('Unsubscribe page');
-    expect(out).toContain('Jane Roe');
-    expect(out).toContain('/mail/suppressions/view/?id=');
+  it('the new pages exist and the stubs use the constants', () => {
+    expect(OPTED_OUT).toBe('/people/opted-out/');
+    expect(OPTED_OUT_VIEW).toBe('/people/opted-out/view/');
+    const list = readFileSync(join(__dirname, '../app/mail/suppressions/page.tsx'), 'utf8');
+    expect(list).toContain("keep: ['q', 'scope', 'source', 'page']");
   });
-  it('lets an admin lift only opt-outs, never a bounce or a spam report', () => {
-    for (const source of ['link', 'one_click', 'staff'] as const) expect(canLift({ source })).toBe(true);
-    for (const source of ['bounce', 'complaint'] as const) expect(canLift({ source })).toBe(false);
-  });
-  it('asks the API with the filters and the page', async () => {
-    const calls: string[] = [];
-    const api = mailApi({ request: (async (m: string, p: string) => { calls.push(`${m} ${p}`); return { data: [] }; }) as never });
-    await api.suppressions({ q: ' a@b ', scope: 'all', source: null, page: 2 });
-    expect(calls[0]).toBe('GET /mail/v1/suppressions?q=a%40b&scope=all&limit=50&offset=100');
+  it('keeps search, filters, page and id when it moves an old link', () => {
+    expect(stubTarget('?q=a&scope=all&source=bounce&page=2&x=1', { to: OPTED_OUT, keep: ['q', 'scope', 'source', 'page'] }))
+      .toEqual({ ok: true, href: '/people/opted-out/?q=a&scope=all&source=bounce&page=2' });
+    expect(stubTarget('?id=s1', { to: OPTED_OUT_VIEW, keep: ['id'] })).toEqual({ ok: true, href: '/people/opted-out/view/?id=s1' });
   });
 });

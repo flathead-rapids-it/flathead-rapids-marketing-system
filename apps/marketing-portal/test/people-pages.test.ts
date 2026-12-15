@@ -135,7 +135,7 @@ describe('person tabs', () => {
   const addr = (o: Partial<Address>): Address => ({ id: 'ad1', person_id: ID, contact_point_id: 'cp', label: 'home', priority: 1, is_primary: true, added_by: null, added_at: '', removed_at: null, removed_reason: null, address: 'john@example.test', verified_at: null, state: 'unverified', shared: false, shared_with_count: 0, ...o });
   it('lists the tabs and marks the open one', () => {
     const out = html(createElement(Tabs, { tab: 'emails', onTab: () => {} }));
-    for (const l of ['Details', 'Emails', 'Phone', 'Postal addresses', 'Relationships', 'Mail links', 'Roster history', 'Audit']) expect(out).toContain(l);
+    for (const l of ['Details', 'Emails', 'Phone', 'Postal addresses', 'Relationships', 'Who gets email', 'Roster history', 'Audit']) expect(out).toContain(l);
     expect(out.match(/aria-selected="true"/g)).toHaveLength(1);
   });
   it('shows a state badge and the shared flag on an address', () => {
