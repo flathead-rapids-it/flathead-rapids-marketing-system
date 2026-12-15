@@ -61,7 +61,7 @@ paths:
         - { name: to, in: query, description: 'Last day, YYYY-MM-DD UTC, included. Default: today.', schema: { type: string, format: date } }
       responses:
         '200': { description: The totals, content: { application/json: { schema: { $ref: '#/components/schemas/Totals' } } } }
-        '400': { description: Bad date, from after to, or a range over 366 days }
+        '400': { description: 'Bad date, from after to, or a range over 366 days' }
         '403': { description: Not marketing manager or admin }
 components:
   securitySchemes:
