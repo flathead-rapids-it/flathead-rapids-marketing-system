@@ -10,6 +10,7 @@ import {
 } from '../../lib/beat-grid';
 
 import { dragPos, edgeScrollDelta, endLimit, freeRange, isFreeDrag, MIN_FREE_MS, moveClip, msText, trimEdge, trimReadout } from '../../lib/timeline-edit';
+import { clipKeys, gapPx } from '../../lib/timeline-fixes';
 import { useClipReorder } from './useClipReorder';
 
 export type TimelinePhoto = { name: string; thumbUrl: string | null };
@@ -49,7 +50,7 @@ type Props = {
   selectedClip?: number | null;
   onSelectClip?: (clip: number) => void;
   /** Called after a photo was dragged to a new place, with its new index (so the parent can keep it selected). */
-  onMovedClip?: (clip: number) => void;
+  onMovedClip?: (clip: number, photoId: string) => void;
   /** Zoom (px per second) to start at, for example from the address. Without it the view shows about 8 s. */
   initialZoom?: number | null;
   /** Called a moment after the person changed the zoom, with px per second. */
@@ -107,6 +108,7 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
   const kinds = useMemo(() => beatKinds(grid), [grid]);
   const good = useMemo(() => goodCutBeats(grid), [grid]);
   const times = clipTimes(clips, beats, offsetMs);
+  const keys = clipKeys(clips); // by photo, so a move keeps the node and its focus
   const lastBeatMs = Math.max(0, (beats[beats.length - 1] ?? 0) - offsetMs);
   const spanMs = Math.max(lastBeatMs, times.length ? times[times.length - 1].endMs : 0, ...(ramps ?? []).map((r) => r.endMs), (grid.analyzed_to_ms ?? 0) - offsetMs, windowMs ?? 0) + 1000;
   const widthPx = Math.ceil(msToPx(spanMs, pxPerSec));
@@ -130,7 +132,7 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
     times,
     onMove: (from, to) => {
       onChange(moveClip(clips, from, to), `Photo ${from + 1} moved to place ${to + 1} of ${clips.length}, with its length. Total unchanged.`);
-      onMovedClip?.(to);
+      onMovedClip?.(to, clips[from].photoId);
     },
   });
   const lifted = reorder.state;
@@ -254,7 +256,7 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
   /** Move the selected cut by `move` beats (every beat is allowed here: the buttons are an explicit nudge, not a drag). */
   function nudgeSel(move: number) {
     if (selIdx == null) return;
-    const r = nudgeCut(clips, selIdx, move, ripple, beats, grid.downbeats, offsetMs);
+    const r = nudgeCut(clips, selIdx, move, ripple, beats, grid.downbeats, offsetMs, capCount);
     if (r.blocked) return onBlocked(r.blocked);
     onChange(r.clips, r.text ?? '');
   }
@@ -477,7 +479,8 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
               const p = photos[c.photoId];
               return (
                 <div
-                  key={`${c.photoId}-${i}`}
+                  key={keys[i]}
+                  data-clip-block=""
                   {...reorder.bind(i)}
                   {...(onSelectClip
                     ? {
@@ -583,7 +586,7 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
                   onPointerUp={() => endDrag(i, true)}
                   onPointerCancel={() => endDrag(i, false)}
                   className={`group absolute top-0 flex h-full -translate-x-1/2 touch-none items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0 ${i === selIdx ? 'z-20' : 'z-10'}`}
-                  style={{ left: x(at(c.startBeat)), width: handleHitWidth(Math.min(x(at(c.startBeat)) - x(at(clips[i - 1].startBeat)), i + 1 < clips.length ? x(at(clips[i + 1].startBeat)) - x(at(c.startBeat)) : Infinity)) }}
+                  style={{ left: x(at(c.startBeat)), width: handleHitWidth(gapPx(x(at(clips[i - 1].startBeat)), x(at(c.startBeat)), x(at(i + 1 < clips.length ? clips[i + 1].startBeat : clipEnd(c))))) }}
                 >
                   <span className={`h-12 w-2.5 rounded-full border border-white shadow group-focus-visible:ring-2 group-focus-visible:ring-black ${i === selIdx ? 'w-3.5 bg-amber-500 ring-2 ring-amber-500' : 'bg-brand'}`} />
                 </button>
