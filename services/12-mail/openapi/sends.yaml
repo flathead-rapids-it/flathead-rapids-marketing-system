@@ -50,6 +50,20 @@ paths:
       responses:
         '200': { description: The send, content: { application/json: { schema: { type: object } } } }
         '404': { description: Unknown send }
+    patch:
+      summary: Edit a draft send (name, sender, content version, audience, purpose)
+      description: 'Only a draft that is not frozen; any other state is 409 BAD_STATE (unschedule first). Send at least one key; `type` and `channels` are not accepted. A new `content_version_id` must have a layout of the send''s kind (422 TYPE_MISMATCH, 409 TEMPLATE_NOT_APPROVED) and the subject, preheader and layout version are copied from it again. Changing the sender, the content version or the audience clears `test_sent_at`, so a new test is needed before start; name and purpose alone keep it. Other refusals: 400 PURPOSE_REQUIRED, 422 UNKNOWN_SENDER, UNKNOWN_CONTENT_VERSION, UNKNOWN_SEGMENT, UNKNOWN_GROUP. The answer is `{ data, problems }` as for create.'
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/SendEdit' } } }
+      responses:
+        '200': { description: 'The edited send and the problems that would stop it from starting', content: { application/json: { schema: { type: object } } } }
+        '400': { description: Bad input }
+        '404': { description: Unknown send }
+        '409': { description: 'Not an editable draft, or the layout is not approved' }
+        '422': { description: An id does not fit }
   /sends/{id}/recipients:
     get:
       summary: Recipient rows of a frozen send (address, status, skip reason, SES message id)
@@ -198,6 +212,16 @@ components:
             rule: { type: object }
             deliver_to: { type: string, enum: [contacts, subjects, both] }
             as_of: { type: string, format: date }
+    SendEdit:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: { type: string, maxLength: 160 }
+        sender_id: { type: string, format: uuid }
+        content_version_id: { type: string, format: uuid }
+        purpose: { type: string, maxLength: 200, description: "Guaranteed: at least 5 characters. Marketing: must stay empty." }
+        audience: { $ref: '#/components/schemas/SendInput/properties/audience' }
     TestInput:
       type: object
       properties:
