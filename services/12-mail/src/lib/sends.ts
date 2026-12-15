@@ -1,10 +1,11 @@
 // Everything about a send that is not HTTP and not SES: reading it, resolving its audience, freezing the audience into
 // recipient rows, putting the rows on the queue, and the list of reasons a send cannot start.
 // The review screen and the start button both use planAudience() and blockers(), so the numbers a person confirms are the numbers sent.
+import { isDeepStrictEqual } from 'node:util';
 import { parseRule, resolveAudience, DELIVER_TO, type AudienceResult, type DeliverTo, type Rule } from './audience.js';
 import { today } from './clock.js';
 import type { Queryable, Store } from './db.js';
-import { badRequest, HttpError, notFound, unprocessable } from './errors.js';
+import { badRequest, conflict, HttpError, notFound, unprocessable } from './errors.js';
 import { uuid } from './ids.js';
 import { getQueue, type QueueLike } from './queue.js';
 import { configSetFor, fromAddresses, sendMode } from './ses.js';
@@ -15,7 +16,8 @@ import { DbSuppressions } from './send-suppressions.js';
 import { getSetting } from './settings.js';
 import { loadKeys } from './token.js';
 import { inTransaction } from './tx.js';
-import { bodyObject, date, oneOf, onlyKeys } from './validate.js';
+import { assertApproved, getTemplateVersion } from './templates.js';
+import { bodyObject, date, oneOf, onlyKeys, text } from './validate.js';
 
 export const SEND_COLS = 'id, name, type, status, purpose, sender_id, content_version_id, email_template_version_id, subject, preheader, audience, channels, recipient_count, frozen_at, scheduled_at, started_at, finished_at, test_sent_at, pause_reason, paused_by, error, created_by, updated_by, created_at, updated_at';
 
@@ -210,6 +212,68 @@ export async function inputBlockers(q: Queryable, send: Send, env: NodeJS.Proces
     if (opts.tokenKey !== false && !loadKeys(env).length) out.push(B('TOKEN_KEY_MISSING', 'MAIL_TOKEN_KEY is not set: unsubscribe links cannot be signed'));
   }
   return out;
+}
+
+/**
+ * Edit a draft send (PATCH /sends/:id). Only an unfrozen draft can change; anything else is 409 BAD_STATE.
+ * Changing the content version recopies subject, preheader and the layout version from it. Changing the sender, the content or the
+ * audience clears test_sent_at, because the test no longer shows what would be sent. Name and purpose alone leave it.
+ */
+export async function editDraft(q: Store, id: string, raw: unknown, actor: string): Promise<Send> {
+  const b = bodyObject(raw);
+  onlyKeys(b, ['name', 'sender_id', 'content_version_id', 'audience', 'purpose']);
+  if (!Object.keys(b).length) throw badRequest('Send at least one of name, sender_id, content_version_id, audience, purpose');
+  const send = await getSend(q, id);
+  if (send.status !== 'draft' || send.frozen_at) throw conflict('BAD_STATE', `A send that is ${send.frozen_at && send.status === 'draft' ? 'frozen' : send.status} cannot be edited. Only a draft can.`);
+
+  const sets: string[] = [];
+  const vals: unknown[] = [id];
+  const set = (col: string, v: unknown) => { vals.push(v); sets.push(`${col} = $${vals.length}`); };
+  const changed: string[] = [];
+  let resetTest = false;
+
+  if (b.name !== undefined) { set('name', text(b.name, 'name', { required: true, max: 160 })); if (b.name !== send.name) changed.push('name'); }
+  if (b.purpose !== undefined) {
+    const purpose = text(b.purpose, 'purpose', { max: 200 }) ?? null;
+    if (send.type === 'guaranteed' && (!purpose || purpose.length < 5)) throw badRequest('A guaranteed send needs a typed purpose (at least 5 characters): why must everyone get it?', 'PURPOSE_REQUIRED');
+    if (send.type === 'marketing' && purpose) throw badRequest('purpose is only for guaranteed sends');
+    set('purpose', purpose);
+    if (purpose !== send.purpose) changed.push('purpose');
+  }
+  if (b.sender_id !== undefined) {
+    const senderId = uuid(b.sender_id, 'sender_id');
+    if (!(await getSender(q, senderId))) throw unprocessable('UNKNOWN_SENDER', 'sender_id does not exist');
+    set('sender_id', senderId);
+    if (senderId !== send.sender_id) { changed.push('sender_id'); resetTest = true; }
+  }
+  if (b.content_version_id !== undefined) {
+    const versionId = uuid(b.content_version_id, 'content_version_id');
+    const cv = (await q.query(`SELECT id, subject, preheader, email_template_version_id FROM message_content_versions WHERE id = $1`, [versionId])).rows[0];
+    if (!cv) throw unprocessable('UNKNOWN_CONTENT_VERSION', 'content_version_id does not exist');
+    const { v, kind } = await getTemplateVersion(q, cv.email_template_version_id);
+    if (kind !== send.type) throw unprocessable('TYPE_MISMATCH', `This content uses a ${kind} layout, so it cannot be used in a ${send.type} send`);
+    assertApproved(kind, v);
+    set('content_version_id', versionId);
+    set('email_template_version_id', cv.email_template_version_id);
+    set('subject', cv.subject);
+    set('preheader', cv.preheader);
+    if (versionId !== send.content_version_id) { changed.push('content_version_id'); resetTest = true; }
+  }
+  if (b.audience !== undefined) {
+    const audience = await parseAudienceBody(q, b.audience);
+    set('audience', JSON.stringify(audience));
+    if (!isDeepStrictEqual(audience, send.audience)) { changed.push('audience'); resetTest = true; }
+  }
+  if (resetTest) sets.push('test_sent_at = NULL');
+  vals.push(actor);
+
+  return inTransaction(q, async (t) => {
+    const r = await t.query(
+      `UPDATE mail_sends SET ${sets.join(', ')}, updated_by = $${vals.length}, updated_at = NOW() WHERE id = $1 AND status = 'draft' AND frozen_at IS NULL RETURNING ${SEND_COLS}`, vals);
+    if (!r.rows[0]) throw conflict('BAD_STATE', 'This send changed while you were editing it. Reload it.');
+    await sendLog(t, id, 'edited', { changed, test_cleared: resetTest && !!send.test_sent_at }, actor);
+    return r.rows[0] as Send;
+  });
 }
 
 /** Sent today, by the club's clock, across every send. Dry rows and skipped rows do not count. */

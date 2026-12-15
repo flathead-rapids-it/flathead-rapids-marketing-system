@@ -13,7 +13,7 @@ import { killState, sendLog, setKill } from '../lib/send-control.js';
 import { sendDeps } from '../lib/send-deps.js';
 import { buildMail, getSender, loadContent } from '../lib/send-message.js';
 import { LIVE_STATUSES } from '../lib/send-state.js';
-import { blockers, enqueueSend, freezeSend, getSend, inputBlockers, moveSend, parseAudienceBody, planAudience, sentToday, SEND_COLS, type Blocker, type Send } from '../lib/sends.js';
+import { blockers, editDraft, enqueueSend, freezeSend, getSend, inputBlockers, moveSend, parseAudienceBody, planAudience, sentToday, SEND_COLS, type Blocker, type Send } from '../lib/sends.js';
 import { getSetting } from '../lib/settings.js';
 import { getTemplateVersion, assertApproved } from '../lib/templates.js';
 import { inTransaction } from '../lib/tx.js';
@@ -76,6 +76,13 @@ router.post('/sends', staff(), h(async (req, res) => {
   // Tell the person now what would stop this send, so they fix it before the review screen.
   const problems = await inputBlockers(q, row);
   res.status(201).json({ data: row, problems });
+}));
+
+// Edit a draft (not scheduled, not frozen). Changing the sender, content or audience clears test_sent_at, so the test must be sent again.
+router.patch('/sends/:id', staff(), h(async (req, res) => {
+  const q = getStore();
+  const row = await editDraft(q, uuid(req.params.id, 'id'), req.body, actorOf(req));
+  res.json({ data: row, problems: await inputBlockers(q, row) });
 }));
 
 router.get('/sends', staff(), h(async (req, res) => {
