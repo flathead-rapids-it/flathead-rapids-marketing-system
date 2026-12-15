@@ -3,7 +3,7 @@
 // The bar under the Email tabs on every Email page: the sending mode, how many emails are going out, and Stop all sending.
 // Also holds SendingCard (the long version, shown on Settings).
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../Shell';
 import { Alert, msg, secondary } from '../ui';
 import { pushToast } from '../../lib/toast';
@@ -64,15 +64,35 @@ export function stopText(sending: number | null): string {
   return `Stop all sending now? ${n} sending. Nothing more goes out until an admin resumes.`;
 }
 
+function StopButton({ sending, busy, onStop }: { sending: number | null; busy: boolean; onStop: () => void | Promise<void> }) {
+  return (
+    <Confirm sheet text={stopText(sending)} yes="Yes, stop all sending" busy={busy} onYes={onStop}>
+      {(open) => <button type="button" onClick={open} className="min-h-11 rounded-lg bg-red-700 px-4 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Stop all sending</button>}
+    </Confirm>
+  );
+}
+
 /** The bar without data fetching, so it tests in node. `control` null = not loaded yet or the service did not answer. */
-export function StatusView({ control, sending, admin, busy, error, onStop, onResume }: { control: SendControl | null; sending: number | null; admin: boolean; busy: boolean; error: string | null; onStop: () => void | Promise<void>; onResume: () => void | Promise<void> }) {
-  if (!control) return <div role="status" className={`text-sm ${muted}`}>Checking the sending state…</div>;
+export function StatusView({ control, sending, admin, busy, error, stale = false, onStop, onResume }: { control: SendControl | null; sending: number | null; admin: boolean; busy: boolean; error: string | null; stale?: boolean; onStop: () => void | Promise<void>; onResume: () => void | Promise<void> }) {
+  // Stop all sending stays on screen when the state is unknown or the last check failed. It only needs pauseAll.
+  if (!control) {
+    return (
+      <div className="grid gap-1">
+        <div role="status" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <p className={`text-sm ${muted}`}>{stale ? 'Could not check the sending state.' : 'Checking the sending state…'}</p>
+          <StopButton sending={sending} busy={busy} onStop={onStop} />
+        </div>
+        {error && <Alert>{error}</Alert>}
+      </div>
+    );
+  }
   const stopped = control.kill_switch.paused;
   return (
     <div className="grid gap-1">
       <div role="status" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <p className={`text-sm font-medium ${control.mode === 'live' && !stopped ? 'text-red-800 dark:text-red-200' : ''}`}>
           {stopped ? 'Sending is stopped' : statusLine(control.mode, sending)}
+          {stale && <span className={`font-normal ${muted}`}> (could not refresh)</span>}
         </p>
         {stopped ? (
           admin
@@ -83,9 +103,7 @@ export function StatusView({ control, sending, admin, busy, error, onStop, onRes
             )
             : <span className={`text-sm ${muted}`}>Ask an admin to resume</span>
         ) : (
-          <Confirm text={stopText(sending)} yes="Yes, stop all sending" busy={busy} onYes={onStop}>
-            {(open) => <button type="button" onClick={open} className="min-h-11 rounded-lg bg-red-700 px-4 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Stop all sending</button>}
-          </Confirm>
+          <StopButton sending={sending} busy={busy} onStop={onStop} />
         )}
       </div>
       {error && <Alert>{error}</Alert>}
@@ -97,21 +115,25 @@ export function StatusView({ control, sending, admin, busy, error, onStop, onRes
 export function useSendStatus(api: MailApi) {
   const [control, setControl] = useState<SendControl | null>(null);
   const [sending, setSending] = useState<number | null>(null);
+  const [stale, setStale] = useState(false);
+  const alive = useRef(true);
   const refresh = useCallback(async () => {
-    try { setControl((await api.sendControl()).data); } catch { setControl(null); }
+    // A failed check keeps the last good answer and sets `stale`; the bar never loses its Stop button.
+    try { const c = (await api.sendControl()).data; if (alive.current) { setControl(c); setStale(false); } } catch { if (alive.current) setStale(true); }
     try {
       const [a, b] = await Promise.all([api.sends({ status: 'sending' }), api.sends({ status: 'queued' })]);
-      setSending(a.data.length + b.data.length);
-    } catch { setSending(null); }
+      if (alive.current) setSending(a.data.length + b.data.length);
+    } catch { if (alive.current) setSending(null); }
   }, [api]);
   useEffect(() => {
+    alive.current = true;
     void refresh();
     const t = setInterval(() => { if (document.visibilityState === 'visible') void refresh(); }, STATUS_POLL_MS);
     const onVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
     document.addEventListener('visibilitychange', onVisible);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };
+    return () => { alive.current = false; clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };
   }, [refresh]);
-  return { control, sending, refresh };
+  return { control, sending, stale, refresh };
 }
 
 /** Must sit inside Shell (it needs the API). PeoplePage puts it there. */
@@ -119,7 +141,7 @@ export default function StatusBar() {
   const shared = useApi();
   const api = useMemo(() => mailApi(shared), [shared]);
   const admin = useIsAdmin();
-  const { control, sending, refresh } = useSendStatus(api);
+  const { control, sending, stale, refresh } = useSendStatus(api);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const run = (stop: boolean) => async () => {
@@ -130,5 +152,5 @@ export default function StatusBar() {
       await refresh();
     } catch (e) { setErr(msg(e, 'Could not change the kill switch.')); } finally { setBusy(false); }
   };
-  return <StatusView control={control} sending={sending} admin={admin} busy={busy} error={err} onStop={run(true)} onResume={run(false)} />;
+  return <StatusView control={control} sending={sending} admin={admin} busy={busy} error={err} stale={stale} onStop={run(true)} onResume={run(false)} />;
 }

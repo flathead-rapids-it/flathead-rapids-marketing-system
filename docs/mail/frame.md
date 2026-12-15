@@ -20,7 +20,8 @@ When a page moves, its old folder stays as `<Shell><RouteStub spec={...} what=".
 
 ## Shared parts (`components/mail/parts.tsx`)
 
-- `BusyButton`: disabled and `aria-busy` at once, a spinner after 300 ms, "Still working..." after 3 s (`aria-live`).
-- `Confirm`: asks once, scrolls into view, Back on the left and the action on the right. `ButtonRow` gives the same fixed places to any modal.
+- `BusyButton`: disabled and `aria-busy` at once, a spinner after 300 ms, "Still working..." after 3 s (`aria-live`). While the spinner shows, the label is hidden but keeps its width (with `busyLabel` the spinner shows that text). `className` styles the button. `wrapperClassName` styles the wrapper span (`w-full`, `ml-auto`, `flex-1`); with `w-full` the button fills it.
+- `Confirm`: asks once, scrolls into view, Back on the left and the action on the right. `ButtonRow` gives the same fixed places to any modal. Contract: if `onYes` throws, the question stays open and nothing is rethrown, so the caller shows the error (an inline alert). If `onYes` returns, the question closes. `sheet` shows the question as a fixed panel (bottom of the screen on a phone, max 80% of its height; bottom right from `md`), and the trigger stays where it is. The sending bar uses it, so a sticky frame does not grow.
+- The sending bar keeps the last good answer when a check fails and says "(could not refresh)". Stop all sending shows even before the first answer or when it never comes.
 
 `SendingCard` moved to `components/mail/StatusBar.tsx`. `MailSettings.tsx` re-exports it until PR 9.

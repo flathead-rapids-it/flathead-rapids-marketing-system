@@ -124,6 +124,16 @@ describe('PATCH /sends/:id', () => {
     expect((await patch(s3.id, { name: 'x' })).status).toBe(409);
   });
 
+  it('a paused or sending send is 409 BAD_STATE too', async () => {
+    for (const status of ['paused', 'sending']) {
+      const { send } = await tested();
+      await w.rows(`UPDATE mail_sends SET status = $2 WHERE id = $1 RETURNING id`, [send.id, status]);
+      const r = await patch(send.id, { name: 'x' });
+      expect(`${status} ${r.status} ${r.body.code}`).toBe(`${status} 409 BAD_STATE`);
+      expect((await row(send.id)).name).toBe('Test send');
+    }
+  });
+
   it('needs a signed-in staff member', async () => {
     const { send } = await tested();
     expect((await api().patch(`/sends/${send.id}`).send({ name: 'x' })).status).toBe(401);

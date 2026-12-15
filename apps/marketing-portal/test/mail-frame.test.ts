@@ -1,5 +1,7 @@
 // The shared frame of the Email and People areas (PR 1): tab strips, the sending bar, route constants, stubs, and the owner rules.
+const React = jest.requireActual<typeof import('react')>('react');
 import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 import { html } from './helpers/mail';
@@ -15,13 +17,38 @@ jest.mock('../components/AuthProvider', () => ({ API_URL: 'https://api.test', us
 
 import { PeoplePage } from '../components/people/parts';
 import { BusyButton, Confirm } from '../components/mail/parts';
-import { StatusView, statusLine, stopText } from '../components/mail/StatusBar';
+import { StatusView, statusLine, stopText, useSendStatus, STATUS_POLL_MS } from '../components/mail/StatusBar';
 import * as routes from '../lib/mail-routes';
 import { sendHref, reportHref } from '../lib/mail-api';
 
 const root = join(__dirname, '..');
 const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? files(p) : /\.tsx?$/.test(f) ? [p] : []; });
 const read = (f: string) => readFileSync(f, 'utf8');
+
+// A tiny hook runner (the repo has no DOM or test renderer): one slot per hook call, effects run after each render, cleanups on unmount.
+function hooks() {
+  const slots: unknown[] = []; const deps: unknown[] = []; const cleanups: Array<(() => void) | void> = []; const pending: Array<() => void> = [];
+  let i = 0;
+  const useState = (init: unknown) => { const n = i++; if (!(n in slots)) slots[n] = typeof init === 'function' ? (init as () => unknown)() : init; return [slots[n], (v: unknown) => { slots[n] = typeof v === 'function' ? (v as (x: unknown) => unknown)(slots[n]) : v; }]; };
+  const useRef = (init: unknown) => { const n = i++; if (!(n in slots)) slots[n] = { current: init }; return slots[n]; };
+  const useEffect = (fn: () => (() => void) | void, d?: unknown[]) => {
+    const n = i++;
+    if (n in deps && JSON.stringify(deps[n]) === JSON.stringify(d)) return;
+    deps[n] = d;
+    pending.push(() => { if (typeof cleanups[n] === 'function') (cleanups[n] as () => void)(); cleanups[n] = fn(); });
+  };
+  const spies = [
+    jest.spyOn(React, 'useState').mockImplementation(useState as never), jest.spyOn(React, 'useRef').mockImplementation(useRef as never),
+    jest.spyOn(React, 'useEffect').mockImplementation(useEffect as never), jest.spyOn(React, 'useCallback').mockImplementation(((f: unknown) => f) as never),
+    jest.spyOn(React, 'useId').mockImplementation(() => 'id1'),
+  ];
+  return {
+    slots,
+    render<T>(fn: () => T): T { i = 0; const out = fn(); const run = pending.splice(0); run.forEach((f) => f()); return out; },
+    unmount() { cleanups.forEach((c) => typeof c === 'function' && c()); },
+    restore() { spies.forEach((x) => x.mockRestore()); },
+  };
+}
 
 const page = (path: string | null) => { mockPath = path; return html(createElement(PeoplePage, { title: 'T', linkParams: {}, children: null })); };
 
@@ -80,10 +107,37 @@ describe('the sending bar', () => {
   it('shows a plain wait line until the service answers', () => {
     expect(bar(null, null)).toContain('Checking the sending state');
   });
-  it('is polled only while the page is visible, every 10 seconds', () => {
-    const t = read(join(root, 'components/mail/StatusBar.tsx'));
-    expect(t).toContain("document.visibilityState === 'visible'");
-    expect(t).toContain('STATUS_POLL_MS = 10_000');
+  it('polls every 10 seconds while visible, and keeps the last good answer when a check fails', async () => {
+    jest.useFakeTimers();
+    const h = hooks();
+    const doc = { visibilityState: 'visible', addEventListener: jest.fn(), removeEventListener: jest.fn() };
+    (global as unknown as { document: unknown }).document = doc;
+    let fail = false;
+    const good = { mode: 'live', mode_note: null, kill_switch: { paused: false, reason: null, set_by: null, updated_at: null } };
+    const api = { sendControl: jest.fn(async () => { if (fail) throw new Error('down'); return { data: good }; }), sends: jest.fn(async () => ({ data: [] })) } as never;
+    try {
+      const use = () => h.render(() => useSendStatus(api));
+      use(); await jest.advanceTimersByTimeAsync(0);
+      expect(use().control).toEqual(good);
+      const calls = (api as { sendControl: jest.Mock }).sendControl.mock.calls.length;
+      await jest.advanceTimersByTimeAsync(STATUS_POLL_MS);
+      expect((api as { sendControl: jest.Mock }).sendControl.mock.calls.length).toBe(calls + 1);
+      doc.visibilityState = 'hidden';
+      await jest.advanceTimersByTimeAsync(STATUS_POLL_MS * 2);
+      expect((api as { sendControl: jest.Mock }).sendControl.mock.calls.length).toBe(calls + 1);
+      doc.visibilityState = 'visible'; fail = true;
+      await jest.advanceTimersByTimeAsync(STATUS_POLL_MS);
+      const r = use();
+      expect(r.control).toEqual(good);
+      expect(r.stale).toBe(true);
+      h.unmount();
+      expect(doc.removeEventListener).toHaveBeenCalled();
+    } finally { h.restore(); jest.useRealTimers(); delete (global as unknown as { document?: unknown }).document; }
+  });
+  it('keeps Stop all sending on screen when the state is unknown or the check failed', () => {
+    const view = (stale: boolean) => html(createElement(StatusView, { control: null, sending: null, admin: false, busy: false, error: null, stale, onStop: () => {}, onResume: () => {} }));
+    expect(view(true)).toContain('Could not check the sending state');
+    for (const stale of [false, true]) expect(view(stale)).toContain('Stop all sending');
   });
 });
 
@@ -96,15 +150,61 @@ describe('BusyButton and Confirm', () => {
     expect(off).not.toContain('aria-busy');
     expect(off).not.toContain('disabled=""');
   });
-  it('shows no spinner on the first paint (it waits 300 ms) and keeps a polite status line for "Still working..."', () => {
-    const on = html(createElement(BusyButton, { busy: true }, 'Send'));
-    expect(on).not.toContain('animate-spin');
-    expect(on).toContain('aria-live="polite"');
+  it('shows no spinner on the first paint, a spinner after 300 ms (label kept, hidden), and "Still working..." after 3 s', () => {
+    jest.useFakeTimers();
+    const h = hooks();
+    const draw = (props: Record<string, unknown>) => renderToStaticMarkup(h.render(() => BusyButton({ busy: true, ...props, children: 'Send' }) as React.ReactElement));
+    try {
+      expect(draw({})).not.toContain('animate-spin');
+      jest.advanceTimersByTime(300); draw({});
+      const spin = draw({});
+      expect(spin).toContain('animate-spin');
+      expect(spin).toContain('invisible'); // no busyLabel: the label stays (hidden) so the width holds, and the spinner does not sit on it
+      expect(spin).not.toContain('Still working');
+      jest.advanceTimersByTime(2700); draw({});
+      expect(draw({})).toContain('Still working…');
+    } finally { h.restore(); jest.useRealTimers(); }
   });
-  it('puts Back on the left and the action on the right once it asks', () => {
-    const t = read(join(root, 'components/mail/parts.tsx'));
-    expect(t.indexOf('back={')).toBeLessThan(t.indexOf('main={'));
-    expect(typeof Confirm).toBe('function');
+  it('puts wrapperClassName on the wrapper and className on the button, and fills the button for w-full', () => {
+    const out = html(createElement(BusyButton, { wrapperClassName: 'w-full ml-auto', className: 'px-9' }, 'Send'));
+    expect(out).toMatch(/^<span class="[^"]*\bw-full\b[^"]*\bml-auto\b[^"]*">/);
+    expect(out).toMatch(/<button[^>]*class="[^"]*\bw-full\b[^"]*\bpx-9\b/);
+    expect(out).not.toMatch(/<button[^>]*ml-auto/);
+    expect(html(createElement(BusyButton, null, 'Send'))).not.toContain('w-full');
+  });
+  it('once it asks, shows Back on the left and the action on the right, and the sheet is capped to 80% of the screen', () => {
+    const h = hooks();
+    const draw = (sheet: boolean) => renderToStaticMarkup(h.render(() => Confirm({ text: 'Sure?', yes: 'Yes, do it', onYes: () => {}, sheet, children: () => 'OPEN' }) as React.ReactElement));
+    try {
+      expect(draw(false)).toBe('OPEN');
+      h.slots[0] = true;
+      const out = draw(false);
+      expect(out.indexOf('>Back<')).toBeGreaterThan(-1);
+      expect(out.indexOf('>Back<')).toBeLessThan(out.indexOf('Yes, do it'));
+      expect(out).not.toContain('max-h-[80dvh]');
+      const sheet = draw(true);
+      expect(sheet).toContain('max-h-[80dvh]');
+      expect(sheet).toContain('fixed');
+      expect(sheet.indexOf('OPEN')).toBeLessThan(sheet.indexOf('Sure?')); // the trigger stays in the bar
+    } finally { h.restore(); }
+  });
+  it('does not raise when onYes throws: the question stays open', async () => {
+    const h = hooks();
+    try {
+      h.render(() => Confirm({ text: 't', yes: 'y', onYes: async () => { throw new Error('no'); }, children: () => null }));
+      h.slots[0] = true;
+      const el = h.render(() => Confirm({ text: 't', yes: 'y', onYes: async () => { throw new Error('no'); }, children: () => null }));
+      const find = (n: unknown): { main: React.ReactElement<{ onClick: () => Promise<void> }> } | null => {
+        const e = n as { props?: { main?: unknown; children?: unknown } } | null;
+        if (!e || typeof e !== 'object' || !e.props) return null;
+        if (e.props.main) return e.props as never;
+        for (const c of ([] as unknown[]).concat(e.props.children ?? [])) { const f = find(c); if (f) return f; }
+        return null;
+      };
+      const row = { props: find(el)! };
+      await expect(row.props.main.props.onClick()).resolves.toBeUndefined();
+      expect(h.slots[0]).toBe(true);
+    } finally { h.restore(); }
   });
 });
 
@@ -191,7 +291,7 @@ describe('every page is one Shell around one PeoplePage', () => {
 });
 
 describe('owner rules, checked in the source', () => {
-  const src = [...files(join(root, 'components/mail')), ...files(join(root, 'lib/mail-routes')), join(root, 'lib/mail-api.ts'), join(root, 'components/people/AreaTabs.tsx')];
+  const src = [...files(join(root, 'components/mail')), ...files(join(root, 'components/people')), ...files(join(root, 'app/mail')), ...files(join(root, 'app/people')), ...files(join(root, 'lib/mail-routes')), join(root, 'lib/mail-api.ts'), join(root, 'components/people/AreaTabs.tsx')];
   it('has no max width and no consent or age wording', () => {
     for (const f of src) {
       const t = read(f);
@@ -210,10 +310,13 @@ describe('owner rules, checked in the source', () => {
       expect(t).not.toMatch(/send-mode|set-mode|\/mode\b/i);
     }
   });
-  it('gives every raw button a 44 px height', () => {
+  it('gives every raw button a 44 px height (a min-h-11 class, or one of the shared button styles that has it)', () => {
+    expect(read(join(root, 'components/ui.tsx'))).toMatch(/const base = [^\n]*min-h-11/);
     for (const f of src.filter((x) => x.endsWith('.tsx'))) {
       const t = read(f);
-      for (const m of t.matchAll(/<button\b(?:=>|[^>])*>/g)) expect(`${f}: ${m[0]}`).toMatch(/min-h-11|secondary|primary|VARIANT|className=\{next\}|\$\{next\}|\$\{secondary\}|className=\{`min-h-11|\$\{on \? secondary/);
+      for (const m of t.matchAll(/<button\b(?:=>|[^>])*>/g)) {
+        expect(`${f}: ${m[0]}`).toMatch(/className=\{?`?[^]*(min-h-11|\$\{(secondary|primary|danger|next)\}|\$\{on \? secondary|\{(secondary|primary|danger|next)\}|VARIANT)/);
+      }
     }
   });
   it('keeps the left nav sticky and the frame out of it', () => {
