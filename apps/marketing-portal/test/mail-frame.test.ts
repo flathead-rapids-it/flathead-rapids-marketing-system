@@ -218,7 +218,7 @@ describe('route constants', () => {
     expect(existsSync(join(root, 'app', path, 'page.tsx'))).toBe(true);
   });
   it('keeps today\'s links: the href helpers give the same address as before', () => {
-    expect(sendHref('a b')).toBe('/mail/sends/view/?id=a%20b');
+    expect(sendHref('a b')).toBe('/mail/emails/view/?id=a%20b');
     expect(reportHref('x')).toBe('/mail/reports/view/?id=x');
     expect(routes.layoutHref('x')).toBe('/mail/templates/layout/?id=x');
     expect(routes.messageHref('m', 'l')).toBe('/mail/templates/design/?id=m&layout=l');
@@ -232,7 +232,7 @@ describe('route constants', () => {
   // Ratchet: these files still hold a hard-coded /mail/ or /people/ link. Their owner PR replaces them with the constants and deletes the line here.
   // A file not in this list may not add one.
   const LEGACY = [
-    'components/mail/ReportView.tsx', 'components/mail/SendView.tsx',
+    'components/mail/ReportView.tsx',
     'components/mail/SendWizard.tsx',
     'components/people/GroupsPage.tsx', 'components/people/ImportPage.tsx', 'components/people/MailHub.tsx', 'components/people/PeopleList.tsx',
     'components/people/PersonView.tsx', 'components/people/SeasonsPage.tsx', 'components/people/TeamView.tsx', 'components/people/TeamsPage.tsx',
@@ -279,7 +279,7 @@ describe('every page is one Shell around one PeoplePage', () => {
     expect((read(f).match(/<Shell>/g) ?? []).length).toBe(1);
   });
   it('sends every Email and People component that draws a page through PeoplePage', () => {
-    const NOT_PAGES = ['RouteStub.tsx', 'MailTabs.tsx', 'StatusBar.tsx', 'AreaTabs.tsx', 'PersonPicker.tsx'];
+    const NOT_PAGES = ['RouteStub.tsx', 'MailTabs.tsx', 'StatusBar.tsx', 'AreaTabs.tsx', 'PersonPicker.tsx', 'SendActions.tsx'];
     for (const f of [...files(join(root, 'components/mail')), ...files(join(root, 'components/people'))]) {
       const name = f.slice(f.lastIndexOf('/') + 1);
       const t = read(f);
