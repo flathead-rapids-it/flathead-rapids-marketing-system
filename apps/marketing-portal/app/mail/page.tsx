@@ -1,12 +1,12 @@
 import Shell from '../../components/Shell';
-import MailHub from '../../components/people/MailHub';
+import MailHome from '../../components/mail/MailHome';
 
-export const metadata = { title: 'Mail | Flathead Rapids Marketing' };
+export const metadata = { title: 'Email overview | Flathead Rapids Marketing' };
 
 export default function Page() {
   return (
     <Shell>
-      <MailHub />
+      <MailHome />
     </Shell>
   );
 }
