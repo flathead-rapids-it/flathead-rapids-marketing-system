@@ -20,7 +20,6 @@ import { TeamRows } from '../components/people/TeamsPage';
 import { CopySummary, RosterRows } from '../components/people/TeamView';
 import { PreviewBox } from '../components/people/GroupsPage';
 import { Counts, DuplicateCard, IssueList, decisionsFrom } from '../components/people/ImportPage';
-import { HUB_LINKS } from '../components/people/MailHub';
 import { DOWN_TEXT, PHONE_NOTE, type PersonDetail, type PostalAddress, type Address, type Person, type Relationship } from '../lib/people-api';
 
 const html = (el: React.ReactElement) => renderToStaticMarkup(el);
@@ -227,9 +226,6 @@ describe('groups and import', () => {
     expect(out).toContain('Row 4');
     expect(out).toContain('Cell starts with =');
     expect(html(createElement(Counts, { counts: { people_created: 3 } }))).toContain('New people');
-  });
-  it('has a Mail hub that leads to every People page', () => {
-    expect(HUB_LINKS.map((l) => l.href)).toEqual(['/people/', '/people/teams/', '/people/seasons/', '/people/groups/', '/people/import/']);
   });
 });
 

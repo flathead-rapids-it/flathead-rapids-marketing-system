@@ -1,0 +1,6 @@
+/** Emails list screens. Run: OUT=/tmp/screens node test/e2e/mail-screens-emails.mjs http://localhost:3111. See mail-screens-lib.mjs. */
+import { IDS, runScreens } from './mail-screens-lib.mjs';
+
+await runScreens([
+  ['sends', '/mail/sends/'],
+]);

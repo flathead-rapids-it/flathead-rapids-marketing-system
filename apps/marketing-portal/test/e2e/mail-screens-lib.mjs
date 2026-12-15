@@ -1,12 +1,13 @@
 /**
- * Headless Chrome check of the Mail pages (templates, messages, suppressions, settings, sends, reports) at phone (390) and
+ * Headless Chrome check of the Email pages (templates, messages, suppressions, settings, sends, reports) at phone (390) and
  * desktop (1280) width, with a fake API (request interception). Checks: no sideways scroll, every button and field at least
  * 44 px high, a Copy link button, no max width. Saves screenshots.
  *
  * Needs the portal built or running with NEXT_PUBLIC_API_URL=http://localhost:9999 and the local-only fake sign-in patch of
  * packages/web-auth (localStorage.fakeAuth, never committed). Needs puppeteer-core and Chrome (CHROME env var).
  *
- *   OUT=/path/to/screens node test/e2e/mail-screens.mjs http://localhost:3111 [comma-separated name prefixes]
+ * Shared by the mail-screens-<area>.mjs scripts (one owner PR each). Run one area, for example:
+ *   OUT=/path/to/screens node test/e2e/mail-screens-emails.mjs http://localhost:3111 [comma-separated name prefixes]
  */
 import puppeteer from 'puppeteer-core';
 import { mkdirSync } from 'fs';
@@ -81,16 +82,11 @@ function route(method, path, q) {
   return list([]);
 }
 
-const CASES = [
-  ['templates', '/mail/templates/'], ['templates-messages', '/mail/templates/?view=messages'], ['layout', `/mail/templates/edit/?id=${T1}`], ['layout-desktop-preview', `/mail/templates/edit/?id=${T2}&size=desktop`], ['layout-notfound', '/mail/templates/edit/?id=missing'],
-  ['message', `/mail/messages/edit/?id=${C1}&layout=${T1}`], ['message-notfound', '/mail/messages/edit/?id=missing'],
-  ['suppressions', '/mail/suppressions/'], ['suppression', `/mail/suppressions/view/?id=${SUP1}`], ['suppression-notfound', '/mail/suppressions/view/?id=missing'],
-  ['settings', '/mail/settings/'], ['settings-notdeployed', '/mail/settings/', 'down'],
-  ['hub', '/mail/'], ['sends', '/mail/sends/'], ['send-draft', `/mail/sends/view/?id=${SEND1}`], ['send-sent', `/mail/sends/view/?id=${SEND2}`], ['send-notfound', '/mail/sends/view/?id=missing'],
-  ['wizard-type', '/mail/sends/new/'], ['wizard-message', '/mail/sends/new/?step=message&type=marketing'], ['wizard-audience', `/mail/sends/new/?step=audience&type=marketing&content=${CV1}&sender=${SND1}&aud=group:${G1}`],
-  ['wizard-name', `/mail/sends/new/?step=name&type=marketing&content=${CV1}&sender=${SND1}&aud=group:${G1}`],
-  ['reports', '/mail/reports/'], ['report', `/mail/reports/view/?id=${SEND2}`], ['report-notfound', '/mail/reports/view/?id=missing'],
-].filter(([name]) => !only || only.split(',').some((p) => name.startsWith(p)));
+export const IDS = { T1, T2, V1, V2, C1, CV1, SND1, SND2, SUP1, SUP2, SEND1, SEND2, G1, SEG1 };
+
+/** cases: [name, path, mode?][]. The frame (Email tabs and the sending bar) is checked on every /mail/ page. */
+export async function runScreens(allCases) {
+const CASES = allCases.filter(([name]) => !only || only.split(',').some((p) => name.startsWith(p)));
 const SIZES = [['phone', 390, 844], ['desktop', 1280, 800]];
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/home/edo/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome', headless: true, args: ['--no-sandbox'] });
 let bad = 0;
@@ -121,6 +117,7 @@ for (const [sizeName, w, h] of SIZES) {
         .filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.height < 43.5; }).map((e) => `${e.tagName} ${(e.textContent || e.getAttribute('aria-label') || '').slice(0, 30)} ${Math.round(e.getBoundingClientRect().height)}px`);
       return {
         overflow: de.scrollWidth > de.clientWidth + 1, mainWidth: Math.round(main?.getBoundingClientRect().width ?? 0), viewport: de.clientWidth,
+        frame: !!document.querySelector('nav[aria-label="Email sections"]'), stop: [...document.querySelectorAll('main button')].some((b) => /Stop all sending|Resume sending/.test(b.textContent || '')),
         small, copyLink: [...document.querySelectorAll('main button')].some((b) => /Copy link|Link copied/.test(b.textContent || '')), h1: document.querySelector('main h1')?.textContent,
       };
     });
@@ -128,6 +125,8 @@ for (const [sizeName, w, h] of SIZES) {
     if (r.overflow) fails.push('sideways scroll');
     if (r.small.length) fails.push(`small targets: ${r.small.slice(0, 4).join('; ')}`);
     if (!r.copyLink) fails.push('no Copy link button');
+    if (path.startsWith('/mail/') && !r.frame) fails.push('no Email tab strip');
+    if (path.startsWith('/mail/') && mode !== 'down' && !r.stop) fails.push('no Stop all sending button');
     if (sizeName === 'desktop' && r.mainWidth < 900) fails.push(`main only ${r.mainWidth}px wide`);
     await page.screenshot({ path: `${out}/${sizeName}-${name}.png`, fullPage: true });
     console.log(`${fails.length ? 'FAIL' : 'ok  '} ${sizeName} ${name}: ${r.h1} ${fails.join(' | ')}`);
@@ -137,3 +136,4 @@ for (const [sizeName, w, h] of SIZES) {
 }
 await browser.close();
 process.exit(bad ? 1 : 0);
+}

@@ -1,6 +1,7 @@
 // Command palette logic (UX PR-4). Pure functions, no React, so they test in node.
 import { isTyping, SHORTCUT_HELP, type KeyInfo } from './shortcuts';
 import type { NavItem } from './nav';
+import { EMAIL_VIEW, GROUPS, OPTED_OUT_VIEW, OVERVIEW, PEOPLE, PERSON_VIEW, TEAM_VIEW, TEMPLATE_DESIGN } from './mail-routes';
 
 /** "g then a letter" jumps. The letters avoid every key in lib/shortcuts.ts and lib/review.ts only by being a two-key sequence. */
 export const GO_KEYS: Record<string, string> = {
@@ -69,12 +70,19 @@ export function matchCommands(commands: Command[], query: string): Command[] {
  * What an ID could be. An ID does not say what it is, and there is no lookup route, so the person picks the type.
  * Each type maps to the param its page already reads (see lib/deeplink.ts). Not an ID: empty list.
  */
-export const ID_TYPES: { label: string; path: string; param: string }[] = [
+export const ID_TYPES: { label: string; path: string; gate?: string; param: string }[] = [
   { label: 'Photo or video (Library)', path: '/library/', param: 'asset' },
   { label: 'Moderation item', path: '/moderation/', param: 'item' },
   { label: 'Post', path: '/posts/', param: 'id' },
   { label: 'Objective or campaign', path: '/objectives/', param: 'id' },
   { label: 'Measure item', path: '/measure/', param: 'id' },
+  // Email and People. The page comes from the route constants (a PR that moves a page moves the link). `gate` is the menu item that must be visible.
+  { label: 'Email', path: EMAIL_VIEW, gate: OVERVIEW, param: 'id' },
+  { label: 'Template', path: TEMPLATE_DESIGN, gate: OVERVIEW, param: 'id' },
+  { label: 'Person', path: PERSON_VIEW, gate: PEOPLE, param: 'id' },
+  { label: 'Team', path: TEAM_VIEW, gate: PEOPLE, param: 'id' },
+  { label: 'Group or segment', path: GROUPS, gate: PEOPLE, param: 'open' },
+  { label: 'Opted-out address', path: OPTED_OUT_VIEW, gate: OVERVIEW, param: 'id' },
 ];
 
 const ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9_-]{3,63}$/;
@@ -83,7 +91,7 @@ const ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9_-]{3,63}$/;
 export function idTargets(raw: string, nav: NavItem[]): { label: string; href: string }[] {
   const id = raw.trim();
   if (!ID_SHAPE.test(id)) return [];
-  return ID_TYPES.filter((t) => nav.some((n) => n.href === t.path)).map((t) => ({
+  return ID_TYPES.filter((t) => nav.some((n) => n.href === (t.gate ?? t.path))).map((t) => ({
     label: t.label,
     href: `${t.path}?${t.param}=${encodeURIComponent(id)}`,
   }));

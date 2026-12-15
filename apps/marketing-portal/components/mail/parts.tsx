@@ -3,10 +3,11 @@
 // Small pieces the Mail pages share (templates, messages, suppressions, settings, sends). The page frame, load notice,
 // not-found screen, badges and field styles come from components/people/parts.
 
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { rolesOf } from '@frys/web-auth';
 import { useAuth } from '../AuthProvider';
-import { BusyButton, secondary } from '../ui';
+import { danger, primary, secondary } from '../ui';
+import { useReveal } from '../useReveal';
 import { card, muted } from '../people/parts';
 import { PREVIEW_WIDTH, lintSummary, type Issue, type Lint, type PreviewSize } from '../../lib/mail-api';
 
@@ -58,18 +59,63 @@ export function LintPanel({ lint }: { lint: Lint | null | undefined }) {
   );
 }
 
-/** A two-step confirm for a risky click. Shows the question, then Yes or Cancel. */
+/** True once `active` has been true for `ms` milliseconds. Resets when it turns false. */
+export function useAfter(active: boolean, ms: number): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!active) { setLate(false); return; }
+    const t = setTimeout(() => setLate(true), ms);
+    return () => clearTimeout(t);
+  }, [active, ms]);
+  return active && late;
+}
+
+export const SPINNER_AFTER_MS = 300;
+export const STILL_WORKING_AFTER_MS = 3000;
+const VARIANT = { primary, secondary, danger } as const;
+
+/**
+ * The one wait button for every Email slow click. Busy: disabled and aria-busy at once, a spinner after 300 ms (a fast
+ * click does not flash), and an aria-live "Still working..." line after 3 s. The label keeps its width.
+ */
+export function BusyButton({ busy = false, busyLabel, variant = 'primary', type = 'button', disabled, className = '', children, ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { busy?: boolean; busyLabel?: string; variant?: keyof typeof VARIANT; children?: ReactNode }) {
+  const spin = useAfter(busy, SPINNER_AFTER_MS);
+  const slow = useAfter(busy, STILL_WORKING_AFTER_MS);
+  return (
+    <span className="inline-grid justify-items-start gap-1">
+      <button {...rest} type={type} disabled={disabled || busy} aria-busy={busy || undefined} className={`${VARIANT[variant]} relative inline-grid items-center justify-items-center ${className}`}>
+        <span className={`col-start-1 row-start-1 ${spin && busyLabel ? 'invisible' : ''}`}>{children}</span>
+        {spin && (
+          <span className="col-start-1 row-start-1 flex items-center gap-2">
+            <span aria-hidden className="size-4 shrink-0 rounded-full border-2 border-current border-t-transparent opacity-80 motion-safe:animate-spin" />
+            {busyLabel}
+          </span>
+        )}
+      </button>
+      <span role="status" aria-live="polite" className={slow ? `text-sm ${muted}` : 'sr-only'}>{slow ? 'Still working…' : ''}</span>
+    </span>
+  );
+}
+
+/** Buttons in fixed places on every modal and confirm: Back on the left, the main action on the right, on a phone too. */
+export function ButtonRow({ back, main }: { back: ReactNode; main: ReactNode }) {
+  return <div className="flex items-start justify-between gap-2">{back}{main}</div>;
+}
+
+/** A two-step confirm for a risky click. Shows the question (scrolled into view), then Back on the left and the action on the right. */
 export function Confirm({ text, yes, busy, onYes, children }: { text: string; yes: string; busy?: boolean; onYes: () => void | Promise<void>; children: (open: () => void) => ReactNode }) {
   const [asking, setAsking] = useState(false);
   const id = useId();
+  const box = useRef<HTMLDivElement>(null);
+  useReveal(box, asking);
   if (!asking) return <>{children(() => setAsking(true))}</>;
   return (
-    <div role="alertdialog" aria-labelledby={id} className="grid gap-3 rounded-md bg-red-50 p-3 text-red-900 dark:bg-red-950 dark:text-red-100">
+    <div ref={box} role="alertdialog" aria-labelledby={id} className="grid gap-3 rounded-md bg-red-50 p-3 text-red-900 dark:bg-red-950 dark:text-red-100">
       <p id={id} className="font-semibold">{text}</p>
-      <div className="flex flex-wrap gap-2">
-        <BusyButton variant="danger" busy={busy} busyLabel="Working…" onClick={async () => { await onYes(); setAsking(false); }}>{yes}</BusyButton>
-        <button type="button" onClick={() => setAsking(false)} className={secondary}>Cancel</button>
-      </div>
+      <ButtonRow
+        back={<button type="button" onClick={() => setAsking(false)} className={secondary}>Back</button>}
+        main={<BusyButton variant="danger" busy={busy} busyLabel="Working…" onClick={async () => { await onYes(); setAsking(false); }}>{yes}</BusyButton>}
+      />
     </div>
   );
 }
