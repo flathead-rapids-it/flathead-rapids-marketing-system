@@ -223,7 +223,7 @@ describe('route constants', () => {
     expect(routes.layoutHref('x')).toBe('/mail/templates/edit/?id=x');
     expect(routes.messageHref('m', 'l')).toBe('/mail/messages/edit/?id=m&layout=l');
     expect(routes.messageHref('m')).toBe('/mail/messages/edit/?id=m');
-    expect(routes.suppressionHref('s')).toBe('/mail/suppressions/view/?id=s');
+    expect(routes.suppressionHref('s')).toBe('/people/opted-out/view/?id=s');
   });
   it('points every tab at a constant', () => {
     expect(routes.MAIL_TABS.map((t) => t.href)).toEqual([routes.OVERVIEW, routes.EMAILS_LIST, routes.TEMPLATES, routes.REPORTS, routes.SETTINGS]);
@@ -233,7 +233,7 @@ describe('route constants', () => {
   // A file not in this list may not add one.
   const LEGACY = [
     'components/mail/MessageEdit.tsx', 'components/mail/ReportView.tsx', 'components/mail/SendView.tsx',
-    'components/mail/SendWizard.tsx', 'components/mail/SendsPage.tsx', 'components/mail/SuppressionView.tsx', 'components/mail/SuppressionsPage.tsx', 'components/mail/TemplateEdit.tsx',
+    'components/mail/SendWizard.tsx', 'components/mail/SendsPage.tsx', 'components/mail/TemplateEdit.tsx',
     'components/mail/TemplatesPage.tsx', 'components/people/GroupsPage.tsx', 'components/people/ImportPage.tsx', 'components/people/MailHub.tsx', 'components/people/PeopleList.tsx',
     'components/people/PersonView.tsx', 'components/people/SeasonsPage.tsx', 'components/people/TeamView.tsx', 'components/people/TeamsPage.tsx',
   ];
