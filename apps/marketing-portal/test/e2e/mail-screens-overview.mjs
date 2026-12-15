@@ -2,5 +2,7 @@
 import { IDS, runScreens } from './mail-screens-lib.mjs';
 
 await runScreens([
-  ['hub', '/mail/'],
+  ['overview', '/mail/'],
+  ['overview-7d', '/mail/?range=7d'],
+  ['overview-90d', '/mail/?range=90d'],
 ]);

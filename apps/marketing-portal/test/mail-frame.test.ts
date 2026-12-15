@@ -234,7 +234,7 @@ describe('route constants', () => {
   const LEGACY = [
     'components/mail/ReportView.tsx',
     'components/mail/SendWizard.tsx',
-    'components/people/GroupsPage.tsx', 'components/people/ImportPage.tsx', 'components/people/MailHub.tsx', 'components/people/PeopleList.tsx',
+    'components/people/GroupsPage.tsx', 'components/people/ImportPage.tsx', 'components/people/PeopleList.tsx',
     'components/people/PersonView.tsx', 'components/people/SeasonsPage.tsx', 'components/people/TeamView.tsx', 'components/people/TeamsPage.tsx',
   ];
   it('lets no new file hard-code a /mail/ or /people/ link (the old ones are listed above and shrink)', () => {

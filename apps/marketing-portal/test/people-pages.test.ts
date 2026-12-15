@@ -35,7 +35,6 @@ describe('route files', () => {
     ['people/teams/view', '../app/people/teams/view/page', 'Loading this team'],
     ['people/groups', '../app/people/groups/page', 'Loading groups'],
     ['people/import', '../app/people/import/page', 'Choose a CSV file'],
-    ['mail', '../app/mail/page', 'Counting addresses'],
   ];
   it.each(pages)('%s renders its page with a heading, a Copy link button and a wait notice', (_n, path, text) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
