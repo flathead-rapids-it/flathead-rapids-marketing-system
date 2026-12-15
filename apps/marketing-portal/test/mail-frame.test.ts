@@ -232,7 +232,6 @@ describe('route constants', () => {
   // Ratchet: these files still hold a hard-coded /mail/ or /people/ link. Their owner PR replaces them with the constants and deletes the line here.
   // A file not in this list may not add one.
   const LEGACY = [
-    'components/mail/ReportView.tsx',
     'components/mail/SendWizard.tsx',
     'components/people/GroupsPage.tsx', 'components/people/ImportPage.tsx', 'components/people/MailHub.tsx', 'components/people/PeopleList.tsx',
     'components/people/PersonView.tsx', 'components/people/SeasonsPage.tsx', 'components/people/TeamView.tsx', 'components/people/TeamsPage.tsx',
