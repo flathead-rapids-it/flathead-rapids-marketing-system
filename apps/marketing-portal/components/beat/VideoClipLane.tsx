@@ -13,6 +13,8 @@ const FRAMES = 10;
 /** The notice for a slow picture strip appears after this long (ms). */
 export const STRIP_SLOW_MS = 3000;
 const STEP_TIMEOUT_MS = 15_000;
+/** A finger must rest this long (ms) on the bright part before it slides; a swipe sooner scrolls the lane or the page. */
+export const SLIP_HOLD_MS = 400;
 
 const once = (el: HTMLVideoElement, ok: string) =>
   new Promise<void>((resolve, reject) => {
@@ -116,7 +118,8 @@ export default function VideoClipLane({ durationMs, win, onChange, onScrub, onSe
   const [pps, setPps] = useState(() => Math.max(10, Math.min(60, Math.round(600 / Math.max(1, durationMs / 1000)))));
   const [drag, setDrag] = useState<{ kind: 'start' | 'end' | 'slip'; win: VideoWindow } | null>(null);
   const [note, setNote] = useState('');
-  const from = useRef<{ kind: 'start' | 'end' | 'slip'; x: number; win: VideoWindow; moved: boolean } | null>(null);
+  const from = useRef<{ kind: 'start' | 'end' | 'slip'; x: number; y: number; win: VideoWindow; moved: boolean; /** A finger on the bright part, not yet held long enough. */ pending: boolean; timer: number } | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const strip = useFilmstrip(videoUrl, durationMs);
 
   const w = drag?.win ?? win;
@@ -138,15 +141,46 @@ export default function VideoClipLane({ durationMs, win, onChange, onScrub, onSe
     setNote(r.blocked ?? '');
     return r.win;
   };
+  // Once a finger has lifted the clip window, the touch must not pan the lane or the page.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const block = (e: TouchEvent) => { if (from.current && !from.current.pending) e.preventDefault(); };
+    el.addEventListener('touchmove', block, { passive: false });
+    return () => el.removeEventListener('touchmove', block);
+  }, []);
+  useEffect(() => () => window.clearTimeout(from.current?.timer), []);
   function down(e: React.PointerEvent, kind: 'start' | 'end' | 'slip') {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    from.current = { kind, x: e.clientX, win, moved: false };
+    const el = e.currentTarget;
+    const id = e.pointerId;
+    from.current = { kind, x: e.clientX, y: e.clientY, win, moved: false, pending: false, timer: 0 };
+    if (kind === 'slip' && e.pointerType === 'touch') {
+      // Finger on the bright part: hold to slide. A swipe before that scrolls (the browser then cancels this pointer).
+      const f = from.current;
+      f.pending = true;
+      f.timer = window.setTimeout(() => {
+        if (from.current !== f || !f.pending) return;
+        f.pending = false;
+        try { el.setPointerCapture(id); } catch { /* pointer already gone */ }
+        try { navigator.vibrate?.(15); } catch { /* no buzz here */ }
+        setDrag({ kind, win: f.win });
+      }, SLIP_HOLD_MS);
+      return;
+    }
+    el.setPointerCapture(id);
     setDrag({ kind, win });
   }
   function move(e: React.PointerEvent) {
     const f = from.current;
     if (!f) return;
+    if (f.pending) {
+      if (Math.hypot(e.clientX - f.x, e.clientY - f.y) > 8) {
+        window.clearTimeout(f.timer);
+        from.current = null;
+      }
+      return;
+    }
     if (Math.abs(e.clientX - f.x) > 3) f.moved = true;
     const nw = compute(f.kind, f.win, ((e.clientX - f.x) / pps) * 1000, e.altKey);
     setDrag({ kind: f.kind, win: nw });
@@ -156,7 +190,14 @@ export default function VideoClipLane({ durationMs, win, onChange, onScrub, onSe
     const f = from.current;
     const d = drag;
     from.current = null;
+    window.clearTimeout(f?.timer);
     setDrag(null);
+    if (f?.pending) {
+      // A tap with a finger moves the red line.
+      const r = e.currentTarget.parentElement?.getBoundingClientRect();
+      if (r) onSeek?.(Math.max(0, Math.min(durationMs, ((e.clientX - r.left) / pps) * 1000)));
+      return;
+    }
     if (!f || !d) return;
     if (f.kind === 'slip' && !f.moved) {
       const r = e.currentTarget.parentElement?.getBoundingClientRect();
@@ -166,6 +207,7 @@ export default function VideoClipLane({ durationMs, win, onChange, onScrub, onSe
     if (d.win.startMs !== win.startMs || d.win.endMs !== win.endMs) onChange(d.win);
   }
   function cancel() {
+    window.clearTimeout(from.current?.timer);
     from.current = null;
     setDrag(null);
     setNote('');
@@ -238,11 +280,11 @@ export default function VideoClipLane({ durationMs, win, onChange, onScrub, onSe
         </p>
       </div>
       <p className="text-xs text-neutral-600 dark:text-neutral-400">
-        Drag the white bar at either end to trim. Drag the bright part to slide the clip along the video without changing its length. Hold Alt for one frame. The song plays with the clip; the video&apos;s own sound is off.
+        Drag the white bar at either end to trim. Drag the bright part to slide the clip along the video without changing its length (on a phone, hold it for a moment first, then drag). Hold Alt for one frame. The song plays with the clip; the video&apos;s own sound is off.
         {strip.state === 'failed' ? ' The picture strip could not be made, so one picture is shown.' : ''}
       </p>
       {note && <p role="status" className="text-sm text-amber-900 dark:text-amber-100">{note}</p>}
-      <div className="min-w-0 overflow-x-auto pb-2 [touch-action:pan-x]" data-testid="video-clip-scroller">
+      <div ref={scroller} className="min-w-0 overflow-x-auto pb-2 [touch-action:pan-x_pan-y]" data-testid="video-clip-scroller">
         <div className="relative" style={{ width: width + 88 }}>
           <div className="relative ml-11" style={{ width }}>
             <div aria-hidden className="relative h-6 border-b border-neutral-300 text-[10px] text-neutral-600 dark:border-neutral-700 dark:text-neutral-400">
@@ -267,7 +309,7 @@ export default function VideoClipLane({ durationMs, win, onChange, onScrub, onSe
                 onPointerUp={up}
                 onPointerCancel={cancel}
                 onClick={(e) => e.stopPropagation()}
-                className="absolute top-0 h-full cursor-grab touch-none border-y-2 border-amber-500 active:cursor-grabbing"
+                className="absolute top-0 h-full cursor-grab [touch-action:pan-x_pan-y] border-y-2 border-amber-500 active:cursor-grabbing"
                 style={{ left: x(w.startMs), width: Math.max(2, x(w.endMs) - x(w.startMs)) }}
               />
               {w.endMs - w.startMs > MAX_REEL_MS - 1 && <span className="absolute right-1 top-1 rounded bg-black/70 px-1 text-xs text-white">90 s</span>}

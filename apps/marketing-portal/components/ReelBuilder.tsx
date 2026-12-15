@@ -33,7 +33,7 @@ import { assetIdFromKey, parseReopen } from '../lib/reel-reopen';
 import { gridUrl } from '../lib/library';
 import { firstReason, makePrimary } from '../lib/actionBar';
 import ActionBar from './ActionBar';
-import { BEATS_POLL_MS, BEAT_SKIPPED, MIN_PHOTOS, SECOND_POLL_MS, STYLE_LABEL, beatFailText, beatsStep, secondPending, clampVolume, planToClips, reelMeta, slideshowSpec, trackLabel, videoReelBody, type Photo } from '../lib/reels';
+import { BEATS_POLL_MS, BEAT_SKIPPED, MIN_PHOTOS, SECOND_POLL_MS, STYLE_LABEL, beatFailText, beatsStep, secondPending, clampVolume, planToClips, reelMeta, slideshowSpec, trackLabel, trimEdited, videoReelBody, type Photo } from '../lib/reels';
 
 const STEPS: { id: Step; label: string }[] = [
   { id: 'music', label: '1 Music' },
@@ -368,7 +368,24 @@ export default function ReelBuilder() {
     setEditorMode(editor);
     return () => setEditorMode(false);
   }, [editor]);
-  const onTrim = useCallback((r: TrimResult) => setTrim(r), []);
+  // A speed plan picks its own part of the video and the Reel is made from the plan alone, so a trim moved after the plan was made
+  // would be thrown away without a word. Drop the plan instead and say so; "Suggest speed changes" makes a new one.
+  const lastTrim = useRef<TrimResult | null>(null);
+  const hasPlan = useRef(false);
+  hasPlan.current = !!videoBeat;
+  const [planDropped, setPlanDropped] = useState(false);
+  const [stageHost, setStageHost] = useState<HTMLDivElement | null>(null);
+  const onTrim = useCallback((r: TrimResult) => {
+    if (trimEdited(lastTrim.current, r) && hasPlan.current) {
+      setVideoBeat(null);
+      setPlanDropped(true);
+    }
+    lastTrim.current = r.durationMs == null ? null : r;
+    setTrim(r);
+  }, []);
+  useEffect(() => {
+    if (videoBeat) setPlanDropped(false);
+  }, [videoBeat]);
 
   // A song preview link lasts about 1.5 days, so ask for a fresh one when a song is picked.
   useEffect(() => {
@@ -653,8 +670,9 @@ export default function ReelBuilder() {
 
       {step === 'timing' && kind === 'video' && pickedVideo[0] && (
         <>
-          <ReelTrim asset={pickedVideo[0]} onResult={onTrim} songUrl={songUrl} songOffsetMs={offsetMs} volume={musicVol / 100} />
-          {grid && trim?.durationMs ? <VideoBeatPlan grid={grid} offsetMs={offsetMs} durationMs={trim.durationMs} value={videoBeat} onPlan={setVideoBeat} videoUrl={pickedVideo[0].view_url ?? null} crop={trim.crop} songUrl={songUrl} volume={musicVol / 100} moodStyle={appliedMood?.style ?? null} /> : null}
+          <ReelTrim asset={pickedVideo[0]} onResult={onTrim} songUrl={songUrl} songOffsetMs={offsetMs} volume={musicVol / 100} planned={!!videoBeat} stageRef={setStageHost} />
+          {planDropped && <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">You moved the trim, so the speed changes were removed (a speed plan picks its own part of the video). Your trim is used now. Press Suggest speed changes to make a new plan.</p>}
+          {grid && trim?.durationMs ? <VideoBeatPlan grid={grid} offsetMs={offsetMs} durationMs={trim.durationMs} value={videoBeat} onPlan={setVideoBeat} videoUrl={pickedVideo[0].view_url ?? null} crop={trim.crop} songUrl={songUrl} volume={musicVol / 100} moodStyle={appliedMood?.style ?? null} into={stageHost} /> : null}
         </>
       )}
 

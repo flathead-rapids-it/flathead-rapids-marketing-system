@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Wait from '../Wait';
 import { useApi } from '../Shell';
 import BeatTimeline from './BeatTimeline';
@@ -20,7 +21,7 @@ const noop = () => undefined;
  * The speed lane and the playhead show the result. Reports `{request, plan}` upward, or null for the plain trim.
  * shortcut: the video's frame rate is assumed to be 30 (the browser cannot read it); upgrade when the Library stores it.
  */
-export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPlan, videoUrl, crop, songUrl, volume, moodStyle }: { /** Style from the song's mood. Only set while the "mood style" switch is on. */ moodStyle?: Style | null; grid: BeatGridData; offsetMs: number; durationMs: number | null; /** The video file, its 9:16 box in source pixels, and the song (preview link) with its volume 0 to 1, for the preview. */ videoUrl: string | null; crop: CropBox | null; songUrl: string | null; volume: number; /** The plan kept by the page, so it survives leaving this step and coming back. */ value: BeatBody | null; onPlan: (b: BeatBody | null) => void }) {
+export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPlan, videoUrl, crop, songUrl, volume, moodStyle, into }: { /** Where the preview goes: the slot in the trim player's place (a portal). Null while that slot is not there yet; leave it out to show the preview here. */ into?: HTMLElement | null; /** Style from the song's mood. Only set while the "mood style" switch is on. */ moodStyle?: Style | null; grid: BeatGridData; offsetMs: number; durationMs: number | null; /** The video file, its 9:16 box in source pixels, and the song (preview link) with its volume 0 to 1, for the preview. */ videoUrl: string | null; crop: CropBox | null; songUrl: string | null; volume: number; /** The plan kept by the page, so it survives leaving this step and coming back. */ value: BeatBody | null; onPlan: (b: BeatBody | null) => void }) {
   const api = useApi();
   const [style, setStyle] = useState<Style>('calm');
   useEffect(() => {
@@ -60,6 +61,7 @@ export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPla
     }
   }
 
+  const stage = videoUrl && crop && plan ? <ReelVideoStage videoUrl={videoUrl} crop={crop} plan={plan} beatMs={medianBeatMs(grid.beats_ms)} audioUrl={songUrl} songOffsetMs={offsetMs} volume={volume} onHead={setHead} onPlaying={setPlayingCb} /> : null;
   const usable = !!plan && !plan.errors.length;
   const notes = plan ? planMessages({ errors: [], warnings: plan.warnings }) : [];
   return (
@@ -88,7 +90,7 @@ export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPla
             {(plan.total_ms / 1000).toFixed(1)} s with {plan.speed_ramps.length} speed {plan.speed_ramps.length === 1 ? 'change' : 'changes'}. {sourceText(plan)}
           </p>
           {notes.length > 0 && <ul className="list-disc pl-5 text-sm text-amber-900 dark:text-amber-100">{notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
-          {videoUrl && crop && <ReelVideoStage videoUrl={videoUrl} crop={crop} plan={plan} beatMs={medianBeatMs(grid.beats_ms)} audioUrl={songUrl} songOffsetMs={offsetMs} volume={volume} onHead={setHead} onPlaying={setPlayingCb} />}
+          {stage && (into === undefined ? stage : into ? createPortal(stage, into) : null)}
           <BeatTimeline grid={grid} offsetMs={offsetMs} clips={[]} photos={{}} snap={{ unit: 'bar', custom: 4 }} ripple={false} onChange={noop} onBlocked={noop} playheadMs={head} playing={playing} ramps={laneRamps(plan)} />
         </div>
       )}
