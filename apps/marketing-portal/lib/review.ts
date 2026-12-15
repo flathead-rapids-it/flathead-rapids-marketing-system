@@ -23,6 +23,28 @@ export function scoresOf(item: ScoreSource) {
   ];
 }
 
+/** Only the scores above exactly 0. A small score such as 0.4 stays. */
+export function flagsOf(item: ScoreSource) {
+  return scoresOf(item).filter((s) => s.value > 0);
+}
+
+/** A score as text. A non-zero score under 0.5 reads "<1%", never "0%". */
+export function percent(value: number): string {
+  return value > 0 && Math.round(value) === 0 ? '<1%' : `${Math.round(value)}%`;
+}
+
+/** Next selection for the select-all control: all loaded items, or none when all are already selected. */
+export function toggleAll(items: { id: string }[], selected: Set<string>): Set<string> {
+  const all = items.length > 0 && items.every((i) => selected.has(i.id));
+  return all ? new Set() : new Set(items.map((i) => i.id));
+}
+
+/** 'all', 'some' or 'none' of the loaded items are selected. */
+export function selectState(items: { id: string }[], selected: Set<string>): 'all' | 'some' | 'none' {
+  const n = items.filter((i) => selected.has(i.id)).length;
+  return n === 0 ? 'none' : n === items.length ? 'all' : 'some';
+}
+
 /** True when no AI score exists: the file type or size could not be screened. A person must decide. */
 export function isUnscreened(item: ScoreSource) {
   return item.score_explicit == null && item.score_violence == null && item.score_hate == null;
@@ -42,10 +64,10 @@ export function topScore(item: ScoreSource) {
 
 export type Key = { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean };
 
-export type Action = 'next' | 'prev' | 'approve' | 'reject' | 'toggle' | null;
+export type Action = 'next' | 'prev' | 'approve' | 'reject' | 'toggle' | 'toggleAll' | null;
 
 /**
- * Keyboard shortcuts: arrows or j/k move, a approves, r rejects, x selects.
+ * Keyboard shortcuts: arrows or j/k move, a approves, r rejects, x selects, Shift+X selects all loaded.
  * Ignored while typing or with a modifier, so Ctrl+R still reloads the page.
  */
 export function actionFor(e: Key, typing: boolean): Action {
@@ -65,6 +87,8 @@ export function actionFor(e: Key, typing: boolean): Action {
       return 'reject';
     case 'x':
       return 'toggle';
+    case 'X':
+      return 'toggleAll';
     default:
       return null;
   }

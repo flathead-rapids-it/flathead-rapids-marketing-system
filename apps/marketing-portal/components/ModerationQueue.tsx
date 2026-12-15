@@ -13,7 +13,7 @@ import NotFound from './NotFound';
 import Wait from './Wait';
 import { useQueryParam } from './useQueryParam';
 import { ApiError, type ModerationItem } from '../lib/api';
-import { actionFor, afterRemoval, holdDecision, indexForItem, isHeld, move, restoreItems, scheduleDecision, withoutHeld } from '../lib/review';
+import { actionFor, afterRemoval, holdDecision, indexForItem, isHeld, move, restoreItems, scheduleDecision, selectState, toggleAll, withoutHeld } from '../lib/review';
 import { formatSize, formatWhen, uploaderLabel } from '../lib/library';
 
 // Preview links work for 5 minutes. Refresh the queue before they run out.
@@ -164,10 +164,11 @@ export default function ModerationQueue() {
       if (action === 'approve') decide(targets(), 'approve');
       if (action === 'reject') startReject();
       if (action === 'toggle' && current) toggle(current.id);
+      if (action === 'toggleAll') setSelected((s) => toggleAll(items, s));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [rejecting, items.length, index, go, decide, targets, startReject, toggle, current]);
+  }, [rejecting, items, index, go, decide, targets, startReject, toggle, current]);
 
   // While this photo is on screen: fetch the next 2 in full, and the next 6 as thumbnails (the list shows those).
   const nextFull = upcoming(items, index, 2).map((i) => i.preview_url).filter(Boolean).join(' ');
@@ -195,7 +196,7 @@ export default function ModerationQueue() {
         </button>
         {showKeys && (
           <p id="mod-keys" className="w-full text-xs text-neutral-500">
-            Keys: ↑ ↓ or J K move · A approve · R reject · X select · Undo works for 8 s. Approve and reject act on the selected items, or the open one.
+            Keys: ↑ ↓ or J K move · A approve · R reject · X select · Shift+X select all loaded · Undo works for 8 s. Approve and reject act on the selected items, or the open one.
           </p>
         )}
       </header>
@@ -219,6 +220,27 @@ export default function ModerationQueue() {
           <a href="/library/" className="mt-3 inline-flex min-h-11 items-center font-medium text-brand underline dark:text-sky-400">
             Open Library
           </a>
+        </div>
+      )}
+
+      {items.length > 0 && !missing && (
+        <div className="flex flex-wrap items-center gap-x-3 border-b border-neutral-200 px-4 dark:border-neutral-800">
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium">
+            <input
+              type="checkbox"
+              aria-label={`Select all ${items.length} loaded uploads`}
+              checked={selectState(items, selected) === 'all'}
+              ref={(el) => {
+                if (el) el.indeterminate = selectState(items, selected) === 'some';
+              }}
+              onChange={() => setSelected((s) => toggleAll(items, s))}
+              className="size-6"
+            />
+            Select all
+          </label>
+          <span className="text-sm text-neutral-600 dark:text-neutral-400">
+            {selected.size} of {items.length} selected · loaded items only
+          </span>
         </div>
       )}
 

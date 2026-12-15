@@ -1,4 +1,4 @@
-import { isUnscreened, levelOf, scoresOf, topScore, type Level, type ScoreSource } from '../lib/review';
+import { flagsOf, isUnscreened, levelOf, percent, topScore, type Level, type ScoreSource } from '../lib/review';
 
 // Color plus a word, never color alone.
 const STYLE: Record<Level, { bar: string; text: string; word: string }> = {
@@ -10,11 +10,12 @@ const STYLE: Record<Level, { bar: string; text: string; word: string }> = {
 /** Small badge for a list row: the worst score. */
 export function ScoreBadge({ item }: { item: ScoreSource }) {
   if (isUnscreened(item)) return <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">Not AI-checked · look at it</span>;
+  if (!flagsOf(item).length) return <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">No flags</span>;
   const top = topScore(item);
   const s = STYLE[levelOf(top.value)];
   return (
     <span className={`text-xs font-semibold ${s.text}`}>
-      {s.word} · {top.label} {Math.round(top.value)}%
+      {s.word} · {top.label} {percent(top.value)}
     </span>
   );
 }
@@ -28,16 +29,17 @@ export default function ScoreBars({ item }: { item: ScoreSource }) {
       </p>
     );
   }
+  if (!flagsOf(item).length) return <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">No flags</p>;
   return (
     <dl className="grid gap-2">
-      {scoresOf(item).map((score) => {
+      {flagsOf(item).map((score) => {
         const s = STYLE[levelOf(score.value)];
         return (
           <div key={score.label}>
             <div className="flex justify-between text-sm">
               <dt>{score.label}</dt>
               <dd className={`font-semibold ${s.text}`}>
-                {s.word} · {Math.round(score.value)}%
+                {s.word} · {percent(score.value)}
               </dd>
             </div>
             <div className="h-2 rounded bg-neutral-200 dark:bg-neutral-800" aria-hidden>
