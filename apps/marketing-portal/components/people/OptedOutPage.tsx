@@ -4,13 +4,14 @@ import { useMemo, useState } from 'react';
 import { useApi } from '../Shell';
 import IdChip from '../IdChip';
 import { useQueryParam } from '../useQueryParam';
-import { Alert, BusyButton, msg, secondary } from '../ui';
+import { Alert, msg, secondary } from '../ui';
+import { BusyButton } from '../mail/parts';
 import { pushToast } from '../../lib/toast';
-import { Badge, LoadState, Labeled, PeoplePage, card, field, muted, useLoad, when } from '../people/parts';
+import { Badge, LoadState, Labeled, PeoplePage, card, field, muted, useLoad, when } from './parts';
 import { REASON_LABEL, SCOPE_LABEL, SCOPES, SOURCES, SOURCE_LABEL, SUPPRESSION_PAGE, mailApi, parseScope, parseSource, reasonText, type MailApi, type Suppression } from '../../lib/mail-api';
 import { emailLooksValid, fullName, personHref } from '../../lib/people-api';
+import { suppressionHref } from '../../lib/mail-routes';
 
-export const suppressionHref = (id: string) => `/mail/suppressions/view/?id=${encodeURIComponent(id)}`;
 
 export function SuppressionRows({ rows }: { rows: Suppression[] }) {
   if (!rows.length) return <p className={`${card} ${muted}`}>Nobody matches. Nothing is blocked for this search.</p>;
@@ -76,7 +77,7 @@ export default function SuppressionsPage() {
   const total = load.data?.total ?? rows.length;
   const pages = Math.max(1, Math.ceil(total / SUPPRESSION_PAGE));
   return (
-    <PeoplePage title="Opted-out and blocked addresses" linkParams={{ q, scope, source, page: page ? String(page) : null }} actions={<a href="/mail/" className={`${secondary} inline-flex items-center`}>Mail home</a>}>
+    <PeoplePage title="Opted out" linkParams={{ q, scope, source, page: page ? String(page) : null }}>
       <p className={muted}>An opt-out belongs to the email address, so two parents who share one address share one opt-out. A bounced or spam-reported address stays blocked for everything.</p>
       <div className="grid gap-3 sm:grid-cols-3">
         <Labeled label="Search an address"><input className={field} type="search" value={q ?? ''} onChange={(e) => { setQ(e.target.value || null); setPage(null); }} /></Labeled>

@@ -122,7 +122,7 @@ export function EmailsTab({ person, api, onChanged }: TabProps) {
   const shown = person.addresses;
   async function add() {
     setBusy(true); setErr(null);
-    try { await api.addAddress(person.id, { address: address.trim() }); setAddress(''); pushToast({ text: 'Address added. Open Mail links to choose which players it is for.' }); onChanged(); }
+    try { await api.addAddress(person.id, { address: address.trim() }); setAddress(''); pushToast({ text: 'Address added. Open Who gets email to choose which players it is for.' }); onChanged(); }
     catch (e) { setErr(msg(e, 'Could not add this address.')); } finally { setBusy(false); }
   }
   async function remove() {
@@ -401,7 +401,7 @@ export function LinksTab({ person, api, onChanged }: TabProps) {
     const theirs = (contacts.data ?? []).flatMap((c) => c.addresses.map((a) => ({ a, owner: fullName(c), relId: person.relationships.as_player.find((r) => r.contact_id === c.id && !r.ended_on)?.id })));
     return [...own, ...theirs].filter((o) => !open.has(o.a.id) && !o.a.removed_at);
   }, [rows, contacts.data, person]);
-  if (!person.is_player) return <Section title="Mail links"><p className={muted}>Mail links belong to players. Open a player to see where their mail goes. For an adult, see the Relationships tab.</p></Section>;
+  if (!person.is_player) return <Section title="Who gets email"><p className={muted}>This list belongs to players. Open a player to see where their mail goes. For an adult, see the Relationships tab.</p></Section>;
   async function end(id: string) {
     setBusy(id); setErr(null);
     try { await api.endRecipient(id); links.reload(); onChanged(); } catch (e) { setErr(msg(e, 'Could not end this link.')); } finally { setBusy(null); }
@@ -414,7 +414,7 @@ export function LinksTab({ person, api, onChanged }: TabProps) {
     catch (e) { setErr(msg(e, 'Could not link this address.')); } finally { setBusy(null); }
   }
   return (
-    <Section title="Mail links">
+    <Section title="Who gets email">
       <p className={`text-sm ${muted}`}>Mail about {person.first_name} goes to these addresses. A shared address gets one email.</p>
       <LoadState busy={links.busy} error={links.error} onRetry={links.reload} message="Loading mail links" />
       {!links.busy && !links.error && (rows.length === 0 ? <p className={muted}>No open mail link. {person.first_name} gets no mail until one is added.</p> : (

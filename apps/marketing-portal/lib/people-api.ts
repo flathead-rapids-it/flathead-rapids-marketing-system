@@ -194,7 +194,7 @@ export const addressBadge = (s: string) => ADDRESS_BADGE[s as AddressState] ?? {
 
 export const TABS = ['details', 'emails', 'phone', 'postal', 'relationships', 'links', 'roster', 'audit'] as const;
 export type Tab = (typeof TABS)[number];
-export const TAB_LABEL: Record<Tab, string> = { details: 'Details', emails: 'Emails', phone: 'Phone', postal: 'Postal addresses', relationships: 'Relationships', links: 'Mail links', roster: 'Roster history', audit: 'Audit' };
+export const TAB_LABEL: Record<Tab, string> = { details: 'Details', emails: 'Emails', phone: 'Phone', postal: 'Postal addresses', relationships: 'Relationships', links: 'Who gets email', roster: 'Roster history', audit: 'Audit' };
 export const parseTab = (v: string | null): Tab => ((TABS as readonly string[]).includes(v ?? '') ? (v as Tab) : 'details');
 
 export const GENDER_FILTERS = ['all', 'female', 'male', 'none'] as const;
