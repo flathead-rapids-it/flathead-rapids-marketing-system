@@ -23,10 +23,12 @@ describe('one send gate', () => {
     const lib = files(join(root, 'lib')).filter((f) => /\.(startSend|scheduleSend)\(|\b(startSend|scheduleSend):/.test(read(f))).map((f) => f.slice(root.length + 1));
     expect(lib).toEqual(['lib/mail-api.ts']);
   });
-  it('sends pause, cancel, unschedule and the test through the same module', () => {
+  it('sends pause, resume, cancel, unschedule and the test through the same module (the Emails list may also cancel a draft, by design 3.2)', () => {
     const t = read(join(root, 'components/mail/SendActions.tsx'));
     for (const c of ['pauseSend', 'resumeSend', 'cancelSend', 'unscheduleSend', 'testSend']) expect(t).toContain(`api.${c}(`);
-    for (const f of all.filter((x) => !x.endsWith('SendActions.tsx'))) expect(read(f)).not.toMatch(/\.(pauseSend|resumeSend|cancelSend|unscheduleSend|testSend)\(/);
+    for (const f of all.filter((x) => !x.endsWith('SendActions.tsx'))) expect(`${f}: ${/\.(pauseSend|resumeSend|unscheduleSend|testSend)\(/.test(read(f))}`).toBe(`${f}: false`);
+    const cancel = all.filter((f) => /\.cancelSend\(/.test(read(f))).map((f) => f.slice(root.length + 1));
+    expect(cancel.every((f) => ['components/mail/SendActions.tsx', 'components/mail/EmailsList.tsx'].includes(f))).toBe(true);
   });
   it('keeps the props contract of design 6.1', () => {
     const t = read(join(root, 'components/mail/SendActions.tsx'));
