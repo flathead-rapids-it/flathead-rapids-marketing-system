@@ -76,7 +76,8 @@ export const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
 // ---- bars and beats ----
 /** Bar and beat number (both start at 1) of a beat index. Before the first downbeat the bar is 0. */
-export function barBeat(idx: number, downbeats: number[]): { bar: number; beat: number } {
+export function barBeat(pos: number, downbeats: number[]): { bar: number; beat: number } {
+  const idx = Math.floor(pos + 1e-6); // a free cut lies between beats: it is named by the beat before it
   let bar = 0;
   let start = 0;
   for (let i = 0; i < downbeats.length && downbeats[i] <= idx; i++) {
@@ -185,6 +186,32 @@ export function nearestCut(fileMs: number, beatsMs: number[], allowed: number[])
 }
 
 // ---- clips on the beat grid ----
+/**
+ * Beat positions are numbers: a whole number is a beat of the grid, a fraction lies between two beats (a free cut made with Snap off).
+ * File time of position `pos`, interpolated between the two beats around it. Clamped to the grid.
+ */
+export function posToMs(pos: number, beatsMs: number[]): number {
+  if (!beatsMs.length) return 0;
+  const p = Math.min(beatsMs.length - 1, Math.max(0, pos));
+  const k = Math.floor(p);
+  const f = p - k;
+  return f === 0 || k + 1 >= beatsMs.length ? beatsMs[k] : beatsMs[k] + f * (beatsMs[k + 1] - beatsMs[k]);
+}
+
+/** A length in beats for a label: whole numbers as they are, a free length with two decimals. */
+export const fmtBeats = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
+
+/** The position (see posToMs) of file time `fileMs`, to 4 decimals. Before the first or after the last beat it is clamped. */
+export function msToPos(fileMs: number, beatsMs: number[]): number {
+  const n = beatsMs.length;
+  if (n < 2 || fileMs <= beatsMs[0]) return 0;
+  if (fileMs >= beatsMs[n - 1]) return n - 1;
+  let k = 0;
+  while (k + 1 < n - 1 && beatsMs[k + 1] <= fileMs) k++;
+  const span = beatsMs[k + 1] - beatsMs[k];
+  return Math.round((k + (span > 0 ? (fileMs - beatsMs[k]) / span : 0)) * 1e4) / 1e4;
+}
+
 /** One photo with its first beat and its length in beats. The first clip always starts at Reel time 0. */
 export type BeatClip = { photoId: string; startBeat: number; lenBeats: number };
 
@@ -192,7 +219,7 @@ export const clipEnd = (c: BeatClip) => c.startBeat + c.lenBeats;
 
 /** Start and end (Reel time) of each clip. A clip ends where the next starts; the first starts at 0. */
 export function clipTimes(clips: BeatClip[], beatsMs: number[], offsetMs: number): { startMs: number; endMs: number }[] {
-  const at = (i: number) => Math.max(0, (beatsMs[Math.min(i, beatsMs.length - 1)] ?? 0) - offsetMs);
+  const at = (i: number) => Math.max(0, posToMs(i, beatsMs) - offsetMs);
   return clips.map((c, i) => ({ startMs: i === 0 ? 0 : at(c.startBeat), endMs: at(clipEnd(c)) }));
 }
 
@@ -204,13 +231,14 @@ const lastBeat = (beatCount: number) => beatCount - 1;
  * Trim moves only the two clips next to it. Ripple keeps every later clip's length and shifts them.
  * Returns the same array and a reason when the move is not allowed.
  */
-export function moveCut(clips: BeatClip[], i: number, to: number, ripple: boolean, beatCount: number): { clips: BeatClip[]; blocked?: string } {
+export function moveCut(clips: BeatClip[], i: number, to: number, ripple: boolean, beatCount: number, free = false): { clips: BeatClip[]; blocked?: string } {
   if (i < 1 || i >= clips.length) return { clips, blocked: 'There is no cut there.' };
   const d = to - clips[i].startBeat;
   if (d === 0) return { clips };
   const prev = clips[i - 1];
-  if (prev.lenBeats + d < 1) return { clips, blocked: 'The photo before would be shorter than 1 beat.' };
-  if (!ripple && clips[i].lenBeats - d < 1) return { clips, blocked: 'The photo after would be shorter than 1 beat.' };
+  const min = free ? 1e-6 : 1; // a free cut is checked in ms by the caller
+  if (prev.lenBeats + d < min) return { clips, blocked: free ? 'The photo before would be too short.' : 'The photo before would be shorter than 1 beat.' };
+  if (!ripple && clips[i].lenBeats - d < min) return { clips, blocked: free ? 'The photo after would be too short.' : 'The photo after would be shorter than 1 beat.' };
   const next = clips.map((c) => ({ ...c }));
   next[i - 1].lenBeats += d;
   next[i].startBeat += d;
@@ -228,10 +256,10 @@ export function cutRange(clips: BeatClip[], i: number, ripple: boolean, beatCoun
 }
 
 /** Sets the length of clip `i` in beats; later clips shift (ripple). */
-export function setLength(clips: BeatClip[], i: number, lenBeats: number, beatCount: number): { clips: BeatClip[]; blocked?: string } {
-  const len = Math.round(lenBeats);
+export function setLength(clips: BeatClip[], i: number, lenBeats: number, beatCount: number, free = false): { clips: BeatClip[]; blocked?: string } {
+  const len = free ? lenBeats : Math.round(lenBeats);
   if (i < 0 || i >= clips.length) return { clips, blocked: 'There is no photo there.' };
-  if (len < 1) return { clips, blocked: 'A photo needs at least 1 beat.' };
+  if (len < (free ? 1e-6 : 1)) return { clips, blocked: free ? 'The photo would be too short.' : 'A photo needs at least 1 beat.' };
   const d = len - clips[i].lenBeats;
   if (d === 0) return { clips };
   const next = clips.map((c) => ({ ...c }));
