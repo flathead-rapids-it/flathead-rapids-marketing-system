@@ -3,5 +3,9 @@ import { IDS, runScreens } from './mail-screens-lib.mjs';
 
 await runScreens([
   ['settings', '/mail/settings/'],
+  ['settings-sending', '/mail/settings/?tab=sending'],
+  ['settings-club', '/mail/settings/?tab=club'],
+  ['settings-admin', '/mail/settings/?tab=admin'],
+  ['settings-unknown-tab', '/mail/settings/?tab=nope'],
   ['settings-notdeployed', '/mail/settings/', 'down'],
 ]);

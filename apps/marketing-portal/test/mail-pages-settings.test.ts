@@ -1,5 +1,7 @@
 import { createElement } from 'react';
-import { SendingCard } from '../components/mail/MailSettings';
+import { SendingCard } from '../components/mail/StatusBar';
+import { AdminTools, LAYOUTS_HREF, ROLES_LINE, SENDING_KEYS, Senders, parseSettingsTab } from '../components/mail/MailSettings';
+import { LIVE_CHECK, SETTINGS } from '../lib/mail-routes';
 import { mailApi, modeWarning, orderSettings } from '../lib/mail-api';
 import { html } from './helpers/mail';
 
@@ -12,7 +14,7 @@ jest.mock('../components/AuthProvider', () => ({ API_URL: 'https://api.test', us
 
 describe('route files', () => {
   const pages: [string, string, string][] = [
-    ['settings', '../app/mail/settings/page', 'Loading the sending state'],
+    ['settings', '../app/mail/settings/page', 'Loading the senders'],
     ['live-check', '../app/mail/live-check/page', 'Loading the sending state'],
   ];
   it.each(pages)('%s renders a heading, a Copy link button and a wait notice', (_n, path, text) => {
@@ -54,5 +56,36 @@ describe('settings and sending', () => {
   it('shows the four settings in a fixed order and read only except postal address and time zone', () => {
     const rows = ['daily_cap', 'timezone', 'other', 'send_rate_per_sec'].map((key) => ({ key, value: '1', default: '1', is_default: true, updated_by: null, updated_at: null }));
     expect(orderSettings(rows).map((r) => r.key)).toEqual(['timezone', 'send_rate_per_sec', 'daily_cap']);
+  });
+});
+
+describe('settings tabs, roles and links', () => {
+  it('reads the tab from the address, defaults to Senders, flags an unknown one', () => {
+    expect(parseSettingsTab(null)).toBe('senders');
+    expect(parseSettingsTab('club')).toBe('club');
+    expect(parseSettingsTab('nope')).toBe('bad');
+  });
+  it('puts rate and daily limit on Sending and the time zone on Club', () => {
+    expect(SENDING_KEYS).toEqual(['send_rate_per_sec', 'daily_cap']);
+    expect(SENDING_KEYS).not.toContain('timezone');
+  });
+  it('shows the roles line to everyone and the admin links only to an admin', () => {
+    const user = html(createElement(AdminTools, { admin: false }));
+    expect(user).toContain(ROLES_LINE);
+    expect(user).not.toContain(LIVE_CHECK);
+    const admin = html(createElement(AdminTools, { admin: true }));
+    expect(admin).toContain(`href="${LIVE_CHECK}"`);
+    expect(admin).toContain(`href="${LAYOUTS_HREF}"`);
+  });
+  it('shows each sender with a copyable ID and no mailbox link', () => {
+    const out = html(createElement(Senders, { rows: [{ id: 'sender-1', kind: 'marketing', active: true, display_name: 'News', from_address: 'news@x.org', reply_to: 'reply@x.org' } as never] }));
+    expect(out).toContain('sender-1');
+    expect(out).toContain('Replies go to reply@x.org');
+    expect(out).not.toContain('mailto:');
+    expect(out).not.toContain('<a ');
+  });
+  it('keeps the settings and live check routes as constants', () => {
+    expect(SETTINGS).toBe('/mail/settings/');
+    expect(LIVE_CHECK).toBe('/mail/live-check/');
   });
 });
