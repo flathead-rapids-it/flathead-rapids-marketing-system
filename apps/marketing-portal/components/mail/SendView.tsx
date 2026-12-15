@@ -1,20 +1,18 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApi } from '../Shell';
 import IdChip from '../IdChip';
 import { useQueryParam } from '../useQueryParam';
-import { useReveal } from '../useReveal';
 import { ApiError } from '../../lib/api';
-import { Alert, BusyButton, msg, secondary } from '../ui';
-import { pushToast } from '../../lib/toast';
-import { Badge, LoadState, Labeled, NotFoundPanel, PeoplePage, card, field, muted, when } from '../people/parts';
-import { useLoad } from '../people/parts';
-import { Confirm, PreviewFrame, SizeToggle } from './parts';
-import { SendStatusBadge } from './SendsPage';
+import { secondary } from '../ui';
+import { Badge, LoadState, NotFoundPanel, PeoplePage, card, muted, useLoad } from '../people/parts';
+import { PreviewFrame, SizeToggle, useIsAdmin } from './parts';
+import SendActions from './SendActions';
+import { EMAILS_LIST, EMAIL_EDIT, GROUPS } from '../../lib/mail-routes';
 import {
-  CANCEL_TEXT, KIND_LABEL, RECIPIENT_STATUS_LABEL, blockerText, canCancel, canPause, canScheduleNow, canStartNow, isLive, looksLikeClubTime, mailApi, parseSize, reportHref, sendButtonText,
-  skipReasonText, startConfirmText, type Blocker, type MailApi, type Review, type Send,
+  KIND_LABEL, RECIPIENT_STATUS_LABEL, SEND_STATUS_LABEL, SEND_STATUS_TONE, isLive, mailApi, parseSize, skipReasonText, blockerText,
+  type Blocker, type Review, type Send, type SendCounts,
 } from '../../lib/mail-api';
 
 const POLL_MS = 10000;
@@ -68,83 +66,45 @@ function Samples({ r }: { r: Review }) {
   );
 }
 
-function Actions({ send, review, api, onChanged }: { send: Send; review: Review | null; api: MailApi; onChanged: () => void }) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const [when_, setWhen] = useState('');
-  const ref = useRef<HTMLDivElement>(null);
-  useReveal(ref, note ?? err);
-  const n = review?.counts.addresses_to_mail ?? 0;
-  const bl = review?.blockers ?? [];
-  async function run(key: string, fn: () => Promise<string | void>) {
-    setBusy(key); setErr(null); setNote(null);
-    try { const t = await fn(); if (t) { setNote(t); pushToast({ text: t }); } onChanged(); } catch (e) { setErr(msg(e, 'That did not work.')); } finally { setBusy(null); }
-  }
-  const test = () => run('test', async () => {
-    const r = await api.testSend(send.id);
-    const sent = r.data.results.filter((x) => x.outcome === 'sent').length;
-    if (!r.data.test_recorded) throw new Error(r.data.results.map((x) => x.reason ?? x.error ?? x.outcome).join(', ') || 'The test was not sent.');
-    return sent ? 'Test sent to you. Check your inbox.' : 'Test checked. Sending is in practice mode, so nothing was mailed.';
-  });
-  const status = send.status;
-  return (
-    <section className={card} aria-label="Actions">
-      <h2 className="text-lg font-semibold">What to do</h2>
-      {status === 'draft' && (
-        <>
-          <div className="grid gap-1">
-            <p>1. Send a test to yourself. {send.test_sent_at ? <Badge tone="ok">Test sent {when(send.test_sent_at)}</Badge> : <Badge tone="warn">Not tested yet</Badge>}</p>
-            <BusyButton variant="secondary" busy={busy === 'test'} busyLabel="Sending the test…" onClick={test} className="justify-self-start">Send a test to me</BusyButton>
-          </div>
-          <div className="grid gap-2">
-            <p>2. Send now, or pick a time.</p>
-            <Confirm text={startConfirmText(n, send.type, send.name)} yes={sendButtonText(n, send.type)} busy={busy === 'start'} onYes={() => run('start', async () => { await api.startSend(send.id, n); return 'Started. The page updates while it goes out.'; })}>
-              {(open) => <BusyButton disabled={!canStartNow(bl) || !review} onClick={open} className="justify-self-start">{sendButtonText(n, send.type)}</BusyButton>}
-            </Confirm>
-            <form className="grid gap-2 sm:w-96" onSubmit={(e) => { e.preventDefault(); }}>
-              <Labeled label="Or schedule it (club time)"><input type="datetime-local" className={field} value={when_} onChange={(e) => setWhen(e.target.value)} /></Labeled>
-              <p className={`text-sm ${muted}`}>The list is read again when it starts. It starts within 5 minutes of the time you pick.</p>
-              <BusyButton variant="secondary" busy={busy === 'schedule'} busyLabel="Scheduling…" disabled={!canScheduleNow(bl) || !looksLikeClubTime(when_) || !review}
-                onClick={() => run('schedule', async () => { const r = await api.scheduleSend(send.id, { scheduled_at: when_, expected_count: n }); return `Scheduled for ${r.data.club_time} (${r.data.zone}).${r.warnings.length ? ` ${r.warnings.map((w) => w.message).join(' ')}` : ''}`; })} className="justify-self-start">Schedule it</BusyButton>
-            </form>
-          </div>
-        </>
-      )}
-      {status === 'scheduled' && (
-        <div className="grid gap-2">
-          <p className="font-medium">Starts {send.scheduled_at ? when(send.scheduled_at) : 'soon'}, within 5 minutes of that time.</p>
-          <div className="flex flex-wrap gap-2">
-            <BusyButton variant="secondary" busy={busy === 'unschedule'} busyLabel="Working…" onClick={() => run('unschedule', async () => { await api.unscheduleSend(send.id); return 'Taken off the calendar. It is a draft again.'; })}>Take it off the calendar</BusyButton>
-            <Confirm text={startConfirmText(n, send.type, send.name)} yes={sendButtonText(n, send.type)} busy={busy === 'start'} onYes={() => run('start', async () => { await api.startSend(send.id, n); return 'Started.'; })}>
-              {(open) => <BusyButton variant="secondary" disabled={!canStartNow(bl) || !review} onClick={open}>Send it now instead</BusyButton>}
-            </Confirm>
-          </div>
-        </div>
-      )}
-      {canPause(status) && <BusyButton variant="secondary" busy={busy === 'pause'} busyLabel="Pausing…" onClick={() => run('pause', async () => { await api.pauseSend(send.id); return 'Paused. No more mail goes out until you resume.'; })} className="justify-self-start">Pause</BusyButton>}
-      {status === 'paused' && <BusyButton busy={busy === 'resume'} busyLabel="Resuming…" onClick={() => run('resume', async () => { await api.resumeSend(send.id); return 'Resumed.'; })} className="justify-self-start">Resume</BusyButton>}
-      {canCancel(status) && (
-        <Confirm text={CANCEL_TEXT} yes="Yes, cancel it" busy={busy === 'cancel'} onYes={() => run('cancel', async () => { await api.cancelSend(send.id); return 'Canceled.'; })}>
-          {(open) => <button type="button" className={`${secondary} justify-self-start`} onClick={open}>Cancel this send</button>}
-        </Confirm>
-      )}
-      {(status === 'sent' || status === 'canceled' || status === 'failed' || isLive(status) || status === 'paused') && (
-        <a href={reportHref(send.id)} className="inline-flex min-h-11 items-center justify-self-start rounded-lg bg-brand px-4 font-semibold text-white">See the report</a>
-      )}
-      <div ref={ref} role="status" aria-live="polite">{note && <p className="font-medium">{note}</p>}{err && <Alert>{err}</Alert>}</div>
-    </section>
-  );
+export function SendStatusBadge({ s }: { s: Send['status'] }) {
+  return <Badge tone={SEND_STATUS_TONE[s]}>{SEND_STATUS_LABEL[s]}</Badge>;
 }
 
-/** One send: status, the review of who gets it, a test, schedule or start, pause, cancel. Loads again while it is going out. */
+/** "Sending: 120 of 412". Skipped addresses are not part of the total; waiting and sending ones are not done yet. */
+export function progressLine(by: SendCounts['by_status'] | undefined): string | null {
+  if (!by) return null;
+  const total = Object.entries(by).filter(([k]) => k !== 'skipped').reduce((a, [, n]) => a + n, 0);
+  if (!total) return null;
+  const done = total - (by.pending ?? 0) - (by.sending ?? 0);
+  return `${done} of ${total}`;
+}
+
+/** A time in the club zone, with the zone named. Falls back to the browser clock when the zone is unknown. */
+export function clubTime(iso: string | null | undefined, zone: string): string {
+  if (!iso) return '';
+  try { return `${new Date(iso).toLocaleString(undefined, { timeZone: zone })} (${zone})`; } catch { return new Date(iso).toLocaleString(); }
+}
+
+/** One email: status and progress, summary, who gets it, the sample, and the one send gate (SendActions). Loads again while it goes out. */
 export default function SendView() {
   const shared = useApi();
   const api = useMemo(() => mailApi(shared), [shared]);
+  const admin = useIsAdmin();
   const [id, , ready] = useQueryParam('id');
+  const [reviewParam] = useQueryParam('review');
+  const [sizeParam] = useQueryParam('size');
   const load = useLoad(() => (id ? api.send(id) : Promise.resolve(null)), [api, id]);
   const review = useLoad(() => (id ? api.review(id) : Promise.resolve(null)), [api, id]);
+  const [zone, setZone] = useState('America/Denver');
+  const [audName, setAudName] = useState<string | null>(null);
   const s = load.data?.data ?? null;
+  const gid = s?.audience.source?.group_id ?? null;
+  const sid = s?.audience.source?.segment_id ?? null;
+  useEffect(() => { api.settings().then((x) => { const z = x.data.find((r) => r.key === 'timezone')?.value; if (z) setZone(z); }).catch(() => undefined); }, [api]);
+  useEffect(() => {
+    if (!gid && !sid) { setAudName(null); return; }
+    (gid ? api.groups() : api.segments()).then((x) => setAudName(x.data.find((g) => g.id === (gid ?? sid))?.name ?? null)).catch(() => setAudName(null));
+  }, [api, gid, sid]);
   useEffect(() => {
     if (!s || !isLive(s.status)) return;
     const t = setInterval(() => { if (document.visibilityState === 'visible') { load.reload(); review.reload(); } }, POLL_MS);
@@ -155,32 +115,39 @@ export default function SendView() {
   const changed = () => { load.reload(); review.reload(); };
   const r = review.data?.data ?? null;
   const body = () => {
-    if (missing) return <NotFoundPanel what="send" id="(none in the address)" backHref="/mail/sends/" backLabel="Back to sends" />;
-    if (notFound && id) return <NotFoundPanel what="send" id={id} backHref="/mail/sends/" backLabel="Back to sends" />;
-    if (!s) return <LoadState busy={load.busy || !ready} error={load.error} onRetry={load.reload} message="Loading this send" />;
+    if (missing) return <NotFoundPanel what="email" id="(none in the address)" backHref={EMAILS_LIST} backLabel="Back to emails" />;
+    if (notFound && id) return <NotFoundPanel what="email" id={id} backHref={EMAILS_LIST} backLabel="Back to emails" />;
+    if (!s) return <LoadState busy={load.busy || !ready} error={load.error} onRetry={load.reload} message="Loading this email" />;
     const open = s.status === 'draft' || s.status === 'scheduled';
+    const progress = isLive(s.status) || s.status === 'paused' ? progressLine((load.data?.data as SendCounts | undefined)?.by_status) : null;
+    const time = s.status === 'scheduled' ? `Starts ${clubTime(s.scheduled_at, zone)}, within 5 minutes of that time` : s.finished_at ? `Finished ${clubTime(s.finished_at, zone)}` : s.started_at ? `Started ${clubTime(s.started_at, zone)}` : `Made ${clubTime(s.created_at, zone)}`;
     return (
       <>
-        <div className="flex flex-wrap items-center gap-2"><SendStatusBadge s={s.status} /><Badge tone="plain">{KIND_LABEL[s.type]}</Badge></div>
+        <div className="flex flex-wrap items-center gap-2"><SendStatusBadge s={s.status} /><Badge tone="plain">{KIND_LABEL[s.type]}</Badge>{progress && <span className="font-medium">Sending: {progress}</span>}</div>
         {s.error && <p role="alert" className="rounded-md bg-red-100 p-3 text-sm font-medium text-red-900 dark:bg-red-900 dark:text-red-100">It went back to draft: {s.error}</p>}
         {s.status === 'paused' && <p role="alert" className="rounded-md bg-amber-100 p-3 text-sm font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">Paused{s.pause_reason ? `: ${s.pause_reason.replace(/_/g, ' ')}` : ''}. Look at the report, then resume or cancel.</p>}
+        <SendActions send={s} api={api} admin={admin} review={reviewParam === '1'} onChanged={changed} layout="detail" />
         <dl className={card}>
           <div><dt className={`text-sm ${muted}`}>Subject</dt><dd className="font-medium">{s.subject}</dd></div>
           <div><dt className={`text-sm ${muted}`}>Preview line</dt><dd>{s.preheader}</dd></div>
           {s.purpose && <div><dt className={`text-sm ${muted}`}>Why everyone gets it</dt><dd>{s.purpose}</dd></div>}
           {r?.sender && <div><dt className={`text-sm ${muted}`}>From</dt><dd className="break-words">{r.sender.display_name} &lt;{r.sender.from_address}&gt;{r.sender.reply_to ? `, replies to ${r.sender.reply_to}` : ''}</dd></div>}
-          <div><dt className={`text-sm ${muted}`}>Audience</dt><dd className="flex flex-wrap items-center gap-2">{s.audience.source?.group_id ? 'A group' : s.audience.source?.segment_id ? 'A segment' : 'A rule'}<IdChip id={s.audience.source?.group_id ?? s.audience.source?.segment_id ?? s.id} label="Audience ID" /></dd></div>
+          <div><dt className={`text-sm ${muted}`}>Audience</dt><dd className="flex flex-wrap items-center gap-2">
+            {gid ? <a href={`${GROUPS}?open=${encodeURIComponent(gid)}`} className="inline-flex min-h-11 items-center underline underline-offset-2">{audName ?? 'A group'}</a> : sid ? <span>{audName ?? 'A segment'}</span> : 'A rule'}
+            <IdChip id={gid ?? sid ?? s.id} label="Audience ID" /></dd></div>
+          <div><dt className={`text-sm ${muted}`}>When</dt><dd>{time}</dd></div>
+          {s.status === 'scheduled' && <div><dt className={`text-sm ${muted}`}>If the audience grows</dt><dd className="text-sm">The audience is read again when sending starts. If it has grown by more than 10% (and at least 5 people) since you confirmed, the email goes back to draft.</dd></div>}
         </dl>
         <LoadState busy={review.busy && !r} error={review.error} onRetry={review.reload} message="Counting who gets it" />
         {r && open && <Blockers list={r.blockers} waits={s.status === 'scheduled'} />}
         {r && <CountsCard r={r} />}
-        <Actions send={s} review={r} api={api} onChanged={changed} />
         {r && open && <Samples r={r} />}
       </>
     );
   };
   return (
-    <PeoplePage title={s ? s.name : 'Send'} id={id ?? undefined} idLabel="Send ID" linkParams={{ id }} actions={<a href="/mail/sends/" className={`${secondary} inline-flex items-center`}>All sends</a>}>
+    <PeoplePage title={s ? s.name : 'Email'} id={id ?? undefined} idLabel="Email ID" linkParams={{ id, size: sizeParam, review: reviewParam }}
+      actions={<>{s?.status === 'draft' && EMAIL_EDIT && <a href={`${EMAIL_EDIT}?id=${encodeURIComponent(s.id)}`} className={`${secondary} inline-flex items-center`}>Edit</a>}<a href={EMAILS_LIST} className={`${secondary} inline-flex items-center`}>All emails</a></>}>
       {body()}
     </PeoplePage>
   );

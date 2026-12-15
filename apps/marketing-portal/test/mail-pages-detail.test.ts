@@ -1,5 +1,6 @@
 import { createElement } from 'react';
-import { Blockers, CountsCard } from '../components/mail/SendView';
+import { Blockers, CountsCard, clubTime, progressLine } from '../components/mail/SendView';
+import { stubTarget } from '../lib/mail-routes';
 import { BLOCKER_TEXT, blockerText, canScheduleNow, canStartNow, looksLikeClubTime, nextScheduled, sendButtonText, startConfirmText, type Review } from '../lib/mail-api';
 import { html, SEND } from './helpers/mail';
 
@@ -12,7 +13,7 @@ jest.mock('../components/AuthProvider', () => ({ API_URL: 'https://api.test', us
 
 describe('route files', () => {
   const pages: [string, string, string][] = [
-    ['sends/view', '../app/mail/sends/view/page', 'Loading this send'],
+    ['emails/view', '../app/mail/emails/view/page', 'Loading this email'],
   ];
   it.each(pages)('%s renders a heading, a Copy link button and a wait notice', (_n, path, text) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -59,5 +60,27 @@ describe('review, blockers and the send buttons', () => {
     const b = { ...a, id: 'b', scheduled_at: '2026-12-20T10:00:00Z' };
     expect(nextScheduled([SEND, a, b])?.id).toBe('b');
     expect(nextScheduled([SEND])).toBeNull();
+  });
+});
+
+describe('email detail', () => {
+  it('shows progress as done of total, leaving skipped ones out', () => {
+    expect(progressLine({ sent: 100, delivered: 20, pending: 250, sending: 20, skipped: 9 })).toBe('120 of 390');
+    expect(progressLine({})).toBeNull();
+    expect(progressLine(undefined)).toBeNull();
+  });
+  it('writes a time in the club zone and names the zone', () => {
+    expect(clubTime('2026-12-20T16:00:00Z', 'America/Denver')).toContain('(America/Denver)');
+    expect(clubTime('2026-12-20T16:00:00Z', 'Not/AZone')).not.toContain('(Not/AZone)');
+    expect(clubTime(null, 'America/Denver')).toBe('');
+  });
+  it('keeps the old /mail/sends/view/ address alive as a stub that keeps id, size and review', () => {
+    const spec = { to: '/mail/emails/view/', keep: ['id', 'size', 'review'] };
+    expect(stubTarget('?id=abc&size=desktop&review=1&x=1', spec)).toEqual({ ok: true, href: '/mail/emails/view/?id=abc&size=desktop&review=1' });
+    expect(stubTarget('', spec)).toEqual({ ok: true, href: '/mail/emails/view/' });
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const stub = require('fs').readFileSync(require('path').join(__dirname, '../app/mail/sends/view/page.tsx'), 'utf8') as string;
+    expect(stub).toContain('<RouteStub');
+    expect(stub).toContain("keep: ['id', 'size', 'review']");
   });
 });

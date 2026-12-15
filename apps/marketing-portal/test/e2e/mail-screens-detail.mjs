@@ -2,7 +2,8 @@
 import { IDS, runScreens } from './mail-screens-lib.mjs';
 
 await runScreens([
-  ['send-draft', `/mail/sends/view/?id=${IDS.SEND1}`],
-  ['send-sent', `/mail/sends/view/?id=${IDS.SEND2}`],
-  ['send-notfound', '/mail/sends/view/?id=missing'],
+  ['send-draft', `/mail/emails/view/?id=${IDS.SEND1}`],
+  ['send-sent', `/mail/emails/view/?id=${IDS.SEND2}`],
+  ['send-notfound', '/mail/emails/view/?id=missing'],
+  ['send-old-address', `/mail/sends/view/?id=${IDS.SEND1}`],
 ]);
