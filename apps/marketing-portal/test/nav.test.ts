@@ -12,7 +12,7 @@ const labels = (items: { label: string }[]) => items.map((n) => n.label);
 
 describe('navFor (who sees what)', () => {
   it('shows a marketing manager eleven pages, without Settings', () => {
-    expect(labels(navFor(['marketing_manager']))).toEqual(['Today', 'Moderation', 'Library', 'Reels', 'Objectives', 'Calendar', 'Approvals', 'Posts', 'Measure', 'People', 'Mail']);
+    expect(labels(navFor(['marketing_manager']))).toEqual(['Today', 'Moderation', 'Library', 'Reels', 'Objectives', 'Calendar', 'Approvals', 'Posts', 'Measure', 'People', 'Email']);
   });
   it('shows an admin Settings as well', () => {
     expect(labels(navFor(['admin']))).toContain('Settings');
@@ -27,10 +27,10 @@ describe('splitNav (phone tabs)', () => {
   it('puts 4 pages in the bar and the rest under More', () => {
     const { tabs, more } = splitNav(navFor(['admin']));
     expect(labels(tabs)).toEqual(['Today', 'Moderation', 'Library', 'Reels']);
-    expect(labels(more)).toEqual(['Objectives', 'Calendar', 'Approvals', 'Posts', 'Measure', 'People', 'Mail', 'Settings']);
+    expect(labels(more)).toEqual(['Objectives', 'Calendar', 'Approvals', 'Posts', 'Measure', 'People', 'Email', 'Settings']);
   });
-  it('keeps People and Mail under More for a manager, not in the bar', () => {
-    expect(labels(splitNav(navFor(['marketing_manager'])).more)).toEqual(['Objectives', 'Calendar', 'Approvals', 'Posts', 'Measure', 'People', 'Mail']);
+  it('keeps People and Email under More for a manager, not in the bar', () => {
+    expect(labels(splitNav(navFor(['marketing_manager'])).more)).toEqual(['Objectives', 'Calendar', 'Approvals', 'Posts', 'Measure', 'People', 'Email']);
   });
   it('never has more than 5 bar slots (4 tabs plus More)', () => {
     expect(splitNav(navFor(['admin'])).tabs.length).toBeLessThanOrEqual(4);

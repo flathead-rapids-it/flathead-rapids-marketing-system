@@ -303,5 +303,5 @@ export const stepIndex = (s: WizardStep) => WIZARD_STEPS.indexOf(s);
 export const GUARANTEED_RULE = 'A service message skips opt-outs, so it needs a typed reason and a layout that an admin approved. A bounced or spam-reported address still never gets it.';
 export const DEDUPE_TEXT = 'Each email address gets one mail, even when two parents or a parent and a player share it. The count is addresses, not people.';
 export const countOf = (c: Record<string, unknown> | undefined, k: string): number => (c && typeof c[k] === 'number' ? (c[k] as number) : 0);
-export const sendHref = (id: string) => `/mail/sends/view/?id=${encodeURIComponent(id)}`;
-export const reportHref = (id: string) => `/mail/reports/view/?id=${encodeURIComponent(id)}`;
+export { sendHref } from './mail-routes/emails-view';
+export { reportHref } from './mail-routes/reports';

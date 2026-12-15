@@ -33,6 +33,16 @@ describe('idTargets', () => {
     expect(t.find((x) => x.href.startsWith('/moderation/'))?.href).toBe(`/moderation/?item=${id}`);
     expect(t.find((x) => x.href.startsWith('/posts/'))?.href).toBe(`/posts/?id=${id}`);
   });
+  it('opens an Email, Template, Person, Team, Group and Opted-out ID on its own page, not the Overview', () => {
+    const t = idTargets(id, manager).map((x) => x.href);
+    expect(t).toEqual(expect.arrayContaining([
+      `/mail/sends/view/?id=${id}`, `/mail/messages/edit/?id=${id}`, `/people/view/?id=${id}`, `/people/teams/view/?id=${id}`, `/people/groups/?open=${id}`, `/mail/suppressions/view/?id=${id}`,
+    ]));
+    expect(t).not.toContain(`/mail/?id=${id}`);
+  });
+  it('hides the Email and People types from a menu that does not list them', () => {
+    expect(idTargets(id, manager.filter((n) => n.href !== '/mail/' && n.href !== '/people/')).map((x) => x.href).filter((h) => /^\/(mail|people)\//.test(h))).toEqual([]);
+  });
   it('gives nothing for text that is not an ID', () => {
     expect(idTargets('hello world', manager)).toEqual([]);
     expect(idTargets('a/../b', manager)).toEqual([]);

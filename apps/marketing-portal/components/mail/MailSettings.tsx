@@ -6,45 +6,12 @@ import IdChip from '../IdChip';
 import { Alert, BusyButton, msg, secondary } from '../ui';
 import { pushToast } from '../../lib/toast';
 import { Badge, LoadState, Labeled, PeoplePage, card, field, muted, useLoad, when } from '../people/parts';
-import { Confirm, useIsAdmin } from './parts';
-import { KIND_LABEL, KILL_CONFIRM_OFF, KILL_CONFIRM_ON, KILL_HELP, MODE_HELP, MODE_LABEL, SETTING_LABEL, mailApi, modeWarning, orderSettings, type MailApi, type SendControl, type SettingRow, type Sender } from '../../lib/mail-api';
+import { useIsAdmin } from './parts';
+import { SendingCard } from './StatusBar';
+import { KIND_LABEL, SETTING_LABEL, mailApi, orderSettings, type MailApi, type SettingRow, type Sender } from '../../lib/mail-api';
 
-/** Sending mode (read only) and the kill switch. There is no control here that changes the mode. */
-export function SendingCard({ c, admin, api, onChanged }: { c: SendControl; admin: boolean; api: MailApi; onChanged: () => void }) {
-  const warn = modeWarning(c.mode);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const on = c.kill_switch.paused;
-  async function flip() {
-    setBusy(true); setErr(null);
-    try { await (on ? api.resumeAll('resumed from the portal') : api.pauseAll('stopped from the portal')); pushToast({ text: on ? 'Sending is allowed again.' : 'All sending is stopped.' }); onChanged(); }
-    catch (e) { setErr(msg(e, 'Could not change the kill switch.')); } finally { setBusy(false); }
-  }
-  return (
-    <section className={card} aria-label="Sending">
-      <h2 className="text-lg font-semibold">Sending</h2>
-      <div className="grid gap-1">
-        <p><span className={muted}>Mode: </span><Badge tone={c.mode === 'off' ? 'plain' : c.mode === 'live' ? 'bad' : 'warn'}>{MODE_LABEL[c.mode] ?? c.mode}</Badge></p>
-        {c.mode === 'off' && <p className="text-sm">Sending is off. No send can start, and nothing is mailed.</p>}
-        {warn && <p role="alert" className="rounded-md bg-amber-100 p-3 font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">{warn}</p>}
-        <p className={`text-sm ${muted}`}>{MODE_HELP}</p>
-        {c.mode_note && <p className={`text-sm ${muted}`}>{c.mode_note}</p>}
-      </div>
-      <div className="grid gap-1">
-        <p><span className={muted}>Kill switch: </span><Badge tone={on ? 'bad' : 'ok'}>{on ? 'ON: all sending is stopped' : 'Off: sending is allowed'}</Badge></p>
-        {on && <p className="text-sm">{c.kill_switch.reason ? `Reason: ${c.kill_switch.reason}. ` : ''}{c.kill_switch.updated_at ? `Since ${when(c.kill_switch.updated_at)}.` : ''}</p>}
-        <p className={`text-sm ${muted}`}>{KILL_HELP}</p>
-      </div>
-      {(!on || admin) && (
-        <Confirm text={on ? KILL_CONFIRM_OFF : KILL_CONFIRM_ON} yes={on ? 'Yes, allow sending' : 'Yes, stop all sending'} busy={busy} onYes={flip}>
-          {(open) => <button type="button" onClick={open} className={`${on ? secondary : 'min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white'} justify-self-start`}>{on ? 'Allow sending again' : 'Stop all sending'}</button>}
-        </Confirm>
-      )}
-      {on && !admin && <p className={`text-sm ${muted}`}>Only an admin can switch it off.</p>}
-      {err && <Alert>{err}</Alert>}
-    </section>
-  );
-}
+// PR 1 moved SendingCard to StatusBar.tsx. PR 9 deletes this re-export in its own rewrite.
+export { SendingCard };
 
 function Row({ s, admin, api, onSaved }: { s: SettingRow; admin: boolean; api: MailApi; onSaved: () => void }) {
   const meta = SETTING_LABEL[s.key];

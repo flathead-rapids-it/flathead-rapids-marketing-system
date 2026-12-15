@@ -108,11 +108,6 @@ export default function PeopleList() {
   return (
     <PeoplePage title="People" linkParams={{ q: q || null, status: status === 'active' ? null : status, who: player === 'all' ? null : player, gender: gender === 'all' ? null : gender, page: page ? String(page) : null }}
       actions={<a href="/people/import/" className={`${secondary} inline-flex items-center`}>Import CSV</a>}>
-      <nav aria-label="People area" className="flex flex-wrap gap-2">
-        {[['/people/teams/', 'Teams'], ['/people/seasons/', 'Seasons'], ['/people/groups/', 'Groups'], ['/people/import/', 'Import']].map(([h, l]) => (
-          <a key={h} href={h} className={`${secondary} inline-flex items-center`}>{l}</a>
-        ))}
-      </nav>
       <AddPersonForm onCreate={create} busy={adding} error={err} />
       {made && (
         <div ref={madeRef} role="status" className={`${card} bg-green-50 dark:bg-green-950`}>

@@ -4,6 +4,7 @@
 // with a Copy link button, a spinner for any wait, 44 px buttons, and a clear "not found" screen.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
 import Wait from '../Wait';
 import IdChip from '../IdChip';
 import CopyLink from '../CopyLink';
@@ -11,6 +12,10 @@ import { PAGE_SHELL } from '../PageShell';
 import { secondary } from '../ui';
 import { DOWN_TEXT, TAB_LABEL, TABS, addressBadge, serviceDown, type Tab } from '../../lib/people-api';
 import { errorText } from '../../lib/pageError';
+import { areaOf } from '../../lib/mail-routes';
+import PeopleTabs from './AreaTabs';
+import MailTabs from '../mail/MailTabs';
+import StatusBar from '../mail/StatusBar';
 
 export const muted = 'text-neutral-600 dark:text-neutral-400';
 export const card = 'grid gap-3 rounded-lg border border-neutral-300 p-4 dark:border-neutral-700';
@@ -37,8 +42,17 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]): Loaded<T> {
 
 /** The page box plus the title row: title, optional ID chip and the Copy link button for the page state. */
 export function PeoplePage({ title, id, idLabel, linkParams, actions, children }: { title: string; id?: string; idLabel?: string; linkParams: Record<string, string | null | undefined>; actions?: ReactNode; children: ReactNode }) {
+  const path = usePathname();
+  const area = areaOf(path);
   return (
     <main className={PAGE_SHELL}>
+      {area && (
+        // The frame: tabs, then (Email only) the sending bar. Sticky, so Stop all sending is always in reach. It sits inside Shell, so it never shows to a signed-out person.
+        <div data-mail-frame={area} className="sticky top-0 z-30 -mx-4 -mt-4 grid gap-1 border-b border-neutral-300 bg-white px-4 pb-2 pt-2 dark:border-neutral-700 dark:bg-neutral-950">
+          {area === 'mail' ? <MailTabs path={path} /> : <PeopleTabs path={path} />}
+          {area === 'mail' && <StatusBar />}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold">{title}</h1>
         <div className="flex flex-wrap items-center gap-2">

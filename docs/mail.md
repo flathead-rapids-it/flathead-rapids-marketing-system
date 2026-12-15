@@ -1,4 +1,22 @@
-# Mail (mass email): infrastructure and owner steps
+# Mail (mass email): index, infrastructure and owner steps
+
+## Index
+
+This file stays the home of the infrastructure and owner steps below (Terraform comments point at its sections). The portal pages of the Email area are documented one file per area, in `docs/mail/`. Each file is created and edited only by its owner PR of the Email redesign (`mass-email/redesign/design-v2.md`, section 10), so two PRs never edit one doc.
+
+| Area | File | Owner PR |
+|---|---|---|
+| Frame, tabs, routes, stubs | `docs/mail/frame.md` | 1 |
+| Overview | `docs/mail/overview.md` | 3 |
+| Emails list and calendar | `docs/mail/emails.md` | 4 |
+| Email detail and the send gate | `docs/mail/send-gate.md` | 5 |
+| Create flow | `docs/mail/create-flow.md` | 6 |
+| Templates | `docs/mail/templates.md` | 7 |
+| Reports | `docs/mail/reports.md` | 8b |
+| Settings | `docs/mail/settings.md` | 9 |
+| Opted out (moves to People) | `docs/mail/opted-out.md` | 2 |
+
+A file that does not exist yet has not been written by its PR.
 
 Code lives in `services/12-mail` (built in later PRs). This page covers what PR M1 put in place: AWS setup in `infra/terraform/mail.tf`, the safety switches, and the steps only the owner can do. Region: **us-east-2 only** (the organization blocks every other region for SES). M1 sends no email and changes nothing about the upload one-time codes.
 
