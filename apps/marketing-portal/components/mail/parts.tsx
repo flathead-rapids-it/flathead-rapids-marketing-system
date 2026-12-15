@@ -78,13 +78,15 @@ const VARIANT = { primary, secondary, danger } as const;
  * The one wait button for every Email slow click. Busy: disabled and aria-busy at once, a spinner after 300 ms (a fast
  * click does not flash), and an aria-live "Still working..." line after 3 s. The label keeps its width.
  */
-export function BusyButton({ busy = false, busyLabel, variant = 'primary', type = 'button', disabled, className = '', children, ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { busy?: boolean; busyLabel?: string; variant?: keyof typeof VARIANT; children?: ReactNode }) {
+export function BusyButton({ busy = false, busyLabel, variant = 'primary', type = 'button', disabled, className = '', wrapperClassName = '', children, ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { busy?: boolean; busyLabel?: string; variant?: keyof typeof VARIANT; wrapperClassName?: string; children?: ReactNode }) {
   const spin = useAfter(busy, SPINNER_AFTER_MS);
   const slow = useAfter(busy, STILL_WORKING_AFTER_MS);
+  // `className` styles the button. `wrapperClassName` sizes and places the wrapper (w-full, ml-auto, flex-1); with w-full the button fills it.
+  const fill = /(^|\s)w-full(\s|$)/.test(wrapperClassName) ? 'w-full' : '';
   return (
-    <span className="inline-grid justify-items-start gap-1">
-      <button {...rest} type={type} disabled={disabled || busy} aria-busy={busy || undefined} className={`${VARIANT[variant]} relative inline-grid items-center justify-items-center ${className}`}>
-        <span className={`col-start-1 row-start-1 ${spin && busyLabel ? 'invisible' : ''}`}>{children}</span>
+    <span className={`inline-grid justify-items-start gap-1 ${fill ? 'justify-items-stretch' : ''} ${wrapperClassName}`}>
+      <button {...rest} type={type} disabled={disabled || busy} aria-busy={busy || undefined} className={`${VARIANT[variant]} relative inline-grid items-center justify-items-center ${fill} ${className}`}>
+        <span className={`col-start-1 row-start-1 ${spin ? 'invisible' : ''}`}>{children}</span>
         {spin && (
           <span className="col-start-1 row-start-1 flex items-center gap-2">
             <span aria-hidden className="size-4 shrink-0 rounded-full border-2 border-current border-t-transparent opacity-80 motion-safe:animate-spin" />
@@ -103,19 +105,27 @@ export function ButtonRow({ back, main }: { back: ReactNode; main: ReactNode }) 
 }
 
 /** A two-step confirm for a risky click. Shows the question (scrolled into view), then Back on the left and the action on the right. */
-export function Confirm({ text, yes, busy, onYes, children }: { text: string; yes: string; busy?: boolean; onYes: () => void | Promise<void>; children: (open: () => void) => ReactNode }) {
+export function Confirm({ text, yes, busy, onYes, sheet = false, children }: { text: string; yes: string; busy?: boolean; onYes: () => void | Promise<void>; sheet?: boolean; children: (open: () => void) => ReactNode }) {
   const [asking, setAsking] = useState(false);
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
   useReveal(box, asking);
   if (!asking) return <>{children(() => setAsking(true))}</>;
+  // Contract: if onYes throws, the question stays open and the caller shows the error (nothing is rethrown here).
+  // sheet: a fixed panel at the bottom of the screen (max 80% of its height), so a sticky parent does not grow. The trigger stays in place.
+  const look = sheet
+    ? 'fixed inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-y-auto rounded-t-xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl md:inset-x-auto md:bottom-4 md:right-4 md:w-96 md:rounded-xl'
+    : 'rounded-md p-3';
   return (
-    <div ref={box} role="alertdialog" aria-labelledby={id} className="grid gap-3 rounded-md bg-red-50 p-3 text-red-900 dark:bg-red-950 dark:text-red-100">
-      <p id={id} className="font-semibold">{text}</p>
-      <ButtonRow
-        back={<button type="button" onClick={() => setAsking(false)} className={secondary}>Back</button>}
-        main={<BusyButton variant="danger" busy={busy} busyLabel="Working…" onClick={async () => { await onYes(); setAsking(false); }}>{yes}</BusyButton>}
-      />
-    </div>
+    <>
+      {sheet && children(() => setAsking(true))}
+      <div ref={box} role="alertdialog" aria-labelledby={id} className={`grid gap-3 bg-red-50 text-red-900 dark:bg-red-950 dark:text-red-100 ${look}`}>
+        <p id={id} className="font-semibold">{text}</p>
+        <ButtonRow
+          back={<button type="button" onClick={() => setAsking(false)} className={secondary}>Back</button>}
+          main={<BusyButton variant="danger" busy={busy} busyLabel="Working…" onClick={async () => { try { await onYes(); setAsking(false); } catch { /* the caller shows the error */ } }}>{yes}</BusyButton>}
+        />
+      </div>
+    </>
   );
 }
