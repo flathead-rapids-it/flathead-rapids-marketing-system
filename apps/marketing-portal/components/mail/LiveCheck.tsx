@@ -9,6 +9,7 @@ import { Alert, BusyButton, msg, secondary } from '../ui';
 import { pushToast } from '../../lib/toast';
 import { Badge, LoadState, NotFoundPanel, PeoplePage, card, muted, useLoad } from '../people/parts';
 import { Confirm, useIsAdmin } from './parts';
+import { LIVE_CHECK, SETTINGS } from '../../lib/mail-routes';
 import { KILL_CONFIRM_ON, MODE_LABEL, mailApi, reportHref, sendHref, type MailApi, type SendControl } from '../../lib/mail-api';
 import { SENDER_ADDRESS, SIM_DOMAIN, freshSteps, isCheck, newLabel, parseLabel, runLiveCheck, verdict, type Step } from '../../lib/mail-live-check';
 
@@ -58,7 +59,7 @@ export function LiveCheckBody({ admin, steps, running, control, label, sendId, o
   admin: boolean; steps: Step[]; running: boolean; control: SendControl | null; label: string | null; sendId: string | null;
   onRun: () => void; onStop: () => void | Promise<void>; stopping: boolean; error: string | null;
 }) {
-  if (!admin) return <div role="status" className={card}><p className="font-medium">Only an admin can run the live check.</p><a href="/mail/settings/" className={`${secondary} inline-flex items-center justify-self-start`}>Back to Mail settings</a></div>;
+  if (!admin) return <div role="status" className={card}><p className="font-medium">Only an admin can run the live check.</p><a href={SETTINGS} className={`${secondary} inline-flex items-center justify-self-start`}>Back to Email settings</a></div>;
   return (
     <>
       <p role="alert" className="rounded-md bg-amber-100 p-3 font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">{WARNING}</p>
@@ -113,11 +114,11 @@ export default function LiveCheck() {
   async function stop() {
     stopped.current = true; setStopping(true); setErr(null);
     try { await api.pauseAll('stopped from the live check'); pushToast({ text: 'All sending is stopped.' }); }
-    catch (e) { setErr(msg(e, 'Could not stop sending. Use Stop all sending on Mail settings.')); } finally { setStopping(false); control.reload(); }
+    catch (e) { setErr(msg(e, 'Could not stop sending. Use Stop all sending on Email settings.')); } finally { setStopping(false); control.reload(); }
   }
 
   const body = () => {
-    if (ready && sendId && notFound) return <NotFoundPanel what="send" id={sendId} backHref="/mail/live-check/" backLabel="Back to the live check" />;
+    if (ready && sendId && notFound) return <NotFoundPanel what="send" id={sendId} backHref={LIVE_CHECK} backLabel="Back to the live check" />;
     return (
       <>
         <LoadState busy={control.busy} error={control.error} onRetry={control.reload} message="Loading the sending state" />
@@ -126,7 +127,7 @@ export default function LiveCheck() {
     );
   };
   return (
-    <PeoplePage title="Live check" linkParams={{ label: parseLabel(label), send: sendId }} actions={<a href="/mail/settings/" className={`${secondary} inline-flex items-center`}>Mail settings</a>}>
+    <PeoplePage title="Live check" linkParams={{ label: parseLabel(label), send: sendId }} actions={<a href={SETTINGS} className={`${secondary} inline-flex items-center`}>Email settings</a>}>
       {body()}
     </PeoplePage>
   );
