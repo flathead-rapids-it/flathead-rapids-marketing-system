@@ -25,6 +25,15 @@ describe('route files', () => {
   });
 });
 
+describe('People tab', () => {
+  it('is the tab marked on both Opted out pages, and the tab points at the new page', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { PEOPLE_TABS, OPTED_OUT, activeTab } = require('../lib/mail-routes');
+    expect(PEOPLE_TABS.find((t: { key: string }) => t.key === 'opted-out').href).toBe(OPTED_OUT);
+    for (const p of ['/people/opted-out/', '/people/opted-out/view/']) expect(activeTab(PEOPLE_TABS, p)?.key).toBe('opted-out');
+  });
+});
+
 describe('suppressions', () => {
   it('shows the reason in plain words and who owns the address', () => {
     expect(reasonText('too_many', null)).toBe('Too many emails');
