@@ -2,8 +2,12 @@
 import { IDS, runScreens } from './mail-screens-lib.mjs';
 
 await runScreens([
-  ['wizard-type', '/mail/sends/new/'],
-  ['wizard-message', '/mail/sends/new/?step=message&type=marketing'],
-  ['wizard-audience', `/mail/sends/new/?step=audience&type=marketing&content=${IDS.CV1}&sender=${IDS.SND1}&aud=group:${IDS.G1}`],
-  ['wizard-name', `/mail/sends/new/?step=name&type=marketing&content=${IDS.CV1}&sender=${IDS.SND1}&aud=group:${IDS.G1}`],
+  ['email-start', '/mail/emails/new/'],
+  ['email-start-template', `/mail/emails/new/?template=${IDS.C1}&date=2026-12-20`],
+  ['email-start-blank', '/mail/emails/new/?template=blank'],
+  ['email-start-past', `/mail/emails/new/?from=${IDS.SEND2}`],
+  ['email-checklist', `/mail/emails/edit/?id=${IDS.SEND1}`],
+  ['email-checklist-subject', `/mail/emails/edit/?id=${IDS.SEND1}&step=subject`],
+  ['email-checklist-notfound', '/mail/emails/edit/?id=missing'],
+  ['email-old-address', `/mail/sends/new/?content=${IDS.C1}`],
 ]);

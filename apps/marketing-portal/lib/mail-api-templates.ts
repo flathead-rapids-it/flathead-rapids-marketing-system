@@ -11,10 +11,8 @@ const P = '/mail/v1';
 export const contentVersions = (api: Pick<Api, 'request'>, id: string) =>
   api.request<{ data: ContentVersion[] }>('GET', `${P}/contents/${encodeURIComponent(id)}/versions`);
 
-/** Where "Use this template" goes. The old wizard reads `content`; the new Start step (PR 6) reads `template`. */
-// shortcut: the old-wizard branch can go when PR 6 flips EMAIL_NEW to the new Start page.
-export const OLD_WIZARD = '/mail/sends/new/';
-export const templateUseHref = (id: string) => `${EMAIL_NEW}?${EMAIL_NEW === OLD_WIZARD ? 'content' : 'template'}=${encodeURIComponent(id)}`;
+/** Where "Use this template" goes: the Start step, which reads `template`. */
+export const templateUseHref = (id: string) => `${EMAIL_NEW}?template=${encodeURIComponent(id)}`;
 
 export const LIBRARY_PAGE = 24;
 

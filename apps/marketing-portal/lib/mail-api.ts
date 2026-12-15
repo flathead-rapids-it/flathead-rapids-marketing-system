@@ -279,12 +279,8 @@ export const nextScheduled = (rows: Pick<Send, 'status' | 'scheduled_at' | 'id' 
 
 export const pct = (x: number | null | undefined): string => (x === null || x === undefined ? 'n/a' : `${(x * 100).toFixed(1)}%`);
 
-// ---- Wizard: the choices live in the address ----
+// ---- Create flow: kinds, audience choices and shared words (the Start step and the checklist) ----
 
-export const WIZARD_STEPS = ['type', 'message', 'audience', 'name'] as const;
-export type WizardStep = (typeof WIZARD_STEPS)[number];
-export const WIZARD_LABEL: Record<WizardStep, string> = { type: 'Kind of mail', message: 'Message and sender', audience: 'Who gets it', name: 'Name and save' };
-export const parseStep = (v: string | null): WizardStep => ((WIZARD_STEPS as readonly string[]).includes(v ?? '') ? (v as WizardStep) : 'type');
 export const parseKind = (v: string | null): Kind | null => (v === 'marketing' || v === 'guaranteed' ? v : null);
 export type AudChoice = { kind: 'group' | 'segment'; id: string };
 export const parseAud = (v: string | null): AudChoice | null => {
@@ -292,14 +288,6 @@ export const parseAud = (v: string | null): AudChoice | null => {
   return m ? { kind: m[1] as 'group' | 'segment', id: m[2] } : null;
 };
 export const audText = (a: AudChoice) => `${a.kind}:${a.id}`;
-/** The first step that still lacks a choice. A person who opens a later step by hand is sent back to it. */
-export function firstMissing(c: { type: Kind | null; content: string | null; sender: string | null; aud: AudChoice | null }): WizardStep {
-  if (!c.type) return 'type';
-  if (!c.content || !c.sender) return 'message';
-  if (!c.aud) return 'audience';
-  return 'name';
-}
-export const stepIndex = (s: WizardStep) => WIZARD_STEPS.indexOf(s);
 export const GUARANTEED_RULE = 'A service message skips opt-outs, so it needs a typed reason and a layout that an admin approved. A bounced or spam-reported address still never gets it.';
 export const DEDUPE_TEXT = 'Each email address gets one mail, even when two parents or a parent and a player share it. The count is addresses, not people.';
 export const countOf = (c: Record<string, unknown> | undefined, k: string): number => (c && typeof c[k] === 'number' ? (c[k] as number) : 0);
