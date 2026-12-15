@@ -233,7 +233,7 @@ describe('route constants', () => {
   // A file not in this list may not add one.
   const LEGACY = [
     'components/mail/MessageEdit.tsx', 'components/mail/ReportView.tsx', 'components/mail/SendView.tsx',
-    'components/mail/SendWizard.tsx', 'components/mail/SendsPage.tsx', 'components/mail/TemplateEdit.tsx',
+    'components/mail/SendWizard.tsx', 'components/mail/TemplateEdit.tsx',
     'components/mail/TemplatesPage.tsx', 'components/people/GroupsPage.tsx', 'components/people/ImportPage.tsx', 'components/people/MailHub.tsx', 'components/people/PeopleList.tsx',
     'components/people/PersonView.tsx', 'components/people/SeasonsPage.tsx', 'components/people/TeamView.tsx', 'components/people/TeamsPage.tsx',
   ];
