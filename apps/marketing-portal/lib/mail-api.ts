@@ -262,10 +262,13 @@ export const WAITS_ONLY = ['SEND_MODE_OFF', 'KILL_SWITCH_ON'];
 export const canScheduleNow = (bl: Blocker[]) => bl.every((b) => WAITS_ONLY.includes(b.code));
 export const canStartNow = (bl: Blocker[]) => bl.length === 0;
 
-/** The big button repeats who it goes to: "Send to 412 people" (an address can be shared, so it counts addresses). */
+/** The big button repeats who it goes to: "Send to 412 addresses" (an address can be shared, so it counts addresses). */
 export const sendButtonText = (n: number, type: Kind) => `${type === 'guaranteed' ? 'Send service message' : 'Send news'} to ${n} ${n === 1 ? 'address' : 'addresses'}`;
 export const startConfirmText = (n: number, type: Kind, name: string) =>
   `Send "${name}" to ${n} ${n === 1 ? 'address' : 'addresses'} as ${type === 'guaranteed' ? 'a service message (no unsubscribe link)' : 'news and updates (with an unsubscribe link)'}? Mail already sent cannot be taken back.`;
+/** A draft has sent nothing, so its cancel question is short. */
+export const CANCEL_DRAFT_TEXT = 'Remove this draft? It moves to Canceled.';
+export const cancelText = (status: SendStatus) => (status === 'draft' ? CANCEL_DRAFT_TEXT : CANCEL_TEXT);
 export const CANCEL_TEXT = 'Cancel this send? Mail already sent cannot be taken back. Nothing more will go out.';
 
 /** The datetime-local box gives "2026-12-20T09:30", which the service reads as club time. */
@@ -277,7 +280,7 @@ export const nextScheduled = (rows: Pick<Send, 'status' | 'scheduled_at' | 'id' 
   return s[0] ? { id: s[0].id, name: s[0].name, scheduled_at: s[0].scheduled_at as string } : null;
 };
 
-export const pct = (x: number | null | undefined): string => (x === null || x === undefined ? 'n/a' : `${(x * 100).toFixed(1)}%`);
+export const pct = (x: number | null | undefined): string => (x === null || x === undefined ? '–' : `${(x * 100).toFixed(1)}%`);
 
 // ---- Create flow: kinds, audience choices and shared words (the Start step and the checklist) ----
 

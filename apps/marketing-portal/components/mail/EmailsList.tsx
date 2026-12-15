@@ -11,7 +11,7 @@ import { Badge, LoadState, Labeled, PeoplePage, card, field, muted, useLoad } fr
 import { BusyButton, Confirm } from './parts';
 import { EmailsCalendar } from './EmailsCalendar';
 import { SendStatusBadge } from './SendsPage';
-import { CANCEL_TEXT, KIND_LABEL, SEND_PAGE, canCancel, mailApi, pct, sendHref, type ReportRow, type Send } from '../../lib/mail-api';
+import { KIND_LABEL, cancelText, SEND_PAGE, canCancel, mailApi, pct, sendHref, type ReportRow, type Send } from '../../lib/mail-api';
 import { totalsApi } from '../../lib/mail-api-totals';
 import { EMAIL_EDIT, EMAIL_NEW, EMAIL_TABS, type EmailTab } from '../../lib/mail-routes';
 import { DEFAULT_ZONE, duplicateBody, parseDay, parseMonth, thisMonth, validZone, whenIn } from '../../lib/mail-calendar';
@@ -64,7 +64,7 @@ export function EmailRow({ send: s, stat, audience, zone, onCancel, onDuplicate,
           <details className="group">
             <summary className={`${secondary} inline-flex cursor-pointer list-none items-center`}>More</summary>
             <div className="mt-2">
-              <Confirm text={CANCEL_TEXT} yes="Cancel this email" busy={cancelBusy} onYes={onCancel}>
+              <Confirm text={cancelText(s.status)} yes="Cancel this email" busy={cancelBusy} onYes={onCancel}>
                 {(open) => <button type="button" className={secondary} onClick={open}>Cancel email</button>}
               </Confirm>
             </div>

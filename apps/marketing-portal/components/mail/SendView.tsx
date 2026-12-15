@@ -134,9 +134,9 @@ export default function SendView() {
           {r?.sender && <div><dt className={`text-sm ${muted}`}>From</dt><dd className="break-words">{r.sender.display_name} &lt;{r.sender.from_address}&gt;{r.sender.reply_to ? `, replies to ${r.sender.reply_to}` : ''}</dd></div>}
           <div><dt className={`text-sm ${muted}`}>Audience</dt><dd className="flex flex-wrap items-center gap-2">
             {gid ? <a href={`${GROUPS}?open=${encodeURIComponent(gid)}`} className="inline-flex min-h-11 items-center underline underline-offset-2">{audName ?? 'A group'}</a> : sid ? <span>{audName ?? 'A segment'}</span> : 'A rule'}
-            <IdChip id={gid ?? sid ?? s.id} label="Audience ID" /></dd></div>
+            {(gid ?? sid) && <IdChip id={(gid ?? sid)!} label="Audience ID" />}</dd></div>
           <div><dt className={`text-sm ${muted}`}>When</dt><dd>{time}</dd></div>
-          {s.status === 'scheduled' && <div><dt className={`text-sm ${muted}`}>If the audience grows</dt><dd className="text-sm">The audience is read again when sending starts. If it has grown by more than 10% (and at least 5 people) since you confirmed, the email goes back to draft.</dd></div>}
+          {s.status === 'scheduled' && <div><dt className={`text-sm ${muted}`}>If the audience grows</dt><dd className="text-sm">The audience is read again when sending starts. If it has grown by more than 10% (and at least 5 addresses) since you confirmed, the email goes back to draft.</dd></div>}
         </dl>
         <LoadState busy={review.busy && !r} error={review.error} onRetry={review.reload} message="Counting who gets it" />
         {r && open && <Blockers list={r.blockers} waits={s.status === 'scheduled'} />}

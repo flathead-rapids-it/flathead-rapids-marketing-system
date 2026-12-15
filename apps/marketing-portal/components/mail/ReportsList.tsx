@@ -20,7 +20,7 @@ import { REPORT_TABS, reportHref, type ReportTab } from '../../lib/mail-routes';
 
 export const TAB_LABEL: Record<ReportTab, string> = { sent: 'Sent', problems: 'Problems' };
 
-/** The period's numbers. Days come from the answer (UTC days). Words per the wave 1 review: "people reached", "Opted out in this period". */
+/** The period's numbers. Days come from the answer (UTC days). Words: "addresses mailed", "Opted out in this period". */
 export function TotalsStrip({ t }: { t: Totals }) {
   const tile = (label: string, n: number, note?: string) => (
     <div key={label} className="rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
@@ -32,11 +32,11 @@ export function TotalsStrip({ t }: { t: Totals }) {
   return (
     <section className="grid gap-2" aria-label="Totals">
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        {tile('Delivered', t.delivered, `${pct(t.rates.delivered)} of ${t.mailed} mails`)}
+        {tile('Delivered', t.delivered, `${pct(t.rates.delivered)} of ${t.mailed} addresses mailed`)}
         {tile('Bounced', t.bounced, pct(t.rates.bounced))}
         {tile('Complaints', t.complained, pct(t.rates.complained))}
-        {t.tracking_on && tile('Clicked', t.clicked, 'People reached')}
-        {t.tracking_on && tile('Opened (estimate)', t.opened, 'People reached. Not reliable.')}
+        {t.tracking_on && tile('Clicked', t.clicked, `of ${t.mailed} addresses mailed`)}
+        {t.tracking_on && tile('Opened (estimate)', t.opened, `of ${t.mailed} addresses mailed. Not reliable.`)}
         {tile('Opted out in this period', t.opted_out, 'Used the unsubscribe link')}
       </dl>
       <p className={`text-sm ${muted}`}>

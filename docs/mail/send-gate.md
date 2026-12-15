@@ -9,7 +9,9 @@ Owner: PR 5 of the Email redesign. Page: `/mail/emails/view/?id=` (was `/mail/se
 - Unknown id: "not found" panel with a link back to the emails list. ID chip and Copy link in the header.
 
 ## The one send gate
-`apps/marketing-portal/components/mail/SendActions.tsx` is the only module that calls `startSend` or `scheduleSend`. `test/mail-send-gate.test.ts` reads every file under `components/` and `app/` and fails if another file calls them (or pause, resume, cancel, unschedule, test).
+`apps/marketing-portal/components/mail/SendActions.tsx` is the only module that calls `startSend` or `scheduleSend`. `test/mail-send-gate.test.ts` reads every file under `components/` and `app/` and fails if another file calls them (or pause, resume, unschedule, test). `cancelSend` is also allowed in `EmailsList.tsx` (removing a draft from the list, design 3.2).
+
+One exception, admin only: the live check (`lib/mail-live-check.ts`) posts `/start`, `/test` and `/cancel` itself, for SES simulator addresses only. The test scans `components/`, `app/` and `lib/` for raw send paths and allows only `lib/mail-api.ts` and `lib/mail-live-check.ts`. It also checks that the live check refuses any address outside `simulator.amazonses.com`.
 
 Props (design 6.1, do not change):
 
@@ -31,7 +33,7 @@ Three fixed button slots, in this order, and an empty slot keeps its place:
 ## Review modal
 - Opens with a spinner, reads `GET /sends/:id/review` and the time zone, and keeps the buttons disabled until the count is back.
 - Shows: checklist (audience, From, subject, content, test), type, the purpose in a red box for a guaranteed email, the count with skipped reasons and the time it was read, the daily limit, allow-list mode, and the stopped state.
-- When: send now, or a date and time in the club zone. The text says the audience is read again when sending starts, not when it is scheduled, and that an email that grew by more than 10% (at least 5 people) goes back to draft.
+- When: send now, or a date and time in the club zone. The text says the audience is read again when sending starts, not when it is scheduled, and that an email that grew by more than 10% (at least 5 addresses) goes back to draft.
 - The main button repeats the count ("Send to 412 addresses", "..., ignoring opt-outs" for guaranteed). Back to edit is on the left, the main action on the right.
 - Sending stopped: Send now is disabled; Schedule stays on and the service warning shows. An admin sees Resume sending in the modal; others see "Ask an admin to resume."
 - The modal passes only the count it shows. A 409 `COUNT_CHANGED` is not retried: the modal reads the new count, shows it with the read time, and waits for a new click.

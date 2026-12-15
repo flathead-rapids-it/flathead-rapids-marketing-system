@@ -1,7 +1,8 @@
 'use client';
 
 // The ONE send gate. This is the only module that calls startSend or scheduleSend (test/mail-send-gate.test.ts checks
-// every file). It owns the Review modal, the test mail, schedule, reschedule, start, pause, resume (one email) and cancel.
+// every file). One admin-only exception: the live check (lib/mail-live-check.ts) posts /start, /test and /cancel for
+// SES simulator addresses only. The gate test allows that file and checks its recipients. It owns the Review modal, the test mail, schedule, reschedule, start, pause, resume (one email) and cancel.
 // Callers: the detail page (PR 5) and the checklist (PR 6). The props below are the contract in design section 6.1.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -13,9 +14,10 @@ import { Alert, msg, secondary } from '../ui';
 import { useReveal } from '../useReveal';
 import { Badge, Labeled, card, field, muted, when } from '../people/parts';
 import { BusyButton, ButtonRow, Confirm } from './parts';
+import { duplicateBody } from '../../lib/mail-calendar';
 import { EMAIL_EDIT, EMAIL_VIEW, reportHref } from '../../lib/mail-routes';
 import {
-  CANCEL_TEXT, blockerText, canCancel, canPause, canScheduleNow, canStartNow, looksLikeClubTime, type Blocker, type MailApi, type Review, type Send,
+  blockerText, cancelText, canCancel, canPause, canScheduleNow, canStartNow, looksLikeClubTime, type Blocker, type MailApi, type Review, type Send,
 } from '../../lib/mail-api';
 
 export interface SendActionsProps {
@@ -34,7 +36,8 @@ export interface SendActionsProps {
 export const sendNowText = (n: number, guaranteed: boolean) => `Send to ${n} ${n === 1 ? 'address' : 'addresses'}${guaranteed ? ', ignoring opt-outs' : ''}`;
 export const scheduleText = (at: string) => `Schedule for ${at}`;
 /** The service says "The audience now has 412 addresses, not 400." */
-export const countFrom = (e: unknown): number | null => (e instanceof ApiError && e.code === 'COUNT_CHANGED' ? Number(/now has (\d+)/.exec(e.message)?.[1] ?? NaN) || null : null);
+export const countFrom = (e: unknown): number | null => (e instanceof ApiError && e.code === 'COUNT_CHANGED' ? numOrNull(/now has (\d+)/.exec(e.message)?.[1]) : null);
+const numOrNull = (s: string | undefined): number | null => (s !== undefined && Number.isFinite(Number(s)) ? Number(s) : null);
 
 /**
  * The only two calls that can send mail. One request, with the count the person saw. A 409 COUNT_CHANGED is not retried:
@@ -49,12 +52,12 @@ export async function submitGate(api: MailApi, id: string, choice: 'now' | 'late
     const x = await api.scheduleSend(id, { scheduled_at: at, expected_count: n });
     return { done: `Scheduled for ${x.data.club_time} (${x.data.zone}).${x.warnings.length ? ` ${x.warnings.map((w) => w.message).join(' ')}` : ''}` };
   } catch (e) {
-    if (countFrom(e)) return { changed: e instanceof Error ? e.message : 'The audience changed.' };
+    if (countFrom(e) !== null) return { changed: e instanceof Error ? e.message : 'The audience changed.' };
     throw e;
   }
 }
 
-const ZONE_NOTE = 'The audience is read again when sending starts, not when you schedule it. If it has grown by more than 10% (and at least 5 people) since you confirmed, the email goes back to draft.';
+const ZONE_NOTE = 'The audience is read again when sending starts, not when you schedule it. If it has grown by more than 10% (and at least 5 addresses) since you confirmed, the email goes back to draft.';
 
 function useFocusTrap(ref: React.RefObject<HTMLElement | null>, onEsc: () => void) {
   useEffect(() => {
@@ -175,7 +178,7 @@ function ReviewModal({ send, api, admin, onClose, onDone }: { send: Send; api: M
               <label className="flex min-h-11 items-center gap-2"><input type="radio" name="when" checked={choice === 'now'} onChange={() => setChoice('now')} />Send now</label>
               <label className="flex min-h-11 items-center gap-2"><input type="radio" name="when" checked={choice === 'later'} onChange={() => setChoice('later')} />Pick a date and time</label>
               {choice === 'later' && <Labeled label={`Date and time (${zone})`}><input type="datetime-local" className={field} value={at} onChange={(e) => setAt(e.target.value)} /></Labeled>}
-              <p className={`text-sm ${muted}`}>{ZONE_NOTE} It starts within 5 minutes of the time you pick.</p>
+              <p className={`text-sm ${muted}`}>{choice === 'later' ? `${ZONE_NOTE} It starts within 5 minutes of the time you pick.` : 'The audience is read again when sending starts.'}</p>
             </fieldset>
           </>
         )}
@@ -192,13 +195,15 @@ function ReviewModal({ send, api, admin, onClose, onDone }: { send: Send; api: M
 /** The one place that can send mail. Buttons sit in three fixed slots; a slot that does not apply stays empty. */
 export default function SendActions({ send, api, admin, review = false, onChanged, layout }: SendActionsProps) {
   const router = useRouter();
-  const [open, setOpen] = useState(review);
+  // Only a draft or a scheduled email can open the gate. An old ?review=1 link on any other status is ignored and cleared.
+  const canOpen = send.status === 'draft' || send.status === 'scheduled';
+  const [open, setOpen] = useState(review && canOpen);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   useReveal(ref, note ?? err);
-  useEffect(() => { if (review) setOpen(true); }, [review]);
+  useEffect(() => { if (review && canOpen) setOpen(true); else if (review) setParams({ review: null }); }, [review, canOpen]);
   const show = (v: boolean) => { setOpen(v); setParams({ review: v ? '1' : null }); };
   /** `rethrow` is for Confirm: when the call fails the question stays open (Confirm's contract) and the error shows below. */
   async function run(key: string, fn: () => Promise<string | void>, rethrow = false) {
@@ -212,9 +217,7 @@ export default function SendActions({ send, api, admin, review = false, onChange
     return sent ? 'Test sent to you. Check your inbox.' : 'Test checked. Sending is in practice mode, so nothing was mailed.';
   });
   const duplicate = () => run('duplicate', async () => {
-    const a = send.audience;
-    const audience = { deliver_to: a.deliver_to, ...(a.source?.group_id ? { group_id: a.source.group_id } : a.source?.segment_id ? { segment_id: a.source.segment_id } : { rule: a.rule }) };
-    const x = await api.createSend({ name: `Copy of ${send.name}`.slice(0, 160), type: send.type, sender_id: send.sender_id, content_version_id: send.content_version_id, audience, ...(send.type === 'guaranteed' && send.purpose ? { purpose: send.purpose } : {}) });
+    const x = await api.createSend(duplicateBody(send));
     router.push(`${EMAIL_EDIT ?? EMAIL_VIEW}?id=${encodeURIComponent(x.data.id)}`);
     return 'Copied to a new draft. It has not been tested or scheduled.';
   });
@@ -231,7 +234,7 @@ export default function SendActions({ send, api, admin, review = false, onChange
         {(o) => <button type="button" className={secondary} onClick={o}>Cancel schedule</button>}
       </Confirm>
     : canCancel(s)
-      ? <Confirm text={CANCEL_TEXT} yes="Yes, cancel it" busy={busy === 'cancel'} onYes={() => run('cancel', async () => { await api.cancelSend(send.id); return 'Canceled.'; }, true)}>
+      ? <Confirm text={cancelText(s)} yes="Yes, cancel it" busy={busy === 'cancel'} onYes={() => run('cancel', async () => { await api.cancelSend(send.id); return 'Canceled.'; }, true)}>
           {(o) => <button type="button" className={secondary} onClick={o}>{canPause(s) || s === 'paused' ? 'Cancel sending' : 'Cancel'}</button>}
         </Confirm>
       : null;

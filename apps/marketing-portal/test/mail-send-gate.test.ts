@@ -3,6 +3,8 @@ import { join } from 'path';
 import { ApiError } from '../lib/api';
 import { countFrom, scheduleText, sendNowText, submitGate } from '../components/mail/SendActions';
 import type { MailApi, Send } from '../lib/mail-api';
+import { duplicateBody } from '../lib/mail-calendar';
+import { cancelText } from '../lib/mail-api';
 import { createElement } from 'react';
 import SendActions from '../components/mail/SendActions';
 import { html, SEND } from './helpers/mail';
@@ -29,6 +31,18 @@ describe('one send gate', () => {
     for (const f of all.filter((x) => !x.endsWith('SendActions.tsx'))) expect(`${f}: ${/\.(pauseSend|resumeSend|unscheduleSend|testSend)\(/.test(read(f))}`).toBe(`${f}: false`);
     const cancel = all.filter((f) => /\.cancelSend\(/.test(read(f))).map((f) => f.slice(root.length + 1));
     expect(cancel.every((f) => ['components/mail/SendActions.tsx', 'components/mail/EmailsList.tsx'].includes(f))).toBe(true);
+  });
+  it('has no raw send path or destructured startSend outside lib/mail-api.ts and the admin live check', () => {
+    const everything = [...all, ...files(join(root, 'lib'))];
+    const raw = /sends\/\$\{[^}]+\}\/(start|schedule|unschedule|pause|resume|cancel|test)\b|sends\/[a-z0-9_-]+\/(start|schedule|unschedule|pause|resume|cancel|test)\b|\['(startSend|scheduleSend)'\]|\{[^{}]*\b(startSend|scheduleSend)\b[^{}]*\}\s*=/;
+    const users = everything.filter((f) => raw.test(read(f))).map((f) => f.slice(root.length + 1)).sort();
+    expect(users).toEqual(['lib/mail-api.ts', 'lib/mail-live-check.ts']);
+  });
+  it('mails only simulator addresses from the live check', () => {
+    const lc = require('../lib/mail-live-check');
+    for (const k of lc.KINDS) expect(lc.isSimulator(lc.simAddress(k, 'abc123'))).toBe(true);
+    expect(() => lc.safeAddress('person@example.com')).toThrow('simulator');
+    expect(() => lc.safeAddress('success@simulator.amazonses.com.evil.com')).toThrow();
   });
   it('keeps the props contract of design 6.1', () => {
     const t = read(join(root, 'components/mail/SendActions.tsx'));
@@ -82,6 +96,11 @@ describe('submitGate (the portal never calls the real service here)', () => {
     expect(countFrom(new ApiError('x', 409, 'BAD_STATE'))).toBeNull();
     expect(countFrom(new Error('x'))).toBeNull();
   });
+  it('treats a count of 0 as a changed count, not as a generic error', async () => {
+    expect(countFrom(err409(0))).toBe(0);
+    const api = fakeApi({ startSend: jest.fn().mockRejectedValue(err409(0)) });
+    expect(await submitGate(api, 'id1', 'now', '', 5)).toHaveProperty('changed');
+  });
 });
 
 describe('button words', () => {
@@ -116,5 +135,25 @@ describe('the three fixed slots', () => {
     expect(draw('sent')).not.toContain('Send a test to me');
     expect(draw('draft', 'checklist')).toContain('data-layout="checklist"');
     expect(draw('draft')).not.toContain('role="dialog"');
+  });
+  it('asks a short question to remove a draft, and the full one once mail may have gone out', () => {
+    expect(cancelText('draft')).toBe('Remove this draft? It moves to Canceled.');
+    for (const s of ['scheduled', 'sending', 'paused'] as const) expect(cancelText(s)).toContain('cannot be taken back');
+  });
+  it('shows an Audience ID chip only for a group or segment, and a readable date on Problems (source rules)', () => {
+    expect(read(join(root, 'components/mail/SendView.tsx'))).toContain('{(gid ?? sid) && <IdChip');
+    expect(read(join(root, 'components/mail/ProblemsList.tsx'))).toContain('since {dayLabel(fromDay)}');
+  });
+  it('opens the Review modal from ?review=1 only on a draft or a scheduled email', () => {
+    const open = (status: Send['status']) => html(createElement(SendActions, { send: { ...SEND, status }, api: {} as MailApi, admin: false, review: true, onChanged: () => undefined, layout: 'detail' }));
+    expect(open('draft')).toContain('role="dialog"');
+    expect(open('scheduled')).toContain('role="dialog"');
+    for (const s of ['sending', 'queued', 'sent', 'paused', 'canceled', 'failed'] as const) expect(open(s)).not.toContain('role="dialog"');
+  });
+  it('builds the Duplicate body with the one shared helper', () => {
+    expect(read(join(root, 'components/mail/SendActions.tsx'))).toContain('duplicateBody(send)');
+    const g = duplicateBody({ ...SEND, type: 'guaranteed', purpose: 'Rules change' });
+    expect(g).toMatchObject({ name: 'Copy of Saturday games', type: 'guaranteed', purpose: 'Rules change' });
+    expect(duplicateBody(SEND)).not.toHaveProperty('purpose');
   });
 });

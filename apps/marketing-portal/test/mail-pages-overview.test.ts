@@ -1,7 +1,7 @@
 // Owner: PR 3 (Overview).
 import { createElement } from 'react';
 import { RecentRows, TileGrid, UpcomingList } from '../components/mail/MailHome';
-import { RANGE_KEYS, comingUp, fallbackTotals, isFresh, parseRange, rate, returnedDrafts, tiles } from '../lib/mail-overview';
+import { RANGE_KEYS, comingUp, fallbackTotals, isFresh, pageCount, parseRange, rate, returnedDrafts, startedRecent, tiles } from '../lib/mail-overview';
 import { rangeDates } from '../lib/mail-api-totals';
 import { html, SEND } from './helpers/mail';
 import type { ReportRow } from '../lib/mail-api';
@@ -17,7 +17,7 @@ const ROW: ReportRow = {
   id: 'r1', name: 'Spring camp', type: 'marketing', status: 'sent', pause_reason: null, scheduled_at: null, started_at: '2026-12-10T16:00:00Z', finished_at: null, recipient_count: 412,
   mailed: 400, delivered: 396, bounced: 4, complained: 0, delivered_rate: 0.99, bounce_rate: 0.01, complaint_rate: 0,
 };
-const T = { delivered: 1204, bounced: 11, complained: 0, clicked: 142, opened: 610, opted_out: 3, rates: { delivered: 0.991, bounced: 0.009, complained: 0 }, tracking_on: true };
+const T = { mailed: 1215, delivered: 1204, bounced: 11, complained: 0, clicked: 142, opened: 610, opted_out: 3, rates: { delivered: 0.991, bounced: 0.009, complained: 0 }, tracking_on: true };
 
 describe('overview page', () => {
   it('renders with a heading, Copy link, New email and a wait message', () => {
@@ -64,7 +64,7 @@ describe('overview numbers', () => {
     expect(parseRange('x')).toBe('30d');
     expect(rangeDates('7d', new Date('2026-12-15T10:00:00Z'))).toEqual({ from: '2026-12-09', to: '2026-12-15' });
   });
-  it('tiles say people reached, never "emails sent"', () => {
+  it('tiles count addresses, never "emails sent"', () => {
     const grid = html(createElement(TileGrid, { items: tiles(T) }));
     expect(grid).toContain('Opted out in this period');
     expect(grid).not.toMatch(/emails sent/i);
@@ -94,5 +94,21 @@ describe('overview lists', () => {
     expect(old).toContain('Delivered 396');
     expect(old).toContain('Copy Email ID');
     expect(old).not.toMatch(/bg-red|text-red/);
+  });
+  it('lists only emails that started, newest start first (no scheduled or canceled-before-start rows)', () => {
+    const scheduled = { ...ROW, id: 's1', status: 'scheduled' as const, started_at: null };
+    const canceled = { ...ROW, id: 'c1', status: 'canceled' as const, started_at: null, mailed: 0 };
+    const older = { ...ROW, id: 'o1', started_at: '2026-12-01T16:00:00Z' };
+    expect(startedRecent([scheduled, older, canceled, ROW]).map((r) => r.id)).toEqual(['r1', 'o1']);
+    expect(startedRecent([ROW, older], 1).map((r) => r.id)).toEqual(['r1']);
+  });
+  it('shows 50+ when a full page may hide more', () => {
+    expect(pageCount(12, 50)).toBe('12');
+    expect(pageCount(50, 50)).toBe('50+');
+  });
+  it('says addresses mailed on Clicked and Opened, with one dash for no rate', () => {
+    const notes = tiles(T).filter((t) => t.key === 'clicked' || t.key === 'opened').map((t) => t.note);
+    expect(notes).toEqual(['of 1,215 addresses mailed', 'of 1,215 addresses mailed. Not reliable.']);
+    expect(html(createElement(RecentRows, { rows: [ROW], zone: 'America/Denver', now: Date.parse('2026-12-20T00:00:00Z') }))).toContain('412 addresses');
   });
 });
