@@ -6,10 +6,12 @@ import IdChip from '../IdChip';
 import { useQueryParam } from '../useQueryParam';
 import { useReveal } from '../useReveal';
 import { ApiError } from '../../lib/api';
-import { Alert, BusyButton, msg, secondary } from '../ui';
+import { Alert, msg, primary, secondary } from '../ui';
 import { pushToast } from '../../lib/toast';
 import { Badge, LoadState, Labeled, NotFoundPanel, PeoplePage, card, field, muted, useLoad, when } from '../people/parts';
-import { LintPanel, PreviewFrame, SizeToggle, Confirm, useIsAdmin } from './parts';
+import { BusyButton, LintPanel, PreviewFrame, SizeToggle, Confirm, useIsAdmin } from './parts';
+import { startValue } from '../../lib/mail-api-templates';
+import { TEMPLATES, TEMPLATE_LAYOUTS } from '../../lib/mail-routes';
 import { KIND_LABEL, KIND_MEANS, lintSummary, mailApi, needsApproval, parseSize, type Lint, type MailApi, type Preview, type TemplateVersion } from '../../lib/mail-api';
 
 function Versions({ id, kind, api, admin, reloadKey, onChanged }: { id: string; kind: 'marketing' | 'guaranteed'; api: MailApi; admin: boolean; reloadKey: number; onChanged: () => void }) {
@@ -100,8 +102,8 @@ export default function TemplateEdit() {
   }
 
   const body = () => {
-    if (missing) return <NotFoundPanel what="layout" id="(none in the address)" backHref="/mail/templates/" backLabel="Back to templates" />;
-    if (notFound && id) return <NotFoundPanel what="layout" id={id} backHref="/mail/templates/" backLabel="Back to templates" />;
+    if (missing) return <NotFoundPanel what="layout" id="(none in the address)" backHref={TEMPLATE_LAYOUTS} backLabel="Back to layouts" />;
+    if (notFound && id) return <NotFoundPanel what="layout" id={id} backHref={TEMPLATE_LAYOUTS} backLabel="Back to layouts" />;
     if (!t) return <LoadState busy={load.busy || !ready} error={load.error} onRetry={load.reload} message="Loading this layout" />;
     return (
       <>
@@ -112,7 +114,7 @@ export default function TemplateEdit() {
         </div>
         <p className={muted}>{KIND_MEANS[t.kind]}</p>
         <div className="flex flex-wrap gap-2">
-          <a href={`/mail/templates/?view=messages&layout=${encodeURIComponent(t.id)}`} className="inline-flex min-h-11 items-center rounded-lg bg-brand px-4 font-semibold text-white">Write a message with this layout</a>
+          <a href={`${TEMPLATES}?new=1&start=${encodeURIComponent(startValue({ kind: 'layout', id: t.id }))}`} className={`${primary} inline-flex items-center`}>Write a template with this layout</a>
           <BusyButton variant="secondary" busy={busy} onClick={async () => { await api.archiveTemplate(t.id, !t.archived).then(() => { pushToast({ text: t.archived ? 'Layout restored.' : 'Layout archived.' }); load.reload(); }, (e) => setErr(msg(e, 'Could not change this layout.'))); }}>{t.archived ? 'Restore layout' : 'Archive layout'}</BusyButton>
         </div>
         <section className={card} aria-label="Preview">
@@ -141,7 +143,7 @@ export default function TemplateEdit() {
   };
   return (
     <PeoplePage title={t ? t.name : 'Layout'} id={id ?? undefined} idLabel="Layout ID" linkParams={{ id, size: size === 'phone' ? null : size }}
-      actions={<a href="/mail/templates/" className={`${secondary} inline-flex items-center`}>All templates</a>}>
+      actions={<a href={TEMPLATE_LAYOUTS} className={`${secondary} inline-flex items-center`}>All layouts</a>}>
       {body()}
     </PeoplePage>
   );
