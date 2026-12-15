@@ -66,6 +66,14 @@ router.get('/contents/:id/versions/:version', staff(), h(async (req, res) => {
   res.json({ data: rows[0] });
 }));
 
+// Which message holds this version? A send stores only the version id (the portal's create flow needs the message to edit the words).
+router.get('/content-versions/:id', staff(), h(async (req, res) => {
+  const id = uuid(req.params.id, 'id');
+  const { rows } = await getStore().query(`SELECT ${VCOLS} FROM message_content_versions WHERE id = $1`, [id]);
+  if (!rows[0]) throw notFound('Content version');
+  res.json({ data: rows[0] });
+}));
+
 // POST /contents/:id/versions { subject, preheader, slots, images?, check_names?, email_template_version_id }
 // Saved even when lint has errors (a draft). The lint result is stored with the version, and M7 refuses to send a version whose lint is not ok.
 router.post('/contents/:id/versions', staff(), h(async (req, res) => {

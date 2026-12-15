@@ -77,6 +77,16 @@ describe('contents', () => {
     expect(row).toEqual({ sms_text: null, web_title: null, web_html: null });
   });
 
+  it('finds the message of a version by the version id', async () => {
+    const { t, c } = await mk();
+    const v = (await post(`/contents/${c.id}/versions`, { ...FULL, email_template_version_id: t.version.id })).body.data;
+    const got = await api().get(`/content-versions/${v.id}`).set(manager());
+    expect(got.status).toBe(200);
+    expect(got.body.data).toMatchObject({ id: v.id, content_id: c.id, version: 1 });
+    expect((await api().get('/content-versions/99999999-9999-4999-8999-999999999999').set(manager())).status).toBe(404);
+    expect((await api().get('/content-versions/nope').set(manager())).status).toBe(400);
+  });
+
   it('stores the child-name check: a full name in the subject is flagged', async () => {
     const { t, c } = await mk();
     const v = await post(`/contents/${c.id}/versions`, { ...FULL, subject: 'Joey Doe made the team', check_names: [{ first_name: 'Joey', last_name: 'Doe' }], email_template_version_id: t.version.id });

@@ -171,6 +171,13 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /content-versions/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: One content version by its own id (data.content_id names the message that holds it)
+      responses:
+        '200': { description: The version, content: { application/json: { schema: { $ref: '#/components/schemas/Data' } } } }
+        '404': { $ref: '#/components/responses/Error' }
   /contents/{id}/versions/{version}:
     parameters:
       - { $ref: '#/components/parameters/id' }

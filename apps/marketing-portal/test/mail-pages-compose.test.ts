@@ -2,10 +2,11 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { createElement } from 'react';
 import {
-  audienceBody, audienceOf, checklistRows, editSend, findContent, fromPast, missingText, parseEditStep, parseStartParams, saveChanges, startEmail, startProblem, type RowInput, type StartInput,
+  audienceBody, audienceOf, checklistRows, editSend, findContent, fromPast, leavesPage, missingText, parseEditStep, parseStartParams, saveChanges, startEmail, startProblem, type RowInput, type StartInput,
 } from '../lib/mail-api-compose';
 import { EMAIL_EDIT, EMAIL_NEW, SENDS_NEW_STUB, editHref, stubTarget } from '../lib/mail-routes';
 import type { Content, ContentVersion, Lint, Send } from '../lib/mail-api';
+import { ApiError } from '../lib/api';
 import { html, ID, SEND } from './helpers/mail';
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: () => undefined }), usePathname: () => '/mail/emails/new/' }));
@@ -60,6 +61,8 @@ describe('address and form rules', () => {
     expect(startProblem({ ...ok, type: 'guaranteed', purpose: 'Safety notice' })).toBeNull();
     expect(startProblem({ ...ok, hasSource: false })).toMatch(/template/);
     expect(startProblem({ ...ok, hasLayout: false })).toMatch(/layout/);
+    expect(startProblem({ ...ok, layoutKind: 'guaranteed' })).toMatch(/Switch the type back/);
+    expect(startProblem({ ...ok, layoutKind: 'marketing' })).toBeNull();
     expect(startProblem({ ...ok, sender: null })).toMatch(/From/);
     expect(startProblem({ ...ok, audience: null })).toMatch(/who gets/);
   });
@@ -116,6 +119,7 @@ function fake() {
   const sends: Send[] = [];
   let n = 0;
   const failSend = { on: false };
+  const versionRoute = { on: true };
   const request = jest.fn(async (method: string, path: string, body?: unknown) => {
     calls.push(`${method} ${path}`);
     const b = (body ?? {}) as Record<string, unknown>;
@@ -140,6 +144,11 @@ function fake() {
       const c = contents.find((x) => x.id === m![1]); if (!c) throw new Error('not found');
       return { data: { content: c, version: versions.filter((v) => v.content_id === c.id).pop() ?? null } };
     }
+    if ((m = /^GET \/mail\/v1\/content-versions\/(\w+)$/.exec(`${method} ${path}`))) {
+      if (!versionRoute.on) throw new ApiError('not found', 404, 'NOT_FOUND');
+      const v = versions.find((x) => x.id === m![1]); if (!v) throw new ApiError('not found', 404, 'NOT_FOUND');
+      return { data: v };
+    }
     if (method === 'POST' && path === '/mail/v1/sends') {
       if (failSend.on) throw new Error('The service said no.');
       if (!versions.some((v) => v.id === b.content_version_id)) throw new Error('unknown version');
@@ -148,12 +157,12 @@ function fake() {
     }
     if ((m = /^PATCH \/mail\/v1\/sends\/(\w+)$/.exec(`${method} ${path}`))) {
       const s = sends.find((x) => x.id === m![1])!;
-      Object.assign(s, b.name ? { name: b.name } : {}, b.content_version_id ? { content_version_id: b.content_version_id, test_sent_at: null } : {}, b.sender_id ? { sender_id: b.sender_id, test_sent_at: null } : {});
+      Object.assign(s, b.name ? { name: b.name } : {}, b.content_version_id ? { content_version_id: b.content_version_id, test_sent_at: null } : {}, b.sender_id ? { sender_id: b.sender_id, test_sent_at: null } : {}, b.audience ? { test_sent_at: null } : {});
       return { data: s, problems: [] };
     }
     throw new Error(`unexpected ${method} ${path}`);
   });
-  return { api: { request } as never, calls, contents, versions, sends, failSend, request };
+  return { api: { request } as never, calls, contents, versions, sends, failSend, versionRoute, request };
 }
 
 const INPUT: StartInput = {
@@ -211,15 +220,46 @@ describe('Create and continue', () => {
   });
 });
 
+const OWN = { id: 'c1', name: 'Email: x', archived: true };
+const WORDS = { subject: 'S', preheader: 'P', slots: { body: 'B' }, names: ['body'] };
+
+describe('saving words found in a shared message (review S1)', () => {
+  it('a library template is never changed: the words go to a new hidden own copy and the draft points at it', async () => {
+    const f = fake();
+    f.contents.push({ id: 'lib', name: 'Spring template', archived: false, hidden: false, current_version: 1, created_by: null, created_at: '', updated_at: '' });
+    f.sends.push({ ...SEND, id: 's1', name: 'Camp mail', test_sent_at: null });
+    const x = await saveChanges(f.api, f.sends[0], { id: 'lib', name: 'Spring template', archived: false }, 'lv1', { words: WORDS });
+    expect(f.contents[0].current_version).toBe(1);
+    expect(f.calls.filter((c) => c === 'POST /mail/v1/contents/lib/versions')).toEqual([]);
+    expect(f.contents[1]).toMatchObject({ name: 'Email: Camp mail', archived: true });
+    expect(x.contentId).toBe(f.contents[1].id);
+    expect(f.request).toHaveBeenLastCalledWith('PATCH', '/mail/v1/sends/s1', { content_version_id: f.versions[0].id });
+  });
+  it('an own copy ("Email: ..." and hidden) is saved in place', async () => {
+    const f = fake();
+    f.contents.push({ id: 'c1', name: 'Email: x', archived: true, hidden: true, current_version: 1, created_by: null, created_at: '', updated_at: '' });
+    f.sends.push({ ...SEND, id: 's1', test_sent_at: null });
+    const x = await saveChanges(f.api, f.sends[0], OWN, 'lv1', { words: WORDS });
+    expect(x.contentId).toBe('c1');
+    expect(f.contents).toHaveLength(1);
+  });
+  it('a visible message named "Email: ..." still counts as shared', async () => {
+    const f = fake();
+    f.sends.push({ ...SEND, id: 's1', test_sent_at: null });
+    const x = await saveChanges(f.api, f.sends[0], { id: 'c9', name: 'Email: x', archived: false }, 'lv1', { words: WORDS });
+    expect(x.contentId).not.toBe('c9');
+  });
+});
+
 describe('saving the checklist', () => {
   const draft = (over: Partial<Send> = {}): Send => ({ ...SEND, id: 's1', test_sent_at: '2026-12-14T08:00:00Z', ...over });
   it('sends only the keys that changed, and nothing at all when nothing changed', async () => {
     const f = fake();
     f.sends.push(draft());
-    const none = await saveChanges(f.api, f.sends[0], 'c1', 'lv1', {});
+    const none = await saveChanges(f.api, f.sends[0], OWN, 'lv1', {});
     expect(none.testCleared).toBe(false);
     expect(f.calls).toEqual([]);
-    const x = await saveChanges(f.api, f.sends[0], 'c1', 'lv1', { name: ' New name ' });
+    const x = await saveChanges(f.api, f.sends[0], OWN, 'lv1', { name: ' New name ' });
     expect(f.request).toHaveBeenLastCalledWith('PATCH', '/mail/v1/sends/s1', { name: 'New name' });
     expect(x.testCleared).toBe(false);
   });
@@ -227,7 +267,7 @@ describe('saving the checklist', () => {
     const f = fake();
     f.contents.push({ id: 'c1', name: 'Email: x', archived: true, hidden: true, current_version: 0, created_by: null, created_at: '', updated_at: '' });
     f.sends.push(draft());
-    const x = await saveChanges(f.api, { ...f.sends[0] }, 'c1', 'lv1', { words: { subject: 'S', preheader: 'P', slots: { body: 'B' }, names: ['body'] } });
+    const x = await saveChanges(f.api, { ...f.sends[0] }, OWN, 'lv1', { words: { subject: 'S', preheader: 'P', slots: { body: 'B' }, names: ['body'] } });
     expect(f.calls).toEqual(['POST /mail/v1/contents/c1/versions', 'PATCH /mail/v1/sends/s1']);
     expect(f.request).toHaveBeenLastCalledWith('PATCH', '/mail/v1/sends/s1', { content_version_id: f.versions[0].id });
     expect(x.testCleared).toBe(true);
@@ -235,7 +275,7 @@ describe('saving the checklist', () => {
   it('never sends a purpose for marketing mail or an empty one for guaranteed mail, and leaves the test alone for a name change', async () => {
     const f = fake();
     f.sends.push(draft());
-    await saveChanges(f.api, f.sends[0], 'c1', 'lv1', { purpose: '' });
+    await saveChanges(f.api, f.sends[0], OWN, 'lv1', { purpose: '' });
     expect(f.calls).toEqual([]);
     expect(read('lib/mail-api-compose.ts')).not.toMatch(/purpose:\s*''/);
   });
@@ -258,6 +298,48 @@ describe('finding the words of a draft', () => {
     expect(f.calls).toEqual(['GET /mail/v1/contents/c1', 'GET /mail/v1/contents/c1/versions']);
     expect((await findContent(f.api, target, null))?.content.id).toBe('c1');
     expect(await findContent(f.api, { content_version_id: 'nobody' }, null)).toBeNull();
+  });
+});
+
+describe('finding the words of an old draft (review S2)', () => {
+  const many = async (f: ReturnType<typeof fake>, count: number) => {
+    for (let i = 0; i < count; i++) await startEmail(f.api, { ...INPUT, name: `Mail ${i}` }, {});
+  };
+  it('asks the service which message holds the version: one lookup, however many emails there are', async () => {
+    const f = fake();
+    await many(f, 50);
+    const target = { content_version_id: f.versions[44].id }; // the 45th email
+    f.calls.length = 0;
+    expect((await findContent(f.api, target, null))?.content.id).toBe(f.contents[44].id);
+    expect(f.calls).toEqual([`GET /mail/v1/content-versions/${f.versions[44].id}`, `GET /mail/v1/contents/${f.contents[44].id}`, `GET /mail/v1/contents/${f.contents[44].id}/versions`]);
+  });
+  it('an older service (no route) falls back to the search; the search looks at 40 messages at most', async () => {
+    const f = fake();
+    f.versionRoute.on = false;
+    await many(f, 50);
+    expect((await findContent(f.api, { content_version_id: f.versions[3].id }, null))?.content.id).toBe(f.contents[3].id);
+    expect(await findContent(f.api, { content_version_id: f.versions[44].id }, null)).toBeNull();
+  });
+});
+
+describe('leaving the page (review S5)', () => {
+  const here = 'https://portal.test/mail/emails/edit/?id=s1';
+  it('asks for a link to another page of the portal only', () => {
+    expect(leavesPage({ href: '/mail/emails/' }, here)).toBe(true);
+    expect(leavesPage({ href: '/mail/emails/edit/?id=s1&step=to' }, here)).toBe(false);
+    expect(leavesPage({ href: 'https://other.test/x' }, here)).toBe(false);
+    expect(leavesPage({ href: '/mail/emails/', target: '_blank' }, here)).toBe(false);
+    expect(leavesPage({ href: '/mail/emails/' }, here, true)).toBe(false);
+    expect(leavesPage(null, here)).toBe(false);
+  });
+});
+
+describe('the checklist guards (review S4, S7)', () => {
+  it('disables the send buttons while there are unsaved changes, and shows a status while the words load', () => {
+    const t = read('components/mail/EmailChecklist.tsx');
+    expect(t).toMatch(/<fieldset disabled=\{dirty \|\| saving\} className="contents"><SendActions/);
+    expect(t).toContain("review={reviewParam === '1' && !dirty && !saving}");
+    expect(t).toContain('words.busy && <WordsStatus />');
   });
 });
 

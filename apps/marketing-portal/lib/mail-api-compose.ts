@@ -108,11 +108,12 @@ export const sameAudience = (a: AudChoice | null, b: AudChoice | null) => a?.kin
 
 export const PURPOSE_MIN = 5;
 /** Why a Start form cannot be sent yet, or null. */
-export function startProblem(f: { name: string; type: Kind; purpose: string; hasSource: boolean; hasLayout: boolean; sender: string | null; audience: AudChoice | null }): string | null {
+export function startProblem(f: { name: string; type: Kind; purpose: string; hasSource: boolean; hasLayout: boolean; sender: string | null; audience: AudChoice | null; layoutKind?: Kind | null }): string | null {
   if (!f.name.trim()) return 'Give the email a name.';
   if (f.type === 'guaranteed' && f.purpose.trim().length < PURPOSE_MIN) return `Say why everyone must get this (at least ${PURPOSE_MIN} characters).`;
   if (!f.hasSource) return 'Pick a template, a past email, or start blank.';
   if (!f.hasLayout) return 'Pick a layout for the blank email.';
+  if (f.layoutKind && f.layoutKind !== f.type) return `This template uses a ${f.layoutKind} layout. Switch the type back, or pick another template.`;
   if (!f.sender) return 'Pick a From address.';
   if (!f.audience) return 'Pick who gets it.';
   return null;
@@ -165,22 +166,35 @@ export interface Changes {
   /** New words. They are saved as one new version of the email's own message, then the draft points at it. */
   words?: Words & { names: string[] };
 }
-export interface Saved { send: Send; problems: Blocker[]; version: ContentVersion | null; testCleared: boolean }
+/** `contentId` is the message the words now live in (a new own copy when the found message was shared). */
+export interface Saved { send: Send; problems: Blocker[]; version: ContentVersion | null; testCleared: boolean; contentId: string }
 
-/** Save what changed: the words first (one new version), then one PATCH with only the keys that changed. */
-export async function saveChanges(api: Req, send: Send, contentId: string, layoutVersionId: string, ch: Changes): Promise<Saved> {
+/** True for a message the Start step made for one email: hidden and named "Email: ...". Anything else (a library template) is shared. */
+export const isOwnCopy = (c: Pick<Content, 'archived' | 'name'>): boolean => c.archived && c.name.startsWith('Email: ');
+
+/**
+ * Save what changed: the words first (one new version), then one PATCH with only the keys that changed.
+ * Words found in a message that is not this email's own copy (a library template, from an old wizard draft) go to a new own copy,
+ * so "Changes here will not change the template" holds.
+ */
+export async function saveChanges(api: Req, send: Send, content: Pick<Content, 'id' | 'archived' | 'name'>, layoutVersionId: string, ch: Changes): Promise<Saved> {
   const m = mailApi(api);
   let version: ContentVersion | null = null;
-  if (ch.words) version = (await m.saveContentVersion(contentId, { ...contentBody(ch.words), email_template_version_id: layoutVersionId })).data;
+  let contentId = content.id;
+  if (ch.words && !isOwnCopy(content)) {
+    const copy = await makeCopy(api, `Email: ${(ch.name ?? send.name).trim()}`, layoutVersionId, ch.words, ch.words.names);
+    try { await m.archiveContent(copy.content.id, true); } catch { /* shows as one extra library row; the draft still works */ }
+    version = copy.version; contentId = copy.content.id;
+  } else if (ch.words) version = (await m.saveContentVersion(contentId, { ...contentBody(ch.words), email_template_version_id: layoutVersionId })).data;
   const body: EditBody = {};
   if (ch.name !== undefined) body.name = ch.name.trim();
   if (ch.senderId) body.sender_id = ch.senderId;
   if (ch.audience) body.audience = audienceBody(ch.audience);
   if (ch.purpose !== undefined && send.type === 'guaranteed') body.purpose = ch.purpose.trim();
   if (version) body.content_version_id = version.id;
-  if (!Object.keys(body).length) return { send, problems: [], version, testCleared: false };
+  if (!Object.keys(body).length) return { send, problems: [], version, testCleared: false, contentId };
   const r = await editSend(api, send.id, body);
-  return { send: r.data, problems: r.problems, version, testCleared: !!send.test_sent_at && !r.data.test_sent_at };
+  return { send: r.data, problems: r.problems, version, testCleared: !!send.test_sent_at && !r.data.test_sent_at, contentId };
 }
 
 const FIND_LIMIT = 40;
@@ -201,6 +215,11 @@ export async function findContent(api: Req, send: Pick<Send, 'content_version_id
   if (hint) {
     try { const c = (await m.content(hint)).data.content; const f = await check(c); if (f) return f; } catch { /* fall through to the search */ }
   }
+  // One call: the service names the message that holds the version. An older service answers 404; the search below still works.
+  try {
+    const cv = await api.request<{ data: { content_id: string } }>('GET', `${P}/content-versions/${enc(send.content_version_id)}`);
+    if (cv.data.content_id !== hint) { const f = await check((await m.content(cv.data.content_id)).data.content); if (f) return f; }
+  } catch { /* fall through to the search */ }
   const all = (await m.contents(true)).data.filter((c) => c.current_version > 0 && c.id !== hint);
   const ordered = [...all.filter((c) => c.name.startsWith('Email: ')), ...all.filter((c) => !c.name.startsWith('Email: '))].slice(0, FIND_LIMIT);
   for (let i = 0; i < ordered.length; i += 4) {
@@ -208,6 +227,18 @@ export async function findContent(api: Req, send: Pick<Send, 'content_version_id
     if (found) return found;
   }
   return null;
+}
+
+/**
+ * True when a click on this link would move to another page of the portal (client navigation, which `beforeunload` never sees).
+ * A new tab, a download, a modifier key, an external address and a change of the query only (same path) are not "leaving".
+ */
+export function leavesPage(link: { href: string; target?: string | null; download?: boolean } | null, here: string, modified = false): boolean {
+  if (!link || modified || link.download || (link.target && link.target !== '_self')) return false;
+  try {
+    const to = new URL(link.href, here); const from = new URL(here);
+    return to.origin === from.origin && to.pathname !== from.pathname;
+  } catch { return false; }
 }
 
 export interface LayoutInfo { kind: Kind; templateId: string; version: number; versionId: string; name: string }
