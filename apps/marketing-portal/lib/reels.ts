@@ -135,6 +135,13 @@ export function centeredCrop(w: number, h: number): { x: number; y: number; w: n
   return { x: Math.floor((w - cw) / 2), y: Math.floor((h - ch) / 2), w: cw, h: ch };
 }
 
+/**
+ * True when the person moved the trim after the video was read: both results come from a loaded video (duration known) and start or end differ.
+ * A speed plan chooses its own part of the video and ignores the trim, so a moved trim must drop the plan (see ReelBuilder).
+ */
+export const trimEdited = (prev: { startMs: number; endMs: number; durationMs: number | null } | null, next: { startMs: number; endMs: number; durationMs: number | null }) =>
+  !!prev && prev.durationMs != null && next.durationMs != null && (prev.startMs !== next.startMs || prev.endMs !== next.endMs);
+
 export function videoProblems(startMs: number, endMs: number, durationMs: number | null): string[] {
   const out: string[] = [];
   const len = endMs - startMs;
@@ -299,6 +306,10 @@ export const reelDeleteConfirmText = (id: string) =>
 // ---- plain timeline (photos, no song) ----
 /** One step of an edge drag or an arrow key in the plain timeline. Alt (fine) uses one video frame at 30 fps. */
 export const PLAIN_STEP_MS = 500;
+/** A mouse or finger drag of an end bar snaps to this much (0.1 s, the same as the video clip). Alt = free (1 ms). Arrow keys use it too. */
+export const PLAIN_DRAG_STEP_MS = 100;
+/** The saved Roll or Ripple choice, shared with the beat timeline (localStorage key 'reel.trimMode'). Unknown or missing means Roll. */
+export const parseTrimMode = (v: string | null | undefined): TrimMode => (v === 'ripple' ? 'ripple' : 'roll');
 export const FRAME_MS = 1000 / 30;
 
 /** Where each photo starts, in ms. A fade overlaps the next photo, so each one starts a fade before the one before ends. */
@@ -312,7 +323,7 @@ export function plainStarts(photoMs: number[], fadeMs: number): number[] {
 }
 
 /**
- * Move the end edge of photo `i` to `wantMs` (its new time on screen). Steps of `stepMs` (0.5 s; pass FRAME_MS for one frame, 1 for exact).
+ * Move the end edge of photo `i` to `wantMs` (its new time on screen). Steps of `stepMs` (0.5 s; pass PLAIN_DRAG_STEP_MS for a drag, FRAME_MS for one frame, 1 for exact).
  * Each photo stays 2 to 8 s. Ripple: later photos shift and the total changes (never past 90 s).
  * Roll: the next photo takes the difference, the total stays. The last photo has no next one, so it ripples.
  * `blocked` says why the edge stopped, in plain words.

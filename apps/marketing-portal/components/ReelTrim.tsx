@@ -17,7 +17,7 @@ const secs = (ms: number) => (ms / 1000).toFixed(1);
  * The clip block (VideoClipLane) and the two sliders edit the same start and end. With a song, Play plays the song with the clip
  * (the video's own sound stays off); without one the player is silent.
  */
-export default function ReelTrim({ asset, onResult, songUrl = null, songOffsetMs = 0, volume = 1 }: { asset: Asset; onResult: (r: TrimResult) => void; /** Preview link of the song, its start in the song (ms) and its volume 0 to 1. */ songUrl?: string | null; songOffsetMs?: number; volume?: number }) {
+export default function ReelTrim({ asset, onResult, songUrl = null, songOffsetMs = 0, volume = 1, planned = false, stageRef }: { asset: Asset; onResult: (r: TrimResult) => void; /** A speed plan exists: its preview (with the song) takes this player's place, so there is one preview. `stageRef` gets the empty slot for it. */ planned?: boolean; stageRef?: (el: HTMLDivElement | null) => void; /** Preview link of the song, its start in the song (ms) and its volume 0 to 1. */ songUrl?: string | null; songOffsetMs?: number; volume?: number }) {
   const video = useRef<HTMLVideoElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const lastSeekAt = useRef(0);
@@ -85,6 +85,9 @@ export default function ReelTrim({ asset, onResult, songUrl = null, songOffsetMs
     if (playing) return;
     audio.current?.pause();
   }, [playing]);
+  useEffect(() => {
+    if (planned) video.current?.pause();
+  }, [planned]);
   // The red line follows the video while it plays.
   useEffect(() => {
     if (!playing) return;
@@ -115,9 +118,9 @@ export default function ReelTrim({ asset, onResult, songUrl = null, songOffsetMs
 
   const sliderCls = 'h-11 w-full';
   return (
-    <section aria-label="Trim the video" className="grid gap-3 md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
+    <section aria-label="Trim the video" className="relative grid gap-3 md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
       {asset.view_url && durationMs == null && !loadError && <div className="md:col-span-2"><Wait active message="Loading the video" usually="This takes a few seconds." scroll={false} /></div>}
-      <div className="relative mx-auto aspect-[9/16] w-full max-w-72 overflow-hidden rounded-lg bg-black">
+      <div className={planned ? 'pointer-events-none absolute size-px overflow-hidden opacity-0' : 'relative mx-auto aspect-[9/16] w-full max-w-72 overflow-hidden rounded-lg bg-black'}>
         {asset.view_url ? (
           <video
             ref={video}
@@ -138,14 +141,21 @@ export default function ReelTrim({ asset, onResult, songUrl = null, songOffsetMs
         )}
         {songUrl && <audio ref={audio} src={songUrl} preload="auto" />}
       </div>
+      {planned && <div ref={stageRef} data-testid="plan-preview-slot" className="mx-auto w-full max-w-72" />}
       <div className="grid content-start gap-3">
         {loadError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">This browser could not load the video.</p>}
-        <button type="button" onClick={toggle} disabled={!durationMs} className={`${secondary} min-w-52 justify-self-start`}>
-          {playing ? 'Pause' : 'Play the trimmed part'}
-        </button>
-        <p className="text-xs text-neutral-600 dark:text-neutral-400">
-          {songUrl ? 'The song plays with the video here. The video’s own sound is off.' : 'This player has no sound. To hear the song with your video, use Suggest speed changes below.'}
-        </p>
+        {planned ? (
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">The preview on the left plays your speed changes with the song. Change the trim and the speed changes are removed.</p>
+        ) : (
+          <>
+            <button type="button" onClick={toggle} disabled={!durationMs} className={`${secondary} min-w-52 justify-self-start`}>
+              {playing ? 'Pause' : 'Play the trimmed part'}
+            </button>
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">
+              {songUrl ? 'The song plays with the video here. The video’s own sound is off.' : 'This player has no sound. To hear the song with your video, use Suggest speed changes below.'}
+            </p>
+          </>
+        )}
         <label className="grid gap-1 text-sm">
           Start: {secs(startMs)} s
           <input type="range" className={sliderCls} min={0} max={durationMs ?? 0} step={100} value={startMs} disabled={!durationMs} onChange={(e) => setStart(Number(e.target.value))} />

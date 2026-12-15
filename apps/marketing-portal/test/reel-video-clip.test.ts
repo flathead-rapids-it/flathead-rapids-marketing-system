@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { MAX_REEL_MS, videoSetEnd, videoSetStart, videoSlip, videoSpec, videoTrimEdge } from '../lib/reels';
+import { MAX_REEL_MS, trimEdited, videoSetEnd, videoSetStart, videoSlip, videoSpec, videoTrimEdge } from '../lib/reels';
 
 const D = 120_000;
 const crop = { x: 0, y: 0, w: 360, h: 640 };
@@ -83,5 +83,16 @@ describe('B1 source', () => {
     expect(trim).toContain('<IdChip');
     expect(trim).toContain('<VideoClipLane');
     expect(trim).toMatch(/<video[^>]*\bmuted\b/);
+  });
+});
+
+describe('a moved trim drops the speed plan', () => {
+  const a = { startMs: 0, endMs: 30_000, durationMs: 120_000 };
+  it('only when both results come from a loaded video and start or end changed', () => {
+    expect(trimEdited(null, a)).toBe(false);
+    expect(trimEdited({ ...a, durationMs: null }, a)).toBe(false);
+    expect(trimEdited(a, { ...a })).toBe(false);
+    expect(trimEdited(a, { ...a, endMs: 25_000 })).toBe(true);
+    expect(trimEdited(a, { ...a, startMs: 3600 })).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { FRAME_MS, MAX_REEL_MS, plainStarts, plainTrim, slideshowTotalMs } from '../lib/reels';
+import { FRAME_MS, MAX_REEL_MS, PLAIN_DRAG_STEP_MS, parseTrimMode, plainStarts, plainTrim, slideshowTotalMs } from '../lib/reels';
 
 describe('plainStarts', () => {
   it('starts each photo one fade before the one before ends', () => {
@@ -79,5 +79,19 @@ describe('SecondsTimeline markup', () => {
     expect((h.match(/role="slider"/g) ?? []).length).toBe(3);
     expect(h).toContain('Total 8.0 s');
     expect(h).toContain('aria-valuetext="3.0 seconds"');
+  });
+});
+
+describe('plain timeline: drag step, remembered mode', () => {
+  it('a drag snaps to 0.1 s, Alt (1 ms) is free', () => {
+    const ms = [3000, 3000, 3000];
+    expect(plainTrim(ms, 0, 3140, 'ripple', 500, PLAIN_DRAG_STEP_MS).ms[0]).toBe(3100);
+    expect(plainTrim(ms, 0, 3140, 'ripple', 500, 1).ms[0]).toBe(3140);
+  });
+  it('the saved mode is Roll unless Ripple was chosen', () => {
+    expect(parseTrimMode(null)).toBe('roll');
+    expect(parseTrimMode('junk')).toBe('roll');
+    expect(parseTrimMode('ripple')).toBe('ripple');
+    expect(parseTrimMode('roll')).toBe('roll');
   });
 });

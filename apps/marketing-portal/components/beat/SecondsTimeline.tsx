@@ -1,9 +1,9 @@
 'use client';
 
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import IdChip from '../IdChip';
-import { FRAME_MS, MAX_PHOTO_MS, MIN_PHOTO_MS, PLAIN_STEP_MS, plainStarts, plainTrim, slideshowTotalMs, totalOutOfRange, type TrimMode } from '../../lib/reels';
+import { MAX_PHOTO_MS, MIN_PHOTO_MS, PLAIN_DRAG_STEP_MS, PLAIN_STEP_MS, parseTrimMode, plainStarts, plainTrim, slideshowTotalMs, totalOutOfRange, type TrimMode } from '../../lib/reels';
 
 export type SecondsPhoto = { id: string; name: string; thumbUrl: string | null };
 
@@ -15,12 +15,23 @@ const tickEvery = (pps: number) => [1, 2, 5, 10, 30].find((s) => s * pps >= 48) 
 
 /**
  * Timeline for photos with no song: a ruler in seconds, one block per photo, one handle on the end edge of each block.
- * Drag (pointer events, 0.5 s steps, Alt = one frame), or focus the handle and use the arrow keys, or use the number box
- * and the Shorter/Longer buttons in the sheet. Esc during a drag puts it back. The list below stays as the other way in.
- * shortcut: no undo of its own (the plain list has none); add it with the history the beat timeline uses when the list gets one.
+ * Drag (pointer events, 0.1 s steps, Alt = free), or focus the handle and use the arrow keys (0.1 s, Shift = 1 s), or use the number box
+ * and the Shorter/Longer buttons in the sheet. Esc during a drag puts it back. Undo and Redo (buttons, Ctrl+Z, Ctrl+Shift+Z) step through
+ * the edits made here. Roll or Ripple is remembered like in the beat timeline. The list below stays as the other way in.
+ * shortcut: the history lives in this component and is dropped when the number of photos changes; it is not saved in the draft.
  */
 export default function SecondsTimeline({ photos, ms, fadeMs, onChange }: { photos: SecondsPhoto[]; ms: number[]; fadeMs: number; onChange: (next: number[]) => void }) {
-  const [mode, setMode] = useState<TrimMode>('ripple');
+  const [mode, setModeState] = useState<TrimMode>('roll');
+  useEffect(() => {
+    try { setModeState(parseTrimMode(localStorage.getItem('reel.trimMode'))); } catch { /* storage blocked: Roll */ }
+  }, []);
+  const setMode = (m: TrimMode) => {
+    setModeState(m);
+    try { localStorage.setItem('reel.trimMode', m); } catch { /* storage blocked */ }
+  };
+  const [hist, setHist] = useState<{ past: number[][]; future: number[][] }>({ past: [], future: [] });
+  const past = hist.past.filter((h) => h.length === ms.length);
+  const future = hist.future.filter((h) => h.length === ms.length);
   const [pps, setPps] = useState(40);
   const [sel, setSel] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ i: number; ms: number[] } | null>(null);
@@ -42,7 +53,23 @@ export default function SecondsTimeline({ photos, ms, fadeMs, onChange }: { phot
     return r.ms;
   };
   const commit = (next: number[]) => {
-    if (next.some((v, k) => v !== ms[k])) onChange(next);
+    if (!next.some((v, k) => v !== ms[k])) return;
+    setHist({ past: [...past, ms].slice(-50), future: [] });
+    onChange(next);
+  };
+  const undo = () => {
+    const prev = past[past.length - 1];
+    if (!prev) return;
+    setHist({ past: past.slice(0, -1), future: [ms, ...future] });
+    setNote('');
+    onChange(prev);
+  };
+  const redo = () => {
+    const next = future[0];
+    if (!next) return;
+    setHist({ past: [...past, ms], future: future.slice(1) });
+    setNote('');
+    onChange(next);
   };
 
   function down(e: React.PointerEvent, i: number) {
@@ -55,7 +82,7 @@ export default function SecondsTimeline({ photos, ms, fadeMs, onChange }: { phot
   function move(e: React.PointerEvent) {
     const s = start.current;
     if (!s) return;
-    setDrag({ i: s.i, ms: apply(s.i, s.ms[s.i] + ((e.clientX - s.x) / pps) * 1000, e.altKey ? FRAME_MS : PLAIN_STEP_MS, s.ms) });
+    setDrag({ i: s.i, ms: apply(s.i, s.ms[s.i] + ((e.clientX - s.x) / pps) * 1000, e.altKey ? 1 : PLAIN_DRAG_STEP_MS, s.ms) });
   }
   function up() {
     const d = drag;
@@ -72,22 +99,34 @@ export default function SecondsTimeline({ photos, ms, fadeMs, onChange }: { phot
     const d = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0;
     if (e.key === 'Escape' && start.current) return cancel();
     let want: number | null = null;
-    if (d) want = ms[i] + d * (e.shiftKey ? 1000 : PLAIN_STEP_MS);
+    if (d) want = ms[i] + d * (e.shiftKey ? 1000 : PLAIN_DRAG_STEP_MS);
     else if (e.key === 'Home') want = MIN_PHOTO_MS;
     else if (e.key === 'End') want = MAX_PHOTO_MS;
     if (want == null) return;
     e.preventDefault();
-    commit(apply(i, want));
+    commit(apply(i, want, PLAIN_DRAG_STEP_MS));
+  }
+  function sectionKey(e: React.KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.target as HTMLElement).tagName === 'INPUT') return;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) undo();
+    else if ((k === 'z' && e.shiftKey) || k === 'y') redo();
+    else return;
+    e.preventDefault();
   }
 
   return (
-    <section aria-label="Photo timeline" className="grid min-w-0 gap-2" data-testid="seconds-timeline">
+    <section aria-label="Photo timeline" className="grid min-w-0 gap-2" data-testid="seconds-timeline" onKeyDown={sectionKey}>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <div role="group" aria-label="Trim" className="flex items-center gap-1">
           <span>Trim:</span>
           {(['ripple', 'roll'] as const).map((m) => (
             <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`${btn} ${mode === m ? 'bg-brand text-white' : ''}`}>{m === 'ripple' ? 'Ripple' : 'Roll'}</button>
           ))}
+        </div>
+        <div role="group" aria-label="History" className="flex items-center gap-1">
+          <button type="button" className={btn} disabled={!past.length} onClick={undo}>Undo</button>
+          <button type="button" className={btn} disabled={!future.length} onClick={redo}>Redo</button>
         </div>
         <div role="group" aria-label="Zoom" className="flex items-center gap-1">
           <button type="button" aria-label="Zoom out" className={btn} disabled={pps <= 10} onClick={() => setPps((p) => Math.max(10, Math.round(p / 1.5)))}>−</button>
@@ -98,10 +137,10 @@ export default function SecondsTimeline({ photos, ms, fadeMs, onChange }: { phot
         </p>
       </div>
       <p className="text-xs text-neutral-600 dark:text-neutral-400">
-        Drag the white bar at the end of a photo to change its time ({mode === 'ripple' ? 'later photos move and the Reel gets longer or shorter' : 'the next photo takes the difference, the Reel stays the same length'}). Hold Alt for one frame. Or focus the bar and use the arrow keys. Each photo is {MIN_PHOTO_MS / 1000} to {MAX_PHOTO_MS / 1000} s.
+        Drag the white bar at the end of a photo to change its time ({mode === 'ripple' ? 'later photos move and the Reel gets longer or shorter' : 'the next photo takes the difference, the Reel stays the same length'}). Drag snaps to 0.1 s; hold Alt to drag freely. Or focus the bar and use the arrow keys. Each photo is {MIN_PHOTO_MS / 1000} to {MAX_PHOTO_MS / 1000} s.
       </p>
       {note && <p role="status" className="text-sm text-amber-900 dark:text-amber-100">{note}</p>}
-      <div className="min-w-0 overflow-x-auto pb-2 [touch-action:pan-x]" data-testid="seconds-scroller">
+      <div className="min-w-0 overflow-x-auto pb-2 [touch-action:pan-x_pan-y]" data-testid="seconds-scroller">
         <div className="relative" style={{ width: width + 44 }}>
           <div aria-hidden className="relative h-6 border-b border-neutral-300 text-[10px] text-neutral-600 dark:border-neutral-700 dark:text-neutral-400">
             {ticks.map((t) => (
@@ -139,7 +178,7 @@ export default function SecondsTimeline({ photos, ms, fadeMs, onChange }: { phot
                     onPointerCancel={cancel}
                     onKeyDown={(e) => key(e, i)}
                     onFocus={() => setSel(i)}
-                    className="group absolute -right-[22px] top-0 flex h-full w-11 cursor-ew-resize touch-none items-center justify-center outline-none"
+                    className="group absolute -right-[22px] top-0 z-10 flex h-full w-11 cursor-ew-resize touch-none items-center justify-center outline-none"
                   >
                     <span className="h-3/4 w-2 rounded-full border border-neutral-500 bg-white shadow group-focus-visible:ring-2 group-focus-visible:ring-brand" />
                   </div>
