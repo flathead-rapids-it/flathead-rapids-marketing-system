@@ -22,7 +22,7 @@ import { readParam, setParams, URL_EVENT } from '../lib/deeplink';
 import { primary, secondary } from './ui';
 import { useReveal } from './useReveal';
 import { REVEAL_MARGIN } from '../lib/scroll';
-import { defaultPane, flowRank, mediaReason, nextOnMedia, parsePane, reachablePane, type Pane } from '../lib/reel-pick-flow';
+import { defaultPane, flowRank, mediaReason, nextOnMedia, parsePane, prepareAction, reachablePane, type Pane } from '../lib/reel-pick-flow';
 import { musicFromSearch } from '../lib/music-url';
 import { useElapsedSeconds } from '../lib/useElapsedSeconds';
 import { setEditorMode } from '../lib/nav';
@@ -92,6 +92,7 @@ export default function ReelBuilder() {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [prep, setPrep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const [slide, setSlide] = useState<SlideshowResult | null>(null);
   const [trim, setTrim] = useState<TrimResult | null>(null);
   const [videoBeat, setVideoBeat] = useState<BeatBody | null>(null);
@@ -125,6 +126,8 @@ export default function ReelBuilder() {
   const [resume, setResume] = useState<[string, ReelDraft] | null>(null);
   const [editorOn, setEditorOn] = useState(false);
   const pushed = useRef(0);
+  // When the step or screen last changed, so a double click on Next (same place each time) does not skip a step.
+  const lastMove = useRef(0);
   const serverPush = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stepRef = useRef<Step>('music');
   stepRef.current = step;
@@ -141,6 +144,7 @@ export default function ReelBuilder() {
 
   /** Open a step. 'push' adds a history entry, so the browser's Back (and the Android back gesture) goes to the step before. */
   const goTo = useCallback((s: Step, mode: 'push' | 'replace' = 'push', want?: Pane | null) => {
+    lastMove.current = Date.now();
     if (mode === 'push' && s !== stepRef.current) pushed.current += 1;
     const p = s === 'media' ? reachablePane(want ?? defaultPane(picksRef.current), picksRef.current) : null;
     if (p) setPane(p);
@@ -150,6 +154,7 @@ export default function ReelBuilder() {
   }, []);
   /** Open another screen of the photo step. Going forward pushes a history entry (Back returns); changing course replaces it. */
   const goPane = useCallback((p: Pane, mode: 'push' | 'replace' = 'push') => {
+    lastMove.current = Date.now();
     if (mode === 'push' && p !== paneRef.current) pushed.current += 1;
     setPane(p);
     setStepAt((n) => n + 1);
@@ -472,7 +477,17 @@ export default function ReelBuilder() {
     setError(null);
     cancelPrep.current = false;
     // Same picks as before (Back to look, then Next): keep the cuts and crops already made.
-    if (photos.length === pickedPhotos.length && pickedPhotos.every((a) => photos.some((p) => p.assetId === a.id))) return goTo('timing');
+    const act = prepareAction(photos.map((p) => p.assetId), pickedPhotos.map((a) => a.id));
+    if (act === 'keep') return goTo('timing');
+    if (act === 'reorder') {
+      // New order on Review: the same prepared photos in that order. Cuts and crops follow the old order, so they start again.
+      setPhotos(pickedPhotos.map((a) => photos.find((p) => p.assetId === a.id) as Photo));
+      setInitial(null);
+      setSlide(null);
+      goTo('timing');
+      setNote('You changed the order, so the cuts on the Timing step start again.');
+      return;
+    }
     const out: Photo[] = [];
     try {
       for (let i = 0; i < pickedPhotos.length; i++) {
@@ -490,6 +505,7 @@ export default function ReelBuilder() {
       setInitial(null);
       setSlide(null);
       goTo('timing');
+      setNote(photos.length ? 'You changed the photos, so the cuts on the Timing step start again.' : null);
     } catch (e) {
       setError(e instanceof ApiError ? (e.status === 422 ? 'Only photos approved by moderation can be used.' : e.message) : e instanceof Error ? e.message : 'Could not prepare the photos.');
     } finally {
@@ -499,7 +515,13 @@ export default function ReelBuilder() {
 
   // A video has no screens of its own: it is the picker. Photos: the screen in the address, but Review needs a photo.
   const shownPane: Pane = kind === 'video' ? 'manual' : reachablePane(pane, pickedPhotos.length);
-  const editPicks = (next: Asset[]) => { setReplaced(null); setPickedPhotos(next); };
+  const editPicks = (next: Asset[]) => {
+    setReplaced(null);
+    setPickedPhotos(next);
+    // The last photo removed on Review: show the question again and keep the address in step.
+    if (next.length === 0 && paneRef.current === 'review') goPane('how', 'replace');
+  };
+
   const useSuggested = (assets: Asset[]) => {
     setReplaced(pickedPhotos.length ? pickedPhotos : null);
     setPickedPhotos(assets);
@@ -507,7 +529,9 @@ export default function ReelBuilder() {
   };
 
   function next() {
+    if (Date.now() - lastMove.current < 400) return; // a double click on Next must not skip a step
     setError(null);
+    setNote(null);
     if (step === 'music') return goTo('media');
     if (step === 'media') {
       if (kind === 'video') return pickedVideo.length ? (setTrim(null), goTo('timing')) : setError('Pick a video first.');
@@ -636,6 +660,7 @@ export default function ReelBuilder() {
       )}
 
       <Wait active={opening} message="Opening your Reel" usually="This takes a few seconds." scroll={false} />
+      {step === 'timing' && note && <p role="status" className="text-sm text-neutral-700 dark:text-neutral-300">{note}</p>}
       {step !== 'render' && <Wait active={false} message="" error={error} />}
 
       {step === 'music' && (
@@ -700,7 +725,7 @@ export default function ReelBuilder() {
             </>
           )}
           {kind === 'slideshow' && shownPane === 'review' && (
-            <ReelPickedStrip selected={pickedPhotos} onChange={editPicks} onAddMore={() => goPane('manual', 'replace')} onPickAgain={() => goPane('auto', 'replace')} replaced={replaced?.length} onUndo={() => { if (replaced) setPickedPhotos(replaced); setReplaced(null); }} />
+            <ReelPickedStrip selected={pickedPhotos} onChange={editPicks} onAddMore={() => goPane('manual')} onPickAgain={() => goPane('auto')} replaced={replaced?.length} onUndo={() => { if (replaced) setPickedPhotos(replaced); setReplaced(null); }} />
           )}
         </>
       )}
