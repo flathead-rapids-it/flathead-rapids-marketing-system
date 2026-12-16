@@ -130,14 +130,21 @@ export type PeopleApi = ReturnType<typeof peopleApi>;
 
 // ---- CSV upload and download. The shared client sends JSON only, so these two use fetch with the same token rule. ----
 
-type GetToken = () => Promise<string | undefined>;
+type GetToken = (forceRefresh?: boolean) => Promise<string | undefined>;
 const NO_NET = 'No connection, or the server was busy. Check your network and try again.';
 
 async function csvCall(url: string, init: RequestInit, getToken: GetToken, doFetch: typeof fetch): Promise<Response> {
   const token = await getToken();
   if (!token) throw new ApiError('Your sign-in has ended. Sign in again.', 401, 'SIGNED_OUT');
-  let res: Response;
-  try { res = await doFetch(url, { ...init, headers: { ...(init.headers as object), Authorization: `Bearer ${token}` } }); } catch { throw new ApiError(NO_NET, 0, 'NETWORK'); }
+  const send = async (bearer: string): Promise<Response> => {
+    try { return await doFetch(url, { ...init, headers: { ...(init.headers as object), Authorization: `Bearer ${bearer}` } }); } catch { throw new ApiError(NO_NET, 0, 'NETWORK'); }
+  };
+  let res = await send(token);
+  if (res.status === 401) {
+    // Renew once, quietly, and repeat once (a 401 means the API did nothing).
+    const fresh = await getToken(true);
+    if (fresh) res = await send(fresh);
+  }
   if (!res.ok) {
     const d = await res.json().catch(() => ({}));
     throw new ApiError(`${d.message ?? 'Something went wrong. Try again.'} (${res.status})`, res.status, d.code);

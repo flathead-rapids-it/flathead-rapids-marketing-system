@@ -5,13 +5,13 @@ import { usePathname } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { displayName, hasAnyRole, rolesOf } from '@frys/web-auth';
 import { API_URL, useAuth } from './AuthProvider';
-import { createApi, type Api } from '../lib/api';
+import { ApiError, createApi, type Api } from '../lib/api';
 import CommandPalette, { OPEN_SHORTCUTS_EVENT } from './CommandPalette';
 import MobileNav from './MobileNav';
 import NavBadge from './NavBadge';
 import { HOME_HREF, badgeLabel, isActive, navBadges, navFor } from '../lib/nav';
 import { objectivesApi } from '../lib/objectives';
-import { REDIRECT_FLAG, hasUnsavedInput, shouldAutoRedirect } from '../lib/session';
+import { REDIRECT_FLAG, hasUnsavedInput, shouldAutoRedirect, startQuietRenewal } from '../lib/session';
 
 const ApiContext = createContext<Api | null>(null);
 
@@ -41,18 +41,26 @@ function Centered({ children }: { children: React.ReactNode }) {
  * The API checks the role again on every call; this only keeps others from a broken page.
  */
 export default function Shell({ children }: { children: React.ReactNode }) {
-  const { enabled, ready, account, signIn, signOut, getToken } = useAuth();
+  const { enabled, ready, account, signIn, signOut, renew } = useAuth();
   const path = usePathname();
   const [ended, setEnded] = useState(false);
-  // getToken already tried a quiet renewal. If it still has no token, the sign-in has ended.
-  const watchedGetToken = useCallback(async () => {
-    const t = await getToken();
-    if (t) {
-      sessionStorage.removeItem(REDIRECT_FLAG);
-      setEnded(false);
-    } else setEnded(true);
-    return t;
-  }, [getToken]);
+  // renew already retried glitches. Only a real "sign in again" answer shows the banner; a network glitch does not.
+  const watchedGetToken = useCallback(
+    async (force?: boolean) => {
+      const r = await renew(force);
+      if (r.ok) {
+        sessionStorage.removeItem(REDIRECT_FLAG);
+        setEnded(false);
+        return r.token;
+      }
+      if (r.reason === 'interaction') {
+        setEnded(true);
+        return undefined;
+      }
+      throw new ApiError('Could not reach Microsoft to renew your sign-in. Check your network and try again.', 0, 'NETWORK');
+    },
+    [renew],
+  );
   const api = useMemo(() => createApi(API_URL, watchedGetToken), [watchedGetToken]);
 
   // How many files wait for review. Null = unknown (not loaded yet, or the load failed): no badge then.
@@ -116,6 +124,17 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       signIn(); // comes back to this same page
     }
   }, [ended, signIn]);
+
+  // Renew before the sign-in runs out and whenever the person comes back to the tab.
+  useEffect(() => {
+    if (!account) return;
+    return startQuietRenewal({
+      renew: () => watchedGetToken().catch(() => undefined),
+      doc: document,
+      win: window,
+      isVisible: () => document.visibilityState === 'visible',
+    });
+  }, [account, watchedGetToken]);
 
   if (!enabled) {
     return (
