@@ -9,6 +9,8 @@ import Wait from './Wait';
 import { PAGE_SHELL, PAGE_SHELL_BASE, PAGE_SHELL_FILL } from './PageShell';
 import ReelMediaPicker from './ReelMediaPicker';
 import ReelSuggest from './ReelSuggest';
+import ReelPickedStrip from './ReelPickedStrip';
+import ReelPickHow from './ReelPickHow';
 import ReelTrim, { type TrimResult } from './ReelTrim';
 import VideoBeatPlan from './beat/VideoBeatPlan';
 import NotFound from './NotFound';
@@ -20,7 +22,7 @@ import { readParam, setParams, URL_EVENT } from '../lib/deeplink';
 import { primary, secondary } from './ui';
 import { useReveal } from './useReveal';
 import { REVEAL_MARGIN } from '../lib/scroll';
-import { pickedCounter } from '../lib/picked-photos';
+import { defaultPane, flowRank, mediaReason, nextOnMedia, parsePane, reachablePane, type Pane } from '../lib/reel-pick-flow';
 import { musicFromSearch } from '../lib/music-url';
 import { useElapsedSeconds } from '../lib/useElapsedSeconds';
 import { setEditorMode } from '../lib/nav';
@@ -126,15 +128,32 @@ export default function ReelBuilder() {
   const serverPush = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stepRef = useRef<Step>('music');
   stepRef.current = step;
+  // The photo step has its own small screens (how / auto / manual / review), kept in the address as ?pick=.
+  const [pane, setPane] = useState<Pane>('how');
+  const paneRef = useRef<Pane>('how');
+  paneRef.current = pane;
+  const picksRef = useRef(0);
+  picksRef.current = pickedPhotos.length;
+  // The hand picks that the last "Use" of a suggested set replaced, for Undo on the review screen.
+  const [replaced, setReplaced] = useState<Asset[] | null>(null);
   const haveRef = useRef({ kind, photosReady: photos.length >= MIN_PHOTOS, hasVideo: pickedVideo.length > 0 });
   haveRef.current = { kind, photosReady: photos.length >= MIN_PHOTOS, hasVideo: pickedVideo.length > 0 };
 
   /** Open a step. 'push' adds a history entry, so the browser's Back (and the Android back gesture) goes to the step before. */
-  const goTo = useCallback((s: Step, mode: 'push' | 'replace' = 'push') => {
+  const goTo = useCallback((s: Step, mode: 'push' | 'replace' = 'push', want?: Pane | null) => {
     if (mode === 'push' && s !== stepRef.current) pushed.current += 1;
+    const p = s === 'media' ? reachablePane(want ?? defaultPane(picksRef.current), picksRef.current) : null;
+    if (p) setPane(p);
     setStep(s);
     setStepAt((n) => n + 1);
-    setParams({ step: s }, mode);
+    setParams({ step: s, pick: p }, mode);
+  }, []);
+  /** Open another screen of the photo step. Going forward pushes a history entry (Back returns); changing course replaces it. */
+  const goPane = useCallback((p: Pane, mode: 'push' | 'replace' = 'push') => {
+    if (mode === 'push' && p !== paneRef.current) pushed.current += 1;
+    setPane(p);
+    setStepAt((n) => n + 1);
+    setParams({ pick: p }, mode);
   }, []);
   /** The song, also kept in the address (?track=), so a reload or a shared link opens it again. */
   const pickTrack = useCallback((t: AudioTrack | null) => {
@@ -158,7 +177,9 @@ export default function ReelBuilder() {
     setOrigVol(d.origVol);
     const s = reachableStep(d.step, { kind: d.kind, photosReady: d.photos.length >= MIN_PHOTOS, hasVideo: d.pickedVideo.length > 0 });
     setStep(s);
-    setParams({ step: s, track: d.track?.audio_id ?? null, clip: d.clip ?? null, t: d.t != null ? String(d.t) : null });
+    const p = s === 'media' ? defaultPane(d.pickedPhotos.length) : null;
+    if (p) setPane(p);
+    setParams({ step: s, pick: p, track: d.track?.audio_id ?? null, clip: d.clip ?? null, t: d.t != null ? String(d.t) : null });
   }, []);
 
   // First load: a draft (?draft=), else a song (?track=) and a step (?step=). Then offer back the last draft on this device.
@@ -192,7 +213,7 @@ export default function ReelBuilder() {
       }
       // Without picks only the first two steps can open.
       const s = parseStep(readParam(q, 'step'));
-      if (s) goTo(reachableStep(s, { kind: 'slideshow', photosReady: false, hasVideo: false }), 'replace');
+      if (s) goTo(reachableStep(s, { kind: 'slideshow', photosReady: false, hasVideo: false }), 'replace', parsePane(readParam(q, 'pick')));
       const store = deviceStore();
       const last = store ? listDrafts(store)[0] : undefined;
       if (last && draftHasPicks(last[1]) && !last[1].madeId) setResume(last);
@@ -205,13 +226,17 @@ export default function ReelBuilder() {
   useEffect(() => {
     const read = () => {
       const s = parseStep(readParam(window.location.search, 'step')) ?? 'music';
-      if (s === stepRef.current) return;
-      if (STEP_ORDER.indexOf(s) < STEP_ORDER.indexOf(stepRef.current)) pushed.current = Math.max(0, pushed.current - 1);
+      const ok = reachableStep(s, haveRef.current);
+      const p = ok === 'media' ? reachablePane(parsePane(readParam(window.location.search, 'pick')) ?? defaultPane(picksRef.current), picksRef.current) : null;
+      if (ok === stepRef.current && (p ?? null) === (ok === 'media' ? paneRef.current : null)) return;
+      const before = flowRank(stepRef.current, paneRef.current);
+      const after = flowRank(ok, p);
+      pushed.current = Math.max(0, pushed.current + (after < before ? -1 : 1));
       setError(null);
       // A step the picks do not allow (Forward after the photos were cleared) falls back to the photo step.
-      const ok = reachableStep(s, haveRef.current);
       setStep(ok);
-      if (ok !== s) setParams({ step: ok });
+      if (p) setPane(p);
+      if (ok !== s || (ok === 'media' && p !== readParam(window.location.search, 'pick'))) setParams({ step: ok, pick: p });
     };
     window.addEventListener('popstate', read);
     return () => window.removeEventListener('popstate', read);
@@ -472,12 +497,23 @@ export default function ReelBuilder() {
     }
   }
 
+  // A video has no screens of its own: it is the picker. Photos: the screen in the address, but Review needs a photo.
+  const shownPane: Pane = kind === 'video' ? 'manual' : reachablePane(pane, pickedPhotos.length);
+  const editPicks = (next: Asset[]) => { setReplaced(null); setPickedPhotos(next); };
+  const useSuggested = (assets: Asset[]) => {
+    setReplaced(pickedPhotos.length ? pickedPhotos : null);
+    setPickedPhotos(assets);
+    goPane('review');
+  };
+
   function next() {
     setError(null);
     if (step === 'music') return goTo('media');
     if (step === 'media') {
       if (kind === 'video') return pickedVideo.length ? (setTrim(null), goTo('timing')) : setError('Pick a video first.');
-      return pickedPhotos.length >= MIN_PHOTOS ? void preparePhotos() : setError(`Pick at least ${MIN_PHOTOS} photos.`);
+      const n = nextOnMedia(shownPane, pickedPhotos.length, MIN_PHOTOS);
+      if (n.action === 'review') return goPane('review');
+      return n.action === 'prepare' ? void preparePhotos() : setError(mediaReason(shownPane, pickedPhotos.length, MIN_PHOTOS) ?? `Pick at least ${MIN_PHOTOS} photos.`);
     }
     if (step === 'timing') goTo('render');
   }
@@ -486,6 +522,8 @@ export default function ReelBuilder() {
   function back() {
     setError(null);
     if (pushed.current > 0) return window.history.back();
+    // On a later screen of the photo step: one screen back, not a whole step.
+    if (step === 'media' && kind === 'slideshow' && shownPane !== 'how') return goPane('how', 'replace');
     const i = STEP_ORDER.indexOf(step);
     if (i > 0) goTo(STEP_ORDER[i - 1], 'replace');
   }
@@ -546,10 +584,12 @@ export default function ReelBuilder() {
     );
   }
 
-  const nextLabel = step === 'music' && !track ? 'Skip music' : 'Next';
-  const mediaReady = kind === 'video' ? pickedVideo.length > 0 : pickedPhotos.length >= MIN_PHOTOS;
+  const mediaNext = nextOnMedia(shownPane, pickedPhotos.length, MIN_PHOTOS);
+  const photoStep = step === 'media' && kind === 'slideshow';
+  const nextLabel = step === 'music' && !track ? 'Skip music' : photoStep ? mediaNext.label : 'Next';
+  const mediaReady = kind === 'video' ? pickedVideo.length > 0 : mediaNext.action !== 'none';
   const nextDisabled = !!prep || opening || (step === 'timing' && !timingOk) || (step === 'media' && !mediaReady);
-  const nextReason = firstReason([[opening, 'Opening your Reel…'], [step === 'media' && !mediaReady, kind === 'video' ? 'Pick a video to go on.' : pickedCounter(pickedPhotos.length, MIN_PHOTOS)], [step === 'timing' && !timingOk && beats.state === 'pending', 'Wait for the beat to be read, or skip it.'], [step === 'timing' && !timingOk && kind === 'video' && !trim?.crop, 'Set the part of the video to use.'], [step === 'timing' && !timingOk, 'Fix the timing problems above to go on.']]);
+  const nextReason = firstReason([[opening, 'Opening your Reel…'], [step === 'media' && !mediaReady, kind === 'video' ? 'Pick a video to go on.' : mediaReason(shownPane, pickedPhotos.length, MIN_PHOTOS) ?? ''], [step === 'timing' && !timingOk && beats.state === 'pending', 'Wait for the beat to be read, or skip it.'], [step === 'timing' && !timingOk && kind === 'video' && !trim?.crop, 'Set the part of the video to use.'], [step === 'timing' && !timingOk, 'Fix the timing problems above to go on.']]);
 
   return (
     <main className={editor ? `${PAGE_SHELL_BASE} gap-2 px-4 pb-2` : PAGE_SHELL_FILL}>
@@ -643,17 +683,25 @@ export default function ReelBuilder() {
 
       {step === 'media' && (
         <>
-          <fieldset className="flex flex-wrap gap-3 text-sm">
-            <legend className="mb-1 font-medium">What goes in the Reel?</legend>
-            {(['slideshow', 'video'] as const).map((k) => (
-              <label key={k} className="flex min-h-11 items-center gap-2">
-                <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} className="size-5" />
-                {k === 'slideshow' ? 'Photos (3 to 12)' : 'One video'}
-              </label>
-            ))}
-          </fieldset>
-          {kind === 'slideshow' && <ReelSuggest onUse={setPickedPhotos} current={pickedPhotos} pace={appliedMood ? { style: appliedMood.style, bpm: appliedMood.bpm, lengthMs: sizingLengthMs(track?.duration_ms) } : null} lengthMs={sizingLengthMs(track?.duration_ms)} />}
-          {kind === 'slideshow' ? <ReelMediaPicker key="p" mode="photo" selected={pickedPhotos} onChange={setPickedPhotos} /> : <ReelMediaPicker key="v" mode="video" selected={pickedVideo} onChange={setPickedVideo} />}
+          {(kind === 'video' || shownPane === 'how') && (
+            <ReelPickHow kind={kind} onKind={setKind} picked={pickedPhotos.length} onAuto={() => goPane('auto')} onManual={() => goPane('manual')} onReview={() => goPane('review')} />
+          )}
+          {kind === 'video' && <ReelMediaPicker key="v" mode="video" selected={pickedVideo} onChange={setPickedVideo} />}
+          {kind === 'slideshow' && shownPane === 'auto' && (
+            <>
+              <h2 className="text-base font-semibold">Pick for me</h2>
+              <ReelSuggest onUse={useSuggested} current={pickedPhotos} pace={appliedMood ? { style: appliedMood.style, bpm: appliedMood.bpm, lengthMs: sizingLengthMs(track?.duration_ms) } : null} lengthMs={sizingLengthMs(track?.duration_ms)} />
+            </>
+          )}
+          {kind === 'slideshow' && shownPane === 'manual' && (
+            <>
+              <h2 className="text-base font-semibold">Choose photos</h2>
+              <ReelMediaPicker key="p" mode="photo" selected={pickedPhotos} onChange={editPicks} />
+            </>
+          )}
+          {kind === 'slideshow' && shownPane === 'review' && (
+            <ReelPickedStrip selected={pickedPhotos} onChange={editPicks} onAddMore={() => goPane('manual', 'replace')} onPickAgain={() => goPane('auto', 'replace')} replaced={replaced?.length} onUndo={() => { if (replaced) setPickedPhotos(replaced); setReplaced(null); }} />
+          )}
         </>
       )}
 

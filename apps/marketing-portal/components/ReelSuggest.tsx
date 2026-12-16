@@ -5,9 +5,11 @@ import { useApi } from './Shell';
 import Media from './Media';
 import Wait from './Wait';
 import { BusyButton, secondary } from './ui';
-import { PICKED_STRIP_ID } from './ReelPickedStrip';
+import DensityToggle from './DensityToggle';
+import { useReelDensity } from './useReelDensity';
+import { REEL_GRID } from '../lib/reel-pick-flow';
 import { useReveal } from './useReveal';
-import { revealSection, REVEAL_MARGIN } from '../lib/scroll';
+import { REVEAL_MARGIN } from '../lib/scroll';
 import IdChip from './IdChip';
 import CopyLink from './CopyLink';
 import { ApiError, type Asset, type PhotoSuggestions } from '../lib/api';
@@ -54,13 +56,10 @@ export default function ReelSuggest({ onUse, pace, lengthMs, current = [] }: { o
   const [used, setUsed] = useState<{ n: number; replaced: Asset[]; ids: string } | null>(null);
   const [removed, setRemoved] = useState<string[]>([]);
   const [resultAt, setResultAt] = useState(0);
-  const [usedAt, setUsedAt] = useState(0);
+  const [density, setDensity] = useReelDensity();
   const resultHead = useRef<HTMLHeadingElement>(null);
   // A click brought a new set: show it. A click used it: show the strip that holds the photos.
   useReveal(resultHead, resultAt, { block: 'start' });
-  useEffect(() => {
-    if (usedAt) revealSection(document.getElementById(PICKED_STRIP_ID), { block: 'start' });
-  }, [usedAt]);
   // Undo puts the old set back. Once the person adds or removes a photo by hand it would drop those edits, so it goes away.
   const currentIds = current.map((a) => a.id).join(',');
   useEffect(() => { if (used && used.ids !== currentIds) setUsed(null); }, [used, currentIds]);
@@ -117,7 +116,6 @@ export default function ReelSuggest({ onUse, pace, lengthMs, current = [] }: { o
       const replaced = current;
       onUse(assets);
       setUsed({ n: assets.length, replaced, ids: assets.map((a) => a.id).join(',') });
-      setUsedAt((n) => n + 1);
     } catch (e) {
       setUseError(e instanceof ApiError ? e.message : 'Could not open one of the photos.');
     } finally {
@@ -205,12 +203,13 @@ export default function ReelSuggest({ onUse, pace, lengthMs, current = [] }: { o
               <button type="button" className={`${btn} text-sm`} onClick={() => { setKept(result.picks.map((p) => p.asset_id)); setRemoved([]); }}>Put back</button>
             </p>
           )}
-          <ol aria-label="Suggested photos in order" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="flex justify-end"><DensityToggle value={density} onChange={setDensity} /></div>
+          <ol aria-label="Suggested photos in order" className={`grid gap-2 ${REEL_GRID[density]}`}>
             {shown.map((p, i) => (
               <li key={p.asset_id} className="grid content-start gap-1 rounded-lg border border-neutral-300 p-1 dark:border-neutral-700">
                 <div className="relative">
                   <Media url={p.thumb_url} mime="image/jpeg" alt={p.name ?? 'Suggested photo'} thumb className="aspect-[3/4] w-full" />
-                  <span className="absolute top-1 left-1 flex size-7 items-center justify-center rounded-full bg-brand text-sm font-semibold text-white">{i + 1}</span>
+                  <span className="absolute top-1 left-1 flex size-6 items-center justify-center rounded-full bg-brand text-xs font-semibold text-white">{i + 1}</span>
                 </div>
                 <p className="truncate text-xs">{p.name ?? 'Photo'}</p>
                 <ul className="flex flex-wrap gap-1 text-xs" aria-label="Why this photo">
