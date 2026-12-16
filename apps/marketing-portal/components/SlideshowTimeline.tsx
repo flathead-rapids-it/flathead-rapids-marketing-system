@@ -106,7 +106,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   useEffect(() => () => onEditorMode?.(false), [onEditorMode]);
   const setCrop = (id: string, c: Crop | null) => setCrops((m) => { const { [id]: _drop, ...rest } = m; void _drop; return c ? { ...rest, [id]: c } : rest; });
 
-  const beats = grid?.beats_ms ?? [];
+  const beats = useMemo(() => grid?.beats_ms ?? [], [grid]);
 
   // Result for the builder.
   const result = useMemo<SlideshowResult>(() => {
