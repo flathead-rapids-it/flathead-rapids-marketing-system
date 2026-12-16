@@ -40,6 +40,6 @@ describe('ReelPickedStrip', () => {
   });
   it('empty strip disables Clear and says how to add', () => {
     const html = renderToStaticMarkup(createElement(ReelPickedStrip, { selected: [], onChange: () => {} }));
-    expect(html).toContain('Tap photos below');
+    expect(html).toContain('No photos yet');
   });
 });
