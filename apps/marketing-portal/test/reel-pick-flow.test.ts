@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { DENSITIES } from '../lib/density';
 import { moveItem } from '../lib/picked-photos';
-import { REEL_GRID, REVIEW_GRID, defaultPane, flowRank, mediaReason, nextOnMedia, parsePane, reachablePane } from '../lib/reel-pick-flow';
+import { REEL_GRID, defaultPane, flowRank, mediaReason, nextOnMedia, parsePane, prepareAction, reachablePane } from '../lib/reel-pick-flow';
 import ReelPickedStrip from '../components/ReelPickedStrip';
 import ReelPickHow from '../components/ReelPickHow';
 
@@ -34,7 +34,7 @@ describe('photo step screens', () => {
     expect(flowRank('music', null)).toBeLessThan(flowRank('media', 'how'));
   });
   it('Next names what comes next and is off with nothing to go on with', () => {
-    expect(nextOnMedia('how', 0, 3)).toEqual({ label: 'Review photos', action: 'none' });
+    expect(nextOnMedia('how', 0, 3)).toEqual({ label: 'Choose a way above', action: 'none' });
     expect(nextOnMedia('manual', 4, 3)).toEqual({ label: 'Review 4 photos', action: 'review' });
     expect(nextOnMedia('manual', 1, 3).label).toBe('Review 1 photo');
     expect(nextOnMedia('review', 2, 3).action).toBe('none');
@@ -69,8 +69,20 @@ describe('thumbnail size classes', () => {
     expect(read('components/ReelMediaPicker.tsx')).toContain('REEL_GRID[density]');
     expect(read('components/ReelSuggest.tsx')).toContain('REEL_GRID[density]');
   });
-  it('the review grid is two across on a phone, so three 44 px buttons fit', () => {
-    expect(REVIEW_GRID).toMatch(/^grid-cols-2 /);
+  it('the Review grid follows the same size choice as the Library, three across on a phone by default', () => {
+    expect(read('components/ReelPickedStrip.tsx')).toContain('REEL_GRID[density]');
+    expect(REEL_GRID.comfortable).toMatch(/^grid-cols-3 /);
+  });
+  it('a reorder on Review after a visit to Timing is not ignored (F1)', () => {
+    expect(prepareAction(['a', 'b', 'c'], ['a', 'b', 'c'])).toBe('keep');
+    expect(prepareAction(['a', 'b', 'c'], ['b', 'a', 'c'])).toBe('reorder');
+    expect(prepareAction(['a', 'b', 'c'], ['a', 'b'])).toBe('rebuild');
+    expect(prepareAction(['a', 'b', 'c'], ['a', 'b', 'd'])).toBe('rebuild');
+  });
+  it('Next is ignored for 400 ms after a step change, and the last removal returns to How (F7, F8)', () => {
+    const b = read('components/ReelBuilder.tsx');
+    expect(b).toContain('lastMove.current < 400');
+    expect(b).toContain("goPane('how', 'replace')");
   });
 });
 

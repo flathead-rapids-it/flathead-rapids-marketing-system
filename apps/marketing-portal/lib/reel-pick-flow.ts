@@ -27,6 +27,7 @@ export const flowRank = (step: Step, pane: Pane | null): number => STEP_ORDER.in
 
 /** What the Next button says and does on the photo step. The label names what comes next. */
 export function nextOnMedia(pane: Pane, picked: number, min: number): { label: string; action: 'review' | 'prepare' | 'none' } {
+  if (pane === 'how' && picked === 0) return { label: 'Choose a way above', action: 'none' };
   if (pane === 'review') return { label: 'Next: timing', action: picked >= min ? 'prepare' : 'none' };
   return { label: picked > 0 ? `Review ${picked} ${picked === 1 ? 'photo' : 'photos'}` : 'Review photos', action: picked > 0 ? 'review' : 'none' };
 }
@@ -44,8 +45,12 @@ export const REEL_GRID: Record<Density, string> = {
   comfortable: 'grid-cols-3 sm:grid-cols-5 lg:grid-cols-7 xl:grid-cols-9',
   compact: 'grid-cols-3 sm:grid-cols-7 lg:grid-cols-10 xl:grid-cols-12',
 };
-/** The review grid: every tile carries three 44 px buttons, so two across on a phone. */
-export const REVIEW_GRID = 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8';
+
+/** What Next to Timing must do with the photos already prepared: keep them (same photos, same order), put them in the new order, or prepare again. */
+export function prepareAction(prepared: string[], picked: string[]): 'keep' | 'reorder' | 'rebuild' {
+  if (prepared.length !== picked.length || !picked.every((id) => prepared.includes(id))) return 'rebuild';
+  return picked.every((id, i) => prepared[i] === id) ? 'keep' : 'reorder';
+}
 
 export const REEL_DENSITY_KEY = 'frys.reel.density';
 
