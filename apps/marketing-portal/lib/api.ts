@@ -520,7 +520,7 @@ type Fetch = typeof fetch;
 /** Builds an API client. base is the API address; getToken returns a fresh token or undefined. */
 export function createApi(
   base: string,
-  getToken: () => Promise<string | undefined>,
+  getToken: (forceRefresh?: boolean) => Promise<string | undefined>,
   doFetch: Fetch = fetch,
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
 ) {
@@ -535,22 +535,32 @@ export function createApi(
     const token = await getToken();
     if (!token) throw new ApiError('Your sign-in has ended. Sign in again.', 401, 'SIGNED_OUT');
     const tries = method === 'GET' ? TRIES : 1;
-    let res: Response | undefined;
-    for (let i = 1; i <= tries; i++) {
-      try {
-        res = await doFetch(`${root}${path}`, {
-          method,
-          headers: {
-            Authorization: `Bearer ${token}`,
-            ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-          },
-          body: body === undefined ? undefined : JSON.stringify(body),
-        });
-      } catch {
-        res = undefined;
+    const send = async (bearer: string): Promise<Response | undefined> => {
+      let r: Response | undefined;
+      for (let i = 1; i <= tries; i++) {
+        try {
+          r = await doFetch(`${root}${path}`, {
+            method,
+            headers: {
+              Authorization: `Bearer ${bearer}`,
+              ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+            },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          });
+        } catch {
+          r = undefined;
+        }
+        if (r && !BUSY.has(r.status)) break;
+        if (i < tries) await sleep(300 * i + Math.floor(Math.random() * 300));
       }
-      if (res && !BUSY.has(res.status)) break;
-      if (i < tries) await sleep(300 * i + Math.floor(Math.random() * 300));
+      return r;
+    };
+    let res = await send(token);
+    // The API refused the token (for example it expired a moment ago). Renew once, quietly, and repeat the call once.
+    // A 401 means the API did nothing, so repeating a write is safe.
+    if (res?.status === 401) {
+      const fresh = await getToken(true);
+      if (fresh) res = await send(fresh);
     }
     if (!res) throw new ApiError('No connection, or the server was busy. Check your network and try again.', 0, 'NETWORK');
     const data = await res.json().catch(() => ({}));

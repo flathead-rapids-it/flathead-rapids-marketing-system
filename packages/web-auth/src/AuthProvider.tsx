@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, IPublicClientApplication } from '@azure/msal-browser';
 import { buildMsalConfig, type PortalAuthConfig } from './config';
+import { renewToken, type RenewResult } from './renew';
 
 type AuthState = {
   /** False when no Entra settings are present: the portal is anonymous only. */
@@ -13,7 +14,9 @@ type AuthState = {
   signIn: () => void;
   signOut: () => void;
   /** A fresh access token for the API, or undefined when not signed in or it cannot be renewed quietly. */
-  getToken: () => Promise<string | undefined>;
+  getToken: (forceRefresh?: boolean) => Promise<string | undefined>;
+  /** Like getToken, but says why there is no token: 'interaction' (sign in again) or 'transient' (network glitch, try later). */
+  renew: (forceRefresh?: boolean) => Promise<RenewResult>;
 };
 
 const AuthContext = createContext<AuthState>({
@@ -23,6 +26,7 @@ const AuthContext = createContext<AuthState>({
   signIn: () => {},
   signOut: () => {},
   getToken: async () => undefined,
+  renew: async () => ({ ok: false, reason: 'interaction' }),
 });
 
 export const useAuth = () => useContext(AuthContext);
@@ -69,29 +73,43 @@ export default function AuthProvider({
 
   const signIn = useCallback(() => {
     if (!config || !msalRef.current) return;
-    void msalRef.current.loginRedirect({ scopes: [config.apiScope], redirectStartPage: window.location.href });
-  }, [config]);
+    void msalRef.current.loginRedirect({
+      scopes: [config.apiScope],
+      redirectStartPage: window.location.href,
+      // Skips the account picker, so a still-valid Microsoft session comes straight back.
+      loginHint: account?.username,
+    });
+  }, [config, account]);
 
   const signOut = useCallback(() => {
     if (!msalRef.current || !account) return;
     void msalRef.current.logoutRedirect({ account, postLogoutRedirectUri: window.location.origin });
   }, [account]);
 
-  const getToken = useCallback(async () => {
-    const app = msalRef.current;
-    if (!config || !app || !account) return undefined;
-    try {
-      return (await app.acquireTokenSilent({ scopes: [config.apiScope], account })).accessToken;
-    } catch {
-      // The sign-in expired. Do not redirect here: the page may be mid-task (an upload
-      // would lose its files). The page decides whether to call signIn again.
-      return undefined;
-    }
-  }, [config, account]);
+  // One renewal at a time per kind, so many page calls at once make one request to Microsoft.
+  const inFlight = useRef<Record<string, Promise<RenewResult>>>({});
+  const renew = useCallback(
+    (forceRefresh = false) => {
+      const app = msalRef.current;
+      if (!config || !app || !account) return Promise.resolve<RenewResult>({ ok: false, reason: 'interaction' });
+      const key = forceRefresh ? 'force' : 'normal';
+      inFlight.current[key] ??= renewToken(async () => (await app.acquireTokenSilent({ scopes: [config.apiScope], account, forceRefresh })).accessToken).finally(
+        () => delete inFlight.current[key],
+      );
+      return inFlight.current[key];
+    },
+    [config, account],
+  );
+
+  // Never redirects here: the page may be mid-task (an upload would lose its files). The page decides whether to call signIn.
+  const getToken = useCallback(async (forceRefresh?: boolean) => {
+    const r = await renew(forceRefresh);
+    return r.ok ? r.token : undefined;
+  }, [renew]);
 
   const value = useMemo<AuthState>(
-    () => ({ enabled: !!config, ready, account, signIn, signOut, getToken }),
-    [config, ready, account, signIn, signOut, getToken]
+    () => ({ enabled: !!config, ready, account, signIn, signOut, getToken, renew }),
+    [config, ready, account, signIn, signOut, getToken, renew]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
