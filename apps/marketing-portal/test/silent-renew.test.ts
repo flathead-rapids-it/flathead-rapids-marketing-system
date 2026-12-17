@@ -109,3 +109,15 @@ describe('API call after the sign-in expired', () => {
     await expect(api.request('GET', '/a')).rejects.toMatchObject({ code: 'SIGNED_OUT' });
   });
 });
+
+import { shouldAutoRedirect } from '../lib/session';
+
+describe('no sign-in loop', () => {
+  it('redirects once per tab: after the flag is set it shows the button instead', () => {
+    expect(shouldAutoRedirect({ alreadyRedirected: false, unsavedInput: false })).toBe(true);
+    expect(shouldAutoRedirect({ alreadyRedirected: true, unsavedInput: false })).toBe(false);
+  });
+  it('never redirects over unsaved text', () => {
+    expect(shouldAutoRedirect({ alreadyRedirected: false, unsavedInput: true })).toBe(false);
+  });
+});

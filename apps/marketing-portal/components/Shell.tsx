@@ -44,6 +44,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const { enabled, ready, account, signIn, signOut, renew } = useAuth();
   const path = usePathname();
   const [ended, setEnded] = useState(false);
+  // True only when Microsoft could not be reached (offline or a real network error).
+  const [netFail, setNetFail] = useState(false);
   // renew already retried glitches. Only a real "sign in again" answer shows the banner; a network glitch does not.
   const watchedGetToken = useCallback(
     async (force?: boolean) => {
@@ -51,12 +53,15 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       if (r.ok) {
         sessionStorage.removeItem(REDIRECT_FLAG);
         setEnded(false);
+        setNetFail(false);
         return r.token;
       }
       if (r.reason === 'interaction') {
+        setNetFail(false);
         setEnded(true);
         return undefined;
       }
+      setNetFail(true);
       throw new ApiError('Could not reach Microsoft to renew your sign-in. Check your network and try again.', 0, 'NETWORK');
     },
     [renew],
@@ -229,6 +234,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               <span>Your sign-in has ended. Sign in again to keep working. Text you typed stays on this page.</span>
               <button type="button" onClick={signIn} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white">
                 Sign in
+              </button>
+            </div>
+          )}
+          {netFail && !ended && (
+            <div role="alert" className="flex flex-wrap items-center gap-3 bg-amber-100 p-3 text-amber-950">
+              <span>Could not reach Microsoft to renew your sign-in. Check your network and try again.</span>
+              <button type="button" onClick={() => void watchedGetToken(true).catch(() => undefined)} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white">
+                Try again
               </button>
             </div>
           )}
