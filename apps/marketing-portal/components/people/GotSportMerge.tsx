@@ -175,7 +175,7 @@ export function GotSportMerge({ api, mergeId, onChanged }: { api: GsApi; mergeId
         </>
       )}
       {confirming && plan && sP && oP && (
-        <section ref={planRef} aria-label="Confirm the merge" className="grid gap-3">
+        <section ref={planRef} aria-label="Confirm the merge" className="grid gap-3 rounded-lg p-2">
           <h3 className="text-base font-semibold">Merge {name(oP)} into {name(sP)}?</h3>
           <p className={`text-sm ${muted}`}>You keep <strong>{name(sP)}</strong>. <strong>{name(oP)}</strong> stays in the database as merged and is hidden from lists. This is exactly what will move:</p>
           <ul className="grid gap-1 text-sm">
