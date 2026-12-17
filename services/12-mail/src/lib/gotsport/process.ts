@@ -181,26 +181,30 @@ async function resolveParent(ctx: Ctx, p: ParentData, playerId: string | null): 
   if (playerId) {
     const { rows } = await q.query(
       `SELECT c.id, c.first_name, c.last_name FROM person_relationships r JOIN people c ON c.id = r.contact_id WHERE r.player_id = $1 AND c.status IN ('active', 'inactive')`, [playerId]);
-    const hit = rows.find((r) => fullNorm(r) === nm);
+    const hit = rows.find((r) => fullNorm(r) === nm && r.id !== playerId);
     if (hit) return { id: hit.id, virtual: false, isNew: false, variants: [] };
   }
   const found = new Map<string, any>();
   const grab = (rows: any[]) => { for (const r of rows) found.set(r.id, r); };
-  const sel = `SELECT DISTINCT pe.id, pe.first_name, pe.last_name FROM contact_points k JOIN person_contact_points pc ON pc.contact_point_id = k.id AND pc.removed_at IS NULL JOIN people pe ON pe.id = pc.person_id WHERE pe.status IN ('active', 'inactive')`;
+  const sel = `SELECT DISTINCT pe.id, pe.first_name, pe.last_name, pe.is_player FROM contact_points k JOIN person_contact_points pc ON pc.contact_point_id = k.id AND pc.removed_at IS NULL JOIN people pe ON pe.id = pc.person_id WHERE pe.status IN ('active', 'inactive')`;
   if (p.emails.length) grab((await q.query(`${sel} AND k.channel = 'email' AND k.address_norm = ANY($1::text[])`, [p.emails.map((e) => e.norm)])).rows);
   if (p.phones.length) grab((await q.query(`${sel} AND k.channel = 'sms' AND k.address_norm = ANY($1::text[])`, [p.phones])).rows);
   if (p.postal) {
     grab((await q.query(
-      `SELECT DISTINCT pe.id, pe.first_name, pe.last_name FROM person_postal_addresses a JOIN people pe ON pe.id = a.person_id
+      `SELECT DISTINCT pe.id, pe.first_name, pe.last_name, pe.is_player FROM person_postal_addresses a JOIN people pe ON pe.id = a.person_id
         WHERE a.removed_at IS NULL AND pe.status IN ('active', 'inactive') AND lower(a.line1) = $1 AND a.postal_code IS NOT DISTINCT FROM $2`, [p.postal.line1.toLowerCase(), p.postal.postal_code])).rows);
   }
+  if (playerId) found.delete(playerId); // a parent with the player's own name and contact (Sr / Jr) is another person
   const people = [...found.values()];
   const same = people.find((r) => fullNorm(r) === nm);
   if (same) return { id: same.id, virtual: false, isNew: false, variants: [] };
   const key = `ent:${p.ek}`;
   if (ctx.dry && ctx.virtual.has(key)) return { id: null, virtual: true, isNew: false, variants: [] };
   // same contact, nearly the same name: suggested for review, never merged
-  const variants = people.filter((r) => norm(r.last_name) === norm(p.last_name) || editDistance(fullNorm(r), nm, 2) <= 2).map((r) => r.id as string);
+  // Family members share contacts, so only a close first name counts: one letter apart, or one is the start of the other (Alex, Alexander).
+  const f1 = norm(p.first_name);
+  const close = (f2: string) => f2 !== f1 && (editDistance(f1, f2, 1) <= 1 || (Math.min(f1.length, f2.length) >= 3 && (f1.startsWith(f2) || f2.startsWith(f1))));
+  const variants = people.filter((r) => !r.is_player && norm(r.last_name) === norm(p.last_name) && close(norm(r.first_name))).map((r) => r.id as string);
   return { id: null, virtual: false, isNew: true, variants };
 }
 
@@ -343,8 +347,9 @@ export async function processTeam(ctx: Ctx, t: TeamRow): Promise<RowResult> {
     for (const [channel, v] of [['email', s.email], ['sms', s.phone]] as const) {
       if (!v || who) continue;
       const { rows } = await q.query(
-        `SELECT DISTINCT pe.id, pe.last_name FROM contact_points k JOIN person_contact_points pc ON pc.contact_point_id = k.id AND pc.removed_at IS NULL JOIN people pe ON pe.id = pc.person_id
-          WHERE k.channel = $1 AND k.address_norm = $2 AND pe.status IN ('active', 'inactive')`, [channel, v]);
+        `SELECT pe.id, pe.last_name, EXISTS (SELECT 1 FROM gs_person_ids g WHERE g.person_id = pe.id AND g.kind = 'coach') AS is_coach, pe.created_at
+           FROM contact_points k JOIN person_contact_points pc ON pc.contact_point_id = k.id AND pc.removed_at IS NULL JOIN people pe ON pe.id = pc.person_id
+          WHERE k.channel = $1 AND k.address_norm = $2 AND pe.status IN ('active', 'inactive') ORDER BY is_coach DESC, pe.created_at, pe.id`, [channel, v]);
       who = rows.find((r) => norm(s.name).split(' ').includes(norm(r.last_name)));
     }
     if (!who) { bump(c, 'staff_not_found'); warnings.push({ code: 'STAFF_NOT_FOUND', message: `${s.role}: not found among imported people. Import the coaches file first.` }); continue; }

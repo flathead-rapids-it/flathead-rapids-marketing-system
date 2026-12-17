@@ -15,6 +15,7 @@
     "lint": "tsc --noEmit -p tsconfig.test.json",
     "gen:starters": "node scripts/gen-starters.mjs",
     "ses:check": "esbuild scripts/ses-simulator-check.ts --bundle --platform=node --format=cjs --log-level=warning --outfile=dist/ses-simulator-check.cjs && node dist/ses-simulator-check.cjs",
+    "gotsport:import": "esbuild scripts/gotsport-import.ts --bundle --platform=node --packages=external --log-level=warning --outfile=dist/gotsport-import.cjs && node dist/gotsport-import.cjs",
     "db:smoke": "esbuild scripts/audience-smoke.ts --bundle --platform=node --packages=external --log-level=warning --outfile=dist/audience-smoke.cjs && node dist/audience-smoke.cjs"
   },
   "dependencies": {

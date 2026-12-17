@@ -214,6 +214,17 @@ describe('matching', () => {
   });
 });
 
+describe('parents', () => {
+  it('a parent with the player\'s own name and email (Sr / Jr) is another person, not the player', async () => {
+    await run('teams', season.id);
+    const jr = { ...PLAYERS[1], 'First Name': 'Pat', 'Parent One First Name': 'Pat', 'Parent Two First Name': '' };
+    const p = await run('players', season.id, [jr]);
+    expect(p.applied.rows_error ?? 0).toBe(0);
+    expect(await countRows(db.store(), 'people', "first_name = 'Pat'")).toBe(2);
+    expect(await countRows(db.store(), 'person_relationships')).toBe(1);
+  });
+});
+
 describe('run history and safety', () => {
   it('refuses apply without the preview hash of the preview that was looked at', async () => {
     const up = await upload('teams', TEAM_HEADER, TEAMS, season.id);

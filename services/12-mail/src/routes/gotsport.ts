@@ -3,25 +3,21 @@
 //       -> GET /gotsport/imports/:id (counts, problems) -> POST /gotsport/imports/:id/apply { preview_hash } (repeat until done)
 // Upload and preview write only to the import's own tables. Apply is additive: nothing is overwritten, ended or deleted.
 // Apply the files in this order: teams, coaches, players. Run the same file again and nothing changes.
-import crypto from 'node:crypto';
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { actorOf, staff } from '../lib/auth.js';
 import { writeAudit } from '../lib/audit.js';
-import { CSV_LIMITS, parseCsv } from '../lib/csv.js';
+import { CSV_LIMITS } from '../lib/csv.js';
 import { getStore } from '../lib/db.js';
-import { badRequest, conflict, HttpError, notFound, unprocessable } from '../lib/errors.js';
+import { badRequest, conflict, HttpError, notFound } from '../lib/errors.js';
 import { h, paging } from '../lib/http.js';
 import { uuid } from '../lib/ids.js';
-import { detectKind, parseGotSport } from '../lib/gotsport/parse.js';
-import { applySlice, changesIn, hashOf, previewSlice, sumCounts, takeLease } from '../lib/gotsport/run.js';
-import { inTransaction } from '../lib/tx.js';
+import { applySlice, changesIn, createRun, hashOf, previewSlice, sumCounts, takeLease } from '../lib/gotsport/run.js';
 import { bodyObject, int, oneOf, onlyKeys } from '../lib/validate.js';
 
 export const router = Router();
 
 const RUN_COLS = `id, kind, filename, file_sha256, season_id, status, row_count, file_notes, preview_counts, preview_hash, applied_counts, last_error,
   uploaded_by, uploaded_at, previewed_at, applied_by, applied_at, updated_at`;
-const SAVE_CHUNK = 100;
 const DEFAULT_BUDGET_MS = 20_000;
 const MAX_BUDGET_MS = 25_000;
 const budgetOf = (v: unknown) => int(v, 'time_budget_ms', 1, MAX_BUDGET_MS) ?? Math.min(Number(process.env.MAIL_IMPORT_BUDGET_MS) || DEFAULT_BUDGET_MS, MAX_BUDGET_MS);
@@ -48,35 +44,8 @@ router.post('/gotsport/imports', staff(), csvBody, h(async (req, res) => {
   if (typeof req.body !== 'string' || !req.body.trim()) throw badRequest('Send the file as the request body with Content-Type: text/csv', 'NO_FILE');
   const seasonId = uuid(req.query.season_id, 'season_id');
   const store = getStore();
-  if (!(await store.query(`SELECT id FROM seasons WHERE id = $1`, [seasonId])).rows[0]) throw unprocessable('UNKNOWN_SEASON', 'season_id is not a season');
   const filename = typeof req.query.filename === 'string' ? req.query.filename.replace(/[^\w .()-]/g, '_').slice(0, 120) : null;
-  const file = parseCsv(req.body, { ...CSV_LIMITS, maxCols: 120 }); // the players export has 66 columns
-  const kind = detectKind(file.header);
-  if (!kind) throw badRequest('This is not a GotSport players, coaches or teams export. The header row does not match any of them.', 'UNKNOWN_FILE');
-  if (!file.rows.length) throw badRequest('The file has a header row and no data', 'NO_ROWS');
-  const parsed = parseGotSport(kind, file.header, file.rows.map((r) => ({ line: r.line, cells: r.cells })));
-  const sha = crypto.createHash('sha256').update(req.body).digest('hex');
-  const actor = actorOf(req);
-  const prior = (await store.query(`SELECT id FROM gs_import_runs WHERE file_sha256 = $1 AND season_id = $2 AND status = 'applied' ORDER BY uploaded_at DESC LIMIT 1`, [sha, seasonId])).rows[0]?.id ?? null;
-
-  const id = await inTransaction(store, async (q) => {
-    const { rows } = await q.query(
-      `INSERT INTO gs_import_runs (kind, filename, file_sha256, season_id, row_count, file_notes, uploaded_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-      [kind, filename, sha, seasonId, parsed.rows.length, JSON.stringify({ ...parsed.notes, same_file_applied_in_run: prior }), actor]);
-    await writeAudit(q, { entity: 'import', entity_id: rows[0].id, person_id: null, action: 'create', actor, changes: { kind: [null, kind], file_sha256: [null, sha], rows: [null, parsed.rows.length] } });
-    return rows[0].id as string;
-  });
-  for (let i = 0; i < parsed.rows.length; i += SAVE_CHUNK) {
-    await inTransaction(store, async (q) => {
-      for (const r of parsed.rows.slice(i, i + SAVE_CHUNK)) {
-        const bad = r.errors.length > 0 || !r.data;
-        const verdict = bad ? JSON.stringify({ outcome: 'error', counts: {}, warnings: [] }) : null;
-        await q.query(
-          `INSERT INTO gs_import_rows (run_id, row_no, ref, label, data, errors, warnings, preview, result) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)`,
-          [id, r.row_no, r.ref || null, r.label.slice(0, 200), JSON.stringify(r.data ?? {}), JSON.stringify(r.errors), JSON.stringify(r.warnings), verdict]);
-      }
-    });
-  }
+  const id = await createRun(store, req.body, seasonId, filename, actorOf(req));
   res.status(201).json({ data: await getRun(id) });
 }));
 

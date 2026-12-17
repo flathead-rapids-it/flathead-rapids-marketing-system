@@ -2,11 +2,13 @@
 // Each row is its own unit: a row that fails is recorded on the row and the others go on (per-row errors are never fatal).
 // Apply runs one row per transaction. A stopped apply carries on with the rows that have no result yet.
 import crypto from 'node:crypto';
+import { writeAudit } from '../audit.js';
+import { CSV_LIMITS, parseCsv } from '../csv.js';
 import type { Queryable, Store } from '../db.js';
-import { HttpError } from '../errors.js';
+import { badRequest, HttpError, unprocessable } from '../errors.js';
 import { today } from '../clock.js';
 import { inTransaction } from '../tx.js';
-import type { PersonRow, TeamRow } from './parse.js';
+import { detectKind, parseGotSport, type PersonRow, type TeamRow } from './parse.js';
 import { CHANGE_KEYS, INFO_KEYS, isRowFailure, processPerson, processTeam, type Ctx, type RowResult } from './process.js';
 
 export const LEASE_SECONDS = 60;
@@ -90,3 +92,36 @@ export async function applySlice(store: Store, run: any, deadline: number): Prom
 }
 
 export const hashOf = (counts: Record<string, number>, fileSha: string): string => crypto.createHash('sha256').update(JSON.stringify(counts) + fileSha).digest('hex');
+
+const SAVE_CHUNK = 100;
+
+/** Reads the file, stores the run and one row per person or team. Nothing else is written. Returns the run id. */
+export async function createRun(store: Store, text: string, seasonId: string, filename: string | null, actor: string): Promise<string> {
+  if (!(await store.query(`SELECT id FROM seasons WHERE id = $1`, [seasonId])).rows[0]) throw unprocessable('UNKNOWN_SEASON', 'season_id is not a season');
+  const file = parseCsv(text, { ...CSV_LIMITS, maxCols: 120 }); // the players export has 66 columns
+  const kind = detectKind(file.header);
+  if (!kind) throw badRequest('This is not a GotSport players, coaches or teams export. The header row does not match any of them.', 'UNKNOWN_FILE');
+  if (!file.rows.length) throw badRequest('The file has a header row and no data', 'NO_ROWS');
+  const parsed = parseGotSport(kind, file.header, file.rows.map((r) => ({ line: r.line, cells: r.cells })));
+  const sha = crypto.createHash('sha256').update(text).digest('hex');
+  const prior = (await store.query(`SELECT id FROM gs_import_runs WHERE file_sha256 = $1 AND season_id = $2 AND status = 'applied' ORDER BY uploaded_at DESC LIMIT 1`, [sha, seasonId])).rows[0]?.id ?? null;
+  const id = await inTransaction(store, async (q) => {
+    const { rows } = await q.query(
+      `INSERT INTO gs_import_runs (kind, filename, file_sha256, season_id, row_count, file_notes, uploaded_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [kind, filename, sha, seasonId, parsed.rows.length, JSON.stringify({ ...parsed.notes, same_file_applied_in_run: prior }), actor]);
+    await writeAudit(q, { entity: 'import', entity_id: rows[0].id, person_id: null, action: 'create', actor, changes: { kind: [null, kind], file_sha256: [null, sha], rows: [null, parsed.rows.length] } });
+    return rows[0].id as string;
+  });
+  for (let i = 0; i < parsed.rows.length; i += SAVE_CHUNK) {
+    await inTransaction(store, async (q) => {
+      for (const r of parsed.rows.slice(i, i + SAVE_CHUNK)) {
+        const bad = r.errors.length > 0 || !r.data;
+        const verdict = bad ? JSON.stringify({ outcome: 'error', counts: {}, warnings: [] }) : null;
+        await q.query(
+          `INSERT INTO gs_import_rows (run_id, row_no, ref, label, data, errors, warnings, preview, result) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)`,
+          [id, r.row_no, r.ref || null, r.label.slice(0, 200), JSON.stringify(r.data ?? {}), JSON.stringify(r.errors), JSON.stringify(r.warnings), verdict]);
+      }
+    });
+  }
+  return id;
+}
