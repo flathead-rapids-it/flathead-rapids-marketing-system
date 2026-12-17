@@ -17,6 +17,7 @@ import { touchPerson } from '../people.js';
 import { MAX_POSTAL_PER_PERSON, postalKey, type Postal } from '../postal.js';
 import { addMembership, endMembership } from '../roster.js';
 import { MAX_ADDRESSES_PER_PERSON, MAX_PHONES_PER_PERSON } from '../tx.js';
+import { mergedNames, survivorOfMergedIdentity } from './merge.js';
 import { editDistance, norm, type ContactData, type Issue, type ParentData, type PersonRow, type TeamRow } from './parse.js';
 
 export const CHANGE_KEYS = ['people_new', 'people_filled', 'gs_ids_linked', 'contact_emails_added', 'contact_phones_added', 'postal_added', 'relationships_added',
@@ -112,6 +113,14 @@ async function resolveByIdentity(ctx: Ctx, d: PersonRow, kind: 'player' | 'coach
     if (rows[0]) match = (await q.query(`SELECT ${PCOLS} FROM people WHERE id = $1`, [rows[0].person_id])).rows[0];
     if (match && !matchable(match)) match = undefined;
   }
+  if (!match) {
+    // a person merged away earlier: the survivor stands for them, so a re-import never makes the loser again
+    const sid = await survivorOfMergedIdentity(q, d);
+    if (sid) {
+      match = (await q.query(`SELECT ${PCOLS} FROM people WHERE id = $1`, [sid])).rows[0];
+      if (match && !matchable(match)) match = undefined;
+    }
+  }
   if (match) return { id: match.id, outcome: 'matched', person: match };
 
   const incomplete = !d.birth_date || !d.gender;
@@ -181,7 +190,8 @@ async function resolveParent(ctx: Ctx, p: ParentData, playerId: string | null): 
   if (playerId) {
     const { rows } = await q.query(
       `SELECT c.id, c.first_name, c.last_name FROM person_relationships r JOIN people c ON c.id = r.contact_id WHERE r.player_id = $1 AND c.status IN ('active', 'inactive')`, [playerId]);
-    const hit = rows.find((r) => fullNorm(r) === nm && r.id !== playerId);
+    const alias = await mergedNames(q, rows.map((r) => r.id));
+    const hit = rows.find((r) => (fullNorm(r) === nm || alias.get(r.id)?.has(nm)) && r.id !== playerId);
     if (hit) return { id: hit.id, virtual: false, isNew: false, variants: [] };
   }
   const found = new Map<string, any>();
@@ -196,7 +206,8 @@ async function resolveParent(ctx: Ctx, p: ParentData, playerId: string | null): 
   }
   if (playerId) found.delete(playerId); // a parent with the player's own name and contact (Sr / Jr) is another person
   const people = [...found.values()];
-  const same = people.find((r) => fullNorm(r) === nm);
+  const alias = await mergedNames(q, people.map((r) => r.id));
+  const same = people.find((r) => fullNorm(r) === nm || alias.get(r.id)?.has(nm));
   if (same) return { id: same.id, virtual: false, isNew: false, variants: [] };
   const key = `ent:${p.ek}`;
   if (ctx.dry && ctx.virtual.has(key)) return { id: null, virtual: true, isNew: false, variants: [] };

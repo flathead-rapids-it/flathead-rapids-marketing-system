@@ -8,11 +8,14 @@ import { actorOf, staff } from '../lib/auth.js';
 import { writeAudit } from '../lib/audit.js';
 import { CSV_LIMITS } from '../lib/csv.js';
 import { getStore } from '../lib/db.js';
-import { badRequest, conflict, HttpError, notFound } from '../lib/errors.js';
+import { badRequest, conflict, HttpError, notFound, unprocessable } from '../lib/errors.js';
 import { h, paging } from '../lib/http.js';
 import { uuid } from '../lib/ids.js';
 import { applySlice, changesIn, createRun, hashOf, previewSlice, sumCounts, takeLease } from '../lib/gotsport/run.js';
 import { bodyObject, int, oneOf, onlyKeys } from '../lib/validate.js';
+import { mergePeople, prepare, undoMerge } from '../lib/gotsport/merge.js';
+import { CHOICE_FIELDS, type Choices } from '../lib/gotsport/merge-plan.js';
+import { profileOf } from '../lib/gotsport/merge-view.js';
 
 export const router = Router();
 
@@ -138,4 +141,79 @@ router.post('/gotsport/suggestions/:id/dismiss', staff(), h(async (req, res) => 
   const { rows } = await getStore().query(`UPDATE gs_dup_suggestions SET status = 'dismissed', decided_by = $2, decided_at = NOW() WHERE id = $1 AND status = 'open' RETURNING id, status`, [id, actorOf(req)]);
   if (!rows[0]) throw notFound('Suggestion');
   res.json({ data: rows[0] });
+}));
+
+// ---- merge two possible duplicates -----------------------------------------------------------------------------------
+// GET  /gotsport/suggestions/:id                       both records side by side + reasons a merge is not allowed
+// POST /gotsport/suggestions/:id/merge/preview         { survivor_id, choices? }  exactly what would move. Writes nothing.
+// POST /gotsport/suggestions/:id/merge                 { survivor_id, choices?, plan_hash }  the merge, one transaction
+// GET  /gotsport/merges, GET /gotsport/merges/:id, POST /gotsport/merges/:id/undo
+const choicesOf = (v: unknown): Choices => {
+  if (v === undefined || v === null) return {};
+  const o = bodyObject(v);
+  onlyKeys(o, CHOICE_FIELDS);
+  return Object.fromEntries(CHOICE_FIELDS.filter((f) => o[f] !== undefined).map((f) => [f, oneOf(o[f], `choices.${f}`, ['survivor', 'other'] as const)])) as Choices;
+};
+
+async function getSuggestion(id: string): Promise<any> {
+  const { rows } = await getStore().query(`SELECT id, person_a, person_b, reason, status, run_id, decided_by, decided_at, created_at FROM gs_dup_suggestions WHERE id = $1`, [id]);
+  if (!rows[0]) throw notFound('Suggestion');
+  return rows[0];
+}
+const planView = (p: Awaited<ReturnType<typeof prepare>>, survivorId: string, loserId: string) => ({
+  survivor_id: survivorId, loser_id: loserId, plan_hash: p.hash, blockers: p.plan.blockers, fields: p.plan.fields, counts: p.plan.counts,
+  lines: p.plan.lines, can_merge: p.plan.blockers.length === 0,
+});
+
+router.get('/gotsport/suggestions/:id', staff(), h(async (req, res) => {
+  const sg = await getSuggestion(uuid(req.params.id, 'id'));
+  const store = getStore();
+  const [a, b] = await Promise.all([profileOf(store, sg.person_a), sg.person_b ? profileOf(store, sg.person_b) : null]);
+  const blockers: { code: string; message: string }[] = [];
+  if (!sg.person_b) blockers.push({ code: 'NO_SECOND_PERSON', message: 'This suggestion has no second person (a row was held). Nothing to merge: dismiss it or fix the person by hand.' });
+  else if (sg.status === 'open') blockers.push(...(await prepare(store, sg.person_a, sg.person_b, {}, 'preview')).plan.blockers.filter((x) => ['SAME_PERSON', 'ALREADY_MERGED', 'OWN_PARENT'].includes(x.code)));
+  const { rows: m } = await store.query(`SELECT id, survivor_id, loser_id, status, merged_at FROM people_merges WHERE suggestion_id = $1 ORDER BY merged_at DESC LIMIT 1`, [sg.id]);
+  res.json({ data: { ...sg, a, b, blockers, can_merge: sg.status === 'open' && blockers.length === 0, merge: m[0] ?? null } });
+}));
+
+router.post('/gotsport/suggestions/:id/merge/preview', staff(), h(async (req, res) => {
+  const sg = await getSuggestion(uuid(req.params.id, 'id'));
+  const b = bodyObject(req.body ?? {});
+  onlyKeys(b, ['survivor_id', 'choices']);
+  const survivorId = uuid(b.survivor_id, 'survivor_id');
+  if (sg.status !== 'open') throw conflict('SUGGESTION_CLOSED', `This suggestion is already ${sg.status}.`);
+  if (!sg.person_b) throw unprocessable('NO_SECOND_PERSON', 'This suggestion has no second person to merge.');
+  if (![sg.person_a, sg.person_b].includes(survivorId)) throw unprocessable('SURVIVOR_NOT_IN_PAIR', 'The survivor must be one of the two people in the suggestion.');
+  const loserId = sg.person_a === survivorId ? sg.person_b : sg.person_a;
+  res.json({ data: planView(await prepare(getStore(), survivorId, loserId, choicesOf(b.choices), actorOf(req)), survivorId, loserId) });
+}));
+
+router.post('/gotsport/suggestions/:id/merge', staff(), h(async (req, res) => {
+  const id = uuid(req.params.id, 'id');
+  const b = bodyObject(req.body ?? {});
+  onlyKeys(b, ['survivor_id', 'choices', 'plan_hash']);
+  if (typeof b.plan_hash !== 'string' || !b.plan_hash) throw badRequest('plan_hash is required: send the plan_hash of the preview you looked at');
+  const out = await mergePeople(getStore(), { suggestionId: id, survivorId: uuid(b.survivor_id, 'survivor_id'), choices: choicesOf(b.choices), planHash: b.plan_hash, actor: actorOf(req) });
+  res.status(201).json({ data: out });
+}));
+
+router.get('/gotsport/merges', staff(), h(async (req, res) => {
+  const { limit, offset } = paging(req, 50, 200);
+  const { rows } = await getStore().query(
+    `SELECT m.id, m.survivor_id, m.loser_id, m.suggestion_id, m.status, m.summary, m.merged_by, m.merged_at, m.undone_at,
+            s.first_name AS survivor_first, s.last_name AS survivor_last, m.loser_first_name AS loser_first, m.loser_last_name AS loser_last
+       FROM people_merges m LEFT JOIN people s ON s.id = m.survivor_id ORDER BY m.merged_at DESC, m.id LIMIT $1 OFFSET $2`, [limit, offset]);
+  res.json({ data: rows, limit, offset });
+}));
+
+router.get('/gotsport/merges/:id', staff(), h(async (req, res) => {
+  const { rows } = await getStore().query(
+    `SELECT id, survivor_id, loser_id, suggestion_id, status, choices, summary, merged_by, merged_at, undone_by, undone_at, loser_first_name, loser_last_name, jsonb_array_length(ops) AS ops_count
+       FROM people_merges WHERE id = $1`, [uuid(req.params.id, 'id')]);
+  if (!rows[0]) throw notFound('Merge');
+  res.json({ data: rows[0] });
+}));
+
+router.post('/gotsport/merges/:id/undo', staff(), h(async (req, res) => {
+  res.json({ data: await undoMerge(getStore(), uuid(req.params.id, 'id'), actorOf(req)) });
 }));

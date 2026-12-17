@@ -12,6 +12,7 @@ import { Alert, BusyButton, msg, secondary } from '../ui';
 import { Badge, LoadState, Labeled, NotFoundPanel, PeoplePage, card, field, muted, useLoad, when } from './parts';
 import { peopleApi, personHref } from '../../lib/people-api';
 import { GOTSPORT, IMPORT, SEASONS } from '../../lib/mail-routes';
+import { GotSportMerge } from './GotSportMerge';
 import { CHANGE_LABELS, INFO_LABELS, KIND_LABEL, ORDER_TEXT, REASON_LABEL, applyUntilDone, countRows, gotsportApi, previewUntilDone, uploadGotsport, type GsRun } from '../../lib/gotsport-api';
 
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -36,6 +37,12 @@ export default function GotSportPage() {
   const past = useLoad(() => api.runs(), [api]);
   const one = useLoad(() => (runId ? api.run(runId) : Promise.resolve(null)), [api, runId]);
   const sug = useLoad(() => api.suggestions(), [api]);
+  const merges = useLoad(() => api.merges(), [api]);
+  const [mergeId, setMergeId] = useQueryParam('merge');
+  const [keepQ] = useQueryParam('keep');
+  const [fixQ] = useQueryParam('fix');
+  const [stepQ] = useQueryParam('step');
+  const [undoing, setUndoing] = useState<string | null>(null);
   const run = one.data?.data ?? null;
 
   const [file, setFile] = useState<File | null>(null);
@@ -83,6 +90,12 @@ export default function GotSportPage() {
     sug.reload();
   }
 
+  async function undoMerge(id: string) {
+    setUndoing(id); setErr(null);
+    try { await api.undoMerge(id); } catch (e) { setErr(msg(e, 'Could not undo this merge.')); }
+    finally { setUndoing(null); merges.reload(); sug.reload(); }
+  }
+
   const notFound = one.error instanceof ApiError && (one.error.status === 404 || one.error.status === 400);
   const changeRows = run ? countRows(run.counts, CHANGE_LABELS) : [];
   const infoRows = run ? countRows(run.counts, INFO_LABELS) : [];
@@ -90,7 +103,7 @@ export default function GotSportPage() {
   const kindHint = (k: GsRun['kind']) => KIND_LABEL[k];
 
   return (
-    <PeoplePage title="GotSport import" id={runId ?? undefined} idLabel="Import ID" linkParams={{ run: runId, season: seasonQ }}
+    <PeoplePage title="GotSport import" id={runId ?? undefined} idLabel="Import ID" linkParams={{ run: runId, season: seasonQ, merge: mergeId, keep: keepQ, fix: fixQ, step: stepQ }}
       actions={<a href={IMPORT} className={`${secondary} inline-flex items-center`}>Other CSV import</a>}>
       <section aria-label="Upload a GotSport file" className={card}>
         <h2 className="text-lg font-semibold">1. Choose a GotSport export</h2>
@@ -160,18 +173,38 @@ export default function GotSportPage() {
         </>
       )}
 
+      {mergeId && <GotSportMerge api={api} mergeId={mergeId} onChanged={() => { sug.reload(); merges.reload(); }} />}
+
       <section aria-label="Possible duplicates" className={card}>
         <h2 className="text-lg font-semibold">Possible duplicates ({sug.data?.data.length ?? 0})</h2>
-        <p className={`text-sm ${muted}`}>The import never merges people. Open both and decide.</p>
+        <p className={`text-sm ${muted}`}>The import never merges people. Open both, then merge them or keep them apart.</p>
         <LoadState busy={sug.busy} error={sug.error} onRetry={sug.reload} message="Loading possible duplicates" />
         {!sug.busy && !sug.error && (sug.data?.data.length ? (
           <ul className="grid gap-2">{sug.data.data.map((s) => (
             <li key={s.id} className="grid gap-1 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
               <span className="text-sm font-medium">{REASON_LABEL[s.reason] ?? s.reason}</span>
               <span><a className="underline" href={personHref(s.person_a)}>{s.a_first} {s.a_last}</a>{s.a_dob ? ` (born ${s.a_dob})` : ''}{s.person_b ? <> and <a className="underline" href={personHref(s.person_b)}>{s.b_first} {s.b_last}</a>{s.b_dob ? ` (born ${s.b_dob})` : ''}</> : ' and a held row of the file'}</span>
-              <span className="flex flex-wrap items-center gap-2"><IdChip id={s.id} label="Suggestion ID" /><button type="button" className={secondary} onClick={() => dismiss(s.id)}>Not the same person</button></span>
+              <span className="flex flex-wrap items-center gap-2"><IdChip id={s.id} label="Suggestion ID" />{s.person_b && <button type="button" className={secondary} onClick={() => setMergeId(s.id, 'push')}>Compare and merge</button>}<button type="button" className={secondary} onClick={() => dismiss(s.id)}>Not the same person</button></span>
             </li>))}</ul>
         ) : <p className={muted}>None to review.</p>)}
+      </section>
+
+      <section aria-label="Recent merges" className={card}>
+        <h2 className="text-lg font-semibold">Recent merges</h2>
+        <LoadState busy={merges.busy} error={merges.error} onRetry={merges.reload} message="Loading merges" />
+        {!merges.busy && !merges.error && ((merges.data?.data ?? []).length === 0 ? <p className={muted}>No merges yet.</p> : (
+          <ul className="grid gap-2">{(merges.data?.data ?? []).map((m) => (
+            <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
+              <div className="grid gap-1">
+                <span className="font-medium">{m.loser_first} {m.loser_last} into <a className="underline" href={personHref(m.survivor_id)}>{m.survivor_first} {m.survivor_last}</a></span>
+                <span className={`text-sm ${muted}`}>{when(m.merged_at)} · <Badge tone={m.status === 'merged' ? 'ok' : 'plain'}>{m.status === 'merged' ? 'merged' : 'undone'}</Badge></span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <IdChip id={m.id} label="Merge ID" />
+                {m.status === 'merged' && <BusyButton variant="secondary" busy={undoing === m.id} busyLabel="Undoing…" disabled={!!undoing} onClick={() => undoMerge(m.id)}>Undo</BusyButton>}
+              </div>
+            </li>))}</ul>
+        ))}
       </section>
 
       <section aria-label="Import history" className={card}>
