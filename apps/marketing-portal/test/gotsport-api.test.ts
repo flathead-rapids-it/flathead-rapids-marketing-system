@@ -32,3 +32,19 @@ describe('gotsport api helpers', () => {
     expect(doFetch.mock.calls[1][1].headers.Authorization).toBe('Bearer new');
   });
 });
+
+describe('merge helpers', () => {
+  const p = (o: Record<string, unknown>) => ({ first_name: 'A', last_name: 'B', gender: null, birth_date: null, ...o }) as any;
+  it('keeps the per-field answers in the URL and drops what it does not know', async () => {
+    const { encodeChoices, decodeChoices } = await import('../lib/gotsport-api');
+    expect(encodeChoices({})).toBeNull();
+    expect(encodeChoices({ gender: 'other', first_name: 'survivor' })).toBe('first_name:survivor,gender:other');
+    expect(decodeChoices('first_name:survivor,gender:other,notes:other,last_name:both')).toEqual({ first_name: 'survivor', gender: 'other' });
+    expect(decodeChoices(null)).toEqual({});
+  });
+  it('lists only the fields where both have a different value', async () => {
+    const { conflictFields } = await import('../lib/gotsport-api');
+    expect(conflictFields(p({ first_name: 'Josh', gender: 'male' }), p({ first_name: 'Joshua', gender: null, birth_date: '2000-01-01' }))).toEqual(['first_name']);
+    expect(conflictFields(p({ first_name: 'Pat' }), p({ first_name: 'pat' }))).toEqual([]);
+  });
+});

@@ -19,6 +19,66 @@ export interface GsSuggestion {
   a_first: string | null; a_last: string | null; a_dob: string | null; b_first: string | null; b_last: string | null; b_dob: string | null;
 }
 
+export type MergeField = 'first_name' | 'last_name' | 'gender' | 'birth_date';
+export type MergeChoices = Partial<Record<MergeField, 'survivor' | 'other'>>;
+export const MERGE_FIELDS: MergeField[] = ['first_name', 'last_name', 'gender', 'birth_date'];
+export const FIELD_LABEL: Record<MergeField, string> = { first_name: 'First name', last_name: 'Last name', gender: 'Gender', birth_date: 'Date of birth' };
+export interface MergeContact { id: string; address: string; label: string; is_primary: boolean; removed: boolean; opted_out: string[] }
+export interface MergeProfile {
+  id: string; first_name: string; last_name: string; gender: string | null; birth_date: string | null; birth_year: number | null; is_player: boolean; status: string; merged_into_id: string | null;
+  source: string; created_by: string | null; created_at: string; notes: string | null; aka: string[];
+  emails: MergeContact[]; phones: MergeContact[]; addresses: { id: string; text: string; removed: boolean }[];
+  relationships: { id: string; relation: string; this_is: 'player' | 'contact'; other_id: string; other_name: string; started_on: string; ended_on: string | null }[];
+  teams: { id: string; team_id: string; team: string; season: string | null; role: string; started_on: string; ended_on: string | null }[];
+  gotsport_ids: { id: string; kind: string; ext_id: string }[];
+  imports: { id: string; run_id: string; kind: string; filename: string | null; row_no: number; at: string }[];
+}
+export interface MergeBlocker { code: string; message: string }
+export interface SuggestionDetail {
+  id: string; person_a: string; person_b: string | null; reason: string; status: string; run_id: string; a: MergeProfile | null; b: MergeProfile | null;
+  blockers: MergeBlocker[]; can_merge: boolean; merge: { id: string; survivor_id: string; loser_id: string; status: string; merged_at: string } | null;
+}
+export interface MergePlan {
+  survivor_id: string; loser_id: string; plan_hash: string; blockers: MergeBlocker[]; can_merge: boolean; counts: Record<string, number>;
+  fields: { field: string; survivor: unknown; other: unknown; result: unknown; how: 'same' | 'kept' | 'filled' | 'chosen_other' | 'conflict_kept' }[];
+  lines: { kind: string; action: string; label: string }[];
+}
+export interface MergeLog {
+  id: string; survivor_id: string; loser_id: string; suggestion_id: string | null; status: 'merged' | 'undone'; summary: Record<string, number>; merged_by: string; merged_at: string; undone_at: string | null;
+  survivor_first: string | null; survivor_last: string | null; loser_first: string; loser_last: string;
+}
+
+/** The URL keeps the per-field answers as "first_name:other,gender:other". Unknown parts are dropped. */
+export const encodeChoices = (c: MergeChoices): string | null => {
+  const t = MERGE_FIELDS.filter((f) => c[f]).map((f) => `${f}:${c[f]}`).join(',');
+  return t || null;
+};
+export function decodeChoices(t: string | null | undefined): MergeChoices {
+  const out: MergeChoices = {};
+  for (const part of (t ?? '').split(',')) {
+    const [f, v] = part.split(':');
+    if ((MERGE_FIELDS as string[]).includes(f) && (v === 'survivor' || v === 'other')) out[f as MergeField] = v;
+  }
+  return out;
+}
+/** The fields where both people have a value and the values differ: the person decides these. */
+export const conflictFields = (a: MergeProfile, b: MergeProfile): MergeField[] =>
+  MERGE_FIELDS.filter((f) => a[f] != null && b[f] != null && String(a[f]).trim() !== '' && String(b[f]).trim() !== '' && String(a[f]).trim().toLowerCase() !== String(b[f]).trim().toLowerCase());
+
+export const MERGE_ACTION_TEXT: Record<string, string> = { move: 'moves to the person you keep', already_there: 'is already there, nothing to add', reopen: 'was closed there and is opened again' };
+export const MERGE_COUNT_LABELS: [string, string][] = [
+  ['emails_moved', 'Email addresses moved'], ['emails_duplicate', 'Email addresses already there'], ['phones_moved', 'Phone numbers moved'], ['phones_duplicate', 'Phone numbers already there'],
+  ['postal_moved', 'Postal addresses moved'], ['postal_duplicate', 'Postal addresses already there'], ['relationships_moved', 'Family links moved'], ['relationships_duplicate', 'Family links already there'],
+  ['recipients_moved', 'Mail links moved'], ['recipients_duplicate', 'Mail links already there'], ['roster_moved', 'Team rows moved'], ['roster_duplicate', 'Team rows already there'],
+  ['gotsport_ids_moved', 'GotSport ids moved'], ['import_rows_moved', 'Import rows re-linked'], ['groups_moved', 'Group memberships moved'],
+];
+export const BLOCKER_HELP: Record<string, string> = {
+  OWN_PARENT: 'One of them is a parent, guardian or relative of the other. Keep them separate.',
+  ALREADY_MERGED: 'One of them was already merged into someone else.',
+  SAME_PERSON: 'This is one record, not two.',
+  NO_SECOND_PERSON: 'A row of the file was held and there is no second record. Dismiss it, or fix the person by hand.',
+};
+
 export const KIND_LABEL: Record<GsRun['kind'], string> = { players: 'Players', coaches: 'Coaches', teams: 'Teams' };
 /** The order that works: teams first, then coaches (the teams file finds its coaches by email), then players. */
 export const ORDER_TEXT = 'Import in this order: Teams, then Coaches, then Players. Importing the same file again changes nothing.';
@@ -53,6 +113,11 @@ export function gotsportApi(api: Pick<Api, 'request'>) {
     preview: (id: string, restart = false) => r<{ data: GsStep }>('POST', `${P}/imports/${enc(id)}/preview`, restart ? { restart: true } : {}),
     apply: (id: string, body: object) => r<{ data: GsStep }>('POST', `${P}/imports/${enc(id)}/apply`, body),
     suggestions: () => r<{ data: GsSuggestion[] }>('GET', `${P}/suggestions?status=open&limit=200`),
+    suggestion: (id: string) => r<{ data: SuggestionDetail }>('GET', `${P}/suggestions/${enc(id)}`),
+    mergePreview: (id: string, survivor_id: string, choices: MergeChoices) => r<{ data: MergePlan }>('POST', `${P}/suggestions/${enc(id)}/merge/preview`, { survivor_id, choices }),
+    merge: (id: string, survivor_id: string, choices: MergeChoices, plan_hash: string) => r<{ data: { merge_id: string; summary: Record<string, number> } }>('POST', `${P}/suggestions/${enc(id)}/merge`, { survivor_id, choices, plan_hash }),
+    merges: () => r<{ data: MergeLog[] }>('GET', `${P}/merges?limit=20`),
+    undoMerge: (id: string) => r<{ data: { merge_id: string; restored: number } }>('POST', `${P}/merges/${enc(id)}/undo`, {}),
     dismiss: (id: string) => r<{ data: { id: string } }>('POST', `${P}/suggestions/${enc(id)}/dismiss`, {}),
   };
 }
