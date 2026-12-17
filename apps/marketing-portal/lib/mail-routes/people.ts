@@ -6,3 +6,4 @@ export const TEAM_VIEW = '/people/teams/view/';
 export const SEASONS = '/people/seasons/';
 export const GROUPS = '/people/groups/';
 export const IMPORT = '/people/import/';
+export const GOTSPORT = '/people/gotsport/';
