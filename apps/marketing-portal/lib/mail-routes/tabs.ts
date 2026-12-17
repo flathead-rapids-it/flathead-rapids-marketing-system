@@ -6,7 +6,7 @@ import { OVERVIEW } from './overview';
 import { REPORTS } from './reports';
 import { SETTINGS } from './settings';
 import { TEMPLATES } from './templates';
-import { GROUPS, IMPORT, PEOPLE, SEASONS, TEAMS } from './people';
+import { GOTSPORT, GROUPS, IMPORT, PEOPLE, SEASONS, TEAMS } from './people';
 
 export type AreaTab = { key: string; label: string; href: string; under: string[] };
 
@@ -24,6 +24,7 @@ export const PEOPLE_TABS: AreaTab[] = [
   { key: 'seasons', label: 'Seasons', href: SEASONS, under: ['/people/seasons/'] },
   { key: 'groups', label: 'Groups', href: GROUPS, under: ['/people/groups/'] },
   { key: 'import', label: 'Import', href: IMPORT, under: ['/people/import/'] },
+  { key: 'gotsport', label: 'GotSport', href: GOTSPORT, under: ['/people/gotsport/'] },
   { key: 'opted-out', label: 'Opted out', href: OPTED_OUT, under: ['/people/opted-out/'] },
 ];
 

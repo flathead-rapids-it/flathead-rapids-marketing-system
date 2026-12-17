@@ -79,6 +79,8 @@ export const SERVICE_GRANTS = {
       person_postal_addresses: RW,
       // M7b (migration 011): events only grow.
       mail_events: ['SELECT', 'INSERT'],
+      // Migration 012 (GotSport import): runs, rows and history are kept. Nothing is deleted.
+      gs_import_runs: RW, gs_import_rows: RW, gs_person_ids: RW, gs_team_versions: RW, gs_dup_suggestions: RW,
     },
     extraRoles: ['mail-send', 'mail-events', 'mail-sweeper'].map((n) => `${n}-lambda`) },
   // The beat analyzer Lambda (no web API) may only read and update its result rows. It never inserts: the Publisher creates the pending row.

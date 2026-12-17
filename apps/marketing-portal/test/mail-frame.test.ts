@@ -227,7 +227,7 @@ describe('route constants', () => {
   });
   it('points every tab at a constant', () => {
     expect(routes.MAIL_TABS.map((t) => t.href)).toEqual([routes.OVERVIEW, routes.EMAILS_LIST, routes.TEMPLATES, routes.REPORTS, routes.SETTINGS]);
-    expect(routes.PEOPLE_TABS.map((t) => t.href)).toEqual([routes.PEOPLE, routes.TEAMS, routes.SEASONS, routes.GROUPS, routes.IMPORT, routes.OPTED_OUT]);
+    expect(routes.PEOPLE_TABS.map((t) => t.href)).toEqual([routes.PEOPLE, routes.TEAMS, routes.SEASONS, routes.GROUPS, routes.IMPORT, routes.GOTSPORT, routes.OPTED_OUT]);
   });
   // Ratchet: these files still hold a hard-coded /mail/ or /people/ link. Their owner PR replaces them with the constants and deletes the line here.
   // A file not in this list may not add one.

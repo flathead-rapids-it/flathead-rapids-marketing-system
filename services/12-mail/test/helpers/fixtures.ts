@@ -5,8 +5,8 @@
 export const FAKE_DOMAINS = ['example.com', 'example.org', 'example.net', 'example.test', 'simulator.amazonses.com'];
 
 /** Names allowed in fixtures. Add to these lists only with invented names. */
-export const ALLOWED_FIRST_NAMES = ['Joey', 'Jane', 'John', 'Jamie', 'Janet', 'Jo', 'Riley', 'Robin'];
-export const ALLOWED_LAST_NAMES = ['Doe', 'Roe'];
+export const ALLOWED_FIRST_NAMES = ['Joey', 'Jane', 'John', 'Jamie', 'Janet', 'Jo', 'Riley', 'Robin', 'Pat', 'Lee'];
+export const ALLOWED_LAST_NAMES = ['Doe', 'Roe', 'Playerone', 'Blankdob'];
 
 export const FAMILY = {
   joey: { first_name: 'Joey', last_name: 'Doe', is_player: true, birth_year: 2015 },
