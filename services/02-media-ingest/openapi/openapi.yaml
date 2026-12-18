@@ -44,6 +44,10 @@ paths:
                   type: string
                   maxLength: 100
                   description: The uploader's name. Required with verified_token when the server has REQUIRE_VERIFIED_CONTACT on.
+                moderate:
+                  type: boolean
+                  default: false
+                  description: Team members only. When true, the files go to Moderation (manual review) instead of straight to the Library, and the uploader is still recorded. Ignored for anyone else.
                 verified_token:
                   type: string
                   description: Token from POST /verify/check. The server stores the name and the verified contact in the session metadata (uploader_name, uploader_contact_kind, uploader_contact).

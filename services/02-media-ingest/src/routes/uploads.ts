@@ -50,19 +50,22 @@ uploadsRouter.post('/', async (req, res) => {
 
   // Browser sessions only; email and SMS sessions are created by their webhooks.
   const source = 'web';
-  const { metadata: clientMetadata = {}, verified_token, name } = req.body ?? {};
+  const { metadata: clientMetadata = {}, verified_token, name, moderate } = req.body ?? {};
 
   // Who sent it. Team members (token with a role) are known already. Everyone else must
   // show a verified contact token and give a name, once REQUIRE_VERIFIED_CONTACT is on.
   // Before that, the old anonymous flow keeps working so the rollout never breaks it.
   const metadata: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(clientMetadata && typeof clientMetadata === 'object' ? clientMetadata : {})) {
-    if (!k.startsWith('uploader_')) metadata[k] = v; // callers cannot forge the uploader fields
+    if (!k.startsWith('uploader_') && k !== 'moderate') metadata[k] = v; // callers cannot forge the uploader fields or the moderate flag
   }
   if (teamUser) {
     // Signed-in staff are recorded the same way, from their Microsoft account.
     const staffName = normalizeName(teamUser.name);
     const staffEmail = normalizeEmail(teamUser.email);
+    // Opt in: a team member can send files to Moderation instead of straight to the Library.
+    // Only `true` counts; the default for every existing caller is unchanged.
+    if (moderate === true) metadata.moderate = true;
     if (staffName) metadata.uploader_name = staffName;
     if (staffEmail) {
       metadata.uploader_contact_kind = 'email';
@@ -184,8 +187,15 @@ async function loadSessionForUpload(req: any, res: any) {
   return session;
 }
 
-function bucketFor(session: { user_id: string | null }): string {
-  return session.user_id ? process.env.AWS_S3_STAGING_BUCKET! : process.env.AWS_S3_QUARANTINE_BUCKET!;
+/** True when the files of this session wait in Moderation: anonymous sessions, and team sessions that opted in. */
+function isModerated(session: { user_id: string | null; metadata?: unknown }): boolean {
+  if (!session.user_id) return true;
+  const m = (typeof session.metadata === 'string' ? JSON.parse(session.metadata) : session.metadata ?? {}) as Record<string, unknown>;
+  return m.moderate === true;
+}
+
+function bucketFor(session: { user_id: string | null; metadata?: unknown }): string {
+  return isModerated(session) ? process.env.AWS_S3_QUARANTINE_BUCKET! : process.env.AWS_S3_STAGING_BUCKET!;
 }
 
 // POST /uploads/:id/files — register a file and get a signed upload URL
@@ -301,7 +311,7 @@ uploadsRouter.post('/:id/files/:fileId/complete', async (req, res) => {
       ...(sha256 ? { content_sha256: sha256 } : {}),
       ...uploaderOf(session),
     };
-    if (session.user_id) {
+    if (!isModerated(session)) {
       await publishEvent({ source: 'frys.ingest', 'detail-type': 'media.uploaded.authenticated', detail: { ...detail, user_id: session.user_id } });
     } else {
       await publishEvent({ source: 'frys.ingest', 'detail-type': 'media.uploaded.anonymous', detail });
