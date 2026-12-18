@@ -11,7 +11,7 @@ import MobileNav from './MobileNav';
 import NavBadge from './NavBadge';
 import { HOME_HREF, badgeLabel, isActive, navBadges, navFor } from '../lib/nav';
 import { objectivesApi } from '../lib/objectives';
-import { REDIRECT_FLAG, hasUnsavedInput, shouldAutoRedirect, startQuietRenewal } from '../lib/session';
+import { REDIRECT_FLAG, hasUnsavedInput, redirectMarkerActive, shouldAutoRedirect, startQuietRenewal } from '../lib/session';
 
 const ApiContext = createContext<Api | null>(null);
 
@@ -46,15 +46,24 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [ended, setEnded] = useState(false);
   // True only when Microsoft could not be reached (offline or a real network error).
   const [netFail, setNetFail] = useState(false);
+  const [halted, setHalted] = useState(false);
   // renew already retried glitches. Only a real "sign in again" answer shows the banner; a network glitch does not.
   const watchedGetToken = useCallback(
-    async (force?: boolean) => {
-      const r = await renew(force);
+    async (force?: boolean, manual?: boolean) => {
+      const r = await renew(force, manual);
       if (r.ok) {
         sessionStorage.removeItem(REDIRECT_FLAG);
+        setHalted(false);
         setEnded(false);
         setNetFail(false);
         return r.token;
+      }
+      if (r.reason === 'halted') {
+        // Kill switch: renewal failed too many times. Stop, show the Sign in button, no automatic redirect.
+        setHalted(true);
+        setNetFail(false);
+        setEnded(true);
+        return undefined;
       }
       if (r.reason === 'interaction') {
         setNetFail(false);
@@ -122,24 +131,25 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   }, [allowed, refreshToday]);
 
   useEffect(() => {
-    if (!ended) return;
+    if (!ended || halted) return;
     const fields = Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'));
-    if (shouldAutoRedirect({ alreadyRedirected: !!sessionStorage.getItem(REDIRECT_FLAG), unsavedInput: hasUnsavedInput(fields) })) {
-      sessionStorage.setItem(REDIRECT_FLAG, '1');
+    if (shouldAutoRedirect({ alreadyRedirected: redirectMarkerActive(sessionStorage.getItem(REDIRECT_FLAG), Date.now()), unsavedInput: hasUnsavedInput(fields) })) {
+      sessionStorage.setItem(REDIRECT_FLAG, String(Date.now()));
       signIn(); // comes back to this same page
     }
-  }, [ended, signIn]);
+  }, [ended, halted, signIn]);
 
   // Renew before the sign-in runs out and whenever the person comes back to the tab.
   useEffect(() => {
-    if (!account) return;
+    // Signed out or sign-in ended: every timer and listener stops. Only the Sign in button (or Try again) goes on from there.
+    if (!account || ended) return;
     return startQuietRenewal({
       renew: () => watchedGetToken().catch(() => undefined),
       doc: document,
       win: window,
       isVisible: () => document.visibilityState === 'visible',
     });
-  }, [account, watchedGetToken]);
+  }, [account, ended, watchedGetToken]);
 
   if (!enabled) {
     return (
@@ -240,7 +250,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {netFail && !ended && (
             <div role="alert" className="flex flex-wrap items-center gap-3 bg-amber-100 p-3 text-amber-950">
               <span>Could not reach Microsoft to renew your sign-in. Check your network and try again.</span>
-              <button type="button" onClick={() => void watchedGetToken(true).catch(() => undefined)} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white">
+              <button type="button" onClick={() => void watchedGetToken(true, true).catch(() => undefined)} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white">
                 Try again
               </button>
             </div>

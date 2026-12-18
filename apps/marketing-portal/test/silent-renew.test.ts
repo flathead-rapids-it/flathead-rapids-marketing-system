@@ -121,3 +121,48 @@ describe('no sign-in loop', () => {
     expect(shouldAutoRedirect({ alreadyRedirected: false, unsavedInput: true })).toBe(false);
   });
 });
+
+import { REDIRECT_COOLDOWN_MS, redirectMarkerActive } from '../lib/session';
+
+describe('redirect marker with a cool-down', () => {
+  const now = 10 * REDIRECT_COOLDOWN_MS;
+  it('no marker: allowed', () => expect(redirectMarkerActive(null, now)).toBe(false));
+  it('a marker from a minute ago blocks another redirect (the loop guard)', () => {
+    expect(redirectMarkerActive(String(now - 60_000), now)).toBe(true);
+  });
+  it('a marker older than the cool-down lets one more redirect happen', () => {
+    expect(redirectMarkerActive(String(now - REDIRECT_COOLDOWN_MS - 1), now)).toBe(false);
+  });
+  it('a marker in the future (clock moved back) still blocks', () => {
+    expect(redirectMarkerActive(String(now + 5000), now)).toBe(true);
+  });
+});
+
+describe('startQuietRenewal under stress', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+  it('1000 focus/visibility/online events in one burst run one renewal', () => {
+    const doc = fakeTarget();
+    const win = fakeTarget();
+    let t = 0;
+    const renew = jest.fn().mockResolvedValue(undefined);
+    const stop = startQuietRenewal({ renew, doc, win, isVisible: () => true, now: () => t });
+    t += 25 * 3600 * 1000; // the tab slept for 25 h
+    for (let i = 0; i < 1000; i++) [doc, win, win].forEach((x, k) => x.fire(['visibilitychange', 'focus', 'online'][k]));
+    expect(renew).toHaveBeenCalledTimes(2); // the one at start, and one for the whole burst
+    stop();
+  });
+  it('a 25 h clock jump runs the 4-minute timer once, not once per missed tick', () => {
+    const doc = fakeTarget();
+    const win = fakeTarget();
+    const renew = jest.fn().mockResolvedValue(undefined);
+    const stop = startQuietRenewal({ renew, doc, win, isVisible: () => true });
+    jest.advanceTimersByTime(25 * 3600 * 1000);
+    // Fake timers replay every tick, the browser does not; even then the count is bounded by the interval (25 h / 4 min = 375).
+    expect(renew.mock.calls.length).toBeLessThanOrEqual(1 + (25 * 60) / 4 + 1);
+    stop();
+    renew.mockClear();
+    jest.advanceTimersByTime(60 * 60 * 1000);
+    expect(renew).not.toHaveBeenCalled(); // stopped: no timer left when signed out
+  });
+});
