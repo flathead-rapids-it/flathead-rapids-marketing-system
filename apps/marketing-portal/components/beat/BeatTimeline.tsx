@@ -9,8 +9,9 @@ import {
   centreMs, defaultZoom, handleHitWidth, nudgeCut, preciseClock, scrollForMs, type BeatClip, type Grid, type Snap,
 } from '../../lib/beat-grid';
 
-import { dragPos, edgeScrollDelta, endLimit, freeRange, isFreeDrag, MIN_FREE_MS, moveClip, msText, trimEdge, trimReadout } from '../../lib/timeline-edit';
+import { dragPos, edgeScrollDelta, endLimit, freeRange, isFreeDrag, MIN_FREE_MS, moveClip, msText, nudgePlayhead, seekTimeAt, trimEdge, trimReadout } from '../../lib/timeline-edit';
 import { clipKeys, gapPx } from '../../lib/timeline-fixes';
+import { useRulerScrub, type ScrubPhase } from './useRulerScrub';
 import { useClipReorder } from './useClipReorder';
 
 export type TimelinePhoto = { name: string; thumbUrl: string | null };
@@ -42,6 +43,11 @@ type Props = {
    * Without it the red playhead moves over the lanes as before.
    */
   onSeek?: (ms: number) => void;
+  /**
+   * Click-to-seek on the desktop timeline (not used with `onSeek`, where swiping does it). A click on the ruler or the lane background, an arrow key
+   * on the ruler, or a drag on the ruler. A click sends only 'end'; a drag sends 'start', 'move' (once per frame) and 'end'.
+   */
+  onScrub?: (ms: number, phase: ScrubPhase) => void;
   /** The selected cut (1 = the cut before photo 2), when the parent owns it. Leave out to let the timeline keep its own. */
   selected?: number | null;
   /** Called when a cut is tapped or focused. When given, the parent shows the nudge buttons (for example in a sheet) and the timeline does not. */
@@ -60,7 +66,7 @@ type Props = {
 const nudgeBtn = 'min-h-11 min-w-11 rounded-lg border border-neutral-300 px-3 text-sm font-medium disabled:opacity-40 dark:border-neutral-700';
 
 /** Lanes 1 to 5 of the beat timeline: ruler, sections, energy, waveform with beat grid, clips with cut handles. */
-export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked, playheadMs = null, playing = false, ramps, windowMs, onSeek, selected, onSelect, selectedClip = null, onSelectClip, onMovedClip, initialZoom = null, onZoom }: Props) {
+export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked, playheadMs = null, playing = false, ramps, windowMs, onSeek, onScrub, selected, onSelect, selectedClip = null, onSelectClip, onMovedClip, initialZoom = null, onZoom }: Props) {
   const [pxPerSec, setPxPerSec] = useState(80);
   const centred = !!onSeek;
   const [viewW, setViewW] = useState(0);
@@ -123,6 +129,30 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
   const lowPath = useMemo(() => mirrored(lows, hop, offsetMs, spanMs), [lows, hop, offsetMs, spanMs]);
 
   const conf = CONFIDENCE_TEXT[grid.confidence.label];
+
+  // Click-to-seek (desktop): the ruler scrubs, the lane background jumps. Snap on = nearest beat; Snap off or Alt = free.
+  const seekOn = !!onScrub && !centred;
+  const reelMs = windowMs != null && windowMs > 0 ? windowMs : spanMs;
+  const snapBeatsFor = (alt: boolean) => (magnet && !alt ? { beatsMs: beats, offsetMs } : null);
+  const timeAt = (p: { clientX: number; altKey: boolean }) => {
+    const el = scroller.current;
+    const r = el?.getBoundingClientRect();
+    return seekTimeAt({ clientX: p.clientX, viewLeft: (r?.left ?? 0) + (el?.clientLeft ?? 0), scrollLeft: el?.scrollLeft ?? 0, padLeft: half, pxPerSec: zRef.current, maxMs: reelMs, beats: snapBeatsFor(p.altKey) });
+  };
+  const ruler = useRulerScrub(timeAt, onScrub);
+  function onRulerKey(e: React.KeyboardEvent) {
+    if (!onScrub || e.ctrlKey || e.metaKey) return;
+    const cur = playheadMs ?? 0;
+    let to: number | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') to = nudgePlayhead(cur, 1, { maxMs: reelMs, shift: e.shiftKey, alt: e.altKey, beats: snapBeatsFor(e.altKey) });
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') to = nudgePlayhead(cur, -1, { maxMs: reelMs, shift: e.shiftKey, alt: e.altKey, beats: snapBeatsFor(e.altKey) });
+    else if (e.key === 'Home') to = 0;
+    else if (e.key === 'End') to = reelMs;
+    if (to == null) return;
+    e.preventDefault();
+    e.stopPropagation(); // the page's own arrow-key shortcuts must not also run
+    onScrub(to, 'end');
+  }
 
   // Drag a photo to a new place. It keeps its own length; later photos shift, the total stays.
   const reorder = useClipReorder({
@@ -421,15 +451,45 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
       )}
       <div ref={scroller} onScroll={onLaneScroll} className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800" role="group" aria-label="Beat timeline" aria-describedby={summaryId}>
         <div style={{ paddingLeft: half, paddingRight: half, width: widthPx + 2 * half, boxSizing: 'border-box' }}>
-        <div ref={laneRef} className="relative" style={{ width: widthPx }}>
-          {playheadMs != null && !centred && <span aria-hidden data-testid="playhead" className="pointer-events-none absolute inset-y-0 z-20 w-0.5 bg-red-600" style={{ left: x(playheadMs) }} />}
+        <div
+          ref={laneRef}
+          className="relative"
+          style={{ width: widthPx }}
+          onClick={seekOn ? (e) => {
+            // A click on a photo, a cut handle or the ruler keeps its own meaning. Anything else on the lanes moves the playhead.
+            if ((e.target as Element).closest('[data-clip-block],button,[role=slider],[data-ruler]')) return;
+            onScrub?.(timeAt(e), 'end');
+          } : undefined}
+        >
+          {playheadMs != null && !centred && (
+            <span aria-hidden data-testid="playhead" className="pointer-events-none absolute inset-y-0 z-20 w-0.5 bg-red-600" style={{ left: x(playheadMs) }}>
+              {seekOn && <span data-testid="playhead-time" className="absolute left-0.5 top-0 whitespace-nowrap rounded-br bg-red-600 px-1 text-xs font-medium tabular-nums text-white">{preciseClock(playheadMs)}</span>}
+            </span>
+          )}
           {windowMs != null && windowMs > 0 && (
             <span data-testid="reel-window" aria-hidden className="pointer-events-none absolute inset-y-0 left-0 z-10 border-2 border-brand bg-brand/5" style={{ width: x(windowMs) }}>
               <span className="absolute -top-0 right-0 rounded-bl bg-brand px-1 text-xs font-semibold text-white">Reel {(windowMs / 1000).toFixed(1)} s</span>
             </span>
           )}
           {/* 1 ruler */}
-          <div aria-hidden className="relative border-b border-neutral-200 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400" style={{ height: LANE.ruler }}>
+          <div
+            data-ruler=""
+            className={`relative border-b border-neutral-200 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400 ${seekOn ? 'cursor-pointer touch-none select-none focus-visible:outline-2 focus-visible:-outline-offset-2' : ''}`}
+            style={{ height: LANE.ruler }}
+            {...(seekOn
+              ? {
+                  role: 'slider',
+                  tabIndex: 0,
+                  'aria-label': 'Playhead. Click to jump, drag to scrub, arrow keys to nudge.',
+                  'aria-valuemin': 0,
+                  'aria-valuemax': Math.round(reelMs),
+                  'aria-valuenow': Math.round(Math.min(playheadMs ?? 0, reelMs)),
+                  'aria-valuetext': `${preciseClock(playheadMs ?? 0)} of ${preciseClock(reelMs)}`,
+                  onKeyDown: onRulerKey,
+                  ...ruler,
+                }
+              : { 'aria-hidden': true })}
+          >
             {grid.downbeats.map((b, n) => (at(b) >= 0 && at(b) <= spanMs ? <span key={b} className="absolute top-0.5 pl-1" style={{ left: x(at(b)) }}>{n + 1}<span className="text-neutral-500"> · {clock(at(b))}</span></span> : null))}
             {ticks.map((t) => (
               <span key={t} className="absolute bottom-0 h-3 border-l border-neutral-500 pl-0.5 text-xs leading-3 tabular-nums" style={{ left: x(t) }}>{tickLabel(t, tickStep)}</span>

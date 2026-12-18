@@ -100,6 +100,13 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const [sheet, setSheet] = useState<PhoneSheet>(null);
   const [sel, setSel] = useState<number | null>(null);
   const pane = useRef<PreviewPaneHandle>(null);
+  // Click or drag on the desktop ruler. A drag pauses the song (so it does not restart at every move), follows with the picture, and plays on from where it ends if it was playing.
+  const resumeAfterScrub = useRef(false);
+  const scrub = (ms: number, phase: 'start' | 'move' | 'end') => {
+    if (phase === 'start') { resumeAfterScrub.current = playing; pane.current?.pause(); return pane.current?.seek(ms); }
+    pane.current?.seek(ms);
+    if (phase === 'end' && resumeAfterScrub.current) { resumeAfterScrub.current = false; pane.current?.play(ms); }
+  };
   useEffect(() => {
     onEditorMode?.(phone);
   }, [phone, onEditorMode]);
@@ -447,7 +454,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
 
   const help = (
     <p className="text-xs text-neutral-600 dark:text-neutral-400">
-      {phone ? 'Swipe the timeline to move the red line. Tap a photo to edit its length and place. Tap a cut to nudge it by a beat or a bar, or drag it. Pinch or use + and − to zoom.' : 'Click a photo to edit its length and place. Drag a cut or the end of the last photo, or focus it and use the arrow keys (Shift = one bar, Home and End = the limits). Pinch, Ctrl + wheel or the zoom buttons zoom.'}{' '}
+      {phone ? 'Swipe the timeline to move the red line. Tap a photo to edit its length and place. Tap a cut to nudge it by a beat or a bar, or drag it. Pinch or use + and − to zoom.' : 'Click a photo to edit its length and place. Drag a cut or the end of the last photo, or focus it and use the arrow keys (Shift = one bar, Home and End = the limits). Click the ruler or an empty part of the timeline to jump there, or drag along the ruler to scrub. Pinch, Ctrl + wheel or the zoom buttons zoom.'}{' '}
       Stars mark good places to cut. The box shows the part of the song the Reel uses. Instagram starts the track at 0:00 (not yet checked) and cannot start it later, so the Reel always uses the start of the song.
     </p>
   );
@@ -472,6 +479,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
       onMovedClip={(to, id) => { setClipSelRaw({ i: to, id }); setParams({ clip: id }); }}
       initialZoom={view0.zoom}
       onZoom={(z) => setParams({ zoom: String(z) })}
+      {...(!phone ? { onScrub: scrub } : {})}
       {...(phone ? { onSeek: (ms: number) => pane.current?.seek(ms), selected: selIdx, onSelect: selectCut } : {})}
     />
     </div>
@@ -493,7 +501,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   );
   const listEl = (
     <div className="grid gap-2">
-    {!grid && <SecondsTimeline photos={fixed.map((f) => ({ id: f.id, name: byId[f.id]?.name ?? 'Photo', thumbUrl: byId[f.id]?.thumbUrl ?? null }))} ms={fixed.map((f) => f.ms)} fadeMs={fadeMs} onChange={(next) => setFixed((f) => f.map((x, k) => ({ ...x, ms: next[k] ?? x.ms })))} />}
+    {!grid && <SecondsTimeline photos={fixed.map((f) => ({ id: f.id, name: byId[f.id]?.name ?? 'Photo', thumbUrl: byId[f.id]?.thumbUrl ?? null }))} ms={fixed.map((f) => f.ms)} fadeMs={fadeMs} playheadMs={head} onScrub={scrub} onChange={(next) => setFixed((f) => f.map((x, k) => ({ ...x, ms: next[k] ?? x.ms })))} />}
     {allPhotos}
     <ol className="grid gap-2">
       {(grid ? clips.map((c) => ({ id: c.photoId })) : fixed).map((row, i) => {

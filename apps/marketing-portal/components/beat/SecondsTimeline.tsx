@@ -3,6 +3,8 @@
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
 import { useEffect, useRef, useState } from 'react';
 import IdChip from '../IdChip';
+import { nudgePlayhead, seekTimeAt } from '../../lib/timeline-edit';
+import { useRulerScrub, type ScrubPhase } from './useRulerScrub';
 import { MAX_PHOTO_MS, MIN_PHOTO_MS, PLAIN_DRAG_STEP_MS, PLAIN_STEP_MS, parseTrimMode, plainStarts, plainTrim, slideshowTotalMs, totalOutOfRange, type TrimMode } from '../../lib/reels';
 
 export type SecondsPhoto = { id: string; name: string; thumbUrl: string | null };
@@ -20,7 +22,7 @@ const tickEvery = (pps: number) => [1, 2, 5, 10, 30].find((s) => s * pps >= 48) 
  * the edits made here. Roll or Ripple is remembered like in the beat timeline. The list below stays as the other way in.
  * shortcut: the history lives in this component and is dropped when the number of photos changes; it is not saved in the draft.
  */
-export default function SecondsTimeline({ photos, ms, fadeMs, onChange }: { photos: SecondsPhoto[]; ms: number[]; fadeMs: number; onChange: (next: number[]) => void }) {
+export default function SecondsTimeline({ photos, ms, fadeMs, onChange, playheadMs = null, onScrub }: { photos: SecondsPhoto[]; ms: number[]; fadeMs: number; onChange: (next: number[]) => void; playheadMs?: number | null; onScrub?: (ms: number, phase: ScrubPhase) => void }) {
   const [mode, setModeState] = useState<TrimMode>('roll');
   useEffect(() => {
     try { setModeState(parseTrimMode(localStorage.getItem('reel.trimMode'))); } catch { /* storage blocked: Roll */ }
@@ -37,6 +39,7 @@ export default function SecondsTimeline({ photos, ms, fadeMs, onChange }: { phot
   const [drag, setDrag] = useState<{ i: number; ms: number[] } | null>(null);
   const [note, setNote] = useState('');
   const start = useRef<{ i: number; x: number; ms: number[] } | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
 
   const shown = drag?.ms ?? ms;
   const starts = plainStarts(shown, fadeMs);
@@ -45,6 +48,22 @@ export default function SecondsTimeline({ photos, ms, fadeMs, onChange }: { phot
   const width = Math.max(1, total / 1000) * pps;
   const every = tickEvery(pps);
   const ticks = Array.from({ length: Math.floor(total / 1000 / every) + 1 }, (_, k) => k * every);
+  // Click-to-seek: the ruler scrubs, the background of the photo lane jumps. No beats here, so it is always free (10 ms or one pixel).
+  const timeAt = (p: { clientX: number }) => {
+    const el = scroller.current;
+    return seekTimeAt({ clientX: p.clientX, viewLeft: (el?.getBoundingClientRect().left ?? 0) + (el?.clientLeft ?? 0), scrollLeft: el?.scrollLeft ?? 0, pxPerSec: pps, maxMs: total });
+  };
+  const ruler = useRulerScrub(timeAt, onScrub);
+  const headMs = Math.min(playheadMs ?? 0, total);
+  function rulerKey(e: React.KeyboardEvent) {
+    if (!onScrub || e.ctrlKey || e.metaKey) return;
+    const dir = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0;
+    const to = dir ? nudgePlayhead(headMs, dir, { maxMs: total, shift: e.shiftKey, alt: e.altKey }) : e.key === 'Home' ? 0 : e.key === 'End' ? total : null;
+    if (to == null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onScrub(to, 'end');
+  }
   const sidx = sel != null && sel < shown.length ? sel : null;
 
   const apply = (i: number, want: number, step = PLAIN_STEP_MS, from = ms) => {
@@ -140,14 +159,37 @@ export default function SecondsTimeline({ photos, ms, fadeMs, onChange }: { phot
         Drag the white bar at the end of a photo to change its time ({mode === 'ripple' ? 'later photos move and the Reel gets longer or shorter' : 'the next photo takes the difference, the Reel stays the same length'}). Drag snaps to 0.1 s; hold Alt to drag freely. Or focus the bar and use the arrow keys. Each photo is {MIN_PHOTO_MS / 1000} to {MAX_PHOTO_MS / 1000} s.
       </p>
       {note && <p role="status" className="text-sm text-amber-900 dark:text-amber-100">{note}</p>}
-      <div className="min-w-0 overflow-x-auto pb-2 [touch-action:pan-x_pan-y]" data-testid="seconds-scroller">
+      <div ref={scroller} className="min-w-0 overflow-x-auto pb-2 [touch-action:pan-x_pan-y]" data-testid="seconds-scroller">
         <div className="relative" style={{ width: width + 44 }}>
-          <div aria-hidden className="relative h-6 border-b border-neutral-300 text-[10px] text-neutral-600 dark:border-neutral-700 dark:text-neutral-400">
+          {onScrub && (
+            <span aria-hidden data-testid="playhead" className="pointer-events-none absolute inset-y-0 z-20 w-0.5 bg-red-600" style={{ left: (headMs / 1000) * pps }}>
+              <span data-testid="playhead-time" className="absolute left-0.5 top-0 whitespace-nowrap rounded-br bg-red-600 px-1 text-xs font-medium tabular-nums text-white">{(headMs / 1000).toFixed(2)} s</span>
+            </span>
+          )}
+          <div
+            className={`relative border-b border-neutral-300 text-[10px] text-neutral-600 dark:border-neutral-700 dark:text-neutral-400 ${onScrub ? 'h-11 cursor-pointer touch-none select-none focus-visible:outline-2 focus-visible:-outline-offset-2' : 'h-6'}`}
+            {...(onScrub
+              ? {
+                  role: 'slider',
+                  tabIndex: 0,
+                  'aria-label': 'Playhead. Click to jump, drag to scrub, arrow keys to nudge.',
+                  'aria-valuemin': 0,
+                  'aria-valuemax': Math.round(total),
+                  'aria-valuenow': Math.round(headMs),
+                  'aria-valuetext': `${(headMs / 1000).toFixed(2)} seconds of ${secs(total)}`,
+                  onKeyDown: rulerKey,
+                  ...ruler,
+                }
+              : { 'aria-hidden': true })}
+          >
             {ticks.map((t) => (
               <span key={t} className="absolute top-0 h-full border-l border-neutral-400 pl-1" style={{ left: t * pps }}>{t} s</span>
             ))}
           </div>
-          <div className="relative mt-1 h-20">
+          <div
+            className="relative mt-1 h-20"
+            onClick={onScrub ? (e) => { if (e.target === e.currentTarget) onScrub(timeAt(e), 'end'); } : undefined}
+          >
             {shown.map((v, i) => {
               const p = photos[i];
               const w = Math.max(8, (v - (i < last ? fadeMs : 0)) * (pps / 1000));
