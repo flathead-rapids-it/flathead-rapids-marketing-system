@@ -98,7 +98,8 @@ router.patch('/teams/:id', staff(), h(async (req, res) => {
     const changes = diff(cur, next);
     if (Object.keys(changes).length) {
       const archived = next.status === 'archived' && cur.status !== 'archived';
-      await writeAudit(q, { entity: 'team', entity_id: id, person_id: null, action: archived ? 'archive' : 'update', actor, changes });
+      const unarchived = next.status === 'active' && cur.status === 'archived';
+      await writeAudit(q, { entity: 'team', entity_id: id, person_id: null, action: archived ? 'archive' : unarchived ? 'reopen' : 'update', actor, changes });
     }
     return rows[0];
   });
