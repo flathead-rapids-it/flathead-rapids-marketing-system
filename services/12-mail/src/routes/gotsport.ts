@@ -11,6 +11,7 @@ import { getStore } from '../lib/db.js';
 import { badRequest, conflict, HttpError, notFound, unprocessable } from '../lib/errors.js';
 import { h, paging } from '../lib/http.js';
 import { uuid } from '../lib/ids.js';
+import { retireEmptyLegacySeasons } from '../lib/gotsport/retire-seasons.js';
 import { applySlice, changesIn, createRun, hashOf, previewSlice, sumCounts, takeLease } from '../lib/gotsport/run.js';
 import { bodyObject, int, oneOf, onlyKeys } from '../lib/validate.js';
 import { mergePeople, prepare, undoMerge } from '../lib/gotsport/merge.js';
@@ -49,7 +50,9 @@ router.post('/gotsport/imports', staff(), csvBody, h(async (req, res) => {
   const seasonId = req.query.season_id === undefined || req.query.season_id === '' ? null : uuid(req.query.season_id, 'season_id');
   const store = getStore();
   const filename = typeof req.query.filename === 'string' ? req.query.filename.replace(/[^\w .()-]/g, '_').slice(0, 120) : null;
-  const id = await createRun(store, req.body, seasonId, filename, actorOf(req));
+  const t = req.query.term;
+  if (t !== undefined && t !== '' && t !== 'spring' && t !== 'fall') throw badRequest('term must be spring or fall', 'BAD_TERM');
+  const id = await createRun(store, req.body, seasonId, filename, actorOf(req), t === 'spring' || t === 'fall' ? t : null);
   res.status(201).json({ data: await getRun(id) });
 }));
 
@@ -117,6 +120,7 @@ router.post('/gotsport/imports/:id/apply', staff(), h(async (req, res) => {
     const counts = await sumCounts(store, id, 'result');
     await store.query(`UPDATE gs_import_runs SET status = 'applied', lease_until = NULL, applied_counts = $2, applied_at = NOW(), updated_at = NOW() WHERE id = $1`, [id, JSON.stringify(counts)]);
     await writeAudit(store, { entity: 'import', entity_id: id, person_id: null, action: 'update', actor: actorOf(req), changes: { status: ['previewed', 'applied'], counts: [null, counts] } });
+    if (run.kind === 'teams') await retireEmptyLegacySeasons(store, actorOf(req)); // old "2026-27" seasons left empty by a re-file
     res.json({ data: { import_id: id, status: 'applied', done: true, applied_counts: counts, preview_counts: run.preview_counts } });
   } catch (e: any) {
     await store.query(`UPDATE gs_import_runs SET status = 'failed', lease_until = NULL, last_error = $2, updated_at = NOW() WHERE id = $1`, [id, String(e?.message ?? e).slice(0, 300)]).catch(() => {});

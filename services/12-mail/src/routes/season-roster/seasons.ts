@@ -13,7 +13,7 @@ import { bodyObject, date, onlyKeys, text } from '../../lib/validate.js';
 export const router = Router();
 
 // GET /seasons?on=2026-10-01  seasons that contain the day; none: the one that ended last, off_season = true.
-// Without "on": every season, newest first.
+// Without "on": every season that is not retired, newest first (include_retired=1 adds the retired ones).
 router.get('/seasons', staff(), h(async (req, res) => {
   if (req.query.on !== undefined) {
     const on = date(String(req.query.on), 'on')!;
@@ -21,7 +21,7 @@ router.get('/seasons', staff(), h(async (req, res) => {
     return;
   }
   const { limit, offset } = paging(req, 100, 500);
-  const { rows } = await getStore().query(`SELECT ${SEASON_COLS} FROM seasons ORDER BY starts_on DESC, name LIMIT $1 OFFSET $2`, [limit, offset]);
+  const { rows } = await getStore().query(`SELECT ${SEASON_COLS} FROM seasons ${req.query.include_retired === '1' ? '' : 'WHERE retired_at IS NULL'} ORDER BY starts_on DESC, name LIMIT $1 OFFSET $2`, [limit, offset]);
   res.json({ data: rows, limit, offset });
 }));
 

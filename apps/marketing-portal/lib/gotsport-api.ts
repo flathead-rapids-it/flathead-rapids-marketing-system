@@ -6,7 +6,7 @@ const enc = encodeURIComponent;
 
 export type RunStatus = 'uploaded' | 'previewing' | 'previewed' | 'applying' | 'applied' | 'failed';
 export interface GsRun {
-  id: string; kind: 'players' | 'coaches' | 'teams'; filename: string | null; file_sha256: string; season_id: string; season_mode?: 'one' | 'infer' | null; status: RunStatus; row_count: number;
+  id: string; kind: 'players' | 'coaches' | 'teams'; filename: string | null; file_sha256: string; season_id: string; season_mode?: 'one' | 'infer' | 'infer:spring' | 'infer:fall' | null; status: RunStatus; row_count: number;
   file_notes: { lines?: number; lines_joined?: number; unused_columns?: string[]; same_file_applied_in_run?: string | null };
   preview_counts: Record<string, number> | null; preview_hash: string | null; applied_counts: Record<string, number>; last_error: string | null;
   uploaded_by: string; uploaded_at: string; previewed_at: string | null; applied_by: string | null; applied_at: string | null;
@@ -108,6 +108,10 @@ export const seasonCounts = (c: Record<string, number> | null | undefined): [str
   Object.entries(c ?? {}).filter(([k, n]) => k.startsWith('season:') && n > 0).map(([k, n]) => [k.slice(7), n] as [string, number])
     .sort((a, b) => (a[0] === 'Unknown' ? 1 : b[0] === 'Unknown' ? -1 : b[0].localeCompare(a[0])));
 
+/** Unknown teams whose year is known but not the term, from the `season_year_only:<year>` counts. Newest first. */
+export const yearOnlyCounts = (c: Record<string, number> | null | undefined): [string, number][] =>
+  Object.entries(c ?? {}).filter(([k, n]) => k.startsWith('season_year_only:') && n > 0).map(([k, n]) => [k.slice(17), n] as [string, number]).sort((a, b) => b[0].localeCompare(a[0]));
+
 export const countRows = (c: Record<string, number> | null | undefined, labels: [string, string][], keepZero = false): [string, number][] =>
   labels.map(([k, l]) => [l, c?.[k] ?? 0] as [string, number]).filter(([, n]) => keepZero || n > 0);
 
@@ -151,8 +155,8 @@ const NO_NET = 'No connection, or the server was busy. Check your network and tr
 type GetToken = (forceRefresh?: boolean) => Promise<string | undefined>;
 
 /** Sends the CSV text. The shared client sends JSON only, so this uses fetch with the same token rule. */
-export async function uploadGotsport(base: string, getToken: GetToken, seasonId: string | null, filename: string, text: string, doFetch: typeof fetch = fetch): Promise<GsRun> {
-  const url = `${base.replace(/\/$/, '')}${P}/imports?${seasonId ? `season_id=${enc(seasonId)}&` : ''}filename=${enc(filename)}`;
+export async function uploadGotsport(base: string, getToken: GetToken, seasonId: string | null, filename: string, text: string, doFetch: typeof fetch = fetch, term: 'spring' | 'fall' | null = null): Promise<GsRun> {
+  const url = `${base.replace(/\/$/, '')}${P}/imports?${seasonId ? `season_id=${enc(seasonId)}&` : ''}${term && !seasonId ? `term=${term}&` : ''}filename=${enc(filename)}`;
   const send = async (bearer: string) => {
     try { return await doFetch(url, { method: 'POST', headers: { 'Content-Type': 'text/csv', Authorization: `Bearer ${bearer}` }, body: text }); } catch { throw new ApiError(NO_NET, 0, 'NETWORK'); }
   };
