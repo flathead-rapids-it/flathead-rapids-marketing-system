@@ -51,6 +51,7 @@ export function makeEntra(ctx, state) {
       nonces.set(q.get('state'), q.get('nonce'));
       state.lastNonce = q.get('nonce');
       const ru = q.get('redirect_uri'); const st = q.get('state');
+      if (!silent && state.deny) return route.fulfill({ status: 302, headers: { location: `${ru}#error=access_denied&error_description=denied&state=${encodeURIComponent(st)}` }, body: '' });
       if (silent && state.mode === 'timeout') return; // never answers
       if (silent && state.mode === 'fail') return route.abort('failed');
       if (silent && state.mode === 'interaction')
