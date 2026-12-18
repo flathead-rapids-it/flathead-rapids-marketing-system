@@ -96,19 +96,24 @@ export const hashOf = (counts: Record<string, number>, fileSha: string): string 
 const SAVE_CHUNK = 100;
 
 /** Reads the file, stores the run and one row per person or team. Nothing else is written. Returns the run id. */
-export async function createRun(store: Store, text: string, seasonId: string, filename: string | null, actor: string): Promise<string> {
-  if (!(await store.query(`SELECT id FROM seasons WHERE id = $1`, [seasonId])).rows[0]) throw unprocessable('UNKNOWN_SEASON', 'season_id is not a season');
+export const NO_SEASON = '00000000-0000-0000-0000-000000000000';
+
+/** `seasonId` null = file every team in the season read from its name (season-infer.ts). A season id = file everything there (override). */
+export async function createRun(store: Store, text: string, seasonId: string | null, filename: string | null, actor: string): Promise<string> {
+  if (seasonId && !(await store.query(`SELECT id FROM seasons WHERE id = $1`, [seasonId])).rows[0]) throw unprocessable('UNKNOWN_SEASON', 'season_id is not a season');
   const file = parseCsv(text, { ...CSV_LIMITS, maxCols: 120 }); // the players export has 66 columns
   const kind = detectKind(file.header);
   if (!kind) throw badRequest('This is not a GotSport players, coaches or teams export. The header row does not match any of them.', 'UNKNOWN_FILE');
   if (!file.rows.length) throw badRequest('The file has a header row and no data', 'NO_ROWS');
   const parsed = parseGotSport(kind, file.header, file.rows.map((r) => ({ line: r.line, cells: r.cells })));
   const sha = crypto.createHash('sha256').update(text).digest('hex');
-  const prior = (await store.query(`SELECT id FROM gs_import_runs WHERE file_sha256 = $1 AND season_id = $2 AND status = 'applied' ORDER BY uploaded_at DESC LIMIT 1`, [sha, seasonId])).rows[0]?.id ?? null;
+  const mode = seasonId ? 'one' : 'infer';
+  const runSeason = seasonId ?? NO_SEASON;
+  const prior = (await store.query(`SELECT id FROM gs_import_runs WHERE file_sha256 = $1 AND season_id = $2 AND status = 'applied' ORDER BY uploaded_at DESC LIMIT 1`, [sha, runSeason])).rows[0]?.id ?? null;
   const id = await inTransaction(store, async (q) => {
     const { rows } = await q.query(
-      `INSERT INTO gs_import_runs (kind, filename, file_sha256, season_id, row_count, file_notes, uploaded_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-      [kind, filename, sha, seasonId, parsed.rows.length, JSON.stringify({ ...parsed.notes, same_file_applied_in_run: prior }), actor]);
+      `INSERT INTO gs_import_runs (kind, filename, file_sha256, season_id, season_mode, row_count, file_notes, uploaded_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [kind, filename, sha, runSeason, mode, parsed.rows.length, JSON.stringify({ ...parsed.notes, same_file_applied_in_run: prior }), actor]);
     await writeAudit(q, { entity: 'import', entity_id: rows[0].id, person_id: null, action: 'create', actor, changes: { kind: [null, kind], file_sha256: [null, sha], rows: [null, parsed.rows.length] } });
     return rows[0].id as string;
   });

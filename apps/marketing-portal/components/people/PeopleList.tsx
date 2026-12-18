@@ -1,34 +1,42 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ColumnDef } from '@tanstack/react-table';
 import { useApi } from '../Shell';
 import IdChip from '../IdChip';
-import { useQueryParam } from '../useQueryParam';
+import DataTable from '../DataTable';
+import { useTableState } from '../useTableState';
 import { useReveal } from '../useReveal';
 import { BusyButton, Alert, msg, secondary } from '../ui';
+import { readParam, setParams, URL_EVENT } from '../../lib/deeplink';
 import { Badge, LoadState, PeoplePage, card, field, muted, useLoad, Labeled } from './parts';
-import { GENDER_FILTERS, GENDER_LABEL, PAGE_SIZE, PHONE_NOTE, PLAYER_FILTERS, STATUS_FILTERS, createPersonWithContacts, emailLooksValid, fullName, parseGender, parsePlayer, parseStatus, peopleApi, peopleQuery, personHref, phoneLooksValid, type Gender, type NewPerson, type Person } from '../../lib/people-api';
+import { GENDER_LABEL, PHONE_NOTE, createPersonWithContacts, emailLooksValid, fullName, peopleApi, personHref, phoneLooksValid, type Gender, type NewPerson, type Person } from '../../lib/people-api';
+import { COLUMNS, DEFAULT_HIDDEN, DEFAULT_SORT, EMPTY_FILTERS, GENDERS, ROLE_CHIPS, SORT_COLUMNS, STATUSES, TABLE_PAGE, activeFilterCount, ageGroupOf, chipLabel, filterParams, parseFilters, rolesOf, tableQuery, type PeopleFilters, type PeopleRow } from '../../lib/people-table';
 
 const STATUS_TONE = (s: string) => (s === 'active' ? 'ok' : s === 'deceased' || s === 'archived' ? 'plain' : 'warn') as 'ok' | 'warn' | 'plain';
 
-/** The rows. A person with no match gets a plain empty line, not a blank page. */
-export function PeopleRows({ rows, filtered }: { rows: Person[]; filtered: boolean }) {
-  if (!rows.length) return <p className={`${card} ${muted}`}>{filtered ? 'Nobody matches these filters.' : 'No people yet. Add one above, or import a CSV file.'}</p>;
-  return (
-    <ul className="grid gap-2">
-      {rows.map((p) => (
-        <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <a href={personHref(p.id)} className="inline-flex min-h-11 items-center text-lg font-medium underline underline-offset-2">{fullName(p)}</a>
-            {p.is_player && <Badge tone="plain">Player</Badge>}
-            {p.birth_year && <span className={`text-sm ${muted}`}>born {p.birth_year}</span>}
-            <Badge tone={STATUS_TONE(p.status)}>{p.status}</Badge>
-          </div>
-          <IdChip id={p.id} label="Person ID" />
-        </li>
-      ))}
-    </ul>
-  );
+/** The columns of the People table. `endYear` is the year the current season ends, to turn a birth year into an age group. */
+export function peopleColumns(endYear: number): ColumnDef<PeopleRow, any>[] {
+  return [
+    { id: 'name', header: 'Name', cell: ({ row: { original: p } }) => (
+      <span className="flex flex-wrap items-center gap-x-2">
+        <a href={personHref(p.id)} className="inline-flex min-h-11 items-center whitespace-nowrap font-medium underline underline-offset-2">{p.last_name}, {p.first_name}</a>
+        {p.possible_duplicate && <Badge tone="warn">Possible duplicate</Badge>}
+      </span>) },
+    { id: 'roles', header: 'Role', enableSorting: false, cell: ({ row: { original: p } }) => <span className="flex flex-wrap gap-1">{rolesOf(p).map((r) => <Badge key={r} tone="plain">{r}</Badge>)}</span> },
+    { id: 'birth', header: 'Age group', cell: ({ row: { original: p } }) => {
+      const g = ageGroupOf(p.birth_year, endYear);
+      return p.birth_year ? <span className="whitespace-nowrap">{g && <b className="font-semibold">{g} </b>}<span className={muted}>born {p.birth_date ?? p.birth_year}</span></span> : <span className={muted}>Not known</span>;
+    } },
+    { id: 'teams', header: 'Teams', enableSorting: false, cell: ({ row: { original: p } }) => <span className="block min-w-32">{p.teams ?? <span className={muted}>None</span>}</span> },
+    { id: 'email', header: 'Email', cell: ({ row: { original: p } }) => (
+      <span className="flex flex-wrap items-center gap-1">{p.email ? <span className="break-all">{p.email}</span> : <span className={muted}>No email</span>}{p.opted_out && <Badge tone="warn">Opted out</Badge>}</span>) },
+    { id: 'phone', header: 'Phone', enableSorting: false, cell: ({ row: { original: p } }) => <span className="whitespace-nowrap">{p.phone ?? <span className={muted}>None</span>}</span> },
+    { id: 'gotsport', header: 'GotSport ID', enableSorting: false, cell: ({ row: { original: p } }) => <span className="whitespace-nowrap">{p.gotsport_ids ?? <span className={muted}>None</span>}</span> },
+    { id: 'status', header: 'Status', cell: ({ row: { original: p } }) => <Badge tone={STATUS_TONE(p.status)}>{p.status}</Badge> },
+    { id: 'created', header: 'Added', cell: ({ row: { original: p } }) => <span className="whitespace-nowrap">{p.created_at.slice(0, 10)}{p.recently_imported && <> <Badge tone="plain">New import</Badge></>}</span> },
+    { id: 'id', header: 'Person ID', enableSorting: false, cell: ({ row: { original: p } }) => <IdChip id={p.id} label="Person ID" /> },
+  ];
 }
 
 export function AddPersonForm({ onCreate, busy, error }: { onCreate: (b: NewPerson) => void; busy: boolean; error: string | null }) {
@@ -67,29 +75,63 @@ export function AddPersonForm({ onCreate, busy, error }: { onCreate: (b: NewPers
   );
 }
 
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick}
+      className={`min-h-11 whitespace-nowrap rounded-full border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${on ? 'border-brand bg-brand text-white' : 'border-neutral-300 dark:border-neutral-700'}`}>
+      {children}
+    </button>
+  );
+}
+
+/** What the table shows when nothing matches: a plain line, and the way out. */
+export function PeopleEmpty({ filtered, onClear }: { filtered: boolean; onClear: () => void }) {
+  return (
+    <div className={`${card} ${muted}`} role="status">
+      <p>{filtered ? 'Nobody matches these filters.' : 'No people yet. Add one above, or import a CSV file.'}</p>
+      {filtered && <button type="button" className={`${secondary} justify-self-start`} onClick={onClear}>Clear all filters</button>}
+    </div>
+  );
+}
+
 export default function PeopleList() {
   const shared = useApi();
   const api = useMemo(() => peopleApi(shared), [shared]);
-  const [qParam, setQ] = useQueryParam('q');
-  const [statusParam, setStatus] = useQueryParam('status');
-  const [playerParam, setPlayer] = useQueryParam('who');
-  const [genderParam, setGender] = useQueryParam('gender');
-  const [pageParam, setPage] = useQueryParam('page');
-  const q = qParam ?? '';
-  const status = parseStatus(statusParam);
-  const player = parsePlayer(playerParam);
-  const gender = parseGender(genderParam);
-  const page = Math.max(0, (Number.parseInt(pageParam ?? '0', 10) || 0));
-  const [text, setText] = useState('');
-  useEffect(() => { setText(q); }, [q]);
+  const [search, setSearch] = useState<string | null>(null);
   useEffect(() => {
-    if (text === q) return;
-    const t = setTimeout(() => { setQ(text.trim() || null); setPage(null); }, 300);
-    return () => clearTimeout(t);
-  }, [text, q, setQ, setPage]);
+    const read = () => setSearch(window.location.search);
+    read();
+    window.addEventListener('popstate', read);
+    window.addEventListener(URL_EVENT, read);
+    return () => { window.removeEventListener('popstate', read); window.removeEventListener(URL_EVENT, read); };
+  }, []);
+  const ready = search !== null;
+  const f: PeopleFilters = useMemo(() => parseFilters((n) => readParam(search ?? '', n)), [search]);
+  const table = useTableState({ sorts: SORT_COLUMNS, columns: COLUMNS, dflt: DEFAULT_SORT, hiddenDefault: DEFAULT_HIDDEN });
 
-  const list = useLoad(() => api.people(peopleQuery({ q, status, player, page, gender })), [api, q, status, player, page, gender]);
-  const rows = list.data?.data ?? [];
+  // Every filter change goes to the address bar and goes back to page 1.
+  const change = (patch: Partial<PeopleFilters>) => setParams({ ...filterParams({ ...f, ...patch }), page: null });
+  const clearAll = () => { setText(''); setParams({ ...filterParams(EMPTY_FILTERS), page: null, sort: null, dir: null, hide: null }); };
+
+  // The search box: typing waits 300 ms, then the address bar changes.
+  const [text, setText] = useState('');
+  useEffect(() => { setText(f.q); }, [f.q]);
+  useEffect(() => {
+    if (!ready || text.trim() === f.q.trim()) return;
+    const t = setTimeout(() => change({ q: text }), 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, f.q, ready]);
+
+  const list = useLoad(() => (ready ? api.peopleTable(tableQuery(f, table.sort, table.page)) : Promise.resolve(null)), [api, ready, search]);
+  const teams = useLoad(() => api.teams({ status: null }), [api]);
+  const seasons = useLoad(() => api.seasons(), [api]);
+  const answer = list.data;
+  const rows = answer?.data ?? [];
+  const counts = answer?.counts;
+  const endYear = answer?.facets.season_end_year ?? new Date().getFullYear() + 1;
+  const columns = useMemo(() => peopleColumns(endYear), [endYear]);
+  const seasonName = (id: string) => seasons.data?.data.find((s) => s.id === id)?.name ?? '';
 
   const [adding, setAdding] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -104,11 +146,14 @@ export default function PeopleList() {
     finally { setAdding(false); }
   }
 
-  const filtered = !!q || status !== 'active' || player !== 'all' || gender !== 'all';
+  const nFilters = activeFilterCount(f);
+  const linkParams = { ...filterParams(f), ...table.params };
   return (
-    <PeoplePage title="People" linkParams={{ q: q || null, status: status === 'active' ? null : status, who: player === 'all' ? null : player, gender: gender === 'all' ? null : gender, page: page ? String(page) : null }}
-      actions={<a href="/people/import/" className={`${secondary} inline-flex items-center`}>Import CSV</a>}>
-      <AddPersonForm onCreate={create} busy={adding} error={err} />
+    <PeoplePage title="People" linkParams={linkParams} actions={<a href="/people/import/" className={`${secondary} inline-flex items-center`}>Import CSV</a>}>
+      <details className="rounded-lg border border-neutral-300 dark:border-neutral-700" open={!!made || undefined}>
+        <summary className="flex min-h-11 cursor-pointer items-center px-4 font-medium">Add a person</summary>
+        <div className="p-3"><AddPersonForm onCreate={create} busy={adding} error={err} /></div>
+      </details>
       {made && (
         <div ref={madeRef} role="status" className={`${card} bg-green-50 dark:bg-green-950`}>
           <p className="font-medium">Added {fullName(made)}.</p>
@@ -117,20 +162,58 @@ export default function PeopleList() {
         </div>
       )}
       <section aria-label="Find people" className="grid gap-3">
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
-          <Labeled label="Search by name"><input type="search" className={field} value={text} onChange={(e) => setText(e.target.value)} placeholder="First or last name" /></Labeled>
-          <Labeled label="Status"><select className={field} value={status} onChange={(e) => { setStatus(e.target.value === 'active' ? null : e.target.value); setPage(null); }}>{STATUS_FILTERS.map((s) => <option key={s} value={s}>{s === 'all' ? 'Any status' : s[0].toUpperCase() + s.slice(1)}</option>)}</select></Labeled>
-          <Labeled label="Who"><select className={field} value={player} onChange={(e) => { setPlayer(e.target.value === 'all' ? null : e.target.value); setPage(null); }}>{PLAYER_FILTERS.map((s) => <option key={s} value={s}>{s === 'all' ? 'Everyone' : s === 'players' ? 'Players' : 'Adults'}</option>)}</select></Labeled>
-          <Labeled label="Gender"><select className={field} value={gender} onChange={(e) => { setGender(e.target.value === 'all' ? null : e.target.value); setPage(null); }}>{GENDER_FILTERS.map((g) => <option key={g} value={g}>{g === 'all' ? 'Any gender' : GENDER_LABEL[g]}</option>)}</select></Labeled>
+        <Labeled label="Search by name, email, phone, GotSport ID or person ID">
+          <input type="search" className={field} value={text} onChange={(e) => setText(e.target.value)} placeholder="For example: Smith, name@example.org, 406 555, 123456" autoComplete="off" />
+        </Labeled>
+        <div role="group" aria-label="Quick filters" className="flex flex-wrap items-center gap-2">
+          {ROLE_CHIPS.map(([k, label]) => <Chip key={k} on={f.role === k} onClick={() => change({ role: f.role === k ? '' : k })}>{chipLabel(label, counts?.[k])}</Chip>)}
+          <span aria-hidden className="mx-1 h-6 w-px bg-neutral-300 dark:bg-neutral-700" />
+          <Chip on={f.has_email === 'yes'} onClick={() => change({ has_email: f.has_email === 'yes' ? '' : 'yes' })}>{chipLabel('Has email', counts?.has_email)}</Chip>
+          <Chip on={f.has_email === 'no'} onClick={() => change({ has_email: f.has_email === 'no' ? '' : 'no' })}>{chipLabel('No email', counts?.no_email)}</Chip>
+          <Chip on={f.opted_out} onClick={() => change({ opted_out: !f.opted_out })}>{chipLabel('Opted out', counts?.opted_out)}</Chip>
+          <Chip on={f.dup} onClick={() => change({ dup: !f.dup })}>{chipLabel('Possible duplicate', counts?.dup)}</Chip>
+          <Chip on={f.recent} onClick={() => change({ recent: !f.recent })}>{chipLabel(`Imported in the last ${answer?.facets.recent_days ?? 14} days`, counts?.recent)}</Chip>
+          {nFilters > 0 && <button type="button" className={secondary} onClick={clearAll}>Clear all ({nFilters})</button>}
         </div>
-        <LoadState busy={list.busy} error={list.error} onRetry={list.reload} message="Loading people" />
-        {!list.error && !list.busy && <PeopleRows rows={rows} filtered={filtered} />}
-        {!list.error && (page > 0 || rows.length === PAGE_SIZE) && (
-          <div className="flex items-center gap-2">
-            <button type="button" className={secondary} disabled={page === 0} onClick={() => setPage(page > 1 ? String(page - 1) : null)}>Previous</button>
-            <span className={`text-sm ${muted}`}>Page {page + 1}</span>
-            <button type="button" className={secondary} disabled={rows.length < PAGE_SIZE} onClick={() => setPage(String(page + 1))}>Next</button>
-          </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <Labeled label="Season">
+            <select className={field} value={f.season_id} onChange={(e) => change({ season_id: e.target.value })}>
+              <option value="">Any season</option>
+              {(answer?.facets.seasons ?? []).map((s) => <option key={s.id} value={s.id}>{s.name} ({s.n})</option>)}
+              {f.season_id && !answer?.facets.seasons.some((s) => s.id === f.season_id) && <option value={f.season_id}>{seasonName(f.season_id) || 'This season'}</option>}
+            </select>
+          </Labeled>
+          <Labeled label="Team">
+            <select className={field} value={f.team_id} onChange={(e) => change({ team_id: e.target.value })}>
+              <option value="">Any team</option>
+              {(teams.data?.data ?? []).filter((t) => !f.season_id || t.season_id === f.season_id).map((t) => <option key={t.id} value={t.id}>{t.name} ({seasonName(t.season_id)})</option>)}
+            </select>
+          </Labeled>
+          <Labeled label="Age group (birth year known)">
+            <select className={field} value={f.age} onChange={(e) => change({ age: e.target.value })}>
+              <option value="">Any age</option>
+              {(answer?.facets.ages ?? []).map((a) => <option key={a.age} value={String(a.age)}>U{a.age} ({a.n})</option>)}
+            </select>
+          </Labeled>
+          <Labeled label="Status">
+            <select className={field} value={f.status} onChange={(e) => change({ status: e.target.value })}>
+              {STATUSES.map((s) => <option key={s} value={s}>{s === 'all' ? 'Any status' : s[0].toUpperCase() + s.slice(1)}</option>)}
+            </select>
+          </Labeled>
+          <Labeled label="Gender">
+            <select className={field} value={f.gender} onChange={(e) => change({ gender: e.target.value })}>
+              <option value="">Any gender</option>
+              {GENDERS.map((g) => <option key={g} value={g}>{GENDER_LABEL[g]}</option>)}
+            </select>
+          </Labeled>
+        </div>
+        <p className={`text-sm ${muted}`}>The numbers on the chips count people who match the search and status, before the other filters.</p>
+        <LoadState busy={list.busy && !answer} error={list.error} onRetry={list.reload} message="Loading people" />
+        {!list.error && (answer || !list.busy) && (
+          <DataTable label="People" data={rows} columns={columns} getRowId={(r) => r.id} rowHref={(r) => personHref(r.id)}
+            sort={table.sort} onSort={table.setSort} hidden={table.hidden} onHidden={table.setHidden} page={table.page} onPage={table.setPage}
+            pageSize={TABLE_PAGE} total={answer?.total ?? 0} busy={list.busy}
+            empty={<PeopleEmpty filtered={nFilters > 0} onClear={clearAll} />} />
         )}
       </section>
     </PeoplePage>

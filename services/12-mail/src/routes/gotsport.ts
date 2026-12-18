@@ -19,7 +19,7 @@ import { profileOf } from '../lib/gotsport/merge-view.js';
 
 export const router = Router();
 
-const RUN_COLS = `id, kind, filename, file_sha256, season_id, status, row_count, file_notes, preview_counts, preview_hash, applied_counts, last_error,
+const RUN_COLS = `id, kind, filename, file_sha256, season_id, season_mode, status, row_count, file_notes, preview_counts, preview_hash, applied_counts, last_error,
   uploaded_by, uploaded_at, previewed_at, applied_by, applied_at, updated_at`;
 const DEFAULT_BUDGET_MS = 20_000;
 const MAX_BUDGET_MS = 25_000;
@@ -45,7 +45,8 @@ router.get('/gotsport/imports', staff(), h(async (req, res) => {
 
 router.post('/gotsport/imports', staff(), csvBody, h(async (req, res) => {
   if (typeof req.body !== 'string' || !req.body.trim()) throw badRequest('Send the file as the request body with Content-Type: text/csv', 'NO_FILE');
-  const seasonId = uuid(req.query.season_id, 'season_id');
+  // No season_id: every team goes into the season read from its name. A season_id files everything in that season (override).
+  const seasonId = req.query.season_id === undefined || req.query.season_id === '' ? null : uuid(req.query.season_id, 'season_id');
   const store = getStore();
   const filename = typeof req.query.filename === 'string' ? req.query.filename.replace(/[^\w .()-]/g, '_').slice(0, 120) : null;
   const id = await createRun(store, req.body, seasonId, filename, actorOf(req));

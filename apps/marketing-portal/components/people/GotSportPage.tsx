@@ -1,6 +1,9 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
+import type { ColumnDef } from '@tanstack/react-table';
+import DataTable from '../DataTable';
+import { useTableState } from '../useTableState';
 import { useApi } from '../Shell';
 import { API_URL, useAuth } from '../AuthProvider';
 import IdChip from '../IdChip';
@@ -13,7 +16,7 @@ import { Badge, LoadState, Labeled, NotFoundPanel, PeoplePage, card, field, mute
 import { peopleApi, personHref } from '../../lib/people-api';
 import { GOTSPORT, IMPORT, SEASONS } from '../../lib/mail-routes';
 import { GotSportMerge } from './GotSportMerge';
-import { CHANGE_LABELS, INFO_LABELS, KIND_LABEL, ORDER_TEXT, REASON_LABEL, applyUntilDone, countRows, gotsportApi, previewUntilDone, uploadGotsport, type GsRun } from '../../lib/gotsport-api';
+import { CHANGE_LABELS, INFO_LABELS, KIND_LABEL, ORDER_TEXT, REASON_LABEL, applyUntilDone, countRows, gotsportApi, seasonCounts, previewUntilDone, uploadGotsport, type GsRun, type GsSuggestion } from '../../lib/gotsport-api';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -24,6 +27,47 @@ function Numbers({ rows }: { rows: [string, number][] }) {
       {rows.map(([l, n]) => <div key={l} className="rounded-md border border-neutral-300 p-2 dark:border-neutral-700"><dt className={`text-sm ${muted}`}>{l}</dt><dd className="text-xl font-semibold">{n}</dd></div>)}
     </dl>
   );
+}
+
+function SeasonNumbers({ counts }: { counts: Record<string, number> }) {
+  const rows = seasonCounts(counts);
+  if (!rows.length) return null;
+  return (<><h3 className="font-semibold">Teams by season</h3><Numbers rows={rows.map(([n, c]) => [n === 'Unknown' ? 'Unknown (no season in the name)' : n, c] as [string, number])} /></>);
+}
+
+const DUP_COLS = ['reason', 'a', 'b', 'id', 'actions'] as const;
+const personText = (first: string | null, last: string | null, dob: string | null) => `${last ?? ''}, ${first ?? ''}${dob ? ` (born ${dob})` : ''}`;
+/** Possible duplicates as a table: the reason, both people (linked), the suggestion ID, and the two answers. */
+export function DuplicatesTable({ rows, busy, onMerge, onDismiss }: { rows: GsSuggestion[]; busy: boolean; onMerge: (id: string) => void; onDismiss: (id: string) => void }) {
+  const table = useTableState({ prefix: 'dup', sorts: DUP_COLS, columns: DUP_COLS, dflt: { id: 'reason', desc: false } });
+  const columns = useMemo<ColumnDef<GsSuggestion, any>[]>(() => [
+    { id: 'reason', header: 'Why it looks like a duplicate', accessorFn: (s) => REASON_LABEL[s.reason] ?? s.reason, cell: ({ row: { original: s } }) => <span className="block min-w-48 font-medium">{REASON_LABEL[s.reason] ?? s.reason}</span> },
+    { id: 'a', header: 'Person A', accessorFn: (s) => personText(s.a_first, s.a_last, s.a_dob).toLowerCase(), cell: ({ row: { original: s } }) => <a className="inline-flex min-h-11 items-center underline" href={personHref(s.person_a)}>{personText(s.a_first, s.a_last, s.a_dob)}</a> },
+    { id: 'b', header: 'Person B', accessorFn: (s) => personText(s.b_first, s.b_last, s.b_dob).toLowerCase(), cell: ({ row: { original: s } }) => s.person_b ? <a className="inline-flex min-h-11 items-center underline" href={personHref(s.person_b)}>{personText(s.b_first, s.b_last, s.b_dob)}</a> : <span className={muted}>A held row of the file</span> },
+    { id: 'id', header: 'Suggestion ID', enableSorting: false, cell: ({ row: { original: s } }) => <IdChip id={s.id} label="Suggestion ID" /> },
+    { id: 'actions', header: 'Actions', enableSorting: false, cell: ({ row: { original: s } }) => (
+      <span className="flex flex-wrap gap-2">{s.person_b && <button type="button" className={secondary} onClick={() => onMerge(s.id)}>Compare and merge</button>}<button type="button" className={secondary} onClick={() => onDismiss(s.id)}>Not the same person</button></span>) },
+  ], [onMerge, onDismiss]);
+  return <DataTable label="Possible duplicates" data={rows} columns={columns} getRowId={(s) => s.id} sort={table.sort} onSort={table.setSort} hidden={table.hidden} onHidden={table.setHidden}
+    page={table.page} onPage={table.setPage} busy={busy} empty={<p className={muted}>None to review.</p>} />;
+}
+
+const HIST_COLS = ['kind', 'file', 'uploaded', 'rows', 'status', 'applied', 'id', 'open'] as const;
+/** Earlier imports as a table, newest first. */
+export function HistoryTable({ rows, busy, onOpen }: { rows: GsRun[]; busy: boolean; onOpen: (id: string) => void }) {
+  const table = useTableState({ prefix: 'hist', sorts: HIST_COLS, columns: HIST_COLS, dflt: { id: 'uploaded', desc: true }, hiddenDefault: ['applied'] });
+  const columns = useMemo<ColumnDef<GsRun, any>[]>(() => [
+    { id: 'kind', header: 'Type', accessorFn: (r) => r.kind, cell: ({ row: { original: r } }) => <span className="font-medium">{KIND_LABEL[r.kind]}</span> },
+    { id: 'file', header: 'File', accessorFn: (r) => (r.filename ?? '').toLowerCase(), cell: ({ row: { original: r } }) => <span className="break-all">{r.filename}<span className={`block text-xs ${muted}`}>file {r.file_sha256.slice(0, 8)}{r.season_mode === 'infer' ? ' · seasons from team names' : ''}</span></span> },
+    { id: 'uploaded', header: 'Uploaded', accessorFn: (r) => r.uploaded_at, cell: ({ row: { original: r } }) => <span className="whitespace-nowrap">{when(r.uploaded_at)}</span> },
+    { id: 'rows', header: 'Rows', accessorFn: (r) => r.row_count, cell: ({ row: { original: r } }) => r.row_count },
+    { id: 'status', header: 'Status', accessorFn: (r) => r.status, cell: ({ row: { original: r } }) => <Badge tone={r.status === 'applied' ? 'ok' : r.status === 'failed' ? 'bad' : 'plain'}>{r.status}</Badge> },
+    { id: 'applied', header: 'Applied', accessorFn: (r) => r.applied_at ?? '', cell: ({ row: { original: r } }) => <span className="whitespace-nowrap">{r.applied_at ? when(r.applied_at) : ''}</span> },
+    { id: 'id', header: 'Import ID', enableSorting: false, cell: ({ row: { original: r } }) => <IdChip id={r.id} label="Import ID" /> },
+    { id: 'open', header: 'Open', enableSorting: false, cell: ({ row: { original: r } }) => <button type="button" className={secondary} onClick={() => onOpen(r.id)}>Open</button> },
+  ], [onOpen]);
+  return <DataTable label="Import history" data={rows} columns={columns} getRowId={(r) => r.id} sort={table.sort} onSort={table.setSort} hidden={table.hidden} onHidden={table.setHidden}
+    page={table.page} onPage={table.setPage} busy={busy} empty={<p className={muted}>No GotSport imports yet.</p>} />;
 }
 
 export default function GotSportPage() {
@@ -55,7 +99,8 @@ export default function GotSportPage() {
   useReveal(previewRef, run?.status === 'previewed' ? run.id : null);
 
   const seasonList = seasons.data?.data ?? [];
-  const seasonId = seasonQ && seasonList.some((s) => s.id === seasonQ) ? seasonQ : seasonList[0]?.id ?? '';
+  // No season chosen = each team goes to the season read from its name. A chosen season is an override for the whole file.
+  const seasonId = seasonQ && seasonList.some((s) => s.id === seasonQ) ? seasonQ : '';
   const tooBig = !!file && file.size > MAX_BYTES;
 
   async function runPreview(id: string, restart = false) {
@@ -67,11 +112,11 @@ export default function GotSportPage() {
     finally { setBusy(null); one.reload(); past.reload(); }
   }
   async function upload() {
-    if (!file || tooBig || !seasonId) return;
+    if (!file || tooBig) return;
     setBusy('upload'); setErr(null);
     try {
       const text = await file.text();
-      const r = await uploadGotsport(API_URL, getToken, seasonId, file.name, text);
+      const r = await uploadGotsport(API_URL, getToken, seasonId || null, file.name, text);
       setFile(null); setRunId(r.id, 'push'); past.reload();
       await runPreview(r.id);
     } catch (e) { setErr(msg(e, 'The file could not be sent.')); setBusy(null); }
@@ -108,15 +153,16 @@ export default function GotSportPage() {
       <section aria-label="Upload a GotSport file" className={card}>
         <h2 className="text-lg font-semibold">1. Choose a GotSport export</h2>
         <p className={`text-sm ${muted}`}>{ORDER_TEXT} The file type is found from its columns, whatever the file is called. Health details, insurance and emergency contacts are never read. Uploading and checking change nothing.</p>
-        <Labeled label="Season the teams belong to">
-          <select className={field} value={seasonId} onChange={(e) => setSeasonQ(e.target.value)} disabled={!seasonList.length}>
-            {seasonList.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        <Labeled label="Season of the teams">
+          <select className={field} value={seasonId} onChange={(e) => setSeasonQ(e.target.value || null)}>
+            <option value="">Read each team's season from its name (recommended)</option>
+            {seasonList.map((s) => <option key={s.id} value={s.id}>Put every team in {s.name}</option>)}
           </select>
         </Labeled>
-        {!seasons.busy && !seasonList.length && <p className="text-sm">There is no season yet. <a className="underline" href={SEASONS}>Add one first</a>.</p>}
+        <p className={`text-sm ${muted}`}>A team name like B2014AC with age group U13 means born 2014, so the 2026-27 season (2014 + 13 = 2027). A team with no birth year in its name goes to the season called Unknown. Nothing is guessed. Missing seasons are made when you apply. <a className="underline" href={SEASONS}>Seasons</a></p>
         <Labeled label="GotSport CSV file"><input type="file" accept=".csv,text/csv" className={`${field} py-2`} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(null); }} /></Labeled>
         {tooBig && <p role="alert" className="text-sm text-red-700 dark:text-red-300">This file is over 5 MB.</p>}
-        <BusyButton busy={busy === 'upload'} busyLabel="Sending the file…" disabled={!file || tooBig || !seasonId || !!busy} onClick={upload} className="justify-self-start">Upload and check</BusyButton>
+        <BusyButton busy={busy === 'upload'} busyLabel="Sending the file…" disabled={!file || tooBig || !!busy} onClick={upload} className="justify-self-start">Upload and check</BusyButton>
       </section>
 
       {err && <Alert>{err}</Alert>}
@@ -146,6 +192,7 @@ export default function GotSportPage() {
                   <Numbers rows={changeRows} />
                   {nothing && <p className="font-medium">Nothing would change: this file is already in.</p>}
                   <Numbers rows={infoRows} />
+                  <SeasonNumbers counts={run.counts} />
                   <p className={`text-sm ${muted}`}>{run.rows_processed} rows checked. {run.file_notes.lines_joined ? `${run.file_notes.lines_joined} lines were the same person as an earlier line and were joined. ` : ''}Look-alikes are only listed below, never merged.</p>
                   <h3 className="font-semibold">Rows with a problem or a note ({run.problems.length})</h3>
                   <ProblemList problems={run.problems} />
@@ -166,6 +213,7 @@ export default function GotSportPage() {
                 <Numbers rows={countRows(run.counts, CHANGE_LABELS)} />
                 {run.changes_total === 0 && <p className="font-medium">Nothing changed.</p>}
                 <Numbers rows={countRows(run.counts, INFO_LABELS)} />
+                <SeasonNumbers counts={run.counts} />
                 <ProblemList problems={run.problems} />
               </section>
             )}
@@ -179,14 +227,7 @@ export default function GotSportPage() {
         <h2 className="text-lg font-semibold">Possible duplicates ({sug.data?.data.length ?? 0})</h2>
         <p className={`text-sm ${muted}`}>The import never merges people. Open both, then merge them or keep them apart.</p>
         <LoadState busy={sug.busy} error={sug.error} onRetry={sug.reload} message="Loading possible duplicates" />
-        {!sug.busy && !sug.error && (sug.data?.data.length ? (
-          <ul className="grid gap-2">{sug.data.data.map((s) => (
-            <li key={s.id} className="grid gap-1 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
-              <span className="text-sm font-medium">{REASON_LABEL[s.reason] ?? s.reason}</span>
-              <span><a className="underline" href={personHref(s.person_a)}>{s.a_first} {s.a_last}</a>{s.a_dob ? ` (born ${s.a_dob})` : ''}{s.person_b ? <> and <a className="underline" href={personHref(s.person_b)}>{s.b_first} {s.b_last}</a>{s.b_dob ? ` (born ${s.b_dob})` : ''}</> : ' and a held row of the file'}</span>
-              <span className="flex flex-wrap items-center gap-2"><IdChip id={s.id} label="Suggestion ID" />{s.person_b && <button type="button" className={secondary} onClick={() => setMergeId(s.id, 'push')}>Compare and merge</button>}<button type="button" className={secondary} onClick={() => dismiss(s.id)}>Not the same person</button></span>
-            </li>))}</ul>
-        ) : <p className={muted}>None to review.</p>)}
+        {!sug.error && (sug.data || !sug.busy) && <DuplicatesTable rows={sug.data?.data ?? []} busy={sug.busy} onMerge={(id) => setMergeId(id, 'push')} onDismiss={dismiss} />}
       </section>
 
       <section aria-label="Recent merges" className={card}>
@@ -210,16 +251,7 @@ export default function GotSportPage() {
       <section aria-label="Import history" className={card}>
         <h2 className="text-lg font-semibold">Import history</h2>
         <LoadState busy={past.busy} error={past.error} onRetry={past.reload} message="Loading earlier imports" />
-        {!past.busy && !past.error && ((past.data?.data ?? []).length === 0 ? <p className={muted}>No GotSport imports yet.</p> : (
-          <ul className="grid gap-2">{(past.data?.data ?? []).map((i) => (
-            <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
-              <div className="grid gap-1">
-                <span className="font-medium">{KIND_LABEL[i.kind]}: {i.filename}</span>
-                <span className={`text-sm ${muted}`}>{when(i.uploaded_at)} · {i.row_count} rows · {i.status} · file {i.file_sha256.slice(0, 8)}{i.applied_at ? ` · applied ${when(i.applied_at)}` : ''}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2"><IdChip id={i.id} label="Import ID" /><button type="button" className={secondary} onClick={() => setRunId(i.id, 'push')}>Open</button></div>
-            </li>))}</ul>
-        ))}
+        {!past.error && (past.data || !past.busy) && <HistoryTable rows={past.data?.data ?? []} busy={past.busy} onOpen={(id) => setRunId(id, 'push')} />}
       </section>
     </PeoplePage>
   );

@@ -4,6 +4,7 @@
 // with a Copy link button, a spinner for any wait, 44 px buttons, and a clear "not found" screen.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { URL_EVENT } from '../../lib/deeplink';
 import { usePathname } from 'next/navigation';
 import Wait from '../Wait';
 import IdChip from '../IdChip';
@@ -44,6 +45,18 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]): Loaded<T> {
 export function PeoplePage({ title, id, idLabel, linkParams, actions, children }: { title: string; id?: string; idLabel?: string; linkParams: Record<string, string | null | undefined>; actions?: ReactNode; children: ReactNode }) {
   const path = usePathname();
   const area = areaOf(path);
+  // A table's sort, page and hidden columns (?sort= ?dir= ?page= ?hide=, also with a prefix like ?histsort=) go into Copy link as they are.
+  const [tableSearch, setTableSearch] = useState('');
+  useEffect(() => {
+    const read = () => setTableSearch(window.location.search);
+    read();
+    window.addEventListener('popstate', read);
+    window.addEventListener(URL_EVENT, read);
+    return () => { window.removeEventListener('popstate', read); window.removeEventListener(URL_EVENT, read); };
+  }, []);
+  const tableParams: Record<string, string> = {};
+  new URLSearchParams(tableSearch).forEach((v, k) => { if (/^[a-z]*(sort|dir|page|hide)$/.test(k)) tableParams[k] = v; });
+  linkParams = { ...tableParams, ...linkParams };
   return (
     <main className={PAGE_SHELL}>
       {area && (

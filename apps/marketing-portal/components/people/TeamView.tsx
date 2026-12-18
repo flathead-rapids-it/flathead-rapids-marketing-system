@@ -1,6 +1,9 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
+import type { ColumnDef } from '@tanstack/react-table';
+import DataTable from '../DataTable';
+import { useTableState } from '../useTableState';
 import { useApi } from '../Shell';
 import IdChip from '../IdChip';
 import { ApiError } from '../../lib/api';
@@ -30,24 +33,21 @@ export function CopySummary({ result, names }: { result: CopyResult; names: Reco
   );
 }
 
+const ROSTER_COLS = ['person', 'role', 'from', 'to', 'note', 'id', 'end'] as const;
+/** The roster as a table (everyone who was on the team, with dates). Sorts and pages its own rows. */
 export function RosterRows({ rows, onEnd, busyId }: { rows: RosterRow[]; onEnd: (r: RosterRow) => void; busyId: string | null }) {
-  if (!rows.length) return <p className={muted}>Nobody on the roster for this view.</p>;
-  return (
-    <ul className="grid gap-2">
-      {rows.map((r) => (
-        <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
-          <div className="grid gap-1">
-            <div className="flex flex-wrap items-center gap-2"><a href={personHref(r.person_id)} className="inline-flex min-h-11 items-center font-medium underline underline-offset-2">{r.first_name} {r.last_name}</a><Badge tone="plain">{ROLE_LABEL[r.role] ?? r.role}</Badge></div>
-            <span className={`text-sm ${muted}`}>{r.started_on} to {r.ended_on ?? 'now'}{r.note ? ` · ${r.note}` : ''}</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <IdChip id={r.person_id} label="Person ID" />
-            {!r.ended_on && <BusyButton variant="secondary" busy={busyId === r.id} busyLabel="Ending…" onClick={() => onEnd(r)}>End today</BusyButton>}
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
+  const table = useTableState({ prefix: 'r', sorts: ROSTER_COLS, columns: ROSTER_COLS, dflt: { id: 'person', desc: false } });
+  const columns = useMemo<ColumnDef<RosterRow, any>[]>(() => [
+    { id: 'person', header: 'Person', accessorFn: (r) => `${r.last_name ?? ''} ${r.first_name ?? ''}`.toLowerCase(), cell: ({ row: { original: r } }) => <a href={personHref(r.person_id)} className="inline-flex min-h-11 items-center whitespace-nowrap font-medium underline underline-offset-2">{r.last_name}, {r.first_name}</a> },
+    { id: 'role', header: 'Role', accessorFn: (r) => r.role, cell: ({ row: { original: r } }) => <Badge tone="plain">{ROLE_LABEL[r.role] ?? r.role}</Badge> },
+    { id: 'from', header: 'From', accessorFn: (r) => r.started_on, cell: ({ row: { original: r } }) => <span className="whitespace-nowrap">{r.started_on}</span> },
+    { id: 'to', header: 'To', accessorFn: (r) => r.ended_on ?? '9999', cell: ({ row: { original: r } }) => <span className="whitespace-nowrap">{r.ended_on ?? 'now'}</span> },
+    { id: 'note', header: 'Note', accessorFn: (r) => r.note ?? '', cell: ({ row: { original: r } }) => r.note ?? <span className={muted}>None</span> },
+    { id: 'id', header: 'Person ID', enableSorting: false, cell: ({ row: { original: r } }) => <IdChip id={r.person_id} label="Person ID" /> },
+    { id: 'end', header: 'Action', enableSorting: false, cell: ({ row: { original: r } }) => (!r.ended_on ? <BusyButton variant="secondary" busy={busyId === r.id} busyLabel="Ending…" onClick={() => onEnd(r)}>End today</BusyButton> : null) },
+  ], [busyId, onEnd]);
+  return <DataTable label="Roster" data={rows} columns={columns} getRowId={(r) => r.id} rowHref={(r) => personHref(r.person_id)} sort={table.sort} onSort={table.setSort} hidden={table.hidden} onHidden={table.setHidden}
+    page={table.page} onPage={table.setPage} empty={<p className={muted}>Nobody on the roster for this view.</p>} />;
 }
 
 export default function TeamView() {

@@ -2,6 +2,7 @@
 // (A list and not a directory scan, because esbuild bundles the Lambda and cannot read this folder at run time.
 // test/generic/routes-registered.test.ts fails when a file in this folder is missing from the list.)
 import type { Router } from 'express';
+import { router as peopleTable } from './people-table.js';
 import { router as people } from './people.js';
 import { router as addresses } from './addresses.js';
 import { router as relationships } from './relationships.js';
@@ -22,7 +23,7 @@ import { router as reports } from './reports.js';
 import { router as schedule } from './schedule.js';
 
 /** Routers mounted at "/". Every route in them needs sign-in unless it is listed in PUBLIC_ROUTES. */
-export const routers: Router[] = [people, addresses, relationships, recipients, seasonRoster, imports, gotsport, suppressions, publicUnsubscribe, templates, contents, senders, audience, sends, phones, postalAddresses, reports, schedule];
+export const routers: Router[] = [peopleTable, people, addresses, relationships, recipients, seasonRoster, imports, gotsport, suppressions, publicUnsubscribe, templates, contents, senders, audience, sends, phones, postalAddresses, reports, schedule];
 
 /** "METHOD /path" of routes that need no sign-in (the unsubscribe link, M5). Everything else is staff only. */
 export const PUBLIC_ROUTES: string[] = [
