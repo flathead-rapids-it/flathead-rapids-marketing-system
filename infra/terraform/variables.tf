@@ -55,13 +55,14 @@ variable "entra_client_id" {
 variable "roles_graph_client_id" {
   description = "Client ID of the separate Entra app that reads and changes who holds a portal role. Empty = screen shows Not connected."
   type        = string
-  default     = ""
+  # Not a secret (an app id). Kept as the default so a plain apply cannot blank it on the live Lambda.
+  default     = "9e1f8c63-8287-4d1e-989b-4c4b2ffaa3a9"
 }
 
 variable "roles_graph_auth" {
   description = "How that app proves who it is: federated (AWS signs a token, no secret), secret (client secret in Secrets Manager), or empty (off)."
   type        = string
-  default     = ""
+  default     = "secret"
   validation {
     condition     = contains(["", "federated", "secret"], var.roles_graph_auth)
     error_message = "roles_graph_auth must be empty, federated or secret."
