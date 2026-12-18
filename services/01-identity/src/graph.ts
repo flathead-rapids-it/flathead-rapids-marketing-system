@@ -28,6 +28,9 @@ export class GraphError extends Error {
   }
 }
 
+/** Shown to the admin when Microsoft refuses a change: the owner has not granted the write permission yet. */
+export const WRITE_NOT_GRANTED_TEXT = 'Role changes are not enabled yet. The owner must grant the permission (docs/users-and-roles.md, step 5).';
+
 export type GraphEnv = Record<string, string | undefined>;
 
 export interface GraphConfig {
@@ -89,9 +92,14 @@ export type Assignment = {
   /** One of our three roles, or null for "default access" or a role this app no longer has. */
   role: RoleValue | null;
   created_at: string | null;
+  /** An outside person (contractor): shown by email, because their sign-in name is long and odd. */
+  guest?: boolean;
 };
 
-export type FoundUser = { id: string; name: string; upn: string | null };
+export type FoundUser = { id: string; name: string; upn: string | null; guest: boolean };
+
+/** What to show as the "email": a guest's real mail, not their long #EXT# sign-in name. */
+const shownUpn = (u: any): string | null => (u?.userType === 'Guest' && u?.mail ? u.mail : u?.userPrincipalName ?? null);
 
 export function createGraph(deps: GraphDeps = {}) {
   const env = deps.env ?? process.env;
@@ -190,16 +198,16 @@ export function createGraph(deps: GraphDeps = {}) {
     return roles;
   }
 
-  async function userDetails(ids: string[]): Promise<Map<string, { name: string; upn: string | null }>> {
-    const out = new Map<string, { name: string; upn: string | null }>();
+  async function userDetails(ids: string[]): Promise<Map<string, { name: string; upn: string | null; guest: boolean }>> {
+    const out = new Map<string, { name: string; upn: string | null; guest: boolean }>();
     for (let i = 0; i < ids.length; i += 20) {
       const chunk = ids.slice(i, i + 20);
       const res = await call('POST', '/$batch', {
-        requests: chunk.map((id, n) => ({ id: String(n), method: 'GET', url: `/users/${id}?$select=id,displayName,userPrincipalName` })),
+        requests: chunk.map((id, n) => ({ id: String(n), method: 'GET', url: `/users/${id}?$select=id,displayName,userPrincipalName,mail,userType` })),
       });
       for (const r of res.responses ?? []) {
         const id = chunk[Number(r.id)];
-        if (id && r.status === 200) out.set(id, { name: r.body?.displayName ?? '', upn: r.body?.userPrincipalName ?? null });
+        if (id && r.status === 200) out.set(id, { name: r.body?.displayName ?? '', upn: shownUpn(r.body), guest: r.body?.userType === 'Guest' });
       }
     }
     return out;
@@ -224,6 +232,7 @@ export function createGraph(deps: GraphDeps = {}) {
       principal_type: a.principalType,
       name: String(a.principalDisplayName ?? ''),
       upn: details.get(String(a.principalId))?.upn ?? null,
+      guest: details.get(String(a.principalId))?.guest ?? false,
       role: r.byId.get(String(a.appRoleId).toLowerCase()) ?? null,
       created_at: a.createdDateTime ?? null,
     }));
@@ -231,18 +240,39 @@ export function createGraph(deps: GraphDeps = {}) {
     return data;
   }
 
+  // shortcut: a per-instance 60 s answer cache keeps typing within Graph's limits. Upgrade only if instances disagree in practice.
+  const found = new Map<string, { at: number; data: FoundUser[] }>();
+
+  /** People and guests (contractors) whose name, email or sign-in name starts with q. */
   async function searchUsers(q: string): Promise<FoundUser[]> {
     need();
+    const key = q.toLowerCase();
+    const hit = found.get(key);
+    if (hit && now() - hit.at < 60_000) return hit.data;
     const s = q.replace(/'/g, "''");
     const filter = `startswith(displayName,'${s}') or startswith(userPrincipalName,'${s}') or startswith(mail,'${s}')`;
-    const data = await call('GET', `/users?$filter=${encodeURIComponent(filter)}&$select=id,displayName,userPrincipalName&$top=10`);
-    return (data.value ?? []).filter((u: any) => isGuid(u.id)).map((u: any) => ({ id: u.id, name: u.displayName ?? '', upn: u.userPrincipalName ?? null }));
+    const select = 'id,displayName,userPrincipalName,mail,userType';
+    const res = await call('GET', `/users?$filter=${encodeURIComponent(filter)}&$select=${select}&$top=10`);
+    const data: FoundUser[] = (res.value ?? []).filter((u: any) => isGuid(u.id)).map((u: any) => ({ id: u.id, name: u.displayName ?? '', upn: shownUpn(u), guest: u.userType === 'Guest' }));
+    if (found.size >= 50) found.clear();
+    found.set(key, { at: now(), data });
+    return data;
   }
 
   async function getUser(id: string): Promise<FoundUser> {
     if (!isGuid(id)) throw new GraphError('Bad person id.', 'BAD_REQUEST', 400);
-    const u = await call('GET', `/users/${id}?$select=id,displayName,userPrincipalName`);
-    return { id, name: u.displayName ?? '', upn: u.userPrincipalName ?? null };
+    const u = await call('GET', `/users/${id}?$select=id,displayName,userPrincipalName,mail,userType`);
+    return { id, name: u.displayName ?? '', upn: shownUpn(u), guest: u.userType === 'Guest' };
+  }
+
+  /** A change that Graph refuses (401/403) after reading worked means the write permission is not granted yet. */
+  async function writeCall(method: string, url: string, body?: unknown): Promise<any> {
+    try {
+      return await call(method, url, body);
+    } catch (e) {
+      if (e instanceof GraphError && e.code === 'GRAPH_DENIED') throw new GraphError(WRITE_NOT_GRANTED_TEXT, 'WRITE_NOT_GRANTED', 409);
+      throw e;
+    }
   }
 
   async function createAssignment(principalId: string, role: RoleValue): Promise<string> {
@@ -250,14 +280,14 @@ export function createGraph(deps: GraphDeps = {}) {
     const appRoleId = r.byValue.get(role);
     if (!appRoleId) throw new GraphError(`The app has no enabled "${role}" role in Entra.`, 'ROLE_MISSING', 409);
     if (!isGuid(principalId)) throw new GraphError('Bad person id.', 'BAD_REQUEST', 400);
-    const made = await call('POST', `/servicePrincipals/${r.spId}/appRoleAssignedTo`, { principalId, resourceId: r.spId, appRoleId });
+    const made = await writeCall('POST', `/servicePrincipals/${r.spId}/appRoleAssignedTo`, { principalId, resourceId: r.spId, appRoleId });
     list = null;
     return String(made.id);
   }
 
   async function deleteAssignment(assignmentId: string): Promise<void> {
     const r = await appRoles();
-    await call('DELETE', `/servicePrincipals/${r.spId}/appRoleAssignedTo/${encodeURIComponent(assignmentId)}`);
+    await writeCall('DELETE', `/servicePrincipals/${r.spId}/appRoleAssignedTo/${encodeURIComponent(assignmentId)}`);
     list = null;
   }
 

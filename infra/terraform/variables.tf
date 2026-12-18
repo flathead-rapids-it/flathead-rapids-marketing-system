@@ -69,9 +69,9 @@ variable "roles_graph_auth" {
 }
 
 variable "roles_write_enabled" {
-  description = "Let admins CHANGE roles from the portal. Off = the screen is read-only even when connected."
+  description = "Let admins CHANGE roles from the portal. Off = the screen is read-only even when connected. On by default: until the owner grants AppRoleAssignment.ReadWrite.All, Microsoft refuses and the screen says role changes are not enabled."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "allowed_redirect_uris" {

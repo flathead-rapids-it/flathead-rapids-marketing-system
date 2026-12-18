@@ -134,3 +134,22 @@ describe('graph client', () => {
     expect(decodeURIComponent(seen.at(-1)!.url)).toContain("startswith(displayName,'o''neil')");
   });
 });
+
+describe('guests and refused writes', () => {
+  it('shows a guest by real email and flags them', async () => {
+    const { f } = fakeFetch((c) => (c.url.includes('/users?') ? json(200, { value: [{ id: U1, displayName: 'Jo', userPrincipalName: 'jo_gmail.com#EXT#@t.onmicrosoft.com', mail: 'jo@gmail.com', userType: 'Guest' }] }) : undefined));
+    const [u] = await createGraph({ env: ENV, fetch: f }).searchUsers('jo');
+    expect(u).toEqual({ id: U1, name: 'Jo', upn: 'jo@gmail.com', guest: true });
+  });
+  it('a refused create or delete means the write permission is not granted', async () => {
+    const mk = () => fakeFetch((c) => (c.url.includes('/servicePrincipals(appId=') ? spAnswer() : json(403, { error: { code: 'Authorization_RequestDenied' } })));
+    await expect(createGraph({ env: ENV, fetch: mk().f }).createAssignment(U1, 'admin')).rejects.toMatchObject({ code: 'WRITE_NOT_GRANTED', status: 409 });
+    await expect(createGraph({ env: ENV, fetch: mk().f }).deleteAssignment('A1')).rejects.toMatchObject({ code: 'WRITE_NOT_GRANTED' });
+  });
+  it('caches a repeated search for a minute', async () => {
+    const { f, seen } = fakeFetch(() => json(200, { value: [] }));
+    const g = createGraph({ env: ENV, fetch: f });
+    await g.searchUsers('ann'); await g.searchUsers('ANN');
+    expect(seen.filter((c) => c.url.includes('/users?')).length).toBe(1);
+  });
+});
