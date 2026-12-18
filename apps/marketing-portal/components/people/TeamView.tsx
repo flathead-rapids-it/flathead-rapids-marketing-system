@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import DataTable from '../DataTable';
 import { useTableState } from '../useTableState';
@@ -14,7 +14,7 @@ import { pushToast } from '../../lib/toast';
 import { Badge, LoadState, Labeled, NotFoundPanel, PeoplePage, card, field, muted, useLoad } from './parts';
 import PersonPicker from './PersonPicker';
 import { useNames } from './PersonTabs';
-import { ROLE_LABEL, peopleApi, personHref, skipText, type CopyResult, type RosterRow } from '../../lib/people-api';
+import { ROLE_LABEL, peopleApi, personHref, skipText, type CopyResult, type RosterRow, type Team } from '../../lib/people-api';
 
 /** Result of "copy roster from last season". A check first (dry run) lists who would be copied and who is skipped, with a reason. */
 export function CopySummary({ result, names }: { result: CopyResult; names: Record<string, string> }) {
@@ -32,6 +32,8 @@ export function CopySummary({ result, names }: { result: CopyResult; names: Reco
     </div>
   );
 }
+
+type TeamStatus = Team['status'];
 
 const ROSTER_COLS = ['person', 'role', 'from', 'to', 'note', 'id', 'end'] as const;
 /** The roster as a table (everyone who was on the team, with dates). Sorts and pages its own rows. */
@@ -61,7 +63,11 @@ export default function TeamView() {
   const roster = useLoad(() => (id ? api.teamRoster(id, { on, all }) : Promise.resolve({ data: [] as RosterRow[] })), [api, id, on, all]);
   const seasons = useLoad(() => api.seasons(), [api]);
   const teams = useLoad(() => api.teams({ status: null }), [api]);
-  const t = team.data?.data ?? null;
+  const [patched, setPatched] = useState<Team | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const loaded = team.data?.data ?? null;
+  useEffect(() => { setPatched(null); }, [loaded]); // a fresh read replaces the quick answer
+  const t = patched && patched.id === id ? patched : loaded;
   const rows = roster.data?.data ?? [];
   const season = seasons.data?.data.find((s) => s.id === t?.season_id);
 
@@ -92,10 +98,18 @@ export default function TeamView() {
     try { const r = await api.copyRoster(id, { from_team_id: fromId, dry_run: dry }); setCopy(r); if (!dry) roster.reload(); }
     catch (e) { setErr(msg(e, 'Could not copy the roster.')); } finally { setBusy(null); }
   }
-  async function archive() {
+  /** Soft archive: the team and its roster stay as history, the team leaves the default list. Same call for Unarchive. */
+  async function setStatus(next: TeamStatus) {
     if (!t) return;
-    setBusy('archive'); setErr(null);
-    try { await api.updateTeam(t.id, { status: t.status === 'archived' ? 'active' : 'archived' }); team.reload(); } catch (e) { setErr(msg(e, 'Could not change this team.')); } finally { setBusy(null); }
+    setBusy('archive'); setErr(null); setDone(null);
+    try {
+      const r = await api.updateTeam(t.id, { status: next });
+      setPatched(r.data); // show the answer at once, then re-read the page
+      const text = next === 'archived' ? `${r.data.name} is archived. It is hidden from the team list, and its roster is kept.` : `${r.data.name} is active again.`;
+      setDone(text);
+      pushToast({ text, reverse: { label: next === 'archived' ? 'Unarchive' : 'Archive again', onReverse: () => { void setStatus(next === 'archived' ? 'active' : 'archived'); } } });
+      team.reload();
+    } catch (e) { setErr(msg(e, next === 'archived' ? 'Could not archive this team.' : 'Could not unarchive this team.')); } finally { setBusy(null); }
   }
 
   const notFound = team.error instanceof ApiError && !!team.error.code && (team.error.status === 404 || team.error.status === 400);
@@ -110,9 +124,10 @@ export default function TeamView() {
           {t.age_group && <Badge tone="plain">{t.age_group}</Badge>}
           <span className={muted}>{season?.name ?? 'Season'}</span>
           {t.status === 'archived' && <Badge tone="warn">Archived</Badge>}
-          <BusyButton variant="secondary" busy={busy === 'archive'} busyLabel="Saving…" onClick={archive}>{t.status === 'archived' ? 'Bring back' : 'Archive team'}</BusyButton>
+          <BusyButton variant="secondary" busy={busy === 'archive'} busyLabel={t.status === 'archived' ? 'Unarchiving…' : 'Archiving…'} onClick={() => { void setStatus(t.status === 'archived' ? 'active' : 'archived'); }}>{t.status === 'archived' ? 'Unarchive team' : 'Archive team'}</BusyButton>
         </div>
         {err && <Alert>{err}</Alert>}
+        {done && !err && <p role="status" className="text-sm font-medium">{done}</p>}
         <section aria-label="Roster" className={card}>
           <h2 className="text-lg font-semibold">Roster</h2>
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">

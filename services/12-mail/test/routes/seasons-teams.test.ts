@@ -130,6 +130,29 @@ describe('teams', () => {
     expect((await post(`/teams/${t.id}/roster`, { person_id: joey.id, role: 'coach' })).body.code).toBe('TEAM_ARCHIVED');
   });
 
+  it('archive and unarchive: soft, audited both ways, the same answer twice is a no-op, an imported team works too', async () => {
+    const s = await mkSeason('S', '2026-08-15', '2026-12-15');
+    const t = await mkTeam(s.id, 'U13 Imported', { age_group: 'U13' });
+    await db.store().query(`UPDATE teams SET gotsport_team_id = 'gs-1', gender = 'boys', level = 'A' WHERE id = $1`, [t.id]);
+    const joey = await mkPerson(FAMILY.joey);
+    await mkRoster(t.id, { person_id: joey.id, role: 'player', started_on: '2026-09-01' });
+    const audit = (action: string) => countRows(db.store(), 'people_audit_log', `entity = 'team' AND entity_id = '${t.id}' AND action = '${action}'`);
+    expect((await patch(`/teams/${t.id}`, { status: 'archived' })).body.data.status).toBe('archived');
+    expect((await patch(`/teams/${t.id}`, { status: 'archived' })).status).toBe(200); // second click: nothing new to audit
+    expect(await audit('archive')).toBe(1);
+    expect((await get('/teams?status=active')).body.data.map((x: any) => x.id)).not.toContain(t.id);
+    expect((await get('/teams?status=archived')).body.data.map((x: any) => x.id)).toContain(t.id);
+    expect((await patch(`/teams/${t.id}`, { status: 'active' })).body.data.status).toBe('active');
+    expect(await audit('reopen')).toBe(1);
+    expect((await get('/teams?status=active')).body.data.map((x: any) => x.id)).toContain(t.id);
+    expect(await countRows(db.store(), 'roster_memberships', `team_id = '${t.id}'`)).toBe(1);
+    expect((await db.store().query(`SELECT gotsport_team_id FROM teams WHERE id = $1`, [t.id])).rows[0].gotsport_team_id).toBe('gs-1');
+    // the browser's call: PATCH answers a preflight with no sign-in
+    const pre = await api().options(`/teams/${t.id}`).set('Origin', 'https://marketing.flatheadrapids.com').set('Access-Control-Request-Method', 'PATCH');
+    expect(pre.status).toBe(204);
+    expect(pre.headers['access-control-allow-methods']).toContain('PATCH');
+  });
+
   it('lists by season and status', async () => {
     const a = await mkSeason('A', '2025-08-15', '2025-12-15');
     const b = await mkSeason('B', '2026-08-15', '2026-12-15');
