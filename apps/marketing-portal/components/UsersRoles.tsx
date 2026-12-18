@@ -9,10 +9,11 @@ import IdChip from './IdChip';
 import { useQueryParam } from './useQueryParam';
 import { Alert, input, msg, primary, secondary } from './ui';
 import { pushToast } from '../lib/toast';
+import { ApiError } from '../lib/api';
 import type { FoundUser, RoleAssignment, RoleAuditRow, RoleName, RolesStatus } from '../lib/api';
 import {
   NOT_CONNECTED_TEXT, ROLE_CHIP, ROLE_LABEL, ROLE_MEANS, ROLE_ORDER, SETUP_STEPS, SIGNIN_NOTE,
-  applyRemove, applySet, canManage, chipText, confirmText, filterAssignments, isRoleFilter, roleText, sortAssignments, viaText,
+  SETUP_DOC_URL, WRITE_OFF_TEXT, guestAdminText, applyRemove, applySet, canManage, chipText, confirmText, filterAssignments, isRoleFilter, roleText, sortAssignments, viaText,
 } from '../lib/roles';
 
 const when = (iso: string) => new Date(iso).toLocaleString();
@@ -31,13 +32,13 @@ function Chip({ role }: { role: RoleName | null }) {
   return <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-sm font-medium ${ROLE_CHIP[role ?? 'none']}`}>{chipText(role)}</span>;
 }
 
-function Confirm({ boxRef, label, text, extra, onYes, onNo }: { boxRef: React.Ref<HTMLDivElement>; label: string; text: string; extra?: string; onYes: () => void; onNo: () => void }) {
+function Confirm({ boxRef, label, text, extra, yes = 'Yes, go ahead', onYes, onNo }: { boxRef: React.Ref<HTMLDivElement>; label: string; text: string; extra?: string; yes?: string; onYes: () => void; onNo: () => void }) {
   return (
     <div ref={boxRef} role="alertdialog" aria-label={label} className="grid gap-3 rounded-md bg-red-50 p-3 text-red-900 dark:bg-red-950 dark:text-red-100">
       <p className="font-semibold">{text}</p>
       {extra && <p className="text-sm">{extra}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={onYes} className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white">Yes, go ahead</button>
+        <button type="button" onClick={onYes} className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white">{yes}</button>
         <button type="button" onClick={onNo} className={secondary}>Cancel</button>
       </div>
     </div>
@@ -67,6 +68,8 @@ export default function UsersRoles() {
   const [ask, setAsk] = useState<{ kind: 'set' | 'remove'; row: RoleAssignment; role: RoleName | null } | null>(null);
   const [draft, setDraft] = useState<Record<string, RoleName>>({});
   const [info, setInfo] = useState(false);
+  // Microsoft refused a change: the owner has not granted the write permission yet.
+  const [denied, setDenied] = useState(false);
   const [adding, setAdding] = useState(false);
   const [pq, setPq] = useState('');
   const [found, setFound] = useState<FoundUser[] | null>(null);
@@ -130,6 +133,8 @@ export default function UsersRoles() {
           pushToast({ text: 'Done. It shows after they sign out and in.' });
         } catch (e) {
           pushToast({ text: msg(e, 'The change failed. Nothing was changed.') });
+          if (e instanceof ApiError && e.code === 'WRITE_NOT_GRANTED') setDenied(true);
+          if (e instanceof ApiError && e.code === 'CHANGED') void load();
         } finally {
           done();
           void refreshAudit();
@@ -144,10 +149,10 @@ export default function UsersRoles() {
     setAsk(null);
     setOpenParam(null);
     if (kind === 'remove') {
-      hold(row.id, `Taking away ${row.name}'s role.`, async () => { await api.removeRole(row.id); setRows((r) => applyRemove(r, row.id)); });
+      hold(row.id, `Taking away ${row.name}'s role.`, async () => { await api.removeRole(row.id, row.role); setRows((r) => applyRemove(r, row.id)); });
     } else if (role) {
       hold(row.id, `Making ${row.name} ${ROLE_LABEL[role]}.`, async () => {
-        const res = await api.setRole(row.principal_id, role);
+        const res = await api.setRole(row.principal_id, role, row.role, !!row.guest);
         setRows((r) => applySet(r, res.data));
       });
     }
@@ -157,12 +162,13 @@ export default function UsersRoles() {
     if (!pick) return;
     const person = pick;
     const role = newRole;
+    const current = rows.find((r) => r.principal_type === 'User' && r.principal_id.toLowerCase() === person.id.toLowerCase())?.role;
     setConfirmAdd(false);
     setAdding(false);
     setPq('');
     setFound(null);
     hold(person.id, `Giving ${person.name} ${ROLE_LABEL[role]}.`, async () => {
-      const res = await api.setRole(person.id, role);
+      const res = await api.setRole(person.id, role, current ?? null, !!person.guest);
       setRows((r) => applySet(r, { ...res.data, name: res.data.name || person.name, upn: res.data.upn ?? person.upn }));
     });
   };
@@ -206,6 +212,10 @@ export default function UsersRoles() {
           </div>
         )}
 
+        {connected && (!canWrite || denied) && (
+          <p className="text-sm">{WRITE_OFF_TEXT} <a href={SETUP_DOC_URL} target="_blank" rel="noreferrer" className={link}>How to turn it on</a></p>
+        )}
+
         {status && !connected && (
           <div className="grid gap-2 text-sm">
             <p>{NOT_CONNECTED_TEXT}</p>
@@ -228,7 +238,7 @@ export default function UsersRoles() {
             {found && found.length > 0 && !pick && (
               <ul className="grid gap-1" aria-label="People found">
                 {found.map((u) => (
-                  <li key={u.id}><button type="button" onClick={() => setPick(u)} className={`${secondary} w-full text-left`}>{u.name} <span className={`text-sm ${muted}`}>{u.upn}</span></button></li>
+                  <li key={u.id}><button type="button" onClick={() => setPick(u)} className={`${secondary} w-full text-left`}>{u.name} <span className={`text-sm ${muted}`}>{u.upn}{u.guest ? ' (guest)' : ''}</span></button></li>
                 ))}
               </ul>
             )}
@@ -239,7 +249,7 @@ export default function UsersRoles() {
                 {!confirmAdd ? (
                   <button type="button" onClick={() => setConfirmAdd(true)} className={`${primary} w-full sm:w-auto`}>Give role</button>
                 ) : (
-                  <Confirm boxRef={confirmBox} label="Confirm new role" text={confirmText('set', pick.name, newRole)} onYes={confirmedAdd} onNo={() => setConfirmAdd(false)} />
+                  <Confirm boxRef={confirmBox} label="Confirm new role" text={confirmText('set', pick.name, newRole)} extra={newRole === 'admin' && pick.guest ? guestAdminText(pick.name) : undefined} yes={newRole === 'admin' && pick.guest ? 'Yes, make a guest admin' : undefined} onYes={confirmedAdd} onNo={() => setConfirmAdd(false)} />
                 )}
               </div>
             )}
@@ -256,6 +266,7 @@ export default function UsersRoles() {
               <select aria-label="Filter by role" value={roleFilter} onChange={(e) => setRoleParam(e.target.value === 'all' ? null : e.target.value)} className={`${input} w-full sm:w-auto`}>
                 <option value="all">All roles</option>
                 {ROLE_ORDER.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+                <option value="guest">Guests</option>
                 <option value="none">No role</option>
               </select>
             </div>
@@ -282,6 +293,7 @@ export default function UsersRoles() {
                           <p className="font-medium">
                             {a.name || 'Unnamed'}
                             {isMe && <span className="ml-2 rounded bg-neutral-200 px-1.5 text-xs font-normal dark:bg-neutral-800">You</span>}
+                            {a.guest && <span className="ml-2 rounded border border-neutral-300 px-1.5 text-xs font-normal dark:border-neutral-700">Guest</span>}
                             {isGroup && <span className="ml-2 rounded border border-neutral-300 px-1.5 text-xs font-normal dark:border-neutral-700">Group</span>}
                           </p>
                           {a.upn && <p className={`text-sm ${muted}`}>{a.upn}</p>}
@@ -310,7 +322,8 @@ export default function UsersRoles() {
                           {ask?.row.id === a.id && (
                             <Confirm
                               boxRef={confirmBox} label="Confirm role change" text={confirmText(ask.kind, a.name, ask.role)}
-                              extra={isMe && ask.role !== 'admin' ? 'The server will refuse this: you cannot remove your own admin role.' : undefined}
+                              extra={isMe && ask.role !== 'admin' ? 'The server will refuse this: you cannot remove your own admin role.' : ask.role === 'admin' && a.guest ? guestAdminText(a.name) : undefined}
+                              yes={ask.role === 'admin' && a.guest ? 'Yes, make a guest admin' : undefined}
                               onYes={confirmed} onNo={() => setAsk(null)}
                             />
                           )}

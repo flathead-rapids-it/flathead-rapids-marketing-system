@@ -2,8 +2,8 @@
 //   GET    /roles/status               -> { connected, write_enabled, missing, mode }
 //   GET    /roles/assignments          -> { data: Assignment[] }   (a group shows as one row; its members are not listed)
 //   GET    /roles/users?q=ada          -> { data: FoundUser[] }    (person picker, 2 to 64 characters)
-//   PUT    /roles/assignments          { principal_id, role }      give a person exactly this role (add or change)
-//   DELETE /roles/assignments/:id                                  take a person's role away
+//   PUT    /roles/assignments          { principal_id, role, from?, confirm_guest_admin? }  give a person exactly this role (add or change). from = the role the page showed; a mismatch answers 409 CHANGED. A guest as admin needs confirm_guest_admin: true, else 409 GUEST_ADMIN_CONFIRM.
+//   DELETE /roles/assignments/:id?role=<seen role>                 take a person's role away (role is optional, same check)
 //   GET    /roles/audit                -> { data: AuditRow[] }     the last 50 changes
 // Every route needs the admin role. The guards for changes live here, on the server, not in the screen:
 // only our three roles, people only (not groups), an admin cannot take their own admin role, the last admin stays,
@@ -14,6 +14,7 @@ import { db as realDb } from '../db/client.js';
 import { createGraph, GraphError, isGuid, ROLE_VALUES, type Assignment, type Graph, type RoleValue } from '../graph.js';
 
 export const WRITES_PER_MINUTE = 10;
+const CHANGED_TEXT = 'This role changed since you opened the page. Reload and try again.';
 
 type Db = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -126,7 +127,9 @@ export function createRolesRouter(graph: Graph = createGraph(), db: Db = realDb)
     const c = connected(res);
     if (!c) return;
     if (!c.writeEnabled) return fail(res, 409, 'WRITE_OFF', 'Changing roles is switched off. Ask the owner to turn it on.');
-    const { principal_id: pid, role } = req.body ?? {};
+    const { principal_id: pid, role, from, confirm_guest_admin: okGuestAdmin } = req.body ?? {};
+    // Optional: the role the admin saw when the page loaded (null = none). If it moved since, ask them to reload.
+    if (from !== undefined && from !== null && !isRole(from)) return fail(res, 400, 'BAD_REQUEST', 'from must be a role or null.');
     if (!isGuid(pid) || !isRole(role)) return fail(res, 400, 'BAD_REQUEST', 'Send principal_id (a person id) and role (admin, marketing_manager or volunteer).');
     const all = await graph.listAssignments(true);
     const mine = all.filter((a) => a.principal_id.toLowerCase() === pid.toLowerCase());
@@ -135,11 +138,16 @@ export function createRolesRouter(graph: Graph = createGraph(), db: Db = realDb)
     const drop = mine.filter((a) => a.role !== role);
     // Already exactly this role: nothing to do, nothing to record.
     if (keep.length === 1 && drop.length === 0) return res.json({ changed: false, data: keep[0] });
+    if (from !== undefined && !(from === null ? mine.every((a) => a.role === null) : mine.some((a) => a.role === from))) return fail(res, 409, 'CHANGED', CHANGED_TEXT);
     const stop = adminGuard({ all, target: mine, newRole: role, actorOid: req.user.oid });
     if (stop) return fail(res, 409, stop.code, stop.message);
     // Name the person from Entra itself, never from what the browser sent.
     const known = mine[0];
-    const found = known ? { id: known.principal_id, name: known.name, upn: known.upn } : await graph.getUser(pid);
+    const found = known ? { id: known.principal_id, name: known.name, upn: known.upn, guest: !!known.guest } : await graph.getUser(pid);
+    // An outside person (contractor) as admin needs a second, explicit yes. The screen asks; the server insists.
+    if (role === 'admin' && found.guest && okGuestAdmin !== true) {
+      return fail(res, 409, 'GUEST_ADMIN_CONFIRM', 'This person is a guest. Confirm to make a guest an admin.');
+    }
     let madeId = keep[0]?.id ?? '';
     await apply(req, res, { action: 'set', target: mine, role }, found, async () => {
       // Add the new role first, then remove the old ones, so the person is never left with nothing.
@@ -162,6 +170,8 @@ export function createRolesRouter(graph: Graph = createGraph(), db: Db = realDb)
     if (!one) return res.json({ changed: false });
     if (one.principal_type !== 'User') return fail(res, 409, 'NOT_A_PERSON', 'Groups are managed in Microsoft Entra, not here.');
     if (!one.role) return fail(res, 409, 'NOT_OURS', 'This is not one of the three portal roles. Change it in Microsoft Entra.');
+    const seen = req.query.role;
+    if (seen !== undefined && seen !== one.role) return fail(res, 409, 'CHANGED', CHANGED_TEXT);
     const stop = adminGuard({ all, target: [one], newRole: null, actorOid: req.user.oid });
     if (stop) return fail(res, 409, stop.code, stop.message);
     await apply(req, res, { action: 'remove', target: [one], role: null }, { id: one.principal_id, name: one.name, upn: one.upn }, () => graph.deleteAssignment(one.id));

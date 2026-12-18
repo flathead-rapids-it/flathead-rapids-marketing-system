@@ -44,14 +44,14 @@ export function sortAssignments(rows: RoleAssignment[]): RoleAssignment[] {
   return [...rows].sort((a, b) => rank(a.role) - rank(b.role) || a.name.localeCompare(b.name));
 }
 
-export type RoleFilter = 'all' | RoleName | 'none';
-export const isRoleFilter = (v: string | null): v is RoleFilter => v === 'all' || v === 'none' || ROLE_ORDER.includes(v as RoleName);
+export type RoleFilter = 'all' | RoleName | 'none' | 'guest';
+export const isRoleFilter = (v: string | null): v is RoleFilter => v === 'all' || v === 'none' || v === 'guest' || ROLE_ORDER.includes(v as RoleName);
 
 /** Keep rows that match the search text (name, email or ID) and the role filter. */
 export function filterAssignments(rows: RoleAssignment[], text: string, role: RoleFilter): RoleAssignment[] {
   const t = text.trim().toLowerCase();
   return rows.filter((a) => {
-    if (role === 'none' ? a.role !== null : role !== 'all' && a.role !== role) return false;
+    if (role === 'guest' ? !a.guest : role === 'none' ? a.role !== null : role !== 'all' && a.role !== role) return false;
     return !t || [a.name, a.upn ?? '', a.principal_id].some((s) => s.toLowerCase().includes(t));
   });
 }
@@ -65,6 +65,9 @@ export const ROLE_CHIP: Record<RoleName | 'none', string> = {
 };
 
 /** The warning shown before a change. */
+/** The extra warning when a guest (outside person) would become admin. */
+export const guestAdminText = (name: string): string => `${name} is a guest, not staff. Make a guest an admin only if you are sure.`;
+
 export function confirmText(kind: 'set' | 'remove', name: string, role: RoleName | null): string {
   if (kind === 'remove') return `Take away ${name}'s role? They lose access the next time they sign in.`;
   if (role === 'admin') return `Make ${name} an admin? An admin can change settings and give or take away every role.`;
@@ -85,3 +88,7 @@ export const SETUP_STEPS = [
 ];
 
 export const NOT_CONNECTED_TEXT = 'Not connected to Microsoft Entra yet. Sign-in roles still work.';
+
+/** Said when role changes are off or Microsoft has not granted the permission. One short line. */
+export const WRITE_OFF_TEXT = 'Role changes are not enabled.';
+export const SETUP_DOC_URL = 'https://github.com/flathead-rapids-it/flathead-rapids-marketing-system/blob/main/docs/users-and-roles.md';

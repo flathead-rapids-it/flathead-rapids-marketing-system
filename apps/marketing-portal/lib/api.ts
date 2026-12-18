@@ -165,12 +165,14 @@ export type RoleAssignment = {
   principal_type: 'User' | 'Group' | 'ServicePrincipal';
   name: string;
   upn: string | null;
+  /** An outside person (contractor). */
+  guest?: boolean;
   /** Null for "default access" or a role this app no longer has. */
   role: RoleName | null;
   created_at: string | null;
 };
 export type RolesStatus = { connected: boolean; write_enabled: boolean; missing: string[]; mode: 'federated' | 'secret' | null };
-export type FoundUser = { id: string; name: string; upn: string | null };
+export type FoundUser = { id: string; name: string; upn: string | null; guest?: boolean };
 export type RoleAuditRow = {
   id: string;
   actor_name: string | null;
@@ -770,9 +772,11 @@ export function createApi(
     roleAssignments: () => call<{ data: RoleAssignment[] }>('GET', '/identity/v1/roles/assignments'),
     roleAudit: () => call<{ data: RoleAuditRow[] }>('GET', '/identity/v1/roles/audit'),
     findPeople: (q: string) => call<{ data: FoundUser[] }>('GET', `/identity/v1/roles/users?q=${encodeURIComponent(q)}`),
-    setRole: (principalId: string, role: RoleName) =>
-      call<{ changed: boolean; data: RoleAssignment }>('PUT', '/identity/v1/roles/assignments', { principal_id: principalId, role }),
-    removeRole: (assignmentId: string) => call<{ changed: boolean }>('DELETE', `/identity/v1/roles/assignments/${encodeURIComponent(assignmentId)}`),
+    /** from = the role the screen showed (null = none). If it moved meanwhile the server answers 409 CHANGED. */
+    setRole: (principalId: string, role: RoleName, from?: RoleName | null, confirmGuestAdmin?: boolean) =>
+      call<{ changed: boolean; data: RoleAssignment }>('PUT', '/identity/v1/roles/assignments', { principal_id: principalId, role, ...(from !== undefined ? { from } : {}), ...(confirmGuestAdmin ? { confirm_guest_admin: true } : {}) }),
+    removeRole: (assignmentId: string, seen?: RoleName | null) =>
+      call<{ changed: boolean }>('DELETE', `/identity/v1/roles/assignments/${encodeURIComponent(assignmentId)}${seen ? `?role=${seen}` : ''}`),
 
     // Channel Publisher
     posts: (query = '') => call<Page<PublishedPost>>('GET', `/publisher/v1/posts${query ? `?${query}` : ''}`),

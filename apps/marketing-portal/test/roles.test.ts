@@ -73,3 +73,14 @@ describe('the Users and roles screen', () => {
     expect(readFileSync(join(__dirname, '../app/settings/page.tsx'), 'utf8')).toMatch(/<UsersRoles \/>/);
   });
 });
+
+describe('guests', () => {
+  const rows = [{ ...A('1', 'Jo', 'marketing_manager'), guest: true }, A('2', 'Ann', 'admin')];
+  it('filters to guests, and finds them by their real email', () => {
+    expect(filterAssignments(rows, '', 'guest').map((r) => r.name)).toEqual(['Jo']);
+    expect(filterAssignments([{ ...rows[0], upn: 'jo@gmail.com' }], 'gmail', 'all')).toHaveLength(1);
+  });
+  it('accepts guest in the URL', () => {
+    expect(isRoleFilter('guest')).toBe(true);
+  });
+});

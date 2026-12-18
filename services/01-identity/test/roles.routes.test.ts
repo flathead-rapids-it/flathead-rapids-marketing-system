@@ -236,3 +236,47 @@ describe('GET /roles/audit', () => {
     expect(db.query.mock.calls[0][0]).toMatch(/outcome <> 'requested'/);
   });
 });
+
+describe('write power: concurrency, guests, permission not granted', () => {
+  const put = (b: object) => request(app()).put('/roles/assignments').send(b);
+  const del = (id: string, q = '') => request(app()).delete(`/roles/assignments/${id}${q}`);
+
+  it('refuses a change when the role moved since the page loaded', async () => {
+    const res = await put({ principal_id: BOB, role: 'admin', from: 'marketing_manager' });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('CHANGED');
+    expect(graph.createAssignment).not.toHaveBeenCalled();
+    expect((await put({ principal_id: BOB, role: 'admin', from: 'volunteer' })).status).toBe(200);
+  });
+  it('treats from=null as "had no role"', async () => {
+    expect((await put({ principal_id: BOB, role: 'admin', from: null })).body.code).toBe('CHANGED');
+    expect((await put({ principal_id: CAT.replace('c3', 'd4'), role: 'volunteer', from: null })).status).toBe(200);
+  });
+  it('rejects a bad from', async () => {
+    expect((await put({ principal_id: BOB, role: 'admin', from: 'root' })).status).toBe(400);
+  });
+  it('delete refuses when the seen role differs', async () => {
+    list = [...list, A('as-bob-0000000', BOB, 'volunteer')];
+    expect((await del('as-bob-0000000', '?role=admin')).body.code).toBe('CHANGED');
+    expect((await del('as-bob-0000000', '?role=volunteer')).body).toEqual({ changed: true });
+  });
+  it('a guest becomes admin only with an explicit confirm', async () => {
+    list = [...list, { ...A('as-gst-0000000', BOB, 'volunteer', 'User', 'Gus'), guest: true }];
+    list = list.filter((a) => a.id !== 'as-bob');
+    const no = await put({ principal_id: BOB, role: 'admin' });
+    expect(no.status).toBe(409);
+    expect(no.body.code).toBe('GUEST_ADMIN_CONFIRM');
+    expect(graph.createAssignment).not.toHaveBeenCalled();
+    expect((await put({ principal_id: BOB, role: 'admin', confirm_guest_admin: true })).status).toBe(200);
+    // a guest as manager needs no extra confirm
+    list = [{ ...A('as-gst-0000000', BOB, 'volunteer', 'User', 'Gus'), guest: true }, A('as-me', ME, 'admin', 'User', 'Me')];
+    expect((await put({ principal_id: BOB, role: 'marketing_manager' })).status).toBe(200);
+  });
+  it('says role changes are not enabled when Microsoft refuses the write', async () => {
+    graph.createAssignment.mockRejectedValueOnce(new GraphError('x', 'WRITE_NOT_GRANTED', 409));
+    const res = await put({ principal_id: BOB, role: 'admin' });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('WRITE_NOT_GRANTED');
+    expect(calls).toEqual(['audit:requested', 'audit:failed']);
+  });
+});

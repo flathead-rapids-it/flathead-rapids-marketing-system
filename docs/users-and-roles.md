@@ -2,7 +2,7 @@
 
 An admin-only screen in the Marketing portal (Settings). It shows who holds which portal role, and lets an admin give or take away a role. Roles live in Microsoft Entra as app roles of the "FRYS Marketing" app; this screen reads and changes those Entra assignments through Microsoft Graph. It keeps no copy of them.
 
-Built, but **not connected** until the owner does the steps below. Until then the screen says "Not connected" and nothing else in the portal changes.
+Built. It reads Entra once steps 1 to 4 are done (done for this tenant on 2026-12-13). Role changes are on in code and work once step 5 is done. Until then the screen says "Role changes are not enabled." and nothing else in the portal changes.
 
 ## How it fits together
 
@@ -97,12 +97,26 @@ az ad app credential reset --id <APP> --append --display-name roles-screen --yea
 
 **4. Turn it on (needs you, or tell the worker the app id).** In `infra/terraform/terraform.tfvars` set `roles_graph_client_id = "<APP>"` and `roles_graph_auth = "federated"` (or `"secret"`), then plan and apply. Undo: set `roles_graph_client_id = ""`.
 
-**5. Later, only if you accept the risk above: allow changes (needs you).** Undo: `az ad app permission delete --id <APP> --api 00000003-0000-0000-c000-000000000000 --api-permissions 06b708a9-e830-4db3-a914-8e69da51d44f`, and set `roles_write_enabled = false`.
+**5. Allow role changes (needs you, one command, accepted risk).** The code and the setting are already on (`roles_write_enabled` defaults to true). Until you do this, Microsoft refuses every change and the screen says "Role changes are not enabled." Nothing else breaks. The screen works the moment consent is given: no deploy, no restart (the next change fetches a new token).
+
+Run with a tenant admin. `<APP>` = `9e1f8c63-8287-4d1e-989b-4c4b2ffaa3a9`.
 ```
 az ad app permission add --id <APP> --api 00000003-0000-0000-c000-000000000000 --api-permissions 06b708a9-e830-4db3-a914-8e69da51d44f=Role
 az ad app permission admin-consent --id <APP>
 ```
-Then set `roles_write_enabled = true` and apply.
+Undo (takes effect when the current token expires, up to 1 hour; delete the app for an instant stop): `az ad app permission delete --id <APP> --api 00000003-0000-0000-c000-000000000000 --api-permissions 06b708a9-e830-4db3-a914-8e69da51d44f`, then `az ad app permission admin-consent --id <APP>`. To switch the screen back to read only: `roles_write_enabled = false` and apply.
+
+Why this permission: Microsoft lists `AppRoleAssignment.ReadWrite.All` (plus `Application.Read.All`, already granted) as the least privileged application permission to create, and `AppRoleAssignment.ReadWrite.All` alone to delete, an `appRoleAssignedTo` ([create](https://learn.microsoft.com/en-us/graph/api/serviceprincipal-post-approleassignedto?view=graph-rest-1.0), [delete](https://learn.microsoft.com/en-us/graph/api/serviceprincipal-delete-approleassignedto?view=graph-rest-1.0), checked 2026-12-18). There is no narrower one for this call. The permission itself can grant any role of any app; the code limits it: it only calls `/servicePrincipals/{this app}/appRoleAssignedTo`, only with the three role ids read from this app (`admin`, `marketing_manager`, `volunteer`), only for people (never groups or other apps), and refuses any other value before calling Microsoft.
+
+## What changes can do
+
+- Add: Add person, search by name or email, pick, role, confirm, 8 s Undo. Change: Manage, new role, Save (adds the new role first, then removes the old one). Remove: Manage, Remove role.
+- The screen sends the role it showed. If it changed meanwhile, the server answers "changed, reload".
+- Same role twice changes nothing. You cannot remove your own admin; the last admin stays; 10 changes a minute; each change is in the audit list.
+
+## Contractors (guests)
+
+Guests show with a Guest tag and their real email, and have a Guests filter. Making a guest an admin needs an extra confirm (the server also needs `confirm_guest_admin`). Invite steps and offboarding: `.review/contractor-access-research.md`.
 
 Also check in Entra: the FRYS Marketing app roles are `admin`, `marketing_manager`, `volunteer`, enabled, and (to give roles to people) allowed for Users/Groups.
 
