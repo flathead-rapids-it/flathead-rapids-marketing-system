@@ -114,7 +114,7 @@ router.get('/people/table', staff(), h(async (req, res) => {
     .map((r: any) => ({ age: endYear - r.birth_year, n: r.n })).filter((a: any) => a.age >= 4 && a.age <= 23).sort((a: any, b: any) => a.age - b.age);
   const seasons = (await store.query(
     `SELECT s.id, s.name, COUNT(DISTINCT m.person_id)::int AS n FROM roster_memberships m JOIN seasons s ON s.id = m.season_id JOIN people p ON p.id = m.person_id
-      WHERE ${base.join(' AND ')} GROUP BY s.id, s.name ORDER BY s.name DESC`, bp)).rows;
+      WHERE ${base.join(' AND ')} GROUP BY s.id, s.name, s.starts_on ORDER BY s.starts_on DESC, s.name`, bp)).rows;
 
   res.json({
     data: rows.rows, total, limit, offset,

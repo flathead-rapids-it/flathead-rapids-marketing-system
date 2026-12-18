@@ -16,7 +16,7 @@ import { HttpError } from '../errors.js';
 import { touchPerson } from '../people.js';
 import { MAX_POSTAL_PER_PERSON, postalKey, type Postal } from '../postal.js';
 import { addMembership, endMembership } from '../roster.js';
-import { inferSeason, type SeasonSpec } from './season-infer.js';
+import { assumedTermOf, inferSeason, isInferMode, type SeasonSpec } from './season-infer.js';
 import { MAX_ADDRESSES_PER_PERSON, MAX_PHONES_PER_PERSON } from '../tx.js';
 import { mergedNames, survivorOfMergedIdentity } from './merge.js';
 import { editDistance, norm, type ContactData, type Issue, type ParentData, type PersonRow, type TeamRow } from './parse.js';
@@ -220,7 +220,7 @@ async function resolveParent(ctx: Ctx, p: ParentData, playerId: string | null): 
   return { id: null, virtual: false, isNew: true, variants };
 }
 
-const isInfer = (ctx: Ctx) => ctx.run.season_mode === 'infer';
+const isInfer = (ctx: Ctx) => isInferMode(ctx.run.season_mode);
 
 // ---- roster ----------------------------------------------------------------------------------------------------
 async function teamsByGsId(ctx: Ctx, ids: string[]): Promise<Map<string, any>> {
@@ -335,10 +335,10 @@ async function ensureSeason(ctx: Ctx, c: Record<string, number>, spec: SeasonSpe
     if (!ctx.virtual.has(key)) { bump(c, 'seasons_new'); created.push(key); }
     return null;
   }
-  const ins = await ctx.q.query(`INSERT INTO seasons (name, starts_on, ends_on, created_by, updated_by) VALUES ($1, $2, $3, $4, $4) ON CONFLICT (name) DO NOTHING RETURNING id`, [spec.name, spec.starts_on, spec.ends_on, ctx.actor]);
+  const ins = await ctx.q.query(`INSERT INTO seasons (name, year, term, starts_on, ends_on, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $6) ON CONFLICT (name) DO NOTHING RETURNING id`, [spec.name, spec.year, spec.term, spec.starts_on, spec.ends_on, ctx.actor]);
   if (!ins.rows[0]) return (await find())!;
   bump(c, 'seasons_new');
-  await writeAudit(ctx.q, { entity: 'import', entity_id: ins.rows[0].id, person_id: null, action: 'create', actor: ctx.actor, changes: { season_created: [null, true], name: [null, spec.name], starts_on: [null, spec.starts_on], ends_on: [null, spec.ends_on], run_id: [null, ctx.run.id] } });
+  await writeAudit(ctx.q, { entity: 'import', entity_id: ins.rows[0].id, person_id: null, action: 'create', actor: ctx.actor, changes: { season_created: [null, true], name: [null, spec.name], year: [null, spec.year], term: [null, spec.term], starts_on: [null, spec.starts_on], ends_on: [null, spec.ends_on], run_id: [null, ctx.run.id] } });
   return ins.rows[0].id;
 }
 
@@ -353,10 +353,11 @@ export async function processTeam(ctx: Ctx, t: TeamRow): Promise<RowResult> {
   let seasonId = ctx.run.season_id as string | null;
   let seasonName: string | null = null;
   if (isInfer(ctx)) {
-    const spec = inferSeason(t, ctx.day);
+    const spec = inferSeason(t, ctx.day, assumedTermOf(ctx.run.season_mode));
     seasonName = spec.name;
     bump(c, `season:${spec.name}`);
     if (spec.unknown) bump(c, 'teams_unknown_season');
+    if (spec.year_only) bump(c, `season_year_only:${spec.year_only}`);
     seasonId = await ensureSeason(ctx, c, spec, created);
   }
   const TEAM_SEL = `SELECT id, season_id, status, name, created_by FROM teams`;

@@ -99,7 +99,7 @@ const SAVE_CHUNK = 100;
 export const NO_SEASON = '00000000-0000-0000-0000-000000000000';
 
 /** `seasonId` null = file every team in the season read from its name (season-infer.ts). A season id = file everything there (override). */
-export async function createRun(store: Store, text: string, seasonId: string | null, filename: string | null, actor: string): Promise<string> {
+export async function createRun(store: Store, text: string, seasonId: string | null, filename: string | null, actor: string, term: 'spring' | 'fall' | null = null): Promise<string> {
   if (seasonId && !(await store.query(`SELECT id FROM seasons WHERE id = $1`, [seasonId])).rows[0]) throw unprocessable('UNKNOWN_SEASON', 'season_id is not a season');
   const file = parseCsv(text, { ...CSV_LIMITS, maxCols: 120 }); // the players export has 66 columns
   const kind = detectKind(file.header);
@@ -107,7 +107,8 @@ export async function createRun(store: Store, text: string, seasonId: string | n
   if (!file.rows.length) throw badRequest('The file has a header row and no data', 'NO_ROWS');
   const parsed = parseGotSport(kind, file.header, file.rows.map((r) => ({ line: r.line, cells: r.cells })));
   const sha = crypto.createHash('sha256').update(text).digest('hex');
-  const mode = seasonId ? 'one' : 'infer';
+  // term: the optional fallback for teams whose name has no Spring or Fall (season-infer.ts). Only used when seasons are inferred.
+  const mode = seasonId ? 'one' : term ? `infer:${term}` : 'infer';
   const runSeason = seasonId ?? NO_SEASON;
   const prior = (await store.query(`SELECT id FROM gs_import_runs WHERE file_sha256 = $1 AND season_id = $2 AND status = 'applied' ORDER BY uploaded_at DESC LIMIT 1`, [sha, runSeason])).rows[0]?.id ?? null;
   const id = await inTransaction(store, async (q) => {

@@ -16,7 +16,7 @@ import { Badge, LoadState, Labeled, NotFoundPanel, PeoplePage, card, field, mute
 import { peopleApi, personHref } from '../../lib/people-api';
 import { GOTSPORT, IMPORT, SEASONS } from '../../lib/mail-routes';
 import { GotSportMerge } from './GotSportMerge';
-import { CHANGE_LABELS, INFO_LABELS, KIND_LABEL, ORDER_TEXT, REASON_LABEL, applyUntilDone, countRows, gotsportApi, seasonCounts, previewUntilDone, uploadGotsport, type GsRun, type GsSuggestion } from '../../lib/gotsport-api';
+import { CHANGE_LABELS, INFO_LABELS, KIND_LABEL, ORDER_TEXT, REASON_LABEL, applyUntilDone, countRows, gotsportApi, seasonCounts, yearOnlyCounts, previewUntilDone, uploadGotsport, type GsRun, type GsSuggestion } from '../../lib/gotsport-api';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -32,7 +32,8 @@ function Numbers({ rows }: { rows: [string, number][] }) {
 function SeasonNumbers({ counts }: { counts: Record<string, number> }) {
   const rows = seasonCounts(counts);
   if (!rows.length) return null;
-  return (<><h3 className="font-semibold">Teams by season</h3><Numbers rows={rows.map(([n, c]) => [n === 'Unknown' ? 'Unknown (no season in the name)' : n, c] as [string, number])} /></>);
+  const hint = yearOnlyCounts(counts).map(([y, c]) => [`Unknown, but the playing year ending ${y} is known (no Spring or Fall in the name)`, c] as [string, number]);
+  return (<><h3 className="font-semibold">Teams by season</h3><Numbers rows={[...rows.map(([n, c]) => [n === 'Unknown' ? 'Unknown (year or term not known)' : n, c] as [string, number]), ...hint]} /></>);
 }
 
 const DUP_COLS = ['reason', 'a', 'b', 'id', 'actions'] as const;
@@ -58,7 +59,7 @@ export function HistoryTable({ rows, busy, onOpen }: { rows: GsRun[]; busy: bool
   const table = useTableState({ prefix: 'hist', sorts: HIST_COLS, columns: HIST_COLS, dflt: { id: 'uploaded', desc: true }, hiddenDefault: ['applied'] });
   const columns = useMemo<ColumnDef<GsRun, any>[]>(() => [
     { id: 'kind', header: 'Type', accessorFn: (r) => r.kind, cell: ({ row: { original: r } }) => <span className="font-medium">{KIND_LABEL[r.kind]}</span> },
-    { id: 'file', header: 'File', accessorFn: (r) => (r.filename ?? '').toLowerCase(), cell: ({ row: { original: r } }) => <span className="break-all">{r.filename}<span className={`block text-xs ${muted}`}>file {r.file_sha256.slice(0, 8)}{r.season_mode === 'infer' ? ' · seasons from team names' : ''}</span></span> },
+    { id: 'file', header: 'File', accessorFn: (r) => (r.filename ?? '').toLowerCase(), cell: ({ row: { original: r } }) => <span className="break-all">{r.filename}<span className={`block text-xs ${muted}`}>file {r.file_sha256.slice(0, 8)}{r.season_mode?.startsWith('infer') ? ' · seasons from team names' : ''}</span></span> },
     { id: 'uploaded', header: 'Uploaded', accessorFn: (r) => r.uploaded_at, cell: ({ row: { original: r } }) => <span className="whitespace-nowrap">{when(r.uploaded_at)}</span> },
     { id: 'rows', header: 'Rows', accessorFn: (r) => r.row_count, cell: ({ row: { original: r } }) => r.row_count },
     { id: 'status', header: 'Status', accessorFn: (r) => r.status, cell: ({ row: { original: r } }) => <Badge tone={r.status === 'applied' ? 'ok' : r.status === 'failed' ? 'bad' : 'plain'}>{r.status}</Badge> },
@@ -77,6 +78,7 @@ export default function GotSportPage() {
   const people = useMemo(() => peopleApi(shared), [shared]);
   const [runId, setRunId] = useQueryParam('run');
   const [seasonQ, setSeasonQ] = useQueryParam('season');
+  const [termQ, setTermQ] = useQueryParam('term');
   const seasons = useLoad(() => people.seasons(), [people]);
   const past = useLoad(() => api.runs(), [api]);
   const one = useLoad(() => (runId ? api.run(runId) : Promise.resolve(null)), [api, runId]);
@@ -101,6 +103,7 @@ export default function GotSportPage() {
   const seasonList = seasons.data?.data ?? [];
   // No season chosen = each team goes to the season read from its name. A chosen season is an override for the whole file.
   const seasonId = seasonQ && seasonList.some((s) => s.id === seasonQ) ? seasonQ : '';
+  const term = termQ === 'spring' || termQ === 'fall' ? termQ : null;
   const tooBig = !!file && file.size > MAX_BYTES;
 
   async function runPreview(id: string, restart = false) {
@@ -116,7 +119,7 @@ export default function GotSportPage() {
     setBusy('upload'); setErr(null);
     try {
       const text = await file.text();
-      const r = await uploadGotsport(API_URL, getToken, seasonId || null, file.name, text);
+      const r = await uploadGotsport(API_URL, getToken, seasonId || null, file.name, text, fetch, term);
       setFile(null); setRunId(r.id, 'push'); past.reload();
       await runPreview(r.id);
     } catch (e) { setErr(msg(e, 'The file could not be sent.')); setBusy(null); }
@@ -148,7 +151,7 @@ export default function GotSportPage() {
   const kindHint = (k: GsRun['kind']) => KIND_LABEL[k];
 
   return (
-    <PeoplePage title="GotSport import" id={runId ?? undefined} idLabel="Import ID" linkParams={{ run: runId, season: seasonQ, merge: mergeId, keep: keepQ, fix: fixQ, step: stepQ }}
+    <PeoplePage title="GotSport import" id={runId ?? undefined} idLabel="Import ID" linkParams={{ run: runId, season: seasonQ, term: termQ, merge: mergeId, keep: keepQ, fix: fixQ, step: stepQ }}
       actions={<a href={IMPORT} className={`${secondary} inline-flex items-center`}>Other CSV import</a>}>
       <section aria-label="Upload a GotSport file" className={card}>
         <h2 className="text-lg font-semibold">1. Choose a GotSport export</h2>
@@ -159,7 +162,16 @@ export default function GotSportPage() {
             {seasonList.map((s) => <option key={s.id} value={s.id}>Put every team in {s.name}</option>)}
           </select>
         </Labeled>
-        <p className={`text-sm ${muted}`}>A team name like B2014AC with age group U13 means born 2014, so the 2026-27 season (2014 + 13 = 2027). A team with no birth year in its name goes to the season called Unknown. Nothing is guessed. Missing seasons are made when you apply. <a className="underline" href={SEASONS}>Seasons</a></p>
+        {!seasonId && (
+          <Labeled label="When a team's name does not say Spring or Fall">
+            <select className={field} value={term ?? ''} onChange={(e) => setTermQ(e.target.value || null)}>
+              <option value="">Put it in Unknown (recommended)</option>
+              <option value="spring">Assume Spring</option>
+              <option value="fall">Assume Fall</option>
+            </select>
+          </Labeled>
+        )}
+        <p className={`text-sm ${muted}`}>A season is a year and a term: 2027 Spring, 2026 Fall. A team name like B2014AC with age group U13 means born 2014, so the playing year that ends in 2027 (2014 + 13). Fall 2026 and Spring 2027 share that age group and GotSport does not say which one, so a team goes to Unknown unless its name says Spring or Fall or you choose a term above. Nothing is guessed. Missing seasons are made when you apply. <a className="underline" href={SEASONS}>Seasons</a></p>
         <Labeled label="GotSport CSV file"><input type="file" accept=".csv,text/csv" className={`${field} py-2`} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(null); }} /></Labeled>
         {tooBig && <p role="alert" className="text-sm text-red-700 dark:text-red-300">This file is over 5 MB.</p>}
         <BusyButton busy={busy === 'upload'} busyLabel="Sending the file…" disabled={!file || tooBig || !!busy} onClick={upload} className="justify-self-start">Upload and check</BusyButton>

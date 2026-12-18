@@ -6,7 +6,7 @@ import { conflict, notFound, unprocessable } from './errors.js';
 import { assertLinkable } from './people.js';
 
 export const SEASON_COLS = `id, name, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on,
-  created_by, created_at, updated_by, updated_at`;
+  year, term, retired_at, created_by, created_at, updated_by, updated_at`;
 export const TEAM_COLS = `id, season_id, name, age_group, carried_from_team_id, status, created_by, created_at, updated_at`;
 export const ROSTER_COLS = `id, season_id, team_id, person_id, role, to_char(started_on, 'YYYY-MM-DD') AS started_on,
   to_char(ended_on, 'YYYY-MM-DD') AS ended_on, set_by, set_at, ended_by, ended_at, note`;
@@ -42,9 +42,9 @@ export const teamOfBody = (q: Queryable, id: string, field: string) =>
  * the season that ended most recently, and off_season is true. Seasons may overlap, so there can be several.
  */
 export async function seasonsOn(q: Queryable, day: string): Promise<{ seasons: any[]; off_season: boolean }> {
-  const { rows } = await q.query(`SELECT ${SEASON_COLS} FROM seasons WHERE starts_on <= $1 AND ends_on >= $1 ORDER BY starts_on DESC, name`, [day]);
+  const { rows } = await q.query(`SELECT ${SEASON_COLS} FROM seasons WHERE retired_at IS NULL AND starts_on <= $1 AND ends_on >= $1 ORDER BY starts_on DESC, name`, [day]);
   if (rows.length) return { seasons: rows, off_season: false };
-  const { rows: past } = await q.query(`SELECT ${SEASON_COLS} FROM seasons WHERE ends_on < $1 ORDER BY ends_on DESC, name LIMIT 1`, [day]);
+  const { rows: past } = await q.query(`SELECT ${SEASON_COLS} FROM seasons WHERE retired_at IS NULL AND name <> 'Unknown' AND ends_on < $1 ORDER BY ends_on DESC, name LIMIT 1`, [day]);
   return { seasons: past, off_season: true };
 }
 

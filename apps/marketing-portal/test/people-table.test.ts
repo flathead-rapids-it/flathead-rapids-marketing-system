@@ -1,6 +1,6 @@
 import { hiddenParam, parseHidden, parsePage, parseSort, tableParams } from '../lib/table-state';
 import { DEFAULT_HIDDEN, DEFAULT_SORT, EMPTY_FILTERS, activeFilterCount, ageGroupOf, filterParams, parseFilters, rolesOf, tableQuery } from '../lib/people-table';
-import { seasonCounts, uploadGotsport } from '../lib/gotsport-api';
+import { seasonCounts, uploadGotsport, yearOnlyCounts } from '../lib/gotsport-api';
 
 const reader = (o: Record<string, string>) => (n: string) => o[n] ?? null;
 
@@ -57,7 +57,18 @@ describe('people filters', () => {
 
 describe('GotSport seasons', () => {
   it('lists the teams per season, newest first and Unknown last', () => {
-    expect(seasonCounts({ people_new: 2, 'season:2025-26': 4, 'season:Unknown': 3, 'season:2026-27': 30, 'season:2024-25': 0 })).toEqual([['2026-27', 30], ['2025-26', 4], ['Unknown', 3]]);
+    expect(seasonCounts({ people_new: 2, 'season:2026 Fall': 4, 'season:Unknown': 3, 'season:2027 Spring': 30, 'season:2026 Spring': 5, 'season:2025 Fall': 0, 'season_year_only:2027': 3 }))
+      .toEqual([['2027 Spring', 30], ['2026 Spring', 5], ['2026 Fall', 4], ['Unknown', 3]]);
+  });
+  it('counts the Unknown teams whose year is known, newest year first', () => {
+    expect(yearOnlyCounts({ 'season_year_only:2026': 2, 'season_year_only:2027': 5, 'season_year_only:2025': 0, 'season:Unknown': 7 })).toEqual([['2027', 5], ['2026', 2]]);
+  });
+  it('puts the assumed term in the address, but not with a chosen season', async () => {
+    const doFetch = jest.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({ data: { id: 'r' } }) });
+    await uploadGotsport('https://api.example.org', async () => 't', null, 'teams.csv', 'a', doFetch as any, 'spring');
+    expect(doFetch.mock.calls[0][0]).toContain('term=spring&filename=teams.csv');
+    await uploadGotsport('https://api.example.org', async () => 't', 's1', 'teams.csv', 'a', doFetch as any, 'spring');
+    expect(doFetch.mock.calls[1][0]).not.toContain('term=');
   });
   it('uploads with no season in the address when none is chosen (each team gets its own)', async () => {
     const doFetch = jest.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({ data: { id: 'r' } }) });
