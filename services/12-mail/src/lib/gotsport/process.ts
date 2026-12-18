@@ -16,15 +16,16 @@ import { HttpError } from '../errors.js';
 import { touchPerson } from '../people.js';
 import { MAX_POSTAL_PER_PERSON, postalKey, type Postal } from '../postal.js';
 import { addMembership, endMembership } from '../roster.js';
+import { inferSeason, type SeasonSpec } from './season-infer.js';
 import { MAX_ADDRESSES_PER_PERSON, MAX_PHONES_PER_PERSON } from '../tx.js';
 import { mergedNames, survivorOfMergedIdentity } from './merge.js';
 import { editDistance, norm, type ContactData, type Issue, type ParentData, type PersonRow, type TeamRow } from './parse.js';
 
 export const CHANGE_KEYS = ['people_new', 'people_filled', 'gs_ids_linked', 'contact_emails_added', 'contact_phones_added', 'postal_added', 'relationships_added',
-  'roster_added', 'roster_moved', 'roster_ended', 'teams_new', 'teams_changed', 'coach_links_added', 'coach_links_ended', 'suggestions_new'] as const;
-export const INFO_KEYS = ['people_matched', 'rows_new', 'rows_matched', 'rows_held', 'possible_duplicates', 'teams_matched', 'staff_not_found', 'team_ids_unknown'] as const;
+  'roster_added', 'roster_moved', 'roster_ended', 'teams_new', 'teams_changed', 'teams_refiled', 'roster_refiled', 'seasons_new', 'coach_links_added', 'coach_links_ended', 'suggestions_new'] as const;
+export const INFO_KEYS = ['people_matched', 'rows_new', 'rows_matched', 'rows_held', 'possible_duplicates', 'teams_matched', 'teams_unknown_season', 'staff_not_found', 'team_ids_unknown'] as const;
 
-export interface Ctx { q: Queryable; dry: boolean; actor: string; day: string; run: { id: string; season_id: string; kind: string }; virtual: Set<string> }
+export interface Ctx { q: Queryable; dry: boolean; actor: string; day: string; run: { id: string; season_id: string; kind: string; season_mode?: string | null }; virtual: Set<string> }
 export interface RowResult { outcome: 'new' | 'matched' | 'held'; counts: Record<string, number>; warnings: Issue[]; person_id?: string; created: string[] }
 
 const bump = (c: Record<string, number>, k: string, n = 1) => { if (n) c[k] = (c[k] ?? 0) + n; };
@@ -219,21 +220,29 @@ async function resolveParent(ctx: Ctx, p: ParentData, playerId: string | null): 
   return { id: null, virtual: false, isNew: true, variants };
 }
 
+const isInfer = (ctx: Ctx) => ctx.run.season_mode === 'infer';
+
 // ---- roster ----------------------------------------------------------------------------------------------------
 async function teamsByGsId(ctx: Ctx, ids: string[]): Promise<Map<string, any>> {
   if (!ids.length) return new Map();
-  const { rows } = await ctx.q.query(`SELECT id, season_id, status, gotsport_team_id FROM teams WHERE season_id = $1 AND gotsport_team_id = ANY($2::text[])`, [ctx.run.season_id, ids]);
-  return new Map(rows.map((r) => [r.gotsport_team_id, r]));
+  // one season: only that season's teams. Inferred seasons: a GotSport team id is one team, in whatever season it was filed.
+  const { rows } = isInfer(ctx)
+    ? await ctx.q.query(`SELECT id, season_id, status, gotsport_team_id FROM teams WHERE gotsport_team_id = ANY($1::text[]) ORDER BY created_at DESC, id`, [ids])
+    : await ctx.q.query(`SELECT id, season_id, status, gotsport_team_id FROM teams WHERE season_id = $1 AND gotsport_team_id = ANY($2::text[])`, [ctx.run.season_id, ids]);
+  return new Map(rows.map((r) => [r.gotsport_team_id, r]).reverse() as [string, any][]); // the oldest row wins when an id was filed twice
 }
 
 async function syncPlayerRoster(ctx: Ctx, c: Record<string, number>, w: Issue[], personId: string | null, teamIds: string[]) {
   const teams = await teamsByGsId(ctx, teamIds);
   const desired = [...teams.values()].filter((t) => t.status === 'active');
   for (const id of teamIds) if (!teams.has(id)) { bump(c, 'team_ids_unknown'); w.push({ code: 'TEAM_NOT_FOUND', message: `team ${id} is not in this season: import the teams file first` }); }
-  const cur = personId
+  // Rows are only ended inside the seasons the person is listed in now. shortcut: with inferred seasons, a player listed on
+  // no known team ends nothing (the file does not say which season they left). Upgrade when the owner wants that.
+  const scope = isInfer(ctx) ? [...new Set(desired.map((t) => t.season_id as string))] : [ctx.run.season_id];
+  const cur = personId && scope.length
     ? (await ctx.q.query(
       `SELECT m.id, m.team_id, m.source FROM roster_memberships m JOIN teams t ON t.id = m.team_id
-        WHERE m.person_id = $1 AND m.role = 'player' AND m.ended_on IS NULL AND t.season_id = $2 AND t.gotsport_team_id IS NOT NULL`, [personId, ctx.run.season_id])).rows
+        WHERE m.person_id = $1 AND m.role = 'player' AND m.ended_on IS NULL AND t.season_id = ANY($2::uuid[]) AND t.gotsport_team_id IS NOT NULL`, [personId, scope])).rows
     : [];
   const toAdd = desired.filter((t) => !cur.some((m) => m.team_id === t.id));
   const toEnd = cur.filter((m) => m.source === 'gotsport' && !desired.some((t) => t.id === m.team_id));
@@ -316,23 +325,74 @@ export async function processPerson(ctx: Ctx, d: PersonRow, kind: 'player' | 'co
   return { outcome: isNew ? 'new' : 'matched', counts: c, warnings, person_id: personId ?? undefined, created };
 }
 
+/** The id of a season by name. (The audit table's entity list has no 'season' and DSQL cannot change it, so a new season is logged as 'import' with the season id.)  A new one is made on apply (dry run: counted once, id unknown). Returns null in a dry run for a season not made yet. */
+async function ensureSeason(ctx: Ctx, c: Record<string, number>, spec: SeasonSpec, created: string[]): Promise<string | null> {
+  const find = async () => (await ctx.q.query(`SELECT id FROM seasons WHERE name = $1`, [spec.name])).rows[0]?.id as string | undefined;
+  const have = await find();
+  if (have) return have;
+  const key = `season:${spec.name}`;
+  if (ctx.dry) {
+    if (!ctx.virtual.has(key)) { bump(c, 'seasons_new'); created.push(key); }
+    return null;
+  }
+  const ins = await ctx.q.query(`INSERT INTO seasons (name, starts_on, ends_on, created_by, updated_by) VALUES ($1, $2, $3, $4, $4) ON CONFLICT (name) DO NOTHING RETURNING id`, [spec.name, spec.starts_on, spec.ends_on, ctx.actor]);
+  if (!ins.rows[0]) return (await find())!;
+  bump(c, 'seasons_new');
+  await writeAudit(ctx.q, { entity: 'import', entity_id: ins.rows[0].id, person_id: null, action: 'create', actor: ctx.actor, changes: { season_created: [null, true], name: [null, spec.name], starts_on: [null, spec.starts_on], ends_on: [null, spec.ends_on], run_id: [null, ctx.run.id] } });
+  return ins.rows[0].id;
+}
+
 // ---- one team row ----------------------------------------------------------------------------------------------
 export async function processTeam(ctx: Ctx, t: TeamRow): Promise<RowResult> {
   const { q } = ctx;
   const c: Record<string, number> = {};
   const warnings: Issue[] = [];
+  const created: string[] = [];
   const attrs = { name: t.name, age: t.age, gender: t.gender, level: t.level, gotsoccer_id: t.gotsoccer_id };
-  let team = (await q.query(`SELECT id, season_id, status, name FROM teams WHERE season_id = $1 AND gotsport_team_id = $2`, [ctx.run.season_id, t.gs_team_id])).rows[0];
+  // Which season: the one chosen for the whole run, or read from the team (season-infer.ts). Inferred seasons are made when they are first needed.
+  let seasonId = ctx.run.season_id as string | null;
+  let seasonName: string | null = null;
+  if (isInfer(ctx)) {
+    const spec = inferSeason(t, ctx.day);
+    seasonName = spec.name;
+    bump(c, `season:${spec.name}`);
+    if (spec.unknown) bump(c, 'teams_unknown_season');
+    seasonId = await ensureSeason(ctx, c, spec, created);
+  }
+  const TEAM_SEL = `SELECT id, season_id, status, name, created_by FROM teams`;
+  let team = seasonId ? (await q.query(`${TEAM_SEL} WHERE season_id = $1 AND gotsport_team_id = $2`, [seasonId, t.gs_team_id])).rows[0] : undefined;
   let outcome: RowResult['outcome'] = 'matched';
+  if (!team && isInfer(ctx)) {
+    // Filed in another season earlier (for example everything went into one season at the first import): move it, with its roster rows.
+    // Teams a person made by hand are left where they are.
+    const other = (await q.query(`${TEAM_SEL} WHERE gotsport_team_id = $1 ORDER BY created_at, id LIMIT 1`, [t.gs_team_id])).rows[0];
+    if (other && !String(other.created_by ?? '').startsWith('gotsport:')) team = other;
+    else if (other) {
+      const rosterRows = Number((await q.query(`SELECT COUNT(*)::int AS n FROM roster_memberships WHERE team_id = $1`, [other.id])).rows[0].n);
+      bump(c, 'teams_refiled'); bump(c, 'roster_refiled', rosterRows);
+      team = other;
+      if (!ctx.dry) {
+        const clash = (await q.query(`SELECT id FROM teams WHERE season_id = $1 AND name = $2 AND id <> $3`, [seasonId, other.name, other.id])).rows[0];
+        const name = clash ? `${other.name} (${t.gs_team_id})` : other.name;
+        await q.query(`UPDATE teams SET season_id = $2, name = $3, updated_at = NOW() WHERE id = $1`, [other.id, seasonId, name]);
+        await q.query(`UPDATE roster_memberships SET season_id = $2 WHERE team_id = $1`, [other.id, seasonId]);
+        team = { ...other, season_id: seasonId, name };
+        await writeAudit(q, { entity: 'team', entity_id: other.id, person_id: null, action: 'update', actor: ctx.actor,
+          changes: { season_id: [other.season_id, seasonId], season: [null, seasonName], name: [other.name, name], roster_rows_moved: [null, rosterRows], run_id: [null, ctx.run.id] } });
+        const { rows: moved } = await q.query(`SELECT id, person_id FROM roster_memberships WHERE team_id = $1`, [other.id]);
+        for (const m of moved) await writeAudit(q, { entity: 'roster', entity_id: m.id, person_id: m.person_id, action: 'update', actor: ctx.actor, changes: { season_id: [other.season_id, seasonId], run_id: [null, ctx.run.id] } });
+      }
+    }
+  }
   if (!team) {
     outcome = 'new';
     bump(c, 'teams_new'); bump(c, 'rows_new');
     if (!ctx.dry) {
-      const clash = (await q.query(`SELECT id FROM teams WHERE season_id = $1 AND name = $2`, [ctx.run.season_id, t.name])).rows[0];
+      const clash = (await q.query(`SELECT id FROM teams WHERE season_id = $1 AND name = $2`, [seasonId, t.name])).rows[0];
       const name = clash ? `${t.name} (${t.gs_team_id})` : t.name;
       const ins = await q.query(
         `INSERT INTO teams (season_id, name, age_group, gotsport_team_id, gotsoccer_team_id, gender, level, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, season_id, status, name`,
-        [ctx.run.season_id, name, t.age, t.gs_team_id, t.gotsoccer_id, t.gender, t.level, ctx.actor]);
+        [seasonId, name, t.age, t.gs_team_id, t.gotsoccer_id, t.gender, t.level, ctx.actor]);
       team = ins.rows[0];
       await writeAudit(q, { entity: 'team', entity_id: team.id, person_id: null, action: 'create', actor: ctx.actor, changes: { gotsport_team_id: [null, t.gs_team_id], run_id: [null, ctx.run.id] } });
       await q.query(`INSERT INTO gs_team_versions (team_id, attrs, valid_from, run_id) VALUES ($1, $2, $3, $4)`, [team.id, JSON.stringify(attrs), ctx.day, ctx.run.id]);
@@ -383,7 +443,7 @@ export async function processTeam(ctx: Ctx, t: TeamRow): Promise<RowResult> {
     bump(c, 'coach_links_ended');
     if (!ctx.dry) await endMembership(q, ctx.actor, m.id, ctx.day);
   }
-  return { outcome, counts: c, warnings, created: [] };
+  return { outcome, counts: c, warnings, created };
 }
 
 export const isRowFailure = (e: unknown): string => (e instanceof HttpError ? `${e.code}: ${e.message}`.slice(0, 200) : `ROW_FAILED: ${(e as any)?.code ?? 'database error'}`);

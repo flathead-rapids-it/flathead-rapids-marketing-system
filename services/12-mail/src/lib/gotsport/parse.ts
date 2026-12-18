@@ -4,6 +4,7 @@
 // lines is one entity, so preview and apply count each person once.
 import { checkPostal, type Postal } from '../postal.js';
 import { normEmail, normPhone } from '../validate.js';
+import { exportEndYear } from './season-infer.js';
 
 export type Kind = 'players' | 'coaches' | 'teams';
 export interface Issue { code: string; message: string }
@@ -55,6 +56,7 @@ export interface PersonRow extends ContactData {
 }
 export interface TeamRow {
   gs_team_id: string; gotsoccer_id: string | null; name: string; gender: 'male' | 'female' | 'coed' | null; age: string | null; level: string | null;
+  export_end_year: number | null; // the season the export was made for, from its own date-of-birth column (see season-infer.ts)
   staff: { role: 'coach' | 'assistant_coach' | 'manager'; name: string; email: string | null; phone: string | null }[];
 }
 export interface ParsedRow<T> { row_no: number; ref: string; label: string; data: T | null; errors: Issue[]; warnings: Issue[] }
@@ -92,7 +94,8 @@ const USED = {
     ...['one', 'two'].flatMap((n) => ['first name', 'last name', 'email', 'address1', 'address2', 'city', 'state', 'zip', 'phone number', 'alternate phone number'].map((c) => `parent ${n} ${c}`))],
   coaches: ['first name', 'last name', 'gender', 'date of birth', 'email', 'alternate email', 'address', 'address (continued)', 'city', 'state/province', 'postal code', 'five digit zip', 'mobile phone number', 'alternate phone number', 'id number'],
   teams: ['team id', 'team', 'gender', 'age', 'level', 'gotsoccer team id', 'primary coach', 'primary coach phone', 'primary coach email', 'secondary coach', 'secondary coach phone', 'secondary coach email',
-    'primary manager', 'primary manager phone', 'primary manager email', 'secondary manager', 'secondary manager phone', 'secondary manager email'],
+    'primary manager', 'primary manager phone', 'primary manager email', 'secondary manager', 'secondary manager phone', 'secondary manager email',
+    'calendar year (jan-1 to dec-31) date of birth'],
 };
 
 function contactOf(emails: string[], phones: string[], addr: { line1: string; line2: string; city: string; state: string; zip: string }, warnings: Issue[], who: string): ContactData {
@@ -250,7 +253,8 @@ function parseTeams(header: string[], lines: { line: number; cells: string[] }[]
       if (!email && !phone) warnings.push(err('STAFF_NO_CONTACT', `${col} has no email or phone, so they cannot be found`));
       staff.push({ role, name: nm, email, phone });
     }
-    rows.push({ row_no: ++n, ref: id, label: name, data: errors.length ? null : { gs_team_id: id, gotsoccer_id: g('gotsoccer team id') || null, name, gender, age: g('age') || null, level: g('level') || null, staff }, errors, warnings });
+    rows.push({ row_no: ++n, ref: id, label: name, data: errors.length ? null : { gs_team_id: id, gotsoccer_id: g('gotsoccer team id') || null, name, gender, age: g('age') || null, level: g('level') || null,
+      export_end_year: exportEndYear(g('calendar year (jan-1 to dec-31) date of birth'), g('age') || null), staff }, errors, warnings });
   }
   return { kind: 'teams', rows, notes: { lines: lines.length, rows_after_join: rows.length, lines_joined: 0, unused_columns: header.filter((h) => h && !USED.teams.includes(h)) } };
 }
