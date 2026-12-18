@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import AuthProvider from '../components/AuthProvider';
 import NetworkBanner from '../components/NetworkBanner';
+import SessionGate from '../components/SessionGate';
 import ToastHost from '../components/Toast';
 import MaintenanceGate from '@frys/web-auth/maintenance';
 import './globals.css';
@@ -33,7 +34,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body className="min-h-dvh antialiased">
         <AuthProvider>
-          <MaintenanceGate>{children}</MaintenanceGate>
+          <SessionGate>
+            <MaintenanceGate>{children}</MaintenanceGate>
+          </SessionGate>
         </AuthProvider>
         {/* Outside <main> and the auth gate: messages and the offline banner must show on every screen. */}
         <NetworkBanner />
