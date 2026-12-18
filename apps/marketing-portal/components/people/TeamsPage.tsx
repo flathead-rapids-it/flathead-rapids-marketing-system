@@ -1,6 +1,9 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import type { ColumnDef } from '@tanstack/react-table';
+import DataTable from '../DataTable';
+import { useTableState } from '../useTableState';
 import { useApi } from '../Shell';
 import IdChip from '../IdChip';
 import { useQueryParam } from '../useQueryParam';
@@ -9,24 +12,20 @@ import { pushToast } from '../../lib/toast';
 import { Badge, LoadState, Labeled, PeoplePage, card, field, muted, useLoad } from './parts';
 import { peopleApi, teamHref, type Season, type Team } from '../../lib/people-api';
 
+const TEAM_COLS = ['name', 'age', 'season', 'status', 'id'] as const;
+/** The teams as a table. Sorts and pages its own rows (a club has dozens of teams, not thousands). */
 export function TeamRows({ teams, seasons }: { teams: Team[]; seasons: Season[] }) {
-  if (!teams.length) return <p className={`${card} ${muted}`}>No teams here yet.</p>;
-  const name = (id: string) => seasons.find((s) => s.id === id)?.name ?? 'Unknown season';
-  return (
-    <ul className="grid gap-2">
-      {teams.map((t) => (
-        <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <a href={teamHref(t.id)} className="inline-flex min-h-11 items-center text-lg font-medium underline underline-offset-2">{t.name}</a>
-            {t.age_group && <Badge tone="plain">{t.age_group}</Badge>}
-            <span className={`text-sm ${muted}`}>{name(t.season_id)}</span>
-            {t.status === 'archived' && <Badge tone="warn">Archived</Badge>}
-          </div>
-          <IdChip id={t.id} label="Team ID" />
-        </li>
-      ))}
-    </ul>
-  );
+  const season = (id: string) => seasons.find((s) => s.id === id)?.name ?? 'Unknown season';
+  const table = useTableState({ prefix: 't', sorts: TEAM_COLS, columns: TEAM_COLS, dflt: { id: 'name', desc: false } });
+  const columns = useMemo<ColumnDef<Team, any>[]>(() => [
+    { id: 'name', header: 'Team', accessorFn: (t) => t.name.toLowerCase(), cell: ({ row: { original: t } }) => <a href={teamHref(t.id)} className="inline-flex min-h-11 items-center whitespace-nowrap font-medium underline underline-offset-2">{t.name}</a> },
+    { id: 'age', header: 'Age group', accessorFn: (t) => t.age_group ?? '', cell: ({ row: { original: t } }) => t.age_group ? <Badge tone="plain">{t.age_group}</Badge> : <span className={muted}>None</span> },
+    { id: 'season', header: 'Season', accessorFn: (t) => season(t.season_id), cell: ({ row: { original: t } }) => <span className="whitespace-nowrap">{season(t.season_id)}</span> },
+    { id: 'status', header: 'Status', accessorFn: (t) => t.status, cell: ({ row: { original: t } }) => <Badge tone={t.status === 'archived' ? 'warn' : 'ok'}>{t.status === 'archived' ? 'Archived' : 'Active'}</Badge> },
+    { id: 'id', header: 'Team ID', enableSorting: false, cell: ({ row: { original: t } }) => <IdChip id={t.id} label="Team ID" /> },
+  ], [seasons]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <DataTable label="Teams" data={teams} columns={columns} getRowId={(t) => t.id} rowHref={(t) => teamHref(t.id)} sort={table.sort} onSort={table.setSort} hidden={table.hidden} onHidden={table.setHidden}
+    page={table.page} onPage={table.setPage} empty={<p className={`${card} ${muted}`}>No teams here yet.</p>} />;
 }
 
 export default function TeamsPage() {

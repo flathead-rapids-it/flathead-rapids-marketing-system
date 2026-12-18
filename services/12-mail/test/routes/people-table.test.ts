@@ -49,6 +49,7 @@ describe('GET /people/table', () => {
     expect(names(await get('?role=coach'))).toEqual(['Playerone']);
     expect(names(await get('?has_email=no'))).toEqual(['Blankdob', 'Playerone']);
     expect(names(await get('?age=13'))).toEqual(['Blankdob']);
+    expect(names(await get('?gender=none'))).toEqual(['Blankdob', 'Doe', 'Playerone']);
     expect(names(await get('?status=all'))).toEqual(['Blankdob', 'Doe', 'Playerone', 'Roe']);
     const f = (await get()).body.facets.seasons[0].id;
     expect(names(await get(`?season_id=${f}`))).toEqual(['Blankdob', 'Playerone']);

@@ -13,7 +13,8 @@ jest.mock('../components/Shell', () => ({
 jest.mock('../components/AuthProvider', () => ({ API_URL: 'https://api.test', useAuth: () => ({ getToken: async () => 'tok' }) }));
 
 import { LoadState, NotFoundPanel, StateBadge, Tabs } from '../components/people/parts';
-import { AddPersonForm, PeopleRows } from '../components/people/PeopleList';
+import { AddPersonForm, PeopleEmpty, peopleColumns } from '../components/people/PeopleList';
+import DataTable from '../components/DataTable';
 import { AddressRow, PhoneTab, PostalRow, PostalTab, RelationshipRow, RosterList } from '../components/people/PersonTabs';
 import { SeasonForm, SeasonRow } from '../components/people/SeasonsPage';
 import { TeamRows } from '../components/people/TeamsPage';
@@ -76,16 +77,33 @@ describe('not deployed, not found, errors', () => {
 });
 
 describe('people list', () => {
-  it('shows the ID with a copy button, a link to the person and a Player badge', () => {
-    const out = html(createElement(PeopleRows, { rows: [person], filtered: false }));
-    expect(out).toContain('Joey Doe');
+  const row = { id: ID, first_name: 'Joey', last_name: 'Doe', birth_year: 2014, birth_date: null, gender: null, is_player: true, status: 'active', created_at: '2026-12-17T00:00:00Z', source: 'csv',
+    is_parent: false, is_coach: false, is_manager: false, opted_out: true, possible_duplicate: true, recently_imported: false, email: 'joey@example.org', phone: null, teams: 'U13 Blue', gotsport_ids: '555' };
+  const table = (data: any[], hidden: string[] = []) => html(createElement(DataTable as any, {
+    label: 'People', data, columns: peopleColumns(2027), getRowId: (r: any) => r.id, rowHref: (r: any) => `/people/view/?id=${r.id}`,
+    sort: { id: 'name', desc: false }, onSort: () => {}, hidden, onHidden: () => {}, page: 0, onPage: () => {}, total: data.length, empty: createElement('p', null, 'empty'),
+  }));
+  it('shows the ID with a copy button, a link to the person, the age group and the flags', () => {
+    const out = table([row]);
+    expect(out).toContain('Doe, Joey');
     expect(out).toContain(`/people/view/?id=${ID}`);
     expect(out).toContain(`Copy Person ID ${ID}`);
-    expect(out).toContain('born 2014');
+    expect(out).toContain('U13');
+    expect(out).toContain('Possible duplicate');
+    expect(out).toContain('Opted out');
+    expect(out).toContain('aria-sort="ascending"');
+  });
+  it('leaves a hidden column out, and has a column chooser and a row count', () => {
+    const out = table([row], ['email']);
+    expect(out).not.toContain('joey@example.org');
+    expect(out).toContain('Columns');
+    expect(out).toContain('Rows 1 to 1 of 1');
   });
   it('has an empty message for no people, and another when filters hide everyone', () => {
-    expect(html(createElement(PeopleRows, { rows: [], filtered: false }))).toContain('No people yet');
-    expect(html(createElement(PeopleRows, { rows: [], filtered: true }))).toContain('Nobody matches');
+    expect(html(createElement(PeopleEmpty, { filtered: false, onClear: () => {} }))).toContain('No people yet');
+    const f = html(createElement(PeopleEmpty, { filtered: true, onClear: () => {} }));
+    expect(f).toContain('Nobody matches');
+    expect(f).toContain('Clear all filters');
   });
   it('has an add form with a disabled button until the names are filled', () => {
     const out = html(createElement(AddPersonForm, { onCreate: () => {}, busy: false, error: null }));

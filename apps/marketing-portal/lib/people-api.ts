@@ -2,6 +2,7 @@
 // the screens are in components/people/. The API is services/12-mail (people, teams, groups, imports, suppression).
 
 import { ApiError, type Api } from './api';
+import type { PeopleTableAnswer } from './people-table';
 
 const P = '/mail/v1';
 const enc = encodeURIComponent;
@@ -76,6 +77,7 @@ export function peopleApi(api: Pick<Api, 'request'>) {
   const r = api.request;
   return {
     people: (f: Record<string, string | number | null | undefined>) => r<List<Person>>('GET', `${P}/people${qs(f)}`),
+    peopleTable: (f: Record<string, string | number | null | undefined>) => r<PeopleTableAnswer>('GET', `${P}/people/table${qs(f)}`),
     person: (id: string) => r<{ data: PersonDetail }>('GET', `${P}/people/${enc(id)}`),
     createPerson: (b: object) => r<{ data: Person }>('POST', `${P}/people`, b),
     updatePerson: (id: string, b: object) => r<{ data: Person }>('PATCH', `${P}/people/${enc(id)}`, b),

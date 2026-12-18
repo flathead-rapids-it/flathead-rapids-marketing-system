@@ -1,5 +1,5 @@
 // The People table: one call gives the rows (search, filters, sort, page) and the counts for the quick-filter chips.
-// GET /people/table?q=&status=&role=&season_id=&team_id=&age=&has_email=&opted_out=&dup=&recent=&sort=&dir=&limit=&offset=
+// GET /people/table?q=&status=&role=&season_id=&team_id=&gender=&age=&has_email=&opted_out=&dup=&recent=&sort=&dir=&limit=&offset=
 // Search matches a name (or an earlier name), an email, a phone number, a GotSport id, or the start of a person id.
 // Counts (`counts`) are for the search and the status only, so a chip shows how many people it would give on its own.
 // This router is mounted before people.ts so "/people/table" is not read as a person id.
@@ -72,6 +72,10 @@ router.get('/people/table', staff(), h(async (req, res) => {
     if (v) where.push(v === 'yes' ? SQL[key] : `NOT ${SQL[key]}`);
   };
   yn('has_email');
+  if (typeof qs.gender === 'string' && qs.gender) {
+    if (qs.gender === 'none') where.push('p.gender IS NULL');
+    else where.push(`p.gender = ${add(oneOf(qs.gender, 'gender', ['female', 'male'] as const))}`);
+  }
   for (const key of ['opted_out', 'dup', 'recent'] as const) if (qs[key] === '1' || qs[key] === 'true') where.push(SQL[key]);
   if (typeof qs.season_id === 'string' && qs.season_id) where.push(`EXISTS (SELECT 1 FROM roster_memberships m WHERE m.person_id = p.id AND m.season_id = ${add(uuid(qs.season_id, 'season_id'))})`);
   if (typeof qs.team_id === 'string' && qs.team_id) where.push(`EXISTS (SELECT 1 FROM roster_memberships m WHERE m.person_id = p.id AND m.team_id = ${add(uuid(qs.team_id, 'team_id'))})`);

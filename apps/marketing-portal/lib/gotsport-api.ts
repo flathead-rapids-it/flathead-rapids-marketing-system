@@ -6,7 +6,7 @@ const enc = encodeURIComponent;
 
 export type RunStatus = 'uploaded' | 'previewing' | 'previewed' | 'applying' | 'applied' | 'failed';
 export interface GsRun {
-  id: string; kind: 'players' | 'coaches' | 'teams'; filename: string | null; file_sha256: string; season_id: string; status: RunStatus; row_count: number;
+  id: string; kind: 'players' | 'coaches' | 'teams'; filename: string | null; file_sha256: string; season_id: string; season_mode?: 'one' | 'infer' | null; status: RunStatus; row_count: number;
   file_notes: { lines?: number; lines_joined?: number; unused_columns?: string[]; same_file_applied_in_run?: string | null };
   preview_counts: Record<string, number> | null; preview_hash: string | null; applied_counts: Record<string, number>; last_error: string | null;
   uploaded_by: string; uploaded_at: string; previewed_at: string | null; applied_by: string | null; applied_at: string | null;
@@ -88,11 +88,12 @@ export const CHANGE_LABELS: [string, string][] = [
   ['people_new', 'New people'], ['people_filled', 'Blank details filled in'], ['teams_new', 'New teams'], ['teams_changed', 'Teams changed'],
   ['contact_emails_added', 'Email addresses added'], ['contact_phones_added', 'Phone numbers added'], ['postal_added', 'Postal addresses added'],
   ['relationships_added', 'Parent links added'], ['roster_added', 'Added to a team'], ['roster_moved', 'Moved to another team'], ['roster_ended', 'Taken off a team'],
+  ['seasons_new', 'New seasons'], ['teams_refiled', 'Teams moved to their season'], ['roster_refiled', 'Roster rows moved with them'],
   ['coach_links_added', 'Coach or manager links added'], ['coach_links_ended', 'Coach or manager links ended'], ['gs_ids_linked', 'GotSport ids linked'],
 ];
 export const INFO_LABELS: [string, string][] = [
   ['people_matched', 'Already known (matched)'], ['possible_duplicates', 'Possible duplicates to review'], ['rows_held', 'Rows held (not applied)'],
-  ['rows_error', 'Rows with errors (skipped)'], ['staff_not_found', 'Coaches not found by email'], ['team_ids_unknown', 'Team ids not in this season'],
+  ['rows_error', 'Rows with errors (skipped)'], ['teams_unknown_season', 'Teams with no season in their name (filed in Unknown)'], ['staff_not_found', 'Coaches not found by email'], ['team_ids_unknown', 'Team ids not in this season'],
 ];
 export const REASON_LABEL: Record<string, string> = {
   name_typo: 'Names one or two letters apart, same birth date and gender',
@@ -101,6 +102,11 @@ export const REASON_LABEL: Record<string, string> = {
   same_name_blank_field: 'Same name, a birth date or gender is blank (row held)',
   contact_name_variant: 'Same email or phone, nearly the same name',
 };
+
+/** Teams per season, from the `season:<name>` counts a teams file makes. Newest first, Unknown last. */
+export const seasonCounts = (c: Record<string, number> | null | undefined): [string, number][] =>
+  Object.entries(c ?? {}).filter(([k, n]) => k.startsWith('season:') && n > 0).map(([k, n]) => [k.slice(7), n] as [string, number])
+    .sort((a, b) => (a[0] === 'Unknown' ? 1 : b[0] === 'Unknown' ? -1 : b[0].localeCompare(a[0])));
 
 export const countRows = (c: Record<string, number> | null | undefined, labels: [string, string][], keepZero = false): [string, number][] =>
   labels.map(([k, l]) => [l, c?.[k] ?? 0] as [string, number]).filter(([, n]) => keepZero || n > 0);
@@ -145,8 +151,8 @@ const NO_NET = 'No connection, or the server was busy. Check your network and tr
 type GetToken = (forceRefresh?: boolean) => Promise<string | undefined>;
 
 /** Sends the CSV text. The shared client sends JSON only, so this uses fetch with the same token rule. */
-export async function uploadGotsport(base: string, getToken: GetToken, seasonId: string, filename: string, text: string, doFetch: typeof fetch = fetch): Promise<GsRun> {
-  const url = `${base.replace(/\/$/, '')}${P}/imports?season_id=${enc(seasonId)}&filename=${enc(filename)}`;
+export async function uploadGotsport(base: string, getToken: GetToken, seasonId: string | null, filename: string, text: string, doFetch: typeof fetch = fetch): Promise<GsRun> {
+  const url = `${base.replace(/\/$/, '')}${P}/imports?${seasonId ? `season_id=${enc(seasonId)}&` : ''}filename=${enc(filename)}`;
   const send = async (bearer: string) => {
     try { return await doFetch(url, { method: 'POST', headers: { 'Content-Type': 'text/csv', Authorization: `Bearer ${bearer}` }, body: text }); } catch { throw new ApiError(NO_NET, 0, 'NETWORK'); }
   };
