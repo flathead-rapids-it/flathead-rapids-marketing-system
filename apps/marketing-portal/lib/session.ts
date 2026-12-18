@@ -1,4 +1,5 @@
 /** Rules for an expired Microsoft sign-in. Pure, so they can be tested. */
+import { clampDelay } from '@frys/web-auth';
 
 export const REDIRECT_FLAG = 'frys.signin.redirected';
 
@@ -12,6 +13,16 @@ export function hasUnsavedInput(fields: Iterable<{ value: string; type?: string;
 }
 
 /** Redirect on its own only once per tab, and never over unsaved text. Otherwise show the button. */
+/** The per-tab marker is the time of the last automatic redirect. It lasts 12 h (then one more automatic redirect is allowed) and is cleared on success. */
+export const REDIRECT_COOLDOWN_MS = 12 * 60 * 60 * 1000;
+export function redirectMarkerActive(value: string | null, now: number): boolean {
+  if (!value) return false;
+  const at = Number(value);
+  // An old "1" marker, a future time or junk counts as active only when it is not a usable old time.
+  if (!Number.isFinite(at) || at <= 0 || at > now) return true;
+  return now - at < REDIRECT_COOLDOWN_MS;
+}
+
 export function shouldAutoRedirect(opts: { alreadyRedirected: boolean; unsavedInput: boolean }): boolean {
   return !opts.alreadyRedirected && !opts.unsavedInput;
 }
@@ -47,7 +58,7 @@ export function startQuietRenewal(opts: {
   opts.doc.addEventListener('visibilitychange', onBack);
   opts.win.addEventListener('focus', onBack);
   opts.win.addEventListener('online', onBack);
-  const timer = setInterval(tick, RENEW_EVERY_MS);
+  const timer = setInterval(tick, clampDelay(RENEW_EVERY_MS));
   run(true);
   return () => {
     opts.doc.removeEventListener('visibilitychange', onBack);

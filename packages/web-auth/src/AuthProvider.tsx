@@ -3,7 +3,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, IPublicClientApplication } from '@azure/msal-browser';
 import { buildMsalConfig, type PortalAuthConfig } from './config';
-import { renewToken, type RenewResult } from './renew';
+
+// msal-browser CacheLookupPolicy values, written as numbers so the library stays lazily loaded (anonymous visitors never download it).
+const POLICY_CACHE_THEN_REFRESH_TOKEN = 2; // AccessTokenAndRefreshToken: never opens an iframe
+const POLICY_REFRESH_TOKEN = 3; // RefreshToken: skips the cached access token, never opens an iframe
+import { createRenewer, renewToken, type RenewResult } from './renew';
 
 type AuthState = {
   /** False when no Entra settings are present: the portal is anonymous only. */
@@ -16,7 +20,8 @@ type AuthState = {
   /** A fresh access token for the API, or undefined when not signed in or it cannot be renewed quietly. */
   getToken: (forceRefresh?: boolean) => Promise<string | undefined>;
   /** Like getToken, but says why there is no token: 'interaction' (sign in again) or 'transient' (network glitch, try later). */
-  renew: (forceRefresh?: boolean) => Promise<RenewResult>;
+  /** manual = the person pressed Try again / Sign in: clears the kill switch so one more attempt runs. */
+  renew: (forceRefresh?: boolean, manual?: boolean) => Promise<RenewResult>;
 };
 
 const AuthContext = createContext<AuthState>({
@@ -46,9 +51,16 @@ export default function AuthProvider({
   const msalRef = useRef<IPublicClientApplication | null>(null);
   const [ready, setReady] = useState(!config);
   const [account, setAccount] = useState<AccountInfo | null>(null);
+  const [framed, setFramed] = useState(false);
 
   useEffect(() => {
     if (!config) return;
+    // Inside an iframe (MSAL's hidden sign-in frame, or anyone embedding the portal) nothing may start: no MSAL, no renewal,
+    // no page calls. A copy of the portal that renewed from inside that frame opened another frame, again and again.
+    if (window.self !== window.top) {
+      setFramed(true);
+      return;
+    }
     let cancelled = false;
 
     (async () => {
@@ -87,19 +99,23 @@ export default function AuthProvider({
   }, [account]);
 
   // One renewal at a time per kind, so many page calls at once make one request to Microsoft.
-  const inFlight = useRef<Record<string, Promise<RenewResult>>>({});
-  const renew = useCallback(
-    (forceRefresh = false) => {
-      const app = msalRef.current;
-      if (!config || !app || !account) return Promise.resolve<RenewResult>({ ok: false, reason: 'interaction' });
-      const key = forceRefresh ? 'force' : 'normal';
-      inFlight.current[key] ??= renewToken(async () => (await app.acquireTokenSilent({ scopes: [config.apiScope], account, forceRefresh })).accessToken).finally(
-        () => delete inFlight.current[key],
-      );
-      return inFlight.current[key];
-    },
+  // The renewer keeps one request at a time, a quiet minute after "sign in again", and a kill switch after repeated failures.
+  const renewer = useMemo(
+    () =>
+      createRenewer((force) => {
+        const app = msalRef.current;
+        if (!config || !app || !account) return Promise.resolve<RenewResult>({ ok: false, reason: 'interaction' });
+        // Never the hidden iframe: it loads this whole portal inside itself, and that copy renews again, nesting without end.
+        // AccessTokenAndRefreshToken uses the cache, then the refresh token, and fails at once when only a sign-in page can help.
+        // RefreshToken (forced) skips the cached access token but also never opens an iframe.
+        return renewToken(async (): Promise<string> => {
+          const cacheLookupPolicy = force ? POLICY_REFRESH_TOKEN : POLICY_CACHE_THEN_REFRESH_TOKEN;
+          return (await app.acquireTokenSilent({ scopes: [config.apiScope], account, cacheLookupPolicy })).accessToken;
+        });
+      }),
     [config, account],
   );
+  const renew = useCallback((forceRefresh = false, manual = false) => renewer.renew(forceRefresh, manual), [renewer]);
 
   // Never redirects here: the page may be mid-task (an upload would lose its files). The page decides whether to call signIn.
   const getToken = useCallback(async (forceRefresh?: boolean) => {
@@ -112,5 +128,6 @@ export default function AuthProvider({
     [config, ready, account, signIn, signOut, getToken, renew]
   );
 
+  if (framed) return null;
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

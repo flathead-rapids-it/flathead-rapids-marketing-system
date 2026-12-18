@@ -5,7 +5,9 @@
  * interaction = only a sign-in page can fix it (refresh token ended, 24 h for SPAs, or the hidden-iframe renew could not run).
  * network = Microsoft could not be reached (offline or a real network error). Worth a "Try again", never a sign-in redirect.
  */
-export type RenewResult = { ok: true; token: string } | { ok: false; reason: 'interaction' | 'network' };
+export type RenewResult = { ok: true; token: string } | { ok: false; reason: 'interaction' | 'network' | 'halted' };
+// halted = the kill switch tripped: renewal failed too many times in a row, so nothing more is tried until the person
+// presses Sign in or Try again.
 
 // MSAL error codes that mean "only a sign-in page can fix this".
 const INTERACTION_CODES = new Set([
@@ -50,6 +52,7 @@ export function isNetworkError(e: unknown, offline: boolean = isOffline()): bool
   const err = e as ErrLike | null;
   if (offline) return true;
   if (!err) return false;
+  if (err.name === 'RenewTimeout') return true; // Microsoft did not answer in time
   return (!!err.errorCode && NETWORK_CODES.has(err.errorCode)) || isFetchFailure(err);
 }
 
@@ -69,11 +72,13 @@ export function isInteractionError(e: unknown): boolean {
  * Error objects are only classified, never logged: they can carry token text.
  */
 export async function renewToken(
-  acquire: () => Promise<string>,
+  acquireOnce: () => Promise<string>,
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
   delays: number[] = [1000, 3000],
   offline: () => boolean = isOffline,
+  timeoutMs: number = RENEW_TIMEOUT_MS,
 ): Promise<RenewResult> {
+  const acquire = () => withTimeout(acquireOnce(), timeoutMs);
   for (let i = 0; ; i++) {
     try {
       return { ok: true, token: await acquire() };
@@ -83,7 +88,77 @@ export async function renewToken(
       if (!off && isInteractionError(e)) return { ok: false, reason: 'interaction' };
       if (!isNetworkError(e, off)) return { ok: false, reason: 'interaction' };
       if (i >= delays.length) return { ok: false, reason: 'network' };
-      await sleep(delays[i]);
+      await sleep(clampDelay(delays[i]));
     }
   }
+}
+
+/** One request to Microsoft may not hang forever: a stuck call would hold every page call behind it. */
+export const RENEW_TIMEOUT_MS = 15_000;
+
+export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error('renew timed out'), { name: 'RenewTimeout' })), clampDelay(ms));
+  });
+  return Promise.race([p, limit]).finally(() => clearTimeout(timer));
+}
+
+/** Keeps a timer delay sane: never 0 or negative (fires at once), NaN, or more than 10 minutes. */
+export function clampDelay(ms: number, min = 250, max = 10 * 60 * 1000): number {
+  return Number.isFinite(ms) ? Math.min(Math.max(ms, min), max) : min;
+}
+
+/** After "sign in again", do not ask Microsoft again for this long (page calls would each start a new request). */
+export const INTERACTION_COOLDOWN_MS = 60_000;
+/** Kill switch: this many failures in a row (no success between) and renewal stops until the person acts. */
+export const MAX_FAILS = 5;
+
+/**
+ * The rules around one renewal. Pure (injected clock), so it is tested without a browser.
+ * - one request at a time per kind; a forced renewal waits for a normal one, so there are never more than two
+ * - after "sign in again" no new request for a minute; after MAX_FAILS failures none until reset (the kill switch)
+ */
+export function createRenewer(run: (force: boolean) => Promise<RenewResult>, now: () => number = Date.now) {
+  let fails = 0;
+  let quietUntil = 0;
+  let halted = false;
+  const flight: { normal?: Promise<RenewResult>; force?: Promise<RenewResult> } = {};
+
+  const once = async (force: boolean): Promise<RenewResult> => {
+    if (halted) return { ok: false, reason: 'halted' };
+    if (now() < quietUntil) return { ok: false, reason: 'interaction' };
+    const r = await run(force);
+    if (r.ok) {
+      fails = 0;
+      quietUntil = 0;
+    } else {
+      fails++;
+      if (r.reason === 'interaction') quietUntil = now() + INTERACTION_COOLDOWN_MS;
+      if (fails >= MAX_FAILS) halted = true;
+    }
+    return r;
+  };
+
+  return {
+    /** manual = the person pressed Sign in / Try again: clears the kill switch and the quiet minute. */
+    renew(force = false, manual = false): Promise<RenewResult> {
+      if (manual) {
+        fails = 0;
+        halted = false;
+        quietUntil = 0;
+      }
+      if (force) {
+        return (flight.force ??= (flight.normal ? flight.normal.catch(() => {}).then(() => once(true)) : once(true)).finally(() => {
+          delete flight.force;
+        }));
+      }
+      if (flight.normal) return flight.normal;
+      if (flight.force) return flight.force;
+      return (flight.normal = once(false).finally(() => {
+        delete flight.normal;
+      }));
+    },
+    state: () => ({ fails, halted, quietUntil }),
+  };
 }
