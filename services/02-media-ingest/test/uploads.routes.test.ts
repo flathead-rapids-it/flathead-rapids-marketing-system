@@ -515,3 +515,60 @@ describe('POST /uploads with REQUIRE_VERIFIED_CONTACT', () => {
     expect(res.status).toBe(201);
   });
 });
+
+describe('team upload with moderate: true (opt-in)', () => {
+  const modSession = { ...userSession, metadata: { moderate: true, uploader_name: 'Sam Staff', uploader_contact_kind: 'email', uploader_contact: 'sam@flatheadrapids.com' } } as any;
+  const url = `/uploads/${SESSION_ID}/files/${FILE_ID}/complete`;
+
+  it('create: moderate true from a team member is stored, and the session still has their user_id', async () => {
+    mockQuery.mockImplementation(async (sql: string, params: unknown[]) => ({ rows: [{ id: SESSION_ID, user_id: params[0], source: params[1], metadata: params[2] }] }));
+    mockVerify.mockResolvedValue({ oid: OWNER_OID, roles: ['volunteer'], name: 'Sam Staff', email: 'sam@flatheadrapids.com' });
+    const res = await request(app).post('/uploads').set('Authorization', 'Bearer good').send({ moderate: true });
+    expect(res.body.user_id).toBe(OWNER_OID);
+    expect(JSON.parse(res.body.metadata)).toMatchObject({ moderate: true, uploader_name: 'Sam Staff', uploader_contact: 'sam@flatheadrapids.com' });
+  });
+
+  it('create: without the flag nothing changes (no moderate key); a string "true" does not count', async () => {
+    mockQuery.mockImplementation(async (sql: string, params: unknown[]) => ({ rows: [{ id: SESSION_ID, user_id: params[0], source: params[1], metadata: params[2] }] }));
+    mockVerify.mockResolvedValue({ oid: OWNER_OID, roles: ['volunteer'] });
+    for (const body of [{}, { moderate: 'true' }, { metadata: { moderate: true } }]) {
+      const res = await request(app).post('/uploads').set('Authorization', 'Bearer good').send(body);
+      expect(JSON.parse(res.body.metadata)).not.toHaveProperty('moderate');
+    }
+  });
+
+  it('create: an anonymous caller cannot set moderate (it is dropped)', async () => {
+    mockQuery.mockImplementation(async (sql: string, params: unknown[]) => ({ rows: [{ id: SESSION_ID, user_id: params[0], source: params[1], metadata: params[2] }] }));
+    const res = await request(app).post('/uploads').send({ moderate: true });
+    expect(res.body.user_id).toBeNull();
+    expect(JSON.parse(res.body.metadata)).not.toHaveProperty('moderate');
+  });
+
+  it('files: gives a URL for the QUARANTINE bucket', async () => {
+    setDb({ session: modSession });
+    mockVerify.mockResolvedValue({ oid: OWNER_OID, roles: ['volunteer'] });
+    const res = await request(app).post(`/uploads/${SESSION_ID}/files`).set('Authorization', 'Bearer good').send({ name: 'a.jpg', mime_type: 'image/jpeg', size_bytes: 1000 });
+    expect(res.status).toBe(201);
+    expect(presignedInput().Bucket).toBe('quarantine-bucket');
+  });
+
+  it('files: still only the owner may add files (no token 401, other user 403)', async () => {
+    setDb({ session: modSession });
+    const body = { name: 'a.jpg', mime_type: 'image/jpeg', size_bytes: 1000 };
+    expect((await request(app).post(`/uploads/${SESSION_ID}/files`).send(body)).status).toBe(401);
+    mockVerify.mockResolvedValue({ oid: OTHER_OID, roles: ['volunteer'] });
+    expect((await request(app).post(`/uploads/${SESSION_ID}/files`).set('Authorization', 'Bearer x').send(body)).status).toBe(403);
+  });
+
+  it('complete: checks quarantine and publishes media.uploaded.anonymous with the uploader, so Moderation gets it', async () => {
+    setDb({ session: modSession, file: fileRow() });
+    mockVerify.mockResolvedValue({ oid: OWNER_OID, roles: ['volunteer'] });
+    mockS3Send.mockResolvedValue({ ContentLength: 1000 });
+    const res = await request(app).post(url).set('Authorization', 'Bearer good');
+    expect(res.status).toBe(200);
+    expect((mockS3Send.mock.calls[0][0] as any).input.Bucket).toBe('quarantine-bucket');
+    const [event] = publishedEvents();
+    expect(event.DetailType).toBe('media.uploaded.anonymous');
+    expect(JSON.parse(event.Detail)).toMatchObject({ uploader_name: 'Sam Staff', uploader_contact: 'sam@flatheadrapids.com' });
+  });
+});
