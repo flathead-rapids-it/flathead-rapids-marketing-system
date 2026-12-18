@@ -191,3 +191,40 @@ export function liftDecision(pointerType: string, distPx: number, heldMs: number
 
 /** True when the clips cover [first start, end) with no gap or overlap and every clip is at least one beat. */
 export const isGapless = (clips: BeatClip[]) => clips.every((c, i) => c.lenBeats >= 1 && (i === 0 || c.startBeat === clipEnd(clips[i - 1])));
+
+type SeekBeats = { beatsMs: number[]; offsetMs: number } | null;
+
+/**
+ * The Reel time (ms) under a pointer on a lane that scrolls. `viewLeft` is the left edge of the scrolling box on screen,
+ * `scrollLeft` how far it is scrolled, `padLeft` the space before time 0 inside it. Clamped to 0..maxMs.
+ * Snap on: the nearest beat (`beats.beatsMs` are song-file times; `offsetMs` is where Reel time 0 sits in the file).
+ * Free (no `beats`): 10 ms or one pixel, whichever is coarser. Not a number: 0.
+ */
+export function seekTimeAt(p: { clientX: number; viewLeft: number; scrollLeft: number; padLeft?: number; pxPerSec: number; maxMs: number; beats?: SeekBeats }): number {
+  const max = Math.max(0, p.maxMs);
+  const raw = pxToMs(p.clientX - p.viewLeft + p.scrollLeft - (p.padLeft ?? 0), p.pxPerSec);
+  if (!Number.isFinite(raw)) return 0;
+  const clamp = (ms: number) => Math.min(max, Math.max(0, ms));
+  if (p.beats && p.beats.beatsMs.length) {
+    let best = p.beats.beatsMs[0] - p.beats.offsetMs;
+    for (const b of p.beats.beatsMs) {
+      const t = b - p.beats.offsetMs;
+      if (Math.abs(t - raw) < Math.abs(best - raw)) best = t;
+    }
+    return clamp(Math.round(best));
+  }
+  const q = freeStepMs(p.pxPerSec);
+  return clamp(Math.round(Math.round(raw / q) * q));
+}
+
+/** The next playhead time for an arrow key. Beats given (Snap on): the previous or next beat. Else 100 ms (Shift 1 s, Alt one frame). Clamped to 0..maxMs. */
+export function nudgePlayhead(ms: number, dir: -1 | 1, o: { maxMs: number; shift?: boolean; alt?: boolean; beats?: SeekBeats }): number {
+  const clamp = (v: number) => Math.min(Math.max(0, o.maxMs), Math.max(0, Math.round(v)));
+  if (o.beats && !o.alt && o.beats.beatsMs.length) {
+    const off = o.beats.offsetMs;
+    const ts = o.beats.beatsMs.map((b) => b - off).filter((t) => t >= 0);
+    const next = dir > 0 ? ts.find((t) => t > ms + 1) : [...ts].reverse().find((t) => t < ms - 1);
+    return clamp(next ?? (dir > 0 ? o.maxMs : 0));
+  }
+  return clamp(ms + dir * (o.alt ? 1000 / 30 : o.shift ? 1000 : 100));
+}

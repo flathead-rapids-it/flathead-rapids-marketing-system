@@ -84,7 +84,7 @@ export function Sheet({ label, onClose, children }: { label: string; onClose: ()
 }
 
 /** What the Timing step can ask of the preview: move the song clock, stop it, open the crop of one photo. */
-export type PreviewPaneHandle = { seek: (ms: number) => void; pause: () => void; openCrop: (photoIndex: number) => void };
+export type PreviewPaneHandle = { seek: (ms: number) => void; pause: () => void; play: (fromMs?: number) => void; openCrop: (photoIndex: number) => void };
 
 /**
  * The 9:16 picture of the Reel, with the song as the clock: play, scrub, pick a photo to see it and set its crop.
@@ -144,6 +144,7 @@ export default function ReelPreviewPane({
   useImperativeHandle(ref, () => ({
     seek: (t: number) => stage.current?.seek(t),
     pause: () => stage.current?.pause(),
+    play: (t?: number) => void stage.current?.play(t),
     openCrop: (i: number) => {
       if (!canCrop(photos[i])) return;
       setSel(i);

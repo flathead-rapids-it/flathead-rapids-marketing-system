@@ -3,7 +3,8 @@
 /* eslint-disable @next/next/no-img-element -- picture strip frames are data links made in the browser */
 import { useEffect, useRef, useState } from 'react';
 import Wait from '../Wait';
-import { snapTo } from '../../lib/timeline-edit';
+import { nudgePlayhead, seekTimeAt, snapTo } from '../../lib/timeline-edit';
+import { useRulerScrub } from './useRulerScrub';
 import { FRAME_MS, MAX_REEL_MS, VIDEO_STEP_MS, videoSlip, videoTrimEdge, type VideoWindow } from '../../lib/reels';
 
 const btn = 'min-h-11 min-w-11 rounded-lg border border-neutral-300 px-3 text-sm font-medium disabled:opacity-40 dark:border-neutral-700';
@@ -121,6 +122,22 @@ export default function VideoClipLane({ durationMs, win, onChange, onScrub, onSe
   const from = useRef<{ kind: 'start' | 'end' | 'slip'; x: number; y: number; win: VideoWindow; moved: boolean; /** A finger on the bright part, not yet held long enough. */ pending: boolean; timer: number } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const strip = useFilmstrip(videoUrl, durationMs);
+  // The ruler: click to jump, drag to scrub (one seek per frame). The video follows; it keeps playing from there if it was playing.
+  const rulerScrub = useRulerScrub(
+    (p) => {
+      const el = scroller.current;
+      return seekTimeAt({ clientX: p.clientX, viewLeft: (el?.getBoundingClientRect().left ?? 0) + (el?.clientLeft ?? 0), scrollLeft: el?.scrollLeft ?? 0, padLeft: 44, pxPerSec: pps, maxMs: durationMs });
+    },
+    onSeek ? (ms) => onSeek(ms) : undefined
+  );
+  function rulerKey(e: React.KeyboardEvent) {
+    if (!onSeek || e.ctrlKey || e.metaKey) return;
+    const dir = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0;
+    const to = dir ? nudgePlayhead(headMs, dir, { maxMs: durationMs, shift: e.shiftKey, alt: e.altKey }) : e.key === 'Home' ? 0 : e.key === 'End' ? durationMs : null;
+    if (to == null) return;
+    e.preventDefault();
+    onSeek(to);
+  }
 
   const w = drag?.win ?? win;
   const width = (durationMs / 1000) * pps;
@@ -287,7 +304,22 @@ export default function VideoClipLane({ durationMs, win, onChange, onScrub, onSe
       <div ref={scroller} className="min-w-0 overflow-x-auto pb-2 [touch-action:pan-x_pan-y]" data-testid="video-clip-scroller">
         <div className="relative" style={{ width: width + 88 }}>
           <div className="relative ml-11" style={{ width }}>
-            <div aria-hidden className="relative h-6 border-b border-neutral-300 text-[10px] text-neutral-600 dark:border-neutral-700 dark:text-neutral-400">
+            <div
+              className={`relative border-b border-neutral-300 text-[10px] text-neutral-600 dark:border-neutral-700 dark:text-neutral-400 ${onSeek ? 'h-11 cursor-pointer touch-none select-none focus-visible:outline-2 focus-visible:-outline-offset-2' : 'h-6'}`}
+              {...(onSeek
+                ? {
+                    role: 'slider',
+                    tabIndex: 0,
+                    'aria-label': 'Playhead. Click to jump, drag to scrub, arrow keys to nudge.',
+                    'aria-valuemin': 0,
+                    'aria-valuemax': Math.round(durationMs),
+                    'aria-valuenow': Math.round(Math.min(headMs, durationMs)),
+                    'aria-valuetext': `${secs(headMs)} seconds of ${secs(durationMs)}`,
+                    onKeyDown: rulerKey,
+                    ...rulerScrub,
+                  }
+                : { 'aria-hidden': true })}
+            >
               {ticks.map((t) => (
                 <span key={t} className="absolute top-0 h-full border-l border-neutral-400 pl-1" style={{ left: t * pps }}>{t} s</span>
               ))}
