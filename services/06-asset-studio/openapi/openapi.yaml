@@ -378,6 +378,21 @@ paths:
           description: The `next_cursor` of the previous page.
           schema:
             type: string
+        - name: ids
+          in: query
+          description: Only these Reels (1 to 50 ids, comma separated). The page size then defaults to 50.
+          schema: { type: string }
+        - name: q
+          in: query
+          description: Title contains this text (up to 100 characters, case does not matter).
+          schema: { type: string, maxLength: 100 }
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, processing, complete, failed] }
+        - name: archived
+          in: query
+          description: "1 = only hidden Reels, 0 = only shown ones. Leave out for both (as before)."
+          schema: { type: string, enum: ['0', '1'] }
       responses:
         '200':
           description: Renders, newest first
@@ -1012,6 +1027,9 @@ components:
           format: date-time
         duration_ms:
           type: [integer, 'null']
+        used_in:
+          type: integer
+          description: How many posts (of any objective) hold this Reel.
         poster_url:
           type: [string, 'null']
           description: One-hour link to the poster. Null unless the render is complete and has a poster.

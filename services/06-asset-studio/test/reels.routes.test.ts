@@ -79,8 +79,8 @@ const app = () => {
           if (sql.includes('i.created_at')) return { rows: usageCampaigns };
           if (sql.includes('FROM published_posts')) return { rows: usagePosts };
           if (sql.startsWith('UPDATE reel_renders') && sql.includes('RETURNING')) return void patched.push({ sql, params }) ?? { rows: patchRow ? [patchRow] : [] };
-          if (sql.includes('FROM media_item_reels')) return { rows: users };
           if (sql.includes('cursor_ts')) return void (listArgs = { sql, params }) ?? { rows: listRows ?? (reel ? [reel] : []) };
+          if (sql.includes('FROM media_item_reels')) return { rows: users };
           if (sql.startsWith('UPDATE reel_renders')) return void updates.push(params) ?? { rows: [] };
           if (sql.includes('FROM reel_renders')) return { rows: reel ? [reel] : [] };
           if (sql.includes('FROM asset_variants')) return { rows: variant ? [variant] : [] };
@@ -208,8 +208,8 @@ describe('GET /reels', () => {
     const res = await request(app()).get('/reels?limit=500').set(MGR);
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual([
-      { id: ID, kind: 'slideshow', status: 'failed', error: 'x', created_by: 'u1', created_at: 'T', duration_ms: null, poster_url: null, ...NO_LIB, posts: NO_POSTS },
-      { id: ID2, kind: 'video', status: 'complete', error: null, created_by: 'u1', created_at: 'T', duration_ms: 9000, poster_url: 'https://signed/reels/b.jpg?s=3600', ...NO_LIB, posts: NO_POSTS },
+      { id: ID, kind: 'slideshow', status: 'failed', error: 'x', created_by: 'u1', created_at: 'T', duration_ms: null, poster_url: null, ...NO_LIB, used_in: 0, posts: NO_POSTS },
+      { id: ID2, kind: 'video', status: 'complete', error: null, created_by: 'u1', created_at: 'T', duration_ms: 9000, poster_url: 'https://signed/reels/b.jpg?s=3600', ...NO_LIB, used_in: 0, posts: NO_POSTS },
     ]);
     expect(res.body.next_cursor).toBeNull();
     expect(listArgs!.params).toEqual([51]);
@@ -223,6 +223,27 @@ describe('GET /reels', () => {
     await request(app()).get('/reels').query({ limit: 2, before: first.body.next_cursor }).set(MGR);
     expect(listArgs!.params).toEqual([3, '2026-12-02 10:00:00.123456+00', ID]);
     expect(listArgs!.sql).toContain('(created_at, id) < ($2::timestamptz, $3::uuid)');
+  });
+  it('filters: ids, q, status, archived, with values passed as parameters', async () => {
+    const res = await request(app()).get(`/reels?ids=${ID},${ID2}&q=100%25_a&status=complete&archived=0`).set(MGR);
+    expect(res.status).toBe(200);
+    expect(listArgs!.params).toEqual([51, [ID, ID2], '%100\\%\\_a%', 'complete']);
+    expect(listArgs!.sql).toContain('id = ANY($2::uuid[])');
+    expect(listArgs!.sql).toContain('title ILIKE $3');
+    expect(listArgs!.sql).toContain('status = $4');
+    expect(listArgs!.sql).toContain('archived_at IS NULL');
+  });
+  it('ids asks for up to 50 rows, and the cursor stays $2 and $3', async () => {
+    await request(app()).get(`/reels?ids=${ID}`).set(MGR);
+    expect(listArgs!.params[0]).toBe(51);
+    await request(app()).get(`/reels?archived=1&before=${encodeURIComponent(`2026-12-02 10:00:00+00_${ID}`)}`).set(MGR);
+    expect(listArgs!.params).toEqual([21, '2026-12-02 10:00:00+00', ID]);
+    expect(listArgs!.sql).toContain('archived_at IS NOT NULL');
+  });
+  it('400 for a bad ids, status or archived value', async () => {
+    for (const q of ['ids=nope', 'ids=', 'status=x', 'archived=2', `q=${'a'.repeat(101)}`]) {
+      expect((await request(app()).get(`/reels?${q}`).set(MGR)).status).toBe(400);
+    }
   });
   it('400 for a cursor that is not one', async () => {
     expect((await request(app()).get('/reels?before=x%27%3Bdrop').set(MGR)).status).toBe(400);

@@ -161,15 +161,40 @@ export function createReelsRouter(d: ReelsDeps): Router {
   // GET /reels?limit=20&before=<next_cursor>: newest first. A short summary of each render: no spec, no storage keys.
   // poster_url is a one-hour link, set for a finished render that has a poster. next_cursor is null on the last page.
   router.get('/reels', team, wrap(async (req, res) => {
-    const n = Number.parseInt(String(req.query.limit ?? '20'), 10);
-    const limit = Number.isFinite(n) ? Math.min(Math.max(n, 1), 50) : 20;
+    const n = Number.parseInt(String(req.query.limit ?? (req.query.ids !== undefined ? '50' : '20')), 10);
+    const limit = Number.isFinite(n) ? Math.min(Math.max(n, 1), 50) : (req.query.ids !== undefined ? 50 : 20);
     const before = req.query.before === undefined ? null : CURSOR.exec(String(req.query.before));
     if (req.query.before !== undefined && !before) return bad(res, 400, 'BAD_REQUEST', 'before is not a valid cursor');
+    // Optional filters, all ANDed: ids (comma list, up to 50), q (title contains), status, archived (1 = hidden only, 0 = shown only).
+    const params: unknown[] = [limit + 1];
+    const where: string[] = [];
+    if (before) { params.push(before[1], before[2]); where.push('(created_at, id) < ($2::timestamptz, $3::uuid)'); }
+    const one = (v: unknown) => (typeof v === 'string' ? v : undefined);
+    if (req.query.ids !== undefined) {
+      const ids = (one(req.query.ids) ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+      if (!ids.length || ids.length > 50 || ids.some((x) => !UUID.test(x))) return bad(res, 400, 'BAD_REQUEST', 'ids must be 1 to 50 Reel ids, separated by commas');
+      params.push(ids); where.push(`id = ANY($${params.length}::uuid[])`);
+    }
+    if (req.query.q !== undefined) {
+      const q = (one(req.query.q) ?? '').trim();
+      if (q.length > 100) return bad(res, 400, 'BAD_REQUEST', 'q is over 100 characters');
+      if (q) { params.push(`%${q.replace(/[\\%_]/g, '\\$&')}%`); where.push(`title ILIKE $${params.length}`); }
+    }
+    if (req.query.status !== undefined) {
+      const st = one(req.query.status) ?? '';
+      if (!['pending', 'processing', 'complete', 'failed'].includes(st)) return bad(res, 400, 'BAD_REQUEST', 'status must be pending, processing, complete or failed');
+      params.push(st); where.push(`status = $${params.length}`);
+    }
+    if (req.query.archived !== undefined) {
+      if (req.query.archived !== '0' && req.query.archived !== '1') return bad(res, 400, 'BAD_REQUEST', 'archived must be 0 or 1');
+      where.push(req.query.archived === '1' ? 'archived_at IS NOT NULL' : 'archived_at IS NULL');
+    }
     // The cursor carries created_at as text from the database: a JS Date would cut it to milliseconds and skip rows.
     const { rows } = await d.db.query(
-      `SELECT id, kind, status, error, created_by, created_at, duration_ms, poster_key, title, audio_id, audio_title, audio_artist, photo_count, archived_at, created_at::text AS cursor_ts FROM reel_renders
-       ${before ? 'WHERE (created_at, id) < ($2::timestamptz, $3::uuid)' : ''} ORDER BY created_at DESC, id DESC LIMIT $1`,
-      before ? [limit + 1, before[1], before[2]] : [limit + 1]
+      `SELECT id, kind, status, error, created_by, created_at, duration_ms, poster_key, title, audio_id, audio_title, audio_artist, photo_count, archived_at,
+              (SELECT COUNT(*) FROM media_item_reels m WHERE m.render_id = reel_renders.id)::int AS used_in, created_at::text AS cursor_ts FROM reel_renders
+       ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC, id DESC LIMIT $1`,
+      params
     );
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
@@ -186,6 +211,7 @@ export function createReelsRouter(d: ReelsDeps): Router {
     const data = await Promise.all(page.map(async (r: any) => ({
       id: r.id, kind: r.kind, status: r.status, error: r.error, created_by: r.created_by, created_at: r.created_at, duration_ms: r.duration_ms,
       ...libraryFields(r),
+      used_in: Number(r.used_in ?? 0),
       posts: sums.get(r.id) ?? emptySummary(),
       poster_url: r.status === 'complete' && r.poster_key ? await d.sign(d.bucket, r.poster_key, REEL_LINK_SECONDS) : null,
     })));
