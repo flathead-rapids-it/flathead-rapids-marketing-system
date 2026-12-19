@@ -3,13 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApi } from '../Shell';
 import Wait from '../Wait';
-import ModeChip from '../objective/ModeChip';
 import { useQueryParam } from '../useQueryParam';
 import { setParams } from '../../lib/deeplink';
-import { modeOf } from '../../lib/campaigns';
 import { objErrorText, type Objective } from '../../lib/objectives';
 import {
-  applyFilters, dayTitle, groupByDay, parseChannel, parseDay, parseMode, parseView, rangeFor, rangeTitle, shift, todayKey,
+  applyFilters, dayTitle, groupByDay, parseChannel, parseDay, parseView, rangeFor, rangeTitle, shift, todayKey,
   type CalRow, type CalView,
 } from '../../lib/calendar';
 import { input, secondary } from '../ui';
@@ -31,7 +29,7 @@ function useWide(): boolean {
 }
 
 /**
- * Scheduled posts by day, in Denver time. ?view=week|month, ?date=YYYY-MM-DD, ?objective=<id>, ?channel=, ?mode=live|practice.
+ * Scheduled posts by day, in Denver time. ?view=week|month, ?date=YYYY-MM-DD, ?objective=<id>, ?channel=.
  * Phone: an agenda list of days that have posts. Wide screens: a week or month grid. Read only: a chip opens the post.
  */
 export default function Calendar() {
@@ -40,11 +38,9 @@ export default function Calendar() {
   const [dateP] = useQueryParam('date');
   const [objective] = useQueryParam('objective');
   const [channelP] = useQueryParam('channel');
-  const [modeP] = useQueryParam('mode');
   const view = parseView(viewP);
   const anchor = parseDay(dateP);
   const channel = parseChannel(channelP);
-  const mode = parseMode(modeP);
   const wide = useWide();
 
   const [rows, setRows] = useState<CalRow[] | null>(null);
@@ -79,7 +75,7 @@ export default function Calendar() {
     return () => clearInterval(t);
   }, [load]);
 
-  const shown = useMemo(() => applyFilters(rows ?? [], { channel, mode }), [rows, channel, mode]);
+  const shown = useMemo(() => applyFilters(rows ?? [], { channel }), [rows, channel]);
   const byDay = useMemo(() => groupByDay(shown), [shown]);
   const today = todayKey();
   const go = (d: string, v: CalView = view) => setParams({ view: v, date: d });
@@ -88,7 +84,6 @@ export default function Calendar() {
     <main className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 p-4 [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-xl font-semibold">Calendar</h1>
-        {rows && rows.length > 0 && <ModeChip mode={modeOf(shown.map((r) => r.dry_run))} />}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -112,11 +107,6 @@ export default function Calendar() {
           <option value="">All channels</option>
           <option value="facebook">Facebook</option>
           <option value="instagram">Instagram</option>
-        </select>
-        <select aria-label="Mode" value={mode ?? ''} onChange={(e) => setParams({ mode: e.target.value || null })} className={input}>
-          <option value="">Live and practice</option>
-          <option value="live">LIVE only</option>
-          <option value="practice">PRACTICE only</option>
         </select>
       </div>
 

@@ -26,7 +26,7 @@ describe('Post log on a phone', () => {
     expect(html).toContain('title="p1aaaaaa-2222-3333-4444-555566667777"');
     expect((html.match(/aria-label="Copy post ID"/g) ?? []).length).toBe(4); // card + table row, two posts
   });
-  it('says so when a dry run sent nothing, and warns about an unknown result', () => {
+  it('says so when a test run sent nothing, and warns about an unknown result', () => {
     const h = render([post({ status: 'dry_run', permalink: null }), post({ id: 'p3', status: 'unknown', permalink: null })]);
     expect(h).toContain('Nothing was sent');
     expect(h).toContain('Do not post again until checked');

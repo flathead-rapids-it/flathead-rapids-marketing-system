@@ -25,6 +25,8 @@ export type BusyButtonProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>
   busyLabel?: string;
   variant?: keyof typeof VARIANT;
   children?: React.ReactNode;
+  /** React 19 passes ref as a prop. */
+  ref?: React.Ref<HTMLButtonElement>;
 };
 
 function Spinner() {

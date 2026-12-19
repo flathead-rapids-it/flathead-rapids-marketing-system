@@ -50,7 +50,7 @@ describe('reel posts', () => {
     expect(P.reelPostLabel({ status: 'pending', channel: 'facebook', reel_job: { phase: 'publishing', polls: 3, last_status: null } })).toBe('Publishing on Facebook');
     expect(P.reelPostLabel({ status: 'published', channel: 'instagram' })).toBe('Published');
     expect(P.reelPostLabel({ status: 'failed', channel: 'instagram' })).toBe('Failed');
-    expect(P.reelPostLabel({ status: 'dry_run', channel: 'instagram' })).toBe('Practice run');
+    expect(P.reelPostLabel({ status: 'dry_run', channel: 'instagram' })).toBe('Test run');
   });
   it('refreshes only while a reel is pending', () => {
     expect(P.reelPostsBusy([{ status: 'pending', asset_variant_ids: [] }])).toBe(true);

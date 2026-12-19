@@ -2,7 +2,7 @@ import VariantThumb from '../VariantThumb';
 import { CHANNEL_LABEL, type Channel } from '../../lib/objectives';
 import { postLink, ROW_STATE_LABEL, timeText, type CalRow } from '../../lib/calendar';
 
-/** One scheduled post on one channel. A link that opens the post. Mode and state are words, never colour alone. */
+/** One scheduled post on one channel. A link that opens the post. State is words, never colour alone. */
 export default function Chip({ row }: { row: CalRow }) {
   const channel = CHANNEL_LABEL[row.channel as Channel] ?? row.channel;
   const bad = row.state === 'failed' || row.state === 'unknown';
@@ -21,7 +21,7 @@ export default function Chip({ row }: { row: CalRow }) {
         <span className="font-semibold">{timeText(row.scheduled_at)} · {channel}</span>
         <span className="truncate">{row.caption_start || row.objective_name}</span>
         <span className="flex flex-wrap gap-x-2 font-semibold">
-          <span className={row.dry_run ? '' : 'text-red-700 dark:text-red-400'}>{row.dry_run ? 'PRACTICE' : 'LIVE'}</span>
+          {row.dry_run && <span>Test run, not posted</span>}
           {stateWord && <span className={bad ? 'text-red-700 dark:text-red-400' : ''}>{stateWord}</span>}
         </span>
       </span>

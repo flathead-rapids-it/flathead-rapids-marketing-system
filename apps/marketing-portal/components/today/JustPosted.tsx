@@ -4,7 +4,7 @@ import type { TodayView } from '../../lib/objectives';
 import { justPosted, stateText } from '../../lib/today';
 import PostRow from './PostRow';
 
-/** The last 5 posts that went out. A practice run says so. */
+/** The last 5 posts that went out. An old test run says so. */
 export default function JustPosted({ view, now, showObjective }: { view: TodayView; now: number; showObjective: boolean }) {
   const posts = justPosted(view);
   return (

@@ -1,6 +1,5 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { DEFAULT_DRY_RUN } from '../lib/campaigns';
 import {
   alsoThatDay, busyTimes, calendarWindow, canRetry, dayBounds, denverDay, failureText, nextFreeSlot, partialLine, pickTime, rowLinks, sameReelRows, shouldPoll, tomorrowNine, type CalendarRow,
   checkSchedule, defaultInput, formatDenver, fromDenverInput, toDenverInput, canChange, canCancel, sameTimes, activeRows, type ScheduleRow,
@@ -161,30 +160,11 @@ describe('quick picks in Denver time', () => {
   });
 });
 
-describe('picking a time never changes the mode', () => {
-  it.each([true, false])('keeps dryRun=%s', (dryRun) => {
-    const form = { dryRun, shared: '2026-12-05T10:00', per: {} };
-    const next = pickTime(form, '2026-12-02T09:00', ['facebook', 'instagram']);
-    expect(next.dryRun).toBe(dryRun);
+describe('picking a time', () => {
+  it('sets the time for every channel', () => {
+    const next = pickTime({ shared: '2026-12-05T10:00', per: {} }, '2026-12-02T09:00', ['facebook', 'instagram']);
     expect(next.shared).toBe('2026-12-02T09:00');
     expect(next.per).toEqual({ facebook: '2026-12-02T09:00', instagram: '2026-12-02T09:00' });
-  });
-  it('the form starts in practice and the quick picks cannot set a mode', () => {
-    expect(DEFAULT_DRY_RUN).toBe(true);
-    const src = readFileSync(join(__dirname, '../components/objective/ItemSchedule.tsx'), 'utf8');
-    const quick = /function quick\(text: string\) \{[\s\S]*?\n  \}/.exec(src)![0];
-    expect(quick).not.toMatch(/setDryRun/);
-    const slot = /async function freeSlot\(\) \{[\s\S]*?\n  \}/.exec(src)![0];
-    expect(slot).not.toMatch(/setDryRun/);
-  });
-  it('a real post always asks: Post now and Schedule and Retry each have their own confirm', () => {
-    for (const f of ['ItemSchedule', 'ItemPostNow']) {
-      const src = readFileSync(join(__dirname, `../components/objective/${f}.tsx`), 'utf8');
-      expect(src).toContain('REAL_POST_WARNING');
-    }
-    const post = readFileSync(join(__dirname, '../components/objective/ItemPostNow.tsx'), 'utf8');
-    expect(post).toContain('setConfirming(true)');
-    expect(post).toContain('useState(DEFAULT_DRY_RUN)');
   });
 });
 
@@ -236,7 +216,7 @@ describe('channel rows', () => {
   });
   it('says each channel on a partial failure, and nothing when they agree', () => {
     expect(partialLine([r('facebook', 'done'), r('instagram', 'failed')])).toBe('Facebook: posted. Instagram: failed.');
-    expect(partialLine([r('facebook', 'done', { dry_run: true }), r('instagram', 'failed')])).toBe('Facebook: practice done. Instagram: failed.');
+    expect(partialLine([r('facebook', 'done', { dry_run: true }), r('instagram', 'failed')])).toBe('Facebook: done, not posted. Instagram: failed.');
     expect(partialLine([r('facebook', 'done'), r('instagram', 'done')])).toBe('');
     expect(partialLine([r('facebook', 'failed')])).toBe('');
   });

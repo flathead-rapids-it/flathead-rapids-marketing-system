@@ -43,7 +43,7 @@ export default function DuplicateObjective({ source, onCreated, onCancel }: { so
     <form onSubmit={copy} aria-label="Duplicate objective" className="grid max-w-xl grid-cols-[minmax(0,1fr)] gap-3">
       <h2 className="text-lg font-semibold">Duplicate “{source.name}”</h2>
       <p className="text-sm text-neutral-600 dark:text-neutral-400">
-        The copy is a draft in practice mode. Every post comes over as a draft with the same text, with photos and Reels linked.
+        The copy is a draft. Every post comes over as a draft with the same text, with photos and Reels linked.
         Nothing is approved or scheduled.
       </p>
       <label className="grid gap-1 text-sm font-medium">New start date

@@ -169,7 +169,7 @@ export function objectivesApi(api: Pick<Api, 'request'>) {
     /** Draft only. Answers the removed row (PUT it back with restoreBody for Undo) and the post's new version. */
     removeReel: (id: string, itemId: string, expectedUpdatedAt?: string) =>
       r<ReelWrite>('DELETE', `${P}/${enc(id)}/items/${enc(itemId)}/reel${expectedUpdatedAt ? `?expected_updated_at=${enc(expectedUpdatedAt)}` : ''}`),
-    /** One practice container at Instagram. Never posts. */
+    /** One test container at Instagram. Never posts. */
     musicCheck: (id: string, itemId: string) => r<MusicCheck>('POST', `${P}/${enc(id)}/items/${enc(itemId)}/music-check`),
     step: (id: string, itemId: string, action: 'submit' | 'approve' | 'reject' | 'withdraw' | 'revise' | 'remove', body?: object) =>
       r<Item>('POST', `${P}/${enc(id)}/items/${enc(itemId)}/${action}`, body),

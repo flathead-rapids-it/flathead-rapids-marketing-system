@@ -27,7 +27,7 @@ export const EDIT_APPROVED_LINE = 'Editing sends this post back to draft. Any sc
 
 /**
  * The stage of the post. `rows` are its schedule rows (null when they could not be read: the stage then follows the post's own state).
- * A cancelled row counts for nothing. A practice row that is done is not a post.
+ * A cancelled row counts for nothing. A test-run row that is done is not a post.
  */
 export function postStage(
   item: Pick<Item, 'state' | 'objective_status'>,

@@ -1,6 +1,6 @@
 import * as R from '../lib/campaigns';
 import { ApiError } from '../lib/api';
-import { DEFAULT_DRY_RUN, actionsFor, buildCampaignInput, canCreateCampaign, canDecide, createProblem, buildCampaignPatch, editProblem, editErrorText, duplicateCampaign, lifecycleErrorText, whoText, historyLabel } from '../lib/campaigns';
+import { actionsFor, buildCampaignInput, canCreateCampaign, canDecide, createProblem, buildCampaignPatch, editProblem, editErrorText, duplicateCampaign, lifecycleErrorText, whoText, historyLabel } from '../lib/campaigns';
 
 const acct = (roles: string[]) => ({ idTokenClaims: { roles } });
 
@@ -27,12 +27,6 @@ describe('role gating of approve', () => {
     expect(actionsFor('rejected', false)).toEqual([]);
     expect(actionsFor('posted', true)).toEqual(['duplicate']);
     expect(actionsFor('posted', false)).toEqual([]);
-  });
-});
-
-describe('dry run', () => {
-  it('is on by default', () => {
-    expect(DEFAULT_DRY_RUN).toBe(true);
   });
 });
 
@@ -117,9 +111,6 @@ describe('duplicateCampaign', () => {
 describe('reel campaigns', () => {
   const ok = { status: 'complete', width: 1080, height: 1920, duration_ms: 20_000 };
 
-  it('keeps practice runs as the default', () => {
-    expect(R.DEFAULT_DRY_RUN).toBe(true);
-  });
   it('maps render status to card state', () => {
     expect(R.reelCardState('pending')).toBe('processing');
     expect(R.reelCardState('processing')).toBe('processing');

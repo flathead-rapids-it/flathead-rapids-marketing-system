@@ -62,7 +62,7 @@ describe('nextStep', () => {
     expect(nextStep('scheduled', items)).toMatchObject({ text: 'Pick when each post goes out.', button: { label: 'Schedule', item: 'a' } });
     const now = new Date('2027-03-10T12:00:00Z');
     const row = { item_id: 'a', state: 'scheduled', scheduled_at: '2027-03-12T12:00:00Z', dry_run: true };
-    expect(nextStep('scheduled', items, { schedules: [row], now }).text).toBe('First post in 2 days, practice run.');
+    expect(nextStep('scheduled', items, { schedules: [row], now }).text).toBe('First post in 2 days, test run.');
     expect(nextStep('scheduled', items, { schedules: [{ ...row, dry_run: false }], now }).text).toBe('First post in 2 days.');
   });
   it('live, paused, done', () => {

@@ -95,14 +95,12 @@ export const shift = (view: CalView, anchor: string, dir: -1 | 1): string => (vi
 export const parseView = (v: string | null): CalView => (v === 'month' ? 'month' : 'week');
 export const parseDay = (v: string | null, now?: Date): string => (isDayKey(v) ? v : todayKey(now));
 export const parseChannel = (v: string | null): CalChannel | null => (v === 'facebook' || v === 'instagram' ? v : null);
-export type CalMode = 'live' | 'practice';
-export const parseMode = (v: string | null): CalMode | null => (v === 'live' || v === 'practice' ? v : null);
 
-export interface CalFilters { objective: string | null; channel: CalChannel | null; mode: CalMode | null }
+export interface CalFilters { objective: string | null; channel: CalChannel | null }
 
-/** The objective filter goes to the server. Channel and mode are applied here. */
-export function applyFilters(rows: CalRow[], f: Pick<CalFilters, 'channel' | 'mode'>): CalRow[] {
-  return rows.filter((r) => (!f.channel || r.channel === f.channel) && (!f.mode || (f.mode === 'practice') === r.dry_run));
+/** The objective filter goes to the server. The channel is applied here. */
+export function applyFilters(rows: CalRow[], f: Pick<CalFilters, 'channel'>): CalRow[] {
+  return rows.filter((r) => (!f.channel || r.channel === f.channel));
 }
 
 /** Rows by Denver day, each day in time order. Days with no rows are absent. */

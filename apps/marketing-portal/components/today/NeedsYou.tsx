@@ -13,7 +13,7 @@ const TONE = {
 
 /**
  * Posts that need a person: unknown outcome, failed, held while paused, and the count waiting for approval.
- * Shown only when something is there. Held posts get Reschedule, practice Post now and Drop (W-4b). Retry and Mark as posted need server work.
+ * Shown only when something is there. Held posts get Reschedule, Post now and Drop (W-4b). Retry and Mark as posted need server work.
  */
 export default function NeedsYou({ view, now, objectiveId, showObjective, onChanged }: { view: TodayView; now: number; objectiveId: string | null; showObjective: boolean; onChanged: () => void }) {
   const lines = needsYou(view);

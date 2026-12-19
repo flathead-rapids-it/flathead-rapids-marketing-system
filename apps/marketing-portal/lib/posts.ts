@@ -26,7 +26,7 @@ export function deleteConfirmText(post: Pick<PublishedPost, 'channel'>): string 
 
 // ---- Reels in history ----
 
-export type PostReelState = 'processing' | 'published' | 'failed' | 'unknown' | 'practice' | 'deleted';
+export type PostReelState = 'processing' | 'published' | 'failed' | 'unknown' | 'test' | 'deleted';
 
 /**
  * shortcut: the list has no reel_job and no post kind. A post with no images is taken to be a Reel
@@ -41,7 +41,7 @@ export function postReelState(p: Pick<PublishedPost, 'status'>): PostReelState {
     case 'published': return 'published';
     case 'failed': return 'failed';
     case 'unknown': return 'unknown';
-    case 'dry_run': return 'practice';
+    case 'dry_run': return 'test';
     default: return 'deleted';
   }
 }
@@ -55,7 +55,7 @@ export function reelPostLabel(p: Pick<PublishedPost, 'status' | 'channel' | 'ree
   if (s === 'published') return 'Published';
   if (s === 'failed') return 'Failed';
   if (s === 'unknown') return 'Unknown (check Meta)';
-  if (s === 'practice') return 'Practice run';
+  if (s === 'test') return 'Test run';
   return 'Deleted';
 }
 

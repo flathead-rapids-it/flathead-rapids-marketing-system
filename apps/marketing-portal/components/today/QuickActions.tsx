@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { BusyButton } from '../ui';
-import ModeChip from '../objective/ModeChip';
 import { useObjApi, useRoles } from '../objective/useObjApi';
+import ConfirmPost from '../objective/ConfirmPost';
+import { formatDenver } from '../../lib/schedule';
 import { pushToast } from '../../lib/toast';
 import { objErrorText, type ObjectiveStatus, type TodayView } from '../../lib/objectives';
-import { PRACTICE_NOTE, controlsFor, heldCheck, heldWas, pauseToastText, rescheduleTimes, type TodayPost } from '../../lib/today';
+import { controlsFor, heldCheck, pauseToastText, rescheduleTimes, type TodayPost } from '../../lib/today';
 
 
 
@@ -51,8 +52,7 @@ export function ObjectiveControls({ objectives, view, objectiveId, onChanged }: 
           <li key={o.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
             <div className="grid min-w-0 flex-1 gap-1">
               <p className="break-words font-semibold">{o.name}</p>
-              <p className="text-sm">{o.status === 'paused' ? 'Paused. Nothing will post.' : `Active. ${o.waiting} ${o.waiting === 1 ? 'post' : 'posts'} waiting${o.live ? `, ${o.live} LIVE` : ''}.`}</p>
-              <ModeChip mode={o.mode} />
+              <p className="text-sm">{o.status === 'paused' ? 'Paused. Nothing will post.' : `Active. ${o.waiting} ${o.waiting === 1 ? 'post' : 'posts'} waiting.`}</p>
             </div>
             {canWrite && (
               <BusyButton variant="secondary" busy={busy === o.id} busyLabel={o.status === 'paused' ? 'Resuming…' : 'Pausing…'} onClick={() => void move(o.id, o.name, o.status === 'paused' ? 'active' : 'paused', o.live)}>
@@ -108,18 +108,20 @@ export function ClearAction({ post, kind, onChanged }: { post: TodayPost; kind: 
 
 /**
  * Buttons for a post that was held while its objective was paused (owner rule Q5): nothing posts by itself.
- * Reschedule +1 day and Drop make a PRACTICE run only; a real post needs the typed LIVE step on the post page.
+ * Reschedule +1 day and Post now are real posts, so each asks once in the confirm dialog. Drop never posts.
  */
 export function HeldActions({ post, view, onChanged }: { post: TodayPost; view: TodayView; onChanged: () => void }) {
   const api = useObjApi();
   const { canWrite } = useRoles();
   const [busy, setBusy] = useState(false);
   const [what, setWhat] = useState('');
+  const [asking, setAsking] = useState<'Reschedule' | 'Post now' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [times, setTimes] = useState<Record<string, string>>({});
+  const opener = useRef<HTMLElement | null>(null);
   if (!canWrite) return null;
   const check = heldCheck(post, view);
   if (!check.ok) return <p className="text-sm">{check.reason}</p>;
-  const was = heldWas(post);
 
   async function run(label: string, fn: () => Promise<string>) {
     setBusy(true);
@@ -132,23 +134,27 @@ export function HeldActions({ post, view, onChanged }: { post: TodayPost; view: 
       setError(objErrorText(e, `${label} did not work. Nothing was posted.`));
     } finally {
       setBusy(false);
+      setAsking(null);
+      opener.current?.focus();
     }
   }
 
+  const ask = (which: 'Reschedule' | 'Post now') => { opener.current = document.activeElement as HTMLElement | null; setTimes(rescheduleTimes(post, Date.now())); setAsking(which); };
+  const cancelAsk = () => { setAsking(null); opener.current?.focus(); };
+
   const reschedule = () => run('Reschedule', async () => {
-    const times = rescheduleTimes(post, Date.now());
-    await api.setSchedule(post.objective_id, post.item_id, times, true);
-    return 'Rescheduled one day later as a PRACTICE run. Nothing will be posted.';
+    await api.setSchedule(post.objective_id, post.item_id, times, false);
+    return 'Rescheduled one day later. It will post by itself then.';
   });
 
-  // shortcut: no route clears a held row, so Drop schedules a practice run 10 min ahead and cancels it at once. Replace with a real "drop" route when the planner gets one.
+  // shortcut: no route clears a held row, so Drop schedules a test row 10 min ahead (dry_run true, never posts) and cancels it at once. Replace with a real "drop" route when the planner gets one.
   // The two server calls run only after the 8 s Undo hold ends, so nothing changes if the person taps Undo.
   const drop = () => {
     setBusy(true);
     setWhat('Drop');
     setError(null);
     pushToast({
-      text: `Dropping this ${was} post…`,
+      text: 'Dropping this post…',
       undo: { label: 'Undo', onUndo: () => { setBusy(false); pushToast({ text: 'Drop cancelled. Nothing changed.' }); } },
       onExpire: async () => {
         try {
@@ -168,20 +174,30 @@ export function HeldActions({ post, view, onChanged }: { post: TodayPost; view: 
     });
   };
 
-  const practiceNow = () => run('Practice post', async () => {
-    await api.postNow(post.objective_id, post.item_id, true);
-    return 'Practice run done. Nothing was sent.';
+  const postNow = () => run('Post now', async () => {
+    await api.postNow(post.objective_id, post.item_id, false);
+    return 'Sent. The result is on the post page.';
   });
+
+  const what1 = post.caption_start || 'This post';
+  const when1 = asking === 'Reschedule' ? formatDenver(Object.values(times)[0]) : 'Right now';
 
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap gap-2">
-        <BusyButton variant="secondary" busy={busy && what === 'Reschedule'} busyLabel="Rescheduling…" disabled={busy} onClick={() => void reschedule()}>Reschedule +1 day as PRACTICE{was === 'PRACTICE' ? '' : ` (was ${was})`}</BusyButton>
-        <BusyButton variant="secondary" busy={busy && what === 'Practice post'} busyLabel="Running…" disabled={busy} onClick={() => void practiceNow()}>Post now (practice)</BusyButton>
+        <BusyButton variant="secondary" busy={busy && what === 'Reschedule'} busyLabel="Rescheduling…" disabled={busy} onClick={() => ask('Reschedule')}>Reschedule +1 day</BusyButton>
+        <BusyButton variant="secondary" busy={busy && what === 'Post now'} busyLabel="Posting…" disabled={busy} onClick={() => ask('Post now')}>Post now</BusyButton>
         <BusyButton variant="secondary" busy={busy && what === 'Drop'} busyLabel="Dropping…" disabled={busy} onClick={() => void drop()}>Drop</BusyButton>
       </div>
-      <p className="text-xs text-neutral-700 dark:text-neutral-300">{PRACTICE_NOTE}</p>
       {error && <p role="alert" className="text-sm font-medium text-red-800 dark:text-red-300">{error}</p>}
+      {asking && (
+        <ConfirmPost
+          title={asking === 'Reschedule' ? 'Schedule this post?' : 'Post now?'}
+          what={what1} channels={post.channels} when={when1}
+          postLabel={asking === 'Reschedule' ? 'Schedule' : 'Post'} busyLabel={asking === 'Reschedule' ? 'Scheduling…' : 'Posting…'}
+          busy={busy} onCancel={cancelAsk} onPost={() => void (asking === 'Reschedule' ? reschedule() : postNow())}
+        />
+      )}
     </div>
   );
 }

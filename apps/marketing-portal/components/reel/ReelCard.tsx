@@ -8,7 +8,7 @@ import LoadingImage from '../LoadingImage';
 
 const chip = 'rounded-full border px-2 py-0.5 text-xs';
 
-/** Posted badges of one card: green per channel, grey for dry runs, red for a failed or unknown post. Nothing before Studio sends post data. */
+/** Posted badges of one card: green per channel, grey for old test runs, red for a failed or unknown post. Nothing before Studio sends post data. */
 export function PostedBadges({ r }: { r: ReelRenderSummary }) {
   const b = badgesFor(r);
   if (!b.known) return null;
@@ -18,7 +18,7 @@ export function PostedBadges({ r }: { r: ReelRenderSummary }) {
       {b.published.map((c) => (
         <span key={c} className={`${chip} border-green-700 text-green-800 dark:border-green-400 dark:text-green-300`}>● {c === 'instagram' ? 'Instagram' : 'Facebook'}</span>
       ))}
-      {b.dryRun && <span className={`${chip} border-neutral-400 text-neutral-600 dark:text-neutral-400`}>◐ Dry run</span>}
+      {b.dryRun && <span className={`${chip} border-neutral-400 text-neutral-600 dark:text-neutral-400`}>◐ Test run</span>}
       {b.problem && <span className={`${chip} border-red-700 text-red-800 dark:border-red-400 dark:text-red-300`}>! Post problem</span>}
       {none && <span className={`${chip} border-neutral-300 text-neutral-600 dark:border-neutral-700 dark:text-neutral-400`}>○ Not posted</span>}
     </span>

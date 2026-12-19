@@ -118,7 +118,7 @@ export function nextStep(
       const next = (rows ?? []).filter((r) => r.state === 'scheduled' && new Date(r.scheduled_at) > now).sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))[0];
       if (!next) return { text: 'All posts are approved.', button: { label: 'Open posts', tab: 'posts' } };
       const days = Math.max(0, Math.round((new Date(next.scheduled_at).getTime() - now.getTime()) / 86_400_000));
-      return { text: `First post ${days === 0 ? 'is today' : `in ${plural(days, 'day')}`}${next.dry_run ? ', practice run' : ''}.`, button: { label: 'Open posts', tab: 'posts', item: next.item_id } };
+      return { text: `First post ${days === 0 ? 'is today' : `in ${plural(days, 'day')}`}${next.dry_run ? ', test run' : ''}.`, button: { label: 'Open posts', tab: 'posts', item: next.item_id } };
     }
     case 'live': {
       const left = (rows ?? []).filter((r) => r.state === 'scheduled' || r.state === 'firing').filter((r) => denverDay(r.scheduled_at) === todayISO(now));

@@ -14,7 +14,7 @@ describe('planShift', () => {
     const p = planShift([row('facebook', '2027-03-13T17:00:00Z')], 1, NOW);
     expect(p.ok && p.times.facebook).toBe('2027-03-14T16:00:00.000Z');
   });
-  it('keeps a live post live, never turns practice into live', () => {
+  it('keeps a real post real, never turns a test-run row into a real one', () => {
     expect(planShift([row('facebook', '2027-03-10T16:00:00Z', { dry_run: false })], 1, NOW)).toMatchObject({ ok: true, dryRun: false });
     expect(planShift([row('facebook', '2027-03-10T16:00:00Z', { dry_run: true })], 1, NOW)).toMatchObject({ ok: true, dryRun: true });
     expect(planShift([row('facebook', '2027-03-10T16:00:00Z'), row('instagram', '2027-03-10T16:00:00Z', { dry_run: false })], 1, NOW)).toMatchObject({ ok: false });

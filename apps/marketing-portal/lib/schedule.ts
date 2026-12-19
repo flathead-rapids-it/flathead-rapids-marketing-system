@@ -205,10 +205,10 @@ export const busyTimes = (rows: CalendarRow[], selfItemId: string): number[] =>
 export const sameReelRows = (rows: CalendarRow[], selfItemId: string, sameReelItemIds: string[]): CalendarRow[] =>
   rows.filter((r) => r.item_id !== selfItemId && sameReelItemIds.includes(r.item_id) && holdsTime(r));
 
-/** The time boxes of the form and the mode. Mode is here so a test can show a time pick leaves it alone. */
-export type TimeForm = { dryRun: boolean; shared: string; per: Partial<Record<Channel, string>> };
+/** The time boxes of the form. */
+export type TimeForm = { shared: string; per: Partial<Record<Channel, string>> };
 
-/** A quick pick sets the time for every channel. It NEVER touches the mode: practice stays practice, live stays live. */
+/** A quick pick sets the time for every channel. */
 export function pickTime(form: TimeForm, text: string, channels: Channel[]): TimeForm {
   return { ...form, shared: text, per: Object.fromEntries(channels.map((c) => [c, text])) };
 }
@@ -238,7 +238,7 @@ const SHORT: Record<ScheduleState, string> = { scheduled: 'scheduled', firing: '
 export function partialLine(rows: ScheduleRow[]): string {
   const list = activeRows(rows);
   if (list.length < 2 || new Set(list.map((r) => r.state)).size < 2) return '';
-  return list.map((r) => `${channelLabel(r.channel)}: ${r.state === 'done' && r.dry_run ? 'practice done' : SHORT[r.state]}.`).join(' ');
+  return list.map((r) => `${channelLabel(r.channel)}: ${r.state === 'done' && r.dry_run ? 'done, not posted' : SHORT[r.state]}.`).join(' ');
 }
 
 /** What a failed row says. Always ends by saying nothing went out, because a definite failure means that. */
@@ -249,7 +249,7 @@ export function failureText(r: Pick<ScheduleRow, 'result'>): string {
 }
 
 /** The one sentence Post now shows after a click. The rows themselves are shown once, in Schedule. While a row is firing the post is not done. */
-export function postNowLine(dryRun: boolean, rows: Pick<ScheduleRow, 'state'>[]): string {
-  if (rows.some((r) => r.state === 'firing')) return dryRun ? 'Posting (practice). Nothing is posted for real.' : 'Posting. The result shows in Schedule when it is done.';
-  return dryRun ? 'Practice run done. Nothing was posted.' : 'Sent. The result is in Schedule and in Post history.';
+export function postNowLine(rows: Pick<ScheduleRow, 'state'>[]): string {
+  if (rows.some((r) => r.state === 'firing')) return 'Posting. The result shows in Schedule when it finishes.';
+  return 'Sent. The result is in Schedule and in Post history.';
 }

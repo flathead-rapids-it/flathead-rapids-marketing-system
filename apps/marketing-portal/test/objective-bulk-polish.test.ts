@@ -35,9 +35,10 @@ describe('bulk bar on a phone (F2)', () => {
     expect(bar.match(/<BusyButton/g)).toHaveLength(3);
     expect(bar).toContain('useReveal(panelRef, panel)');
   });
-  it('keeps the practice default: it never schedules a new time or goes live', () => {
-    expect(bar).toContain("api.setSchedule(objective.id, id, plan.times, true)");
-    expect(bar).toContain('live post: change it on its own page');
+  it('moves real times after one confirm, and never turns a test-run row real', () => {
+    expect(bar).toContain("api.setSchedule(objective.id, id, plan.times, false)");
+    expect(bar).toContain('<ConfirmPost');
+    expect(bar).toContain('test run: open the post to schedule it');
     expect(bar.toLowerCase()).not.toContain('consent');
   });
   it('uses one set of words', () => {

@@ -657,7 +657,7 @@ export function createApi(
     /** Manager or admin. Pending approval back to draft. */
     withdrawCampaign: (id: string) => call<Campaign>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/withdraw`),
     campaignHistory: (id: string) => call<{ data: HistoryEntry[] }>('GET', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/history`),
-    /** Dry run is ON unless the caller passes false: nothing is posted publicly by accident. */
+    /** The server posts for real only when dry_run is false. Portal callers pass it explicitly. */
     postNow: (id: string, dryRun = true) =>
       call<PostNowResult>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/post-now`, { dry_run: dryRun }),
 
@@ -681,7 +681,7 @@ export function createApi(
       call<{ data: ScheduleRow[] }>('PUT', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/posts/${encodeURIComponent(postId)}/schedule`, { times, dry_run: dryRun }),
     cancelPostSchedule: (id: string, postId: string, channel?: Channel) =>
       call<{ data: ScheduleRow[] }>('DELETE', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/posts/${encodeURIComponent(postId)}/schedule${channel ? `?channel=${channel}` : ''}`),
-    /** Dry run is ON unless the caller passes false. */
+    /** The server posts for real only when dry_run is false. Portal callers pass it explicitly. */
     postPostNow: (id: string, postId: string, dryRun = true) =>
       call<PostPostNowResult>('POST', `/campaigns/v1/campaigns/${encodeURIComponent(id)}/posts/${encodeURIComponent(postId)}/post-now`, { dry_run: dryRun }),
 
