@@ -80,7 +80,7 @@ async function prepare(d: ReelDeps, ff: Ffmpeg, row: any, dir: string, out: stri
       const v = videoFromPlan(spec.beat.plan, c, info.durationMs ?? undefined);
       if (!v.ok) throw new PermanentError(v.message);
       const opts = { beatMs: spec.beat.beat_ms, beatFrames: Math.round((spec.beat.beat_ms * FPS) / 1000) };
-      return { args: rampVideoArgs(v.value, src, out, { ...opts, overlays: ov }), expectedMs: Math.round((v.value.total_frames * 1000) / FPS), totalFrames: v.value.total_frames };
+      return { args: rampVideoArgs(v.value, src, out, { ...opts, overlays: ov, look: spec.look }), expectedMs: Math.round((v.value.total_frames * 1000) / FPS), totalFrames: v.value.total_frames };
     }
     return { args: videoArgs(spec, info.audio !== null, src, out, ov), expectedMs: spec.end_ms - spec.start_ms };
   }
@@ -111,7 +111,7 @@ async function prepare(d: ReelDeps, ff: Ffmpeg, row: any, dir: string, out: stri
   if (spec.beat) {
     const s = slideshowFromPlan(spec.beat.plan);
     if (!s.ok) throw new PermanentError(s.message);
-    const opts = { beatFrames: Math.round((spec.beat.beat_ms * FPS) / 1000), overlays: ov };
+    const opts = { beatFrames: Math.round((spec.beat.beat_ms * FPS) / 1000), overlays: ov, look: spec.look, looks: spec.looks };
     return { args: beatSlideshowArgs(s.value, s.value.clips.map((c) => files.get(c.variant_id)!), out, opts), expectedMs: Math.round((s.value.total_frames * 1000) / FPS), totalFrames: s.value.total_frames };
   }
   const tl = slideshowTimeline(spec.photos.map((p) => p.ms), spec.fade_ms);

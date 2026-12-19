@@ -8,6 +8,7 @@ import { BASE, AUDIO_OUT, FPS, HEIGHT, NORMALISE, SILENCE, TAIL, VIDEO_OUT, WIDT
 import type { Hit, Plan } from '@frys/reel-plan';
 import { type HitInput, pulseExpr, tauFrames } from './reel-hits';
 import type { Result } from './reel-timeline';
+import { withLook } from './reel-looks';
 import { overlayInputArgs, videoWithOverlays, type PreparedOverlay } from './reel-overlays';
 
 export const MAX_RAMPS = 8;
@@ -138,7 +139,7 @@ export function checkRamps(v: BeatVideo, srcMs?: number): string | null {
  * Order: setpts and fps first (so 1080p scaling runs on 30 frames a second, not 60), then crop and scale.
  * Slow motion repeats frames: smooth only when the source has enough frames (design 4.4 item 6).
  */
-export function rampVideoArgs(v: BeatVideo, input: string, output: string, opts: { beatMs?: number; beatFrames?: number; overlays?: PreparedOverlay[] } = {}): string[] {
+export function rampVideoArgs(v: BeatVideo, input: string, output: string, opts: { beatMs?: number; beatFrames?: number; overlays?: PreparedOverlay[]; look?: string } = {}): string[] {
   const steps = buildSteps(v.ramps, v.total_frames, opts.beatMs);
   const used = sourceUsed(steps);
   const outDur = seconds(v.total_frames);
@@ -154,7 +155,7 @@ export function rampVideoArgs(v: BeatVideo, input: string, output: string, opts:
     `crop=${w}:${h}:${x}:${y}`,
     `scale=${WIDTH}:${HEIGHT}:flags=lanczos`,
     `setsar=1`,
-  ].join(',') + `,${zoom}${NORMALISE}`;
+  ].join(',') + `,${zoom}${withLook(opts.look, NORMALISE)}`;
   const head = [...BASE, '-ss', secondsMs(v.src_start_ms), '-t', secondsMs(readMs), '-i', input, '-f', 'lavfi', '-t', outDur, '-i', SILENCE];
   // With overlays the one -vf chain becomes the first part of a graph (inputs: video, silence, then the overlay PNGs).
   const g = opts.overlays?.length ? videoWithOverlays(vf, opts.overlays, 2) : null;

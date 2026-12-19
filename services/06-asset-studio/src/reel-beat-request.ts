@@ -7,6 +7,7 @@ import { slideshowFromPlan } from './reel-timeline.js';
 import { videoFromPlan } from './reel-ramp.js';
 import { checkOverlays } from './reel-overlays-check.js';
 import type { Overlay } from '@frys/reel-plan';
+import { checkLooks } from './reel-looks.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -59,6 +60,11 @@ export function checkAnyReelRequest(body: any): BeatChecked {
   // Overlays ride beside the spec, outside the plan. Shape and limits are checked here; the route still checks that each logo is an active Library image (checkLogosActive).
   const o = checkOverlays(body.overlays, c.durationMs);
   if (!o.ok) return fail(400, 'BAD_OVERLAYS', o.message);
+  // The look rides beside the spec too: known names only, photo ids from this Reel only.
+  const keep = c.value.kind === 'slideshow' ? c.value.spec.photos.map((p) => p.variant_id) : [];
+  const lk = checkLooks(body.look ?? body.spec?.look, body.looks ?? body.spec?.looks, keep);
+  if ('error' in lk) return fail(400, 'BAD_LOOK', lk.error);
   // Stored in the spec (beside crops), outside the plan.
-  return o.value.length ? { ...c, value: { ...c.value, spec: { ...c.value.spec, overlays: o.value } } as ReelSpec, overlays: o.value } : c;
+  const spec = { ...c.value.spec, ...lk, ...(o.value.length ? { overlays: o.value } : {}) };
+  return o.value.length || lk.look || lk.looks ? { ...c, value: { ...c.value, spec } as ReelSpec, ...(o.value.length ? { overlays: o.value } : {}) } : c;
 }
