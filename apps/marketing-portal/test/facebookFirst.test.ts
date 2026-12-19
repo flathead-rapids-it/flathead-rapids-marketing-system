@@ -23,7 +23,7 @@ describe('Facebook first: channel picking', () => {
     expect(src).not.toContain("channels: ['instagram']");
   });
   it('no screen builds a channel list that can hold Instagram alone', () => {
-    for (const f of ['ItemView', 'ItemsTab', 'BulkBar']) {
+    for (const f of ['ItemView', 'AddItem', 'BulkBar']) {
       expect(readFileSync(join(__dirname, `../components/objective/${f}.tsx`), 'utf8')).toContain('toggleChannel(');
     }
   });

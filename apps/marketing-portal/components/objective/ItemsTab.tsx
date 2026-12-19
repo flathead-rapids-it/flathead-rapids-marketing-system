@@ -1,70 +1,162 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import LoadingImage from '../LoadingImage';
 import VariantThumb from '../VariantThumb';
 import Wait from '../Wait';
+import { useApi } from '../Shell';
 import { useQueryParam } from '../useQueryParam';
-import { Alert, input, primary, secondary } from '../ui';
+import { useReveal } from '../useReveal';
+import { Alert, BusyButton, primary, secondary } from '../ui';
 import { setParams } from '../../lib/deeplink';
-import { CAPTION_MAX, CHANNEL_LABEL, toggleChannel, KIND_LABEL, objErrorText, type Channel, type Item, type ItemKind, type Objective } from '../../lib/objectives';
+import { CHANNEL_LABEL, KIND_LABEL, objErrorText, type Item, type Objective } from '../../lib/objectives';
+import type { ReelRenderSummary } from '../../lib/api';
+import { REVEAL_MARGIN } from '../../lib/scroll';
+import { closedLine, emptyText, isClosed, parseAdd, posterQueries, rowView, type AddResult } from '../../lib/objectiveItems';
+import AddItem from './AddItem';
 import BulkBar from './BulkBar';
 import ItemView, { StatePill } from './ItemView';
 import { useObjApi, useRoles } from './useObjApi';
 
-/** The Posts and Reels of one objective. ?item=<id> opens one; ?add=image or ?add=reel opens the add form. */
+/** The add form's own address parts. Cleared whenever the form closes. */
+const ADD_PARAMS = { add: null, skip: null, pick: null, rq: null, rf: null } as const;
+
+const HINT_TONE = { ok: 'text-green-800 dark:text-green-300', wait: 'text-neutral-700 dark:text-neutral-300', bad: 'text-red-800 dark:text-red-300', quiet: 'text-neutral-600 dark:text-neutral-400' } as const;
+
+/** The Posts and Reels of one objective. ?item=<id> opens one; ?add=image or ?add=reel opens the add form (any other ?add= shows the list). */
 export default function ItemsTab({ objective, onChanged }: { objective: Objective; onChanged: () => void }) {
   const api = useObjApi();
+  const studio = useApi();
   const { canWrite } = useRoles();
   const [itemId] = useQueryParam('item');
-  const [add] = useQueryParam('add');
+  const [addParam] = useQueryParam('add');
+  const add = parseAdd(addParam);
   const [items, setItems] = useState<Item[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const closed = objective.status === 'ended' || objective.status === 'archived';
+  const [posters, setPosters] = useState<Record<string, string>>({});
+  const closed = isClosed(objective.status);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [sending, setSending] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<{ id: string; text: string } | null>(null);
+  /** An error from the add flow, shown above the post it was about. */
+  const [landError, setLandError] = useState<string | null>(null);
+  /** The draft just added without media: the list scrolls to it. */
+  const [justAdded, setJustAdded] = useState<string | null>(null);
+  const addedRef = useRef<HTMLLIElement>(null);
+  const landRef = useRef<HTMLDivElement>(null);
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
 
   const load = useCallback(async () => {
     try {
-      setItems((await api.items(objective.id)).data);
+      const list = (await api.items(objective.id)).data;
+      setItems(list);
       setError(null);
+      // Posters come from Studio (marketing managers only). Without one a row shows the Reel's state in words.
+      if (canWrite) {
+        for (const path of posterQueries(list.map((i) => (i.kind === 'reel' && i.reel && !i.reel.missing ? i.reel.render_id : null)))) {
+          studio.request<{ data: ReelRenderSummary[] }>('GET', path).then((r) => {
+            setPosters((p) => ({ ...p, ...Object.fromEntries(r.data.filter((x) => x.poster_url).map((x) => [x.id, x.poster_url as string])) }));
+          }).catch(() => undefined);
+        }
+      }
     } catch (e) {
       setError(objErrorText(e, 'Could not load the posts.'));
     }
-  }, [api, objective.id]);
+  }, [api, studio, objective.id, canWrite]);
   useEffect(() => void load(), [load]);
 
-  if (itemId) return <ItemView objective={objective} itemId={itemId} onChanged={() => { void load(); onChanged(); }} onClose={() => setParams({ item: null }, 'push')} />;
-  if (add === 'image' || add === 'reel') {
-    return <AddItem objective={objective} kind={add} onCancel={() => setParams({ add: null }, 'push')} onAdded={(i) => { void load(); onChanged(); setParams({ add: null, item: i.id }, 'push'); }} />;
+  useReveal(addedRef, justAdded && items?.some((i) => i.id === justAdded));
+  useReveal(landRef, itemId && landError);
+  useEffect(() => { if (!itemId) setLandError(null); }, [itemId]);
+
+  async function send(i: Item) {
+    setSending(i.id);
+    setRowError(null);
+    try {
+      await api.step(objective.id, i.id, 'submit');
+      await load();
+      onChanged();
+    } catch (e) {
+      setRowError({ id: i.id, text: objErrorText(e, 'Could not send the post for approval.') });
+    } finally {
+      setSending(null);
+    }
   }
 
+  const onAdded = (r: AddResult) => {
+    void load();
+    onChanged();
+    if (r.error) {
+      setLandError(r.error);
+      setParams({ ...ADD_PARAMS, item: r.item.id }, 'push');
+    } else if (r.skipped) {
+      setLandError(null);
+      setJustAdded(r.item.id);
+      setParams({ ...ADD_PARAMS }, 'push');
+    } else {
+      setLandError(null);
+      setParams({ ...ADD_PARAMS, item: r.item.id }, 'push');
+    }
+  };
+
+  if (itemId) {
+    return (
+      <>
+        {landError && <div ref={landRef} tabIndex={-1} className={`mb-3 ${REVEAL_MARGIN}`}><Alert>{landError}</Alert></div>}
+        <ItemView objective={objective} itemId={itemId} onChanged={() => { void load(); onChanged(); }} onClose={() => setParams({ item: null }, 'push')} />
+      </>
+    );
+  }
+  if (add && canWrite && !closed) {
+    return <AddItem objective={objective} kind={add} onCancel={() => setParams({ ...ADD_PARAMS }, 'push')} onAdded={onAdded} />;
+  }
+
+  const note = closedLine(objective.status);
   return (
     <section aria-label="Posts" className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {canWrite && !closed && (
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setParams({ add: 'image' }, 'push')} className={primary}>Add post</button>
           <button type="button" onClick={() => setParams({ add: 'reel' }, 'push')} className={secondary}>Add Reel</button>
-          {!!items?.length && <button type="button" aria-pressed={selecting} onClick={() => { setSelecting(!selecting); setSelected(new Set()); }} className={secondary}>{selecting ? 'Stop picking' : 'Pick posts'}</button>}
+          <button type="button" aria-pressed={selecting} disabled={!items?.length} onClick={() => { setSelecting(!selecting); setSelected(new Set()); }} className={secondary}>{selecting ? 'Stop picking' : 'Pick posts'}</button>
         </div>
       )}
+      {note && <p className="text-sm text-neutral-600 dark:text-neutral-400">{note}</p>}
+      {justAdded && items?.some((i) => i.id === justAdded) && <p role="status" className="rounded-md bg-neutral-100 p-2 text-sm dark:bg-neutral-900">Draft added.</p>}
       {error && <Wait active={false} message="" error={error} onRetry={() => void load()} scroll={false} />}
       {!items && !error && <Wait active message="Loading the posts" scroll={false} />}
-      {items?.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">{canWrite && !closed ? 'Add your first post.' : 'No posts yet.'}</p>}
+      {items?.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">{emptyText({ status: objective.status, canWrite })}</p>}
       <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
-        {items?.map((i) => (
-          <li key={i.id} className={selecting ? 'flex items-center gap-2' : undefined}>
-            {selecting && <input type="checkbox" checked={selected.has(i.id)} onChange={() => toggle(i.id)} aria-label={`Pick ${KIND_LABEL[i.kind]}: ${i.caption.slice(0, 40) || 'no caption'}`} className="size-6 shrink-0" />}
-            <button type="button" onClick={() => (selecting ? toggle(i.id) : setParams({ item: i.id }, 'push'))} className="grid min-h-14 w-full grid-cols-[3.5rem_1fr] gap-3 rounded-lg border border-neutral-200 p-3 text-left dark:border-neutral-800">
-              {i.assets[0] ? <VariantThumb variantId={i.assets[0].asset_variant_id} className="size-14 rounded-md" /> : <span className="grid size-14 place-items-center rounded-md bg-neutral-100 text-xl dark:bg-neutral-900" aria-hidden>{i.kind === 'reel' ? '▶' : '▢'}</span>}
-              <span className="grid min-w-0 gap-1">
-                <span className="flex flex-wrap items-center gap-2"><span className="font-medium">{KIND_LABEL[i.kind]}</span><StatePill state={i.state} /></span>
-                <span className="truncate text-sm">{i.caption || 'No caption yet'}</span>
-                <span className="text-xs text-neutral-500">{i.channels.map((c) => CHANNEL_LABEL[c]).join(', ') || 'No channel'}</span>
-              </span>
-            </button>
-          </li>
-        ))}
+        {items?.map((i) => {
+          const v = rowView(i);
+          const err = rowError?.id === i.id ? rowError.text : null;
+          const showSend = canWrite && !closed && !selecting && v.showSend;
+          return (
+            <li key={i.id} ref={i.id === justAdded ? addedRef : undefined} className={`grid gap-2 rounded-lg border p-3 ${i.id === justAdded ? 'border-brand' : 'border-neutral-200 dark:border-neutral-800'} ${REVEAL_MARGIN}`}>
+              <div className={selecting ? 'flex items-center gap-2' : undefined}>
+                {selecting && <input type="checkbox" checked={selected.has(i.id)} onChange={() => toggle(i.id)} aria-label={`Pick ${KIND_LABEL[i.kind]}: ${i.caption.slice(0, 40) || 'no caption'}`} className="size-6 shrink-0" />}
+                <button type="button" onClick={() => (selecting ? toggle(i.id) : setParams({ item: i.id }, 'push'))} className="grid min-h-14 w-full grid-cols-[3.5rem_minmax(0,1fr)] gap-3 text-left">
+                  <Thumb i={i} poster={posters[i.reel?.render_id ?? '']} hint={v.reel?.short} />
+                  <span className="grid min-w-0 content-start gap-1">
+                    <span className="flex flex-wrap items-center gap-2"><span className="font-medium">{KIND_LABEL[i.kind]}</span><StatePill state={i.state} /></span>
+                    <span className="truncate text-sm">{i.caption || 'No caption yet'}</span>
+                    <span className="text-xs text-neutral-500">{i.channels.map((c) => CHANNEL_LABEL[c]).join(', ') || 'No channel'}</span>
+                    {v.reel && <span className={`text-xs font-medium ${HINT_TONE[v.reel.tone]}`}>{v.reel.text}</span>}
+                    {v.needs && <span className="text-xs font-medium text-amber-800 dark:text-amber-300">{v.needs}</span>}
+                  </span>
+                </button>
+              </div>
+              {showSend && (
+                <div className="flex flex-wrap items-center gap-2 pl-[4.25rem]">
+                  <BusyButton variant="secondary" busy={sending === i.id} busyLabel="Sending…" disabled={!!v.sendReason || !!sending} aria-describedby={v.sendReason ? `why-${i.id}` : undefined} onClick={() => void send(i)}>Send for approval</BusyButton>
+                  {v.sendReason && <span id={`why-${i.id}`} className="text-xs text-neutral-600 dark:text-neutral-400">{v.sendReason}</span>}
+                </div>
+              )}
+              {err && <div className="pl-[4.25rem]"><Alert>{err}</Alert></div>}
+            </li>
+          );
+        })}
       </ul>
       {selecting && items && (
         <>
@@ -84,48 +176,13 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
   );
 }
 
-function AddItem({ objective, kind, onAdded, onCancel }: { objective: Objective; kind: ItemKind; onAdded: (i: Item) => void; onCancel: () => void }) {
-  const api = useObjApi();
-  const [channels, setChannels] = useState<Channel[]>([]);
-  const [caption, setCaption] = useState('');
-  const [link, setLink] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!channels.length) return setError('Pick Facebook, Instagram, or both.');
-    setBusy(true);
-    setError(null);
-    try {
-      onAdded(await api.createItem(objective.id, { kind, channels, caption, link_url: link.trim() || undefined }));
-    } catch (err) {
-      setError(objErrorText(err, 'Could not add the post.'));
-      setBusy(false);
-    }
-  }
-
+/** The small picture of a row: the photo, the Reel's poster, or the Reel's state in words (never a bare glyph). */
+function Thumb({ i, poster, hint }: { i: Item; poster?: string; hint?: string }) {
+  if (i.assets[0]) return <VariantThumb variantId={i.assets[0].asset_variant_id} className="size-14 rounded-md" />;
+  if (i.kind === 'reel' && poster) return <LoadingImage src={poster} alt="" className="aspect-[9/16] w-14 rounded-md" compact />;
   return (
-    <form onSubmit={submit} aria-label={kind === 'reel' ? 'Add a Reel' : 'Add a post'} className="grid grid-cols-[minmax(0,1fr)] gap-3">
-      <h3 className="text-lg font-semibold">{kind === 'reel' ? 'Add a Reel' : 'Add a post'}</h3>
-      <fieldset className="grid gap-1 text-sm">
-        <legend className="mb-1">Post to</legend>
-        {(['facebook', 'instagram'] as Channel[]).map((c) => (
-          <label key={c} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={channels.includes(c)} onChange={() => setChannels((l) => toggleChannel(l, c))} className="size-5" />{CHANNEL_LABEL[c]}</label>
-        ))}
-      </fieldset>
-      <label className="grid gap-1 text-sm">Caption
-        <textarea value={caption} onChange={(e) => setCaption(e.target.value)} rows={3} maxLength={CAPTION_MAX} className={`${input} w-full py-2`} />
-      </label>
-      <label className="grid gap-1 text-sm">Link people should open (optional)
-        <input type="url" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" className={`${input} w-full`} />
-      </label>
-      <p className="text-sm text-neutral-600 dark:text-neutral-400">{kind === 'reel' ? 'You attach the Reel on the next screen.' : 'You choose the photo on the next screen.'}</p>
-      {error && <Alert>{error}</Alert>}
-      <div className="flex gap-2">
-        <button type="submit" disabled={busy} className={primary}>{busy ? 'Adding…' : 'Add'}</button>
-        <button type="button" onClick={onCancel} className="min-h-11 px-3 font-medium underline">Cancel</button>
-      </div>
-    </form>
+    <span className="grid size-14 place-items-center rounded-md bg-neutral-100 p-1 text-center text-[11px] leading-tight dark:bg-neutral-900">
+      {i.kind === 'reel' ? hint || 'Reel' : 'No photo'}
+    </span>
   );
 }
