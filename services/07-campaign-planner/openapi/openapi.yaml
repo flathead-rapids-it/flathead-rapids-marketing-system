@@ -933,7 +933,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403': { description: Caller is not a manager or admin }
-        '404': { description: No such objective, post or Reel (REEL_MISSING) }
+        '404': { description: "No such objective, post or Reel (REEL_MISSING)" }
         '409': { description: "STALE, REEL_NOT_READY, REEL_FAILED, REEL_HIDDEN, REEL_DUPLICATE_IN_OBJECTIVE, or the post is not a draft" }
         '422': { description: Reel length or size is not allowed }
     delete:
@@ -953,8 +953,8 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403': { description: Caller is not a manager or admin }
-        '404': { description: No such objective or post, or the post has no Reel }
-        '409': { description: STALE, or the post is not a draft }
+        '404': { description: "No such objective or post, or the post has no Reel" }
+        '409': { description: "STALE, or the post is not a draft" }
 
   /campaigns/{id}/posts/{postId}/assets:
     post:
