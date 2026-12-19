@@ -3,7 +3,8 @@
 // closed GOP of 2 s, AAC-LC stereo 48 kHz, index (moov) first. Every file has an audio track (silent when the
 // source has none): Instagram adds its own music at post time.
 
-import type { Plan } from '@frys/reel-plan';
+import type { Ease, Plan } from '@frys/reel-plan';
+import { clipMotion } from './reel-timeline.js';
 import { validateRect } from './crop.js';
 
 export const WIDTH = 1080;
@@ -29,12 +30,16 @@ export const PRESCALE = 2;
 export const MOTIONS = ['still', 'zoom_in', 'zoom_out', 'pan'] as const;
 export type Motion = (typeof MOTIONS)[number];
 
+/** Per-photo zoom and pan with ease (plan motion type 'frames'), keyed by variant_id. A photo without an entry uses spec.motion. */
+export interface FramesMove { from: { cx: number; cy: number; zoom: number }; to: { cx: number; cy: number; zoom: number }; ease: Ease }
+const EASES: readonly string[] = ['linear', 'in', 'out', 'in_out'];
+
 export interface Crop { x: number; y: number; w: number; h: number }
 /** A checked beat plan (cuts on beats, speed ramps). When present the render uses the beat builders. beat_ms is one beat of the track. */
 export interface BeatInfo { plan: Plan; beat_ms: number }
 export interface VideoSpec { asset_id: string; start_ms: number; end_ms: number; crop: Crop; beat?: BeatInfo }
 /** crops: variant_id -> crop box in pixels of the upright original (1080:1920 shape). A missing key means the Story variant is used. */
-export interface SlideshowSpec { photos: { variant_id: string; ms: number }[]; motion: Motion; fade_ms: number; beat?: BeatInfo; crops?: Record<string, Crop> }
+export interface SlideshowSpec { photos: { variant_id: string; ms: number }[]; motion: Motion; fade_ms: number; beat?: BeatInfo; crops?: Record<string, Crop>; frames?: Record<string, FramesMove> }
 export type ReelSpec = { kind: 'video'; spec: VideoSpec } | { kind: 'slideshow'; spec: SlideshowSpec };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -93,6 +98,26 @@ export function checkCrops(raw: any, keep: string[]): { crops?: Record<string, C
   return Object.keys(out).length ? { crops: out } : {};
 }
 
+/** Checks spec.frames (a trust boundary): ids from this Reel only, centre 0 to 1, zoom 1 to 3, a known ease. Returns a clean copy. */
+export function checkFrames(raw: any, keep: string[]): { frames?: Record<string, FramesMove> } | { error: string } {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { error: 'frames must be an object of variant ids' };
+  const out: Record<string, FramesMove> = {};
+  const box = (f: any): FramesMove['from'] | null => {
+    const ok = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+    return ok(f?.cx, 0, 1) && ok(f?.cy, 0, 1) && ok(f?.zoom, 1, 3) ? { cx: f.cx, cy: f.cy, zoom: f.zoom } : null;
+  };
+  for (const [id, m] of Object.entries<any>(raw)) {
+    if (!UUID.test(id)) return { error: 'frames keys must be photo ids' };
+    if (!keep.includes(id)) continue; // not in this Reel: dropped
+    const from = box(m?.from);
+    const to = box(m?.to);
+    if (!from || !to || !EASES.includes(m?.ease)) return { error: `Framing for photo ${id}: centre must be 0 to 1, zoom 1 to 3, ease linear, in, out or in_out` };
+    out[id] = { from, to, ease: m.ease };
+  }
+  return Object.keys(out).length ? { frames: out } : {};
+}
+
 /** Checks a request body (a trust boundary) and returns a clean copy: only known fields, integers, ranges. */
 export function checkReelRequest(body: any): Checked {
   const kind = body?.kind;
@@ -128,7 +153,9 @@ export function checkReelRequest(body: any): Checked {
     if (durationMs > MAX_REEL_MS) return fail('A Reel can be at most 90 seconds');
     const cc = checkCrops(s.crops, clean.map((p: { variant_id: string }) => p.variant_id));
     if ('error' in cc) return fail(cc.error);
-    return { ok: true, durationMs, value: { kind, spec: { photos: clean, motion, fade_ms: fade, ...cc } } };
+    const fc = checkFrames(s.frames, clean.map((p: { variant_id: string }) => p.variant_id));
+    if ('error' in fc) return fail(fc.error);
+    return { ok: true, durationMs, value: { kind, spec: { photos: clean, motion, fade_ms: fade, ...cc, ...fc } } };
   }
   return fail('kind must be video or slideshow');
 }
@@ -172,7 +199,8 @@ export function motionExpr(motion: Motion, d: number): { z: string; x: string; y
 export function slideshowGraph(spec: SlideshowSpec, tl: Timeline): string {
   const n = spec.photos.length;
   const chains = tl.clipFrames.map((d, i) => {
-    const m = motionExpr(spec.motion, d);
+    const mv = spec.frames?.[spec.photos[i].variant_id];
+    const m = mv ? clipMotion({ type: 'frames', ...mv }, d, '') : motionExpr(spec.motion, d);
     // A single-frame input (no -loop): zoompan makes d frames from it. With -loop it would repeat per input frame.
     return `[${i}:v]scale=${WIDTH * PRESCALE}:${HEIGHT * PRESCALE}:flags=lanczos,zoompan=z='${m.z}':x='${m.x}':y='${m.y}':d=${d}:s=${WIDTH}x${HEIGHT}:fps=${FPS},setsar=1,settb=AVTB,${NORMALISE}[v${i}]`;
   });
