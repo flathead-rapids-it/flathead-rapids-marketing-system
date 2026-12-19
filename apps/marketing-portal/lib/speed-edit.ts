@@ -25,7 +25,8 @@ export const MIN_RAMP_FRAMES = 3;
 /** The speeds offered as buttons. */
 export const SPEED_CHOICES = [0.25, 0.5, 0.75, 1, 1.5, 2] as const;
 
-export type Edit = { plan: FullPlan } | { error: string };
+/** `note`: the edit was made, but not as far as asked (the edge met a neighbour). */
+export type Edit = { plan: FullPlan; note?: string } | { error: string };
 
 export const rampsOf = (plan: Pick<FullPlan, 'speed_ramps'>): Ramp[] => ((plan.speed_ramps ?? []) as unknown as Ramp[]).map((r) => ({ ...r }));
 
@@ -72,13 +73,17 @@ export function addRamp(plan: FullPlan, atMs: number, beatsReelMs: number[]): Ed
   const startMs = i >= 0 ? beats[i] : at;
   const start = msToFrame(startMs);
   if (ramps.some((r) => start >= r.start_frame && start < r.end_frame)) return { error: 'That spot already has a speed change. Tap it to edit.' };
-  let end = i >= 0 && i + 4 < beats.length ? msToFrame(beats[i + 4]) : plan.total_frames;
+  // 4 beats: from the beat at or before the tap, or (tap before the first beat) from the tap to the 4th beat after it.
+  const fourth = i >= 0 ? beats[i + 4] : beats.filter((b) => b > at)[3];
+  let end = fourth != null ? msToFrame(fourth) : plan.total_frames;
   end = Math.min(end, plan.total_frames);
   for (const r of ramps) if (r.start_frame >= start) end = Math.min(end, r.start_frame);
   if (end - start < MIN_RAMP_FRAMES) return { error: 'There is no room for a speed change here. Try an empty spot.' };
   const ramp: Ramp = { id: nextId(ramps), start_ms: 0, end_ms: 0, start_frame: start, end_frame: end, speed_from: 1, speed_to: 1, easing: 'linear', reason: 'edited' };
   return { plan: withRamps(plan, [...ramps, ramp]) };
 }
+
+const STOP_NOTE = 'This edge stops at the next speed change. Move or shorten that one first.';
 
 /** Move one edge to a time (snapped to the nearest beat when `beatsReelMs` is given). It cannot cross a neighbour or leave the Reel. */
 export function resizeRamp(plan: FullPlan, id: string, edge: 'start' | 'end', toMs: number, beatsReelMs: number[] | null): Edit {
@@ -90,18 +95,22 @@ export function resizeRamp(plan: FullPlan, id: string, edge: 'start' | 'end', to
   const r = ramps[k];
   const snapped = beatsReelMs && beatsReelMs.length ? nearest(inside(beatsReelMs, plan.total_ms), toMs) : toMs;
   let f = msToFrame(snapped);
+  const want = f;
+  let note: string | undefined;
   if (edge === 'start') {
     const lo = j > 0 ? sorted[j - 1].end_frame : 0;
     f = Math.max(lo, Math.min(f, r.end_frame - MIN_RAMP_FRAMES));
     if (r.end_frame - f < MIN_RAMP_FRAMES) return { error: 'A speed change must be at least 3 frames long.' };
     ramps[k] = { ...r, start_frame: f };
+    note = f > want && f === lo && j > 0 ? STOP_NOTE : undefined;
   } else {
     const hi = j + 1 < sorted.length ? sorted[j + 1].start_frame : plan.total_frames;
     f = Math.min(hi, Math.max(f, r.start_frame + MIN_RAMP_FRAMES));
     if (f - r.start_frame < MIN_RAMP_FRAMES) return { error: 'A speed change must be at least 3 frames long.' };
     ramps[k] = { ...r, end_frame: f };
+    note = f < want && f === hi && j + 1 < sorted.length ? STOP_NOTE : undefined;
   }
-  return { plan: withRamps(plan, ramps) };
+  return { plan: withRamps(plan, ramps), ...(note ? { note } : {}) };
 }
 
 /** Change the speeds and the easing of one change. Speeds are kept between 0.25x and 4x. */
@@ -131,3 +140,6 @@ export function lengthText(plan: Pick<FullPlan, 'total_ms' | 'source'>): string 
   if (!plan.source) return reel;
   return `${reel} It uses ${s(plan.source.source_used_ms)} of the video.${plan.total_ms > 90_000 ? ' That is over the 90 s limit.' : plan.total_ms > 80_000 ? ' It is close to the 90 s limit.' : ''}`;
 }
+
+/** True when the plan check found errors: such a plan must not be sent with Make the Reel. */
+export const hasPlanErrors = (plan: unknown): boolean => ((plan as { errors?: unknown[] } | null)?.errors?.length ?? 0) > 0;

@@ -139,7 +139,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const openMotion = (id: string) => { motionTapped.current = true; setMotionId(id); setParams({ clip: id, panel: 'motion' }); const k = result.photos.findIndex((p) => p.variantId === id); if (k >= 0) pane.current?.seek(startsMs[k] ?? 0); };
   const closeMotion = () => { setMotionId(null); setParams({ panel: null }); };
   const motionPanel = mIdx >= 0 && motionId && (
-    <ClipMotionPanel key={motionId} photo={result.photos[mIdx]} index={mIdx} count={result.photos.length} move={frames[motionId] ?? null} base={motionAsMove(motion)} reveal={motionTapped.current} onClose={closeMotion}
+    <ClipMotionPanel key={motionId} photo={result.photos[mIdx]} crop={crops[motionId] ?? null} index={mIdx} count={result.photos.length} move={frames[motionId] ?? null} base={motionAsMove(motion)} reveal={motionTapped.current} onClose={closeMotion}
       onChange={(m) => setFrames((f) => ({ ...f, [motionId]: m }))} onApplyAll={(m) => setFrames(Object.fromEntries(ids.map((i) => [i, m])))} onReset={() => setFrames(({ [motionId]: _d, ...rest }) => (void _d, rest))} />
   );
 

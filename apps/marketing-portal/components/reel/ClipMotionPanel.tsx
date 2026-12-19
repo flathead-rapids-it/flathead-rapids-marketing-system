@@ -4,7 +4,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Focus } from '@frys/reel-plan';
 import type { PhotoFace } from '../../lib/api';
-import type { Photo } from '../../lib/reels';
+import type { Crop, Photo } from '../../lib/reels';
+import { decodePhoto } from '../../lib/preview/draw';
+import { photoKey } from '../useStagePhotos';
 import {
   DEFAULT_EASE, EASES, MAX_ZOOM, PRESETS, SOFT_ZOOM, STRENGTHS, boxOf, clampFraming, faceGuard, focusFromFaces, isStill, moveFraming, presetMove, presetOf, swapMove, zoomFraming,
   type FramesMove, type Preset, type Strength,
@@ -26,9 +28,11 @@ const small = 'min-h-11 min-w-11 rounded-lg border border-neutral-300 px-2 text-
  * `reveal`: scroll into view on open (a tap opened it, not a page load).
  */
 export default function ClipMotionPanel({
-  photo, index, count, move, base, onChange, onApplyAll, onReset, onClose, reveal = false,
+  photo, crop = null, index, count, move, base, onChange, onApplyAll, onReset, onClose, reveal = false,
 }: {
   photo: Photo;
+  /** The person's custom crop of this photo, if any. The stage shows the same picture the Reel uses: this crop, else the Story crop. */
+  crop?: Crop | null;
   index: number;
   count: number;
   /** This photo's own move, or null while it follows the Reel-wide motion. */
@@ -51,7 +55,43 @@ export default function ClipMotionPanel({
   const shownPreset: Preset = move ? preset : 'custom';
   const drag = useRef<{ end: End; mode: 'move' | 'size'; x: number; y: number; start: FramesMove; w: number } | null>(null);
 
-  useEffect(() => { if (reveal) revealSection(root.current, { focus: false, block: 'start' }); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when opened by a tap
+  useEffect(() => {
+    // In a phone sheet the sheet itself scrolls: start at its top so the presets show. On the page, bring the panel into view.
+    const sheet = root.current?.closest<HTMLElement>('[role="dialog"]');
+    if (sheet) sheet.scrollTop = 0;
+    else if (reveal) revealSection(root.current, { focus: false, block: 'start' });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when opened by a tap
+
+  // The picture under the boxes: what the render uses (original with its crop), drawn on a canvas. The small picture is the fallback.
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [drawn, setDrawn] = useState(false);
+  const pic = photoKey(photo, crop ? { [photo.variantId]: crop } : {});
+  useEffect(() => {
+    let live = true;
+    setDrawn(false);
+    if (!pic.url || !photo.originalUrl) return;
+    decodePhoto(pic.url, pic.crop, 360).then((src) => {
+      const c = canvas.current;
+      const ctx = c?.getContext('2d');
+      if (!live || !c || !ctx) return;
+      c.width = 360;
+      c.height = 640;
+      ctx.drawImage(src, 0, 0, 360, 640);
+      (src as { close?: () => void }).close?.();
+      setDrawn(true);
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [pic.key]); // eslint-disable-line react-hooks/exhaustive-deps -- pic.key covers the url and crop
+
+  // Undo for this photo's motion edits (Ctrl+Z, or the button). One step per drag or key press group; Apply to all starts over.
+  const [undoStack, setUndoStack] = useState<(FramesMove | null)[]>([]);
+  const record = () => setUndoStack((u) => [...u.slice(-49), move]);
+  const undoMotion = () => {
+    const prev = undoStack[undoStack.length - 1];
+    if (prev === undefined) return;
+    setUndoStack((u) => u.slice(0, -1));
+    if (prev) onChange(prev); else onReset();
+  };
 
   // Faces: one box in the Reel picture, from the face scan and the photo's real size. 'undefined' = not known yet or not possible.
   const [focus, setFocus] = useState<Focus | null | undefined>(undefined);
@@ -78,7 +118,7 @@ export default function ClipMotionPanel({
   useEffect(() => { void import('@frys/reel-plan').then((m) => setSafe({ fn: m.motionSafe })); }, []);
   const guard = faceGuard(cur, focus, safe?.fn);
 
-  const set = (next: FramesMove) => onChange({ ...next, from: clampFraming(next.from), to: clampFraming(next.to) });
+  const set = (next: FramesMove, rec = true) => { if (rec) record(); onChange({ ...next, from: clampFraming(next.from), to: clampFraming(next.to) }); };
   const edit = (end: End, f: (x: FramesMove[End]) => FramesMove[End]) => set({ ...cur, [end]: f(cur[end]) });
   const pick = (p: Exclude<Preset, 'custom'>) => set(presetMove(p, found ?? strength, move ? cur.ease : DEFAULT_EASE));
   const chooseStrength = (s: Strength) => { setStrength(s); if (move && preset !== 'custom' && preset !== 'still') set(presetMove(preset, s, cur.ease)); };
@@ -95,6 +135,7 @@ export default function ClipMotionPanel({
     e.stopPropagation();
     e.currentTarget.setPointerCapture?.(e.pointerId);
     setActive(end);
+    record();
     drag.current = { end, mode, x: e.clientX, y: e.clientY, start: cur, w: stage.current?.getBoundingClientRect().width || 1 };
   };
   const moveP = (e: React.PointerEvent) => {
@@ -103,8 +144,8 @@ export default function ClipMotionPanel({
     const dx = (e.clientX - g.x) / g.w;
     const dy = (e.clientY - g.y) / (g.w * (16 / 9));
     const s = g.start[g.end];
-    if (g.mode === 'move') set({ ...g.start, [g.end]: moveFraming(s, dx, dy) });
-    else set({ ...g.start, [g.end]: zoomFraming(s, 1 / Math.max(0.2, 1 / s.zoom + dx)) });
+    if (g.mode === 'move') set({ ...g.start, [g.end]: moveFraming(s, dx, dy) }, false);
+    else set({ ...g.start, [g.end]: zoomFraming(s, 1 / Math.max(0.2, 1 / s.zoom + dx)) }, false);
   };
   const up = () => { drag.current = null; };
 
@@ -117,8 +158,12 @@ export default function ClipMotionPanel({
   const z = cur.to;
   const softNote = Math.max(a.zoom, z.zoom) > SOFT_ZOOM ? 'Above 1.5x the picture can look soft.' : null;
 
+  const onPanelKey = (e: React.KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); e.stopPropagation(); undoMotion(); }
+  };
+
   return (
-    <section ref={root} aria-label={`Motion for photo ${index + 1}`} data-testid="clip-motion-panel" className={`${REVEAL_MARGIN} grid gap-3 rounded-xl border-2 border-amber-500 bg-white p-3 dark:bg-neutral-950`}>
+    <section ref={root} onKeyDown={onPanelKey} aria-label={`Motion for photo ${index + 1}`} data-testid="clip-motion-panel" className={`${REVEAL_MARGIN} grid gap-3 rounded-xl border-2 border-amber-500 bg-white p-3 dark:bg-neutral-950`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Motion: photo {index + 1} of {count}</h3>
         <span className="flex items-center gap-2">
@@ -145,7 +190,8 @@ export default function ClipMotionPanel({
             onPointerCancel={up}
             className="relative mx-auto aspect-[9/16] max-h-[30dvh] sm:max-h-[40dvh] touch-none select-none overflow-hidden rounded-lg bg-neutral-200 dark:bg-neutral-800"
           >
-            {photo.thumbUrl && <img src={photo.thumbUrl} alt="" draggable={false} className="absolute inset-0 size-full object-cover" />}
+            <canvas ref={canvas} aria-hidden className={`absolute inset-0 size-full ${drawn ? '' : 'hidden'}`} />
+            {!drawn && photo.thumbUrl && <img src={photo.thumbUrl} alt="" draggable={false} className="absolute inset-0 size-full object-cover" />}
             <svg aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 size-full">
               <line x1={a.cx * 100} y1={a.cy * 100} x2={z.cx * 100} y2={z.cy * 100} stroke="white" strokeWidth="0.8" strokeDasharray="2 2" vectorEffect="non-scaling-stroke" />
             </svg>
@@ -166,7 +212,7 @@ export default function ClipMotionPanel({
                 <span
                   aria-hidden
                   onPointerDown={down(end, 'size')}
-                  className={`absolute -bottom-3 -right-3 size-7 cursor-nwse-resize rounded-full border-2 border-white ${end === 'from' ? 'bg-green-600' : 'bg-orange-600'}`}
+                  className={`absolute -bottom-3 -right-3 size-7 cursor-nwse-resize rounded-full border-2 border-white before:absolute before:-inset-3 before:content-[''] ${end === 'from' ? 'bg-green-600' : 'bg-orange-600'}`}
                 />
               </div>
             ))}
@@ -213,7 +259,7 @@ export default function ClipMotionPanel({
           )}
 
           <div data-testid="face-guard" aria-live="polite">
-            {faceBusy ? <Wait active message="Looking for faces" /> : guard === 'ok' ? (
+            {faceBusy ? <Wait active scroll={false} message="Looking for faces" /> : guard === 'ok' ? (
               <p className="rounded-md bg-green-50 p-2 text-green-900 dark:bg-green-950 dark:text-green-200">{focus ? 'Faces stay in frame.' : 'No faces found in this photo.'}</p>
             ) : guard === 'risk' ? (
               <p role="alert" className="rounded-md bg-amber-50 p-2 text-amber-900 dark:bg-amber-950 dark:text-amber-200">A face would leave the frame at the start or the end. Zoom out or move the box.</p>
@@ -223,8 +269,9 @@ export default function ClipMotionPanel({
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={small} onClick={() => onApplyAll(cur)}>Apply to all photos</button>
-            <button type="button" className={small} disabled={!move} onClick={onReset}>Reset this photo</button>
+            <button type="button" className={small} onClick={() => { setUndoStack([]); onApplyAll(cur); }}>Apply to all photos</button>
+            <button type="button" className={small} disabled={!undoStack.length} onClick={undoMotion}>Undo motion (Ctrl+Z)</button>
+            <button type="button" className={small} disabled={!move} onClick={() => { record(); onReset(); }}>Reset this photo</button>
           </div>
           {move && isStill(move) && <p className="text-xs text-neutral-600 dark:text-neutral-400">This photo stays still.</p>}
         </div>

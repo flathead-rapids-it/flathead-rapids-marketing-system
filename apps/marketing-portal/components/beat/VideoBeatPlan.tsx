@@ -85,7 +85,7 @@ export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPla
   }
   function apply(e: Edit, select?: boolean) {
     if ('error' in e) return setEditMsg(e.error);
-    setEditMsg('');
+    setEditMsg(e.note ?? '');
     commit(e.plan);
     if (select) {
       const before = new Set(ramps.map((r) => r.id));

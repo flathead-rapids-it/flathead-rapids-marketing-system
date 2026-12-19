@@ -98,6 +98,21 @@ export function framesToSend(photoIds: string[], frames: Record<string, FramesMo
   return out;
 }
 
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+function parseFraming(v: unknown): Framing | null {
+  const o = v as Record<string, unknown> | null;
+  return o && typeof o === 'object' && isNum(o.cx) && isNum(o.cy) && isNum(o.zoom) ? clampFraming({ cx: o.cx, cy: o.cy, zoom: o.zoom }) : null;
+}
+/** A saved framing move (from a Reel's spec or plan), or null when it cannot be read. */
+export function parseFramesMove(v: unknown): FramesMove | null {
+  const o = v as Record<string, unknown> | null;
+  if (!o || typeof o !== 'object') return null;
+  const from = parseFraming(o.from);
+  const to = parseFraming(o.to);
+  const ease = EASES.find((e) => e.id === o.ease)?.id ?? DEFAULT_EASE;
+  return from && to ? { from, to, ease } : null;
+}
+
 /** Plan motion for a clip. */
 export const planFrames = (m: FramesMove) => ({ type: 'frames' as const, from: m.from, to: m.to, ease: m.ease });
 
@@ -136,10 +151,10 @@ export function faceGuard(m: FramesMove, focus: Focus | null | undefined, safe?:
   return safe(planFrames(m), focus) ? 'ok' : 'risk';
 }
 
-/** The Reel-wide motion choice as a move, so a photo that follows it can be shown and edited from there. */
+/** The Reel-wide motion choice as a move (Pan: the render clamps the window to the photo, so its centre runs 0.463 to 0.537), so a photo that follows it can be shown and edited from there. */
 export function motionAsMove(m: 'still' | 'zoom_in' | 'zoom_out' | 'pan'): FramesMove {
   if (m === 'zoom_in') return presetMove('zoom_in', 'normal', 'linear');
   if (m === 'zoom_out') return presetMove('zoom_out', 'normal', 'linear');
-  if (m === 'pan') return { from: { cx: 0.4, cy: 0.5, zoom: 1.08 }, to: { cx: 0.6, cy: 0.5, zoom: 1.08 }, ease: 'linear' };
+  if (m === 'pan') return { from: { cx: 0.463, cy: 0.5, zoom: 1.08 }, to: { cx: 0.537, cy: 0.5, zoom: 1.08 }, ease: 'linear' };
   return presetMove('still', 'normal', 'linear');
 }
