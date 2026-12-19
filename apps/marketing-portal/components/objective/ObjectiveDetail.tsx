@@ -42,6 +42,7 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<ObjectiveStatus | null>(null);
   const [tabParam] = useQueryParam('tab');
+  const [itemParam] = useQueryParam('item');
   const [stage, setStage] = useState<Stage | null>(null);
   const [rev, setRev] = useState(0);
   const tab: TabKey = (TABS.find((t) => t.key === tabParam)?.key ?? defaultTab(stage)) as TabKey;
@@ -69,6 +70,8 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
     return <p role="status" aria-busy="true" className="text-sm">Loading the objective…</p>;
   }
 
+  // One post open on the posts tab: on a phone the header shrinks to one line so the post is on the first screen.
+  const onPost = tab === 'posts' && !!itemParam;
   const closed = o.status === 'ended' || o.status === 'archived';
   const refresh = () => { setRev((r) => r + 1); void load(); onChanged(); };
 
@@ -103,22 +106,22 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
   }
 
   return (
-    <article className="grid grid-cols-[minmax(0,1fr)] gap-4">
-      <header className="grid grid-cols-[minmax(0,1fr)] gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="min-w-0 break-words text-lg font-semibold">{o.name}</h2>
+    <article className={`grid grid-cols-[minmax(0,1fr)] ${onPost ? 'gap-2 md:gap-4' : 'gap-4'}`}>
+      <header className={`grid grid-cols-[minmax(0,1fr)] gap-2 ${onPost ? 'max-md:gap-0' : ''}`}>
+        <div className={`flex flex-wrap items-center gap-2 ${onPost ? 'max-md:flex-nowrap' : ''}`}>
+          <h2 className={`min-w-0 break-words text-lg font-semibold ${onPost ? 'max-md:flex-1 max-md:truncate' : ''}`}>{o.name}</h2>
           <StatusPill status={o.status} />
           {!canWrite && <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium dark:bg-neutral-800">View only</span>}
         </div>
-        <p className="break-words text-sm">{o.goal_statement}</p>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">{o.start_date} to {o.end_date ?? 'no end date'}</p>
-        <div className="flex flex-wrap items-center gap-2">
+        <p className={`break-words text-sm ${onPost ? 'max-md:hidden' : ''}`}>{o.goal_statement}</p>
+        <p className={`text-sm text-neutral-600 dark:text-neutral-400 ${onPost ? 'max-md:hidden' : ''}`}>{o.start_date} to {o.end_date ?? 'no end date'}</p>
+        <div className={`flex flex-wrap items-center gap-2 ${onPost ? 'max-md:hidden' : ''}`}>
           <IdChip id={o.id} label="Objective ID" showLabel />
           <CopyLink params={{ id: o.id, tab }} label="Copy link" />
         </div>
       </header>
 
-      <StageBar objective={o} rev={rev} onStage={setStage} />
+      <div className={onPost ? 'max-md:hidden' : ''}><StageBar objective={o} rev={rev} onStage={setStage} /></div>
 
       <div role="tablist" aria-label="Objective" className="flex gap-1 overflow-x-auto border-b border-neutral-200 dark:border-neutral-800">
         {TABS.map((t) => (

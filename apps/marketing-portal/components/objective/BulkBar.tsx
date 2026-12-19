@@ -8,6 +8,7 @@ import { isStale } from '../../lib/autosave';
 import { STALE_REASON, addToCaption, bulkEditPatch, parseShift, planShift, resultText, runEach, splitDrafts, submitAll, submitText, MAX_BULK, MAX_SHIFT_DAYS } from '../../lib/bulkItems';
 import { CHANNEL_LABEL, toggleChannel, KIND_LABEL, objErrorText, type Channel, type Item, type Objective } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
+import { useKeyboardInset } from '../useKeyboardInset';
 
 type Panel = null | 'edit' | 'shift' | 'submit' | 'delete';
 const btn = `${secondary} shrink-0`;
@@ -21,6 +22,7 @@ const fail = (e: unknown, fallback: string): never => {
  * Submit all stops at the first problem. Delete asks for the typed count, then waits 8 s with an Undo button.
  */
 export default function BulkBar({ objective, items, selected, onSelectDrafts, onClear, onExit, onChanged }: { objective: Objective; items: Item[]; selected: Set<string>; onSelectDrafts: () => void; onClear: () => void; onExit: () => void; onChanged: () => void }) {
+  useKeyboardInset();
   const api = useObjApi();
   const [panel, setPanel] = useState<Panel>(null);
   const [busy, setBusy] = useState(false);
@@ -115,9 +117,9 @@ export default function BulkBar({ objective, items, selected, onSelectDrafts, on
   const off = busy || tooMany || !chosen.length;
 
   return (
-    <div role="region" aria-label="Selected posts" className="fixed inset-x-0 bottom-[var(--tabbar-space)] z-30 grid max-h-[60dvh] gap-2 overflow-y-auto border-t border-neutral-300 bg-white p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] md:bottom-0 md:left-56 dark:border-neutral-700 dark:bg-neutral-950">
+    <div role="region" aria-label="Selected posts" className="fixed inset-x-0 bottom-[var(--bar-bottom,var(--tabbar-h))] z-30 grid max-h-[50dvh] gap-2 overflow-y-auto border-t border-neutral-300 bg-white p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] md:bottom-0 md:left-56 dark:border-neutral-700 dark:bg-neutral-950">
       <p role="status" aria-live="polite" className="text-sm">
-        <strong>{chosen.length}</strong> picked ({drafts.length} draft{drafts.length === 1 ? '' : 's'}, {approved.length} approved). Nothing here approves a post, schedules a new time, or goes live.
+        <strong>{chosen.length}</strong> picked ({drafts.length} draft{drafts.length === 1 ? '' : 's'}, {approved.length} approved). <span className="hidden md:inline">Nothing here approves a post, schedules a new time, or goes live.</span>
       </p>
       {why && <p className="text-sm text-neutral-600 dark:text-neutral-400">{why}</p>}
       {message && <p role="status" className="break-words rounded-md bg-neutral-100 p-2 text-sm dark:bg-neutral-900">{message}</p>}
