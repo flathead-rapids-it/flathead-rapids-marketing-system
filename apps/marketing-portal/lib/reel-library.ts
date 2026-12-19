@@ -120,6 +120,43 @@ export function deleteSheetText(title: string, posted: boolean, campaigns: numbe
   return `Delete "${title}"? Its video and picture are removed for good and cannot be brought back.${used}`;
 }
 
+/** The limits the planner enforces on a Reel attached to a post (services/07-campaign-planner/src/reel.ts). */
+export const PICK_MIN_MS = 3_000;
+export const PICK_MAX_MS = 90_000;
+export const PICK_WIDTH = 1080;
+export const PICK_HEIGHT = 1920;
+
+export type TileState = 'ready' | 'making' | 'failed' | 'wrong_size' | 'hidden';
+
+/** What a Reel tile is. Hidden wins, then the make state, then size and length. Size is checked only when Studio sends it. */
+export function tileState(r: Pick<ReelRenderSummary, 'status' | 'archived_at' | 'duration_ms' | 'width' | 'height'>): TileState {
+  if (r.archived_at) return 'hidden';
+  if (r.status === 'failed') return 'failed';
+  if (r.status !== 'complete') return 'making';
+  const d = r.duration_ms;
+  if (typeof d === 'number' && (d < PICK_MIN_MS || d > PICK_MAX_MS)) return 'wrong_size';
+  if ((typeof r.width === 'number' && r.width !== PICK_WIDTH) || (typeof r.height === 'number' && r.height !== PICK_HEIGHT)) return 'wrong_size';
+  return 'ready';
+}
+
+/** Short chip text per tile state. */
+export const TILE_LABEL: Record<TileState, string> = { ready: 'Ready', making: RENDER_LABEL.making, failed: RENDER_LABEL.failed, wrong_size: 'Wrong size', hidden: 'Hidden' };
+
+/** Why a tile cannot be picked, in plain words. Null when it can. */
+export function tileReason(r: Pick<ReelRenderSummary, 'status' | 'archived_at' | 'duration_ms' | 'width' | 'height' | 'error'>): string | null {
+  switch (tileState(r)) {
+    case 'ready': return null;
+    case 'making': return 'Still making. It can be used when it is ready.';
+    case 'failed': return r.error?.trim() || 'This Reel did not finish. Open it to make it again.';
+    case 'hidden': return 'Hidden from the library. Show it again to use it.';
+    case 'wrong_size': {
+      const d = r.duration_ms;
+      if (typeof d === 'number' && (d < PICK_MIN_MS || d > PICK_MAX_MS)) return `A post needs a Reel of ${PICK_MIN_MS / 1000} to ${PICK_MAX_MS / 1000} seconds. This one is ${(d / 1000).toFixed(1)}.`;
+      return `A post needs a Reel of ${PICK_WIDTH}x${PICK_HEIGHT}. This one is ${r.width}x${r.height}.`;
+    }
+  }
+}
+
 /** The short form of an object ID for the screen: the first 8 characters. The full ID is what gets copied. */
 export const shortId = (id: string): string => id.slice(0, 8);
 

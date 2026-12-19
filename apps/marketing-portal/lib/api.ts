@@ -300,6 +300,11 @@ export type ReelRenderSummary = Pick<ReelRender, 'id' | 'kind' | 'status' | 'err
     /** One-hour link, only for a finished Reel that has a poster. */
     poster_url?: string | null;
     posts?: ReelPostsSummary;
+    /** Optional: sent by Studio only for a finished Reel. The picker marks a Reel that is not 1080x1920 as the wrong size. */
+    width?: number | null;
+    height?: number | null;
+    /** Optional (planner/Studio PR P2): in how many posts this Reel is attached. Absent means unknown. */
+    used_in?: number | null;
   };
 
 /** One row of GET /studio/v1/reel-drafts. */
@@ -680,8 +685,8 @@ export function createApi(
     reelRenderStatus: (renderId: string) => call<{ data: ReelRender }>('GET', `/studio/v1/reels/${encodeURIComponent(renderId)}`),
     /** Newest first; no spec and no links. */
     /** Newest first. Pass the previous page's next_cursor as `before` for the next page. */
-    reelRenders: (limit = 20, before?: string | null) =>
-      call<{ data: ReelRenderSummary[]; next_cursor?: string | null }>('GET', `/studio/v1/reels?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ''}`),
+    reelRenders: (limit = 20, before?: string | null, opts?: { q?: string; status?: string }) =>
+      call<{ data: ReelRenderSummary[]; next_cursor?: string | null }>('GET', `/studio/v1/reels?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ''}${opts?.q ? `&q=${encodeURIComponent(opts.q)}` : ''}${opts?.status ? `&status=${encodeURIComponent(opts.status)}` : ''}`),
     /** Answers 204. 409 while it renders or while a campaign uses it. */
     deleteReel: (id: string) => call<unknown>('DELETE', `/studio/v1/reels/${encodeURIComponent(id)}`),
     /** Reel drafts kept on the server, so they show on every device. */

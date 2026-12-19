@@ -9,33 +9,15 @@ import { PAGE_SHELL } from './PageShell';
 import { BusyButton, msg, primary, secondary } from './ui';
 import { useReveal } from './useReveal';
 import type { ReelRenderSummary } from '../lib/api';
-import { FILTERS, RENDER_LABEL, badgesFor, emptyMessage, parseFilter, reelMusic, reelTitle, reelsRedirect, visibleReels } from '../lib/reel-library';
+import { FILTERS, emptyMessage, parseFilter, reelTitle, reelsRedirect, visibleReels } from '../lib/reel-library';
 import { draftRows, isMade, renderRows } from '../lib/reel-drafts-list';
 import { listDrafts } from '../lib/reel-draft';
-import { reelLength } from '../lib/reels';
-import LoadingImage from './LoadingImage';
+import ReelCard from './reel/ReelCard';
 import ReelDrafts from './ReelDrafts';
 import { useQueryParam } from './useQueryParam';
 
 const PAGE = 20;
-const chip = 'rounded-full border px-2 py-0.5 text-xs';
-
-/** Posted badges of one card: green per channel, grey for dry runs, red for a failed or unknown post. Nothing before Studio sends post data. */
-export function PostedBadges({ r }: { r: ReelRenderSummary }) {
-  const b = badgesFor(r);
-  if (!b.known) return null;
-  const none = b.published.length === 0 && !b.dryRun && !b.problem;
-  return (
-    <span className="flex flex-wrap gap-1">
-      {b.published.map((c) => (
-        <span key={c} className={`${chip} border-green-700 text-green-800 dark:border-green-400 dark:text-green-300`}>● {c === 'instagram' ? 'Instagram' : 'Facebook'}</span>
-      ))}
-      {b.dryRun && <span className={`${chip} border-neutral-400 text-neutral-600 dark:text-neutral-400`}>◐ Dry run</span>}
-      {b.problem && <span className={`${chip} border-red-700 text-red-800 dark:border-red-400 dark:text-red-300`}>! Post problem</span>}
-      {none && <span className={`${chip} border-neutral-300 text-neutral-600 dark:border-neutral-700 dark:text-neutral-400`}>○ Not posted</span>}
-    </span>
-  );
-}
+export { PostedBadges } from './reel/ReelCard';
 
 /** /reels/: every Reel made, newest first, as a grid. Old addresses (?render=, ?photo=, ?video=) are sent on to their new page. */
 export default function ReelLibrary() {
@@ -206,25 +188,7 @@ export default function ReelLibrary() {
       {rows && emptyMessage(rows.length, shown.length, !!cursor, PAGE) && <p className="text-neutral-600 dark:text-neutral-400">{emptyMessage(rows.length, shown.length, !!cursor, PAGE)}</p>}
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
         {shown.map((r) => {
-          const music = reelMusic(r);
-          const card = (
-            <>
-                <span className="relative block aspect-[9/16] overflow-hidden rounded bg-neutral-200 dark:bg-neutral-800">
-                  {r.poster_url ? (
-                    <LoadingImage src={r.poster_url} alt="" className="size-full" compact />
-                  ) : (
-                    <span aria-hidden className="grid size-full place-items-center text-2xl">{r.kind === 'video' ? '▶' : '▤'}</span>
-                  )}
-                  {r.duration_ms ? <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 text-xs text-white">{reelLength(r.duration_ms)}</span> : null}
-                  {r.status !== 'complete' && (
-                    <span className={`absolute left-1 top-1 rounded px-1 text-xs text-white ${r.status === 'failed' ? 'bg-red-700' : 'bg-neutral-700'}`}>{r.status === 'failed' ? RENDER_LABEL.failed : RENDER_LABEL.making}</span>
-                  )}
-                </span>
-                <span className="truncate font-medium">{reelTitle(r)}</span>
-                <span className="truncate text-xs text-neutral-600 dark:text-neutral-400">{music ? `♪ ${music}` : r.audio_id ? '♪ Music' : new Date(r.created_at).toLocaleDateString()}</span>
-                <PostedBadges r={r} />
-            </>
-          );
+          const card = <ReelCard r={r} />;
           return (
             <li key={r.id}>
               {selecting ? (
