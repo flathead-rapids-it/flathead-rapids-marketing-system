@@ -94,14 +94,16 @@ export function reelMeta(title: string, track: Pick<AudioTrack, 'audio_id' | 'ti
 
 /**
  * A reel-plan/1 for the preview when there is no beat plan (plain seconds per photo). Cuts sit where the render puts them:
- * each photo starts one fade after the one before ends. shortcut: no pulses and the first fade is not centred exactly as in the file; fine for a preview, the final file is the truth.
+ * each photo starts one fade after the one before ends, with the fade centred as in the file. shortcut: no pulses; fine for a preview, the final file is the truth.
  */
 export function fixedPlan(photos: Pick<Photo, 'variantId'>[], photoMs: number[], fadeMs: number, motion: Motion, frames: Record<string, FramesMove> = {}) {
   const fps = 30;
   const f = Math.round((fadeMs * fps) / 1000);
   let at = 0;
-  const starts = photoMs.map((ms) => {
-    const s = at;
+  const starts = photoMs.map((ms, k) => {
+    // The render's fade k runs from `at` to `at + f` (xfade offset). The preview centres a fade on the next clip's start and opens it ceil(f/2) frames
+    // earlier, so that start sits ceil(f/2) after `at`: every photo then spans the same frames as in the file (its motion ends when the file's does).
+    const s = k === 0 ? 0 : at + Math.ceil(f / 2);
     at += Math.round((ms * fps) / 1000) - f;
     return s;
   });

@@ -12,7 +12,7 @@ import { REVEAL_MARGIN } from '../../lib/scroll';
 import { ApiError, type BeatBody, type BeatGridData, type FullPlan } from '../../lib/api';
 import IdChip from '../IdChip';
 import { useQueryParam } from '../useQueryParam';
-import { setParams } from '../../lib/deeplink';
+import { setParams, shortId } from '../../lib/deeplink';
 import { beatTimesReel, laneRamps, planMessages, sourceText, videoPlanRequest } from '../../lib/beat-plan';
 import { MAX_RAMPS, SPEED_CHOICES, addRamp, lengthText, rampsOf, removeRamp, resizeRamp, setRamp, speedLabel, type Edit } from '../../lib/speed-edit';
 import { STYLE_LABEL, medianBeatMs, type Style } from '../../lib/reels';
@@ -55,19 +55,29 @@ export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPla
   const beatsReel = useMemo(() => beatTimesReel(grid.beats_ms, offsetMs), [grid.beats_ms, offsetMs]);
   const ramps = plan ? rampsOf(plan) : [];
   const picked = ramps.find((r) => r.id === rampId) ?? null;
-  // A link or an older plan may name a change that is not there: drop it from the address.
+  // A link or an older plan may name a change that is not there (or there is no plan after a reload): drop it from the address.
   useEffect(() => {
-    if (plan && rampId && !ramps.some((r) => r.id === rampId)) setParams({ ramp: null, panel: null, clip: null });
+    if (rampId && (!plan || !ramps.some((r) => r.id === rampId))) setParams({ ramp: null, panel: null, clip: null });
   }, [plan, rampId]); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (id: string | null) => {
     setRampId(id);
     setParams(id ? { clip: 'video', panel: 'speed', ramp: id } : { clip: null, panel: null, ramp: null });
   };
 
-  /** Keep the edit at once (so the lane and the preview move), then ask the server to check it a moment later. */
-  function commit(next: FullPlan) {
+  // Undo and Redo for speed edits: the plans before and after the current one (this session only, newest last).
+  const hist = useRef<{ past: FullPlan[]; future: FullPlan[] }>({ past: [], future: [] });
+  const [, bump] = useState(0);
+  const resetHist = () => { hist.current = { past: [], future: [] }; bump((n) => n + 1); };
+  const HIST_MAX = 50;
+
+  /** Keep the edit at once (so the lane and the preview move), then ask the server to check it a moment later. `record` is false for Undo and Redo themselves. */
+  function commit(next: FullPlan, record = true) {
     const cur = planRef.current;
     if (!cur) return;
+    if (record) {
+      hist.current = { past: [...hist.current.past, cur.plan as FullPlan].slice(-HIST_MAX), future: [] };
+      bump((n) => n + 1);
+    }
     onPlan({ request: cur.request, plan: next });
     const mine = ++seq.current;
     if (timer.current) clearTimeout(timer.current);
@@ -83,6 +93,43 @@ export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPla
       }
     }, 250);
   }
+  function undoSpeed() {
+    const cur = planRef.current;
+    const prev = hist.current.past[hist.current.past.length - 1];
+    if (!cur || !prev) return;
+    hist.current = { past: hist.current.past.slice(0, -1), future: [...hist.current.future, cur.plan as FullPlan] };
+    setEditMsg('Speed change undone.');
+    commit(prev, false);
+  }
+  function redoSpeed() {
+    const cur = planRef.current;
+    const next = hist.current.future[hist.current.future.length - 1];
+    if (!cur || !next) return;
+    hist.current = { past: [...hist.current.past, cur.plan as FullPlan], future: hist.current.future.slice(0, -1) };
+    setEditMsg('Speed change brought back.');
+    commit(next, false);
+  }
+  const undoRef = useRef(() => {});
+  undoRef.current = () => undoSpeed();
+  const redoRef = useRef(() => {});
+  redoRef.current = () => redoSpeed();
+  // Ctrl or Cmd + Z (Shift for Redo, or Y), unless the person is typing in a field.
+  const hasPlan = !!plan;
+  useEffect(() => {
+    if (!hasPlan) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k !== 'z' && k !== 'y') return;
+      if ((e.target as HTMLElement | null)?.closest?.('input, select, textarea, [contenteditable="true"]')) return;
+      e.preventDefault();
+      if (k === 'y' || e.shiftKey) redoRef.current();
+      else undoRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hasPlan]);
+
   function apply(e: Edit, select?: boolean) {
     if ('error' in e) return setEditMsg(e.error);
     setEditMsg(e.note ?? '');
@@ -102,6 +149,7 @@ export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPla
     setBusy(true);
     setMessage('');
     onPlan(null);
+    resetHist();
     pick(null);
     try {
       const secs = Number(target);
@@ -139,7 +187,7 @@ export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPla
           <input inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value.replace(/[^\d]/g, '').slice(0, 2))} className="min-h-11 w-24 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900" />
         </label>
         <BusyButton busy={busy} disabled={!durationMs} onClick={() => void suggest()} className="min-w-48">{plan ? 'Suggest again' : 'Suggest speed changes'}</BusyButton>
-        {plan && <button type="button" onClick={() => { setMessage(''); onPlan(null); }} className={btn}>Use my plain trim</button>}
+        {plan && <button type="button" onClick={() => { setMessage(''); onPlan(null); resetHist(); }} className={btn}>Use my plain trim</button>}
       </div>
       <Wait active={busy} message="Working out the speed changes" usually="About 5 s." />
       {message && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{message}</p>}
@@ -154,6 +202,8 @@ export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPla
           <div className="grid gap-2" data-testid="speed-editor">
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" disabled={ramps.length >= MAX_RAMPS} onClick={() => apply(addRamp(plan, head, beatsReel), true)} className={btn}>Add speed change at the playhead</button>
+              <button type="button" disabled={!hist.current.past.length} onClick={undoSpeed} className={btn}>Undo speed edit<span className="sr-only"> (Ctrl+Z)</span></button>
+              <button type="button" disabled={!hist.current.future.length} onClick={redoSpeed} className={btn}>Redo speed edit<span className="sr-only"> (Ctrl+Shift+Z)</span></button>
               <span className="text-sm text-neutral-700 dark:text-neutral-300">{ramps.length} of {MAX_RAMPS} used. Tap an empty spot on the Speed lane to add one at that beat.</span>
             </div>
             <Wait active={checking} message="Checking the speed changes" usually="About 1 s." />
@@ -165,7 +215,7 @@ export default function VideoBeatPlan({ grid, offsetMs, durationMs, value, onPla
               </ul>
             )}
             {picked && (
-              <div role="group" aria-label={`Speed change ${picked.id}`} className="grid gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
+              <div role="group" aria-label={`Speed change ${shortId(picked.id)}`} className="grid gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-sm font-semibold">Speed change</h3>
                   <IdChip id={picked.id} label="Speed change ID" />
