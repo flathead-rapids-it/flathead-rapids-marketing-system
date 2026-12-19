@@ -35,6 +35,11 @@ describe('checkLooks (trust boundary)', () => {
     expect(checkLooks('none', undefined, [A])).toEqual({});
     expect(checkLooks(undefined, { [A]: 'none' }, [A])).toEqual({ looks: { [A]: 'none' } }); // a photo can switch the Reel look off
   });
+  it('matches photo ids without regard to case, stored under the Reel spelling', () => {
+    expect(checkLooks(undefined, { [A.toUpperCase()]: 'bw' }, [A])).toEqual({ looks: { [A]: 'bw' } });
+    // one photo used twice in a Reel is one entry: both uses follow it
+    expect(checkLooks(undefined, { [A]: 'bw' }, [A, B, A])).toEqual({ looks: { [A]: 'bw' } });
+  });
   it('refuses unknown names, odd shapes and bad ids', () => {
     expect('error' in checkLooks('neon', undefined, [A])).toBe(true);
     expect('error' in checkLooks(5, undefined, [A])).toBe(true);

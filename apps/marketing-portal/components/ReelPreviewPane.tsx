@@ -1,6 +1,7 @@
 'use client';
 
 /* eslint-disable @next/next/no-img-element -- signed S3 links; Next image optimizing needs a server */
+import { REVEAL_MARGIN, revealSection } from '../lib/scroll';
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { frameAt, type Plan } from '@frys/reel-plan';
 import ReelStage, { type ReelStageHandle, type SongState } from './ReelStage';
@@ -92,7 +93,7 @@ export function Sheet({ label, onClose, children }: { label: string; onClose: ()
 export type OverlayLayer = { overlays: Overlay[]; art: OverlayArt; selectedId: string | null; totalMs: number; onSelect: (id: string | null) => void; onChange: (o: Overlay) => void };
 
 /** What the Timing step can ask of the preview: move the song clock, stop it, open the crop of one photo. */
-export type PreviewPaneHandle = { seek: (ms: number) => void; pause: () => void; play: (fromMs?: number) => void; openCrop: (photoIndex: number) => void };
+export type PreviewPaneHandle = { seek: (ms: number) => void; pause: () => void; play: (fromMs?: number) => void; openCrop: (photoIndex: number) => void; /** Scrolls the picture into view (wide screens, where it can be above the fold). */ reveal: () => void };
 
 /**
  * The 9:16 picture of the Reel, with the song as the clock: play, scrub, pick a photo to see it and set its crop.
@@ -134,6 +135,7 @@ export default function ReelPreviewPane({
   ref?: Ref<PreviewPaneHandle>;
 }) {
   const stage = useRef<ReelStageHandle>(null);
+  const wideStage = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(false);
   const [ms, setMs] = useState(0);
   const [sel, setSel] = useState(0);
@@ -161,6 +163,7 @@ export default function ReelPreviewPane({
   useImperativeHandle(ref, () => ({
     seek: (t: number) => stage.current?.seek(t),
     pause: () => stage.current?.pause(),
+    reveal: () => revealSection(wideStage.current, { focus: false }),
     play: (t?: number) => void stage.current?.play(t),
     openCrop: (i: number) => {
       if (!canCrop(photos[i])) return;
@@ -185,6 +188,7 @@ export default function ReelPreviewPane({
       volume={muted ? 0 : volume}
       overlays={overlayLayer?.overlays}
       overlayArt={overlayLayer?.art}
+      selectedOverlayId={overlayLayer?.selectedId}
       width={540}
       onTime={onTime}
       onPlayingChange={onPlay}
@@ -296,7 +300,7 @@ export default function ReelPreviewPane({
 
   return (
     <div className="grid min-w-0 content-start gap-3 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] md:items-start">
-      <div className="sticky top-0 z-10 grid min-w-0 gap-2 bg-white/95 py-2 md:static dark:bg-neutral-950/95">
+      <div ref={wideStage} className={`sticky top-0 z-10 grid min-w-0 gap-2 bg-white/95 py-2 md:static dark:bg-neutral-950/95 ${REVEAL_MARGIN}`}>
         <div className="mx-auto w-full max-w-[11rem] md:max-w-none">{stageEl}</div>
         <div className="flex min-w-0 items-center gap-2">
           {playBtn}

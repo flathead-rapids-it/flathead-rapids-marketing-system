@@ -13,7 +13,7 @@ import ReelPickedStrip from './ReelPickedStrip';
 import ReelPickHow from './ReelPickHow';
 import ReelTrim, { type TrimResult } from './ReelTrim';
 import { VideoOverlays } from './reel/VideoOverlays';
-import LookRow, { LookProvider } from './reel/LookRow';
+import LookRow, { LookProvider, useLookInUrl } from './reel/LookRow';
 import { initialLook, readLook, readPhotoLooks, withLook, type LookName } from '../lib/reel-look';
 import VideoBeatPlan from './beat/VideoBeatPlan';
 import NotFound from './NotFound';
@@ -135,6 +135,7 @@ export default function ReelBuilder() {
   // The draft on this device (?draft=), a bad link's Not found, a draft to offer back, and the phone editor (no page bars).
   const [draftId, setDraftId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  useLookInUrl(vLook, ready && step === 'timing' && kind === 'video');
   const [notFound, setNotFound] = useState<{ what: string; id: string; note?: string; back: string; backLabel: string } | null>(null);
   const [resume, setResume] = useState<[string, ReelDraft] | null>(null);
   const [editorOn, setEditorOn] = useState(false);

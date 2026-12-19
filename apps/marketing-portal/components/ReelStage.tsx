@@ -37,6 +37,8 @@ export interface ReelStageProps {
   /** Stamps, text, logos and frames drawn over the picture at Reel time, with the pictures they need (see lib/preview/overlays.ts). */
   overlays?: Overlay[];
   overlayArt?: OverlayArt;
+  /** The overlay being edited: drawn full size even in its pop-in time. */
+  selectedOverlayId?: string | null;
   /** A look painted on the whole picture before the overlays (a video Reel; photos get theirs before they reach the stage). */
   look?: LookName;
   /** Canvas width in px; the height follows (9:16). 540 holds 30 fps on most phones (unverified). */
@@ -61,7 +63,7 @@ export const songStateOf = (audioUrl: string | null | undefined, song: { url: st
  * A 9:16 canvas that draws `frameAt` every animation frame, driven by the audio clock. Prop-driven: the parent owns the plan, the photos and the transport buttons.
  * Tapping the stage toggles play, which is also the user gesture the browser needs for audio.
  */
-export default function ReelStage({ frameAt, totalFrames, fps = FPS, photos, audioUrl, songOffsetMs = 0, volume = 1, safeArea, outside, overlays, overlayArt, look = 'none', width = 540, beforeDraw, onTime, onPlayingChange, onClockKind, onSongState, ref, className }: ReelStageProps) {
+export default function ReelStage({ frameAt, totalFrames, fps = FPS, photos, audioUrl, songOffsetMs = 0, volume = 1, safeArea, outside, overlays, overlayArt, selectedOverlayId = null, look = 'none', width = 540, beforeDraw, onTime, onPlayingChange, onClockKind, onSongState, ref, className }: ReelStageProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const height = Math.round((width * 16) / 9);
   const clock = useRef<PreviewClock>(silentClock());
@@ -69,8 +71,8 @@ export default function ReelStage({ frameAt, totalFrames, fps = FPS, photos, aud
   const [song, setSong] = useState<{ url: string; buffer: AudioBuffer | null; failed: boolean } | null>(null);
   const [playing, setPlayingState] = useState(false);
   const pos = useRef(0);
-  const live = useRef({ frameAt, totalFrames, photos, safeArea, outside, beforeDraw, onTime, onPlayingChange, fps, overlays, overlayArt, look });
-  live.current = { frameAt, totalFrames, photos, safeArea, outside, beforeDraw, onTime, onPlayingChange, fps, overlays, overlayArt, look };
+  const live = useRef({ frameAt, totalFrames, photos, safeArea, outside, beforeDraw, onTime, onPlayingChange, fps, overlays, overlayArt, selectedOverlayId, look });
+  live.current = { frameAt, totalFrames, photos, safeArea, outside, beforeDraw, onTime, onPlayingChange, fps, overlays, overlayArt, selectedOverlayId, look };
   const playingRef = useRef(false);
   const totalMs = totalMsOf(totalFrames, fps);
 
@@ -89,7 +91,7 @@ export default function ReelStage({ frameAt, totalFrames, fps = FPS, photos, aud
         c.putImageData(px, 0, 0);
       } catch { /* a picture the browser will not let us read is shown plain */ }
     }
-    if (L.overlays?.length && L.overlayArt) drawOverlays(c, L.overlays, ms, width, height, L.overlayArt);
+    if (L.overlays?.length && L.overlayArt) drawOverlays(c, L.overlays, ms, width, height, L.overlayArt, L.selectedOverlayId);
   }, [width, height]);
 
   const setPlaying = useCallback((p: boolean) => {
@@ -160,7 +162,7 @@ export default function ReelStage({ frameAt, totalFrames, fps = FPS, photos, aud
   // Paused: redraw when the plan, photos or options change.
   useEffect(() => {
     if (!playingRef.current) draw(pos.current);
-  }, [frameAt, photos, safeArea, outside, overlays, overlayArt, look, draw, totalFrames]);
+  }, [frameAt, photos, safeArea, outside, overlays, overlayArt, selectedOverlayId, look, draw, totalFrames]);
 
   const play = useCallback(async (from?: number) => {
     const start = from ?? (pos.current >= totalMs - 1 ? 0 : pos.current);

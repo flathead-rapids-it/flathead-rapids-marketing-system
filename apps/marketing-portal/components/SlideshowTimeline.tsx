@@ -26,7 +26,7 @@ import StampTray from './reel/StampTray';
 import { useOverlayArt } from './reel/useOverlayArt';
 import { useOverlayEditor } from './reel/useOverlayEditor';
 import ClipMotionPanel from './reel/ClipMotionPanel';
-import LookRow from './reel/LookRow';
+import LookRow, { useLookInUrl } from './reel/LookRow';
 import { initialLook, type LookName, type PhotoLooks } from '../lib/reel-look';
 import { setParams } from '../lib/deeplink';
 import { deleteKeyApplies, editCap, resolveSel, setLengthCapped } from '../lib/timeline-fixes';
@@ -105,6 +105,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   // The look (?look=) and a look per photo (not in the address: the maker keeps it in the draft).
   const [look, setLook] = useState<LookName>(() => initialLook(typeof window === 'undefined' ? '' : window.location.search, initial?.look));
   const [looks, setLooks] = useState<PhotoLooks>(() => initial?.looks ?? {});
+  useLookInUrl(look);
   const [lookBusy, setLookBusy] = useState(false);
   const [motionId, setMotionId] = useState<string | null>(() => (view0.panel === 'motion' && view0.clip && ids.includes(view0.clip) ? view0.clip : null)); // ?clip=<photo>&panel=motion
   const [hist, setHist] = useState(() => startHistory<BeatClip[]>(grid ? (initial?.clips && initial.clips.every((c) => ids.includes(c.photoId)) ? initial.clips : pacedClips(ids, grid, moodStyle?.style ?? 'calm')) : []));
@@ -114,7 +115,12 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const [playing, setPlaying] = useState(false);
   const layout = useEditorLayout();
   const phone = layout !== 'wide';
-  const [sheet, setSheet] = useState<PhoneSheet>(null);
+  // The Reel-level Motion sheet (where the Look lives) is kept in the address as ?panel=look, so a reload or a shared link opens it on a phone.
+  const [sheet, setSheet] = useState<PhoneSheet>(() => (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('panel') === 'look' ? 'motion' : null));
+  useEffect(() => {
+    if (sheet === 'motion') setParams({ panel: 'look' });
+    else if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('panel') === 'look') setParams({ panel: null });
+  }, [sheet]);
   const [sel, setSel] = useState<number | null>(null);
   const pane = useRef<PreviewPaneHandle>(null);
   // Click or drag on the desktop ruler. A drag pauses the song (so it does not restart at every move), follows with the picture, and plays on from where it ends if it was playing.
@@ -572,6 +578,9 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   // The photo under the playhead: the Look row paints its swatches on it and sets "Different on this photo" for it.
   const lookIdx = Math.max(0, startsMs.filter((t) => t <= head + 1).length - 1);
   const lookPhoto = result.photos[lookIdx] ?? null;
+  // A look is kept per photo, not per place in the Reel: a photo used twice changes in both places, and the label says so.
+  const lookUses = lookPhoto ? result.photos.map((p, i) => (p.variantId === lookPhoto.variantId ? i + 1 : 0)).filter(Boolean) : [];
+  const lookLabel = lookUses.length > 1 ? `photo ${lookUses.join(' and ')}: the same photo, so both change` : `photo ${lookIdx + 1}`;
 
   const motionRow = (
     <div className="flex flex-wrap gap-3 text-sm">
@@ -589,7 +598,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
         </select>
       </label>
       <div className="w-full basis-full">
-        <LookRow look={look} onLook={setLook} photo={lookPhoto} photoLabel={lookPhoto ? `photo ${lookIdx + 1}` : undefined} photoLook={lookPhoto ? looks[lookPhoto.variantId] : undefined} onPhotoLook={lookPhoto ? (n) => setLooks(({ [lookPhoto.variantId]: _d, ...rest }) => (void _d, n ? { ...rest, [lookPhoto.variantId]: n } : rest)) : undefined} busy={lookBusy} />
+        <LookRow look={look} onLook={(n) => { setLook(n); if (!phone) pane.current?.reveal(); }} photo={lookPhoto} photoLabel={lookPhoto ? lookLabel : undefined} photoLook={lookPhoto ? looks[lookPhoto.variantId] : undefined} onPhotoLook={lookPhoto ? (n) => { setLooks(({ [lookPhoto.variantId]: _d, ...rest }) => (void _d, n ? { ...rest, [lookPhoto.variantId]: n } : rest)); if (!phone) pane.current?.reveal(); } : undefined} busy={lookBusy} />
       </div>
     </div>
   );
