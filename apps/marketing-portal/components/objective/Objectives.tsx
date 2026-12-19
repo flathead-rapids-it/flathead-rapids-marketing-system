@@ -1,14 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Wait from '../Wait';
 import { useQueryParam } from '../useQueryParam';
-import { primary } from '../ui';
+import { useReveal } from '../useReveal';
+import { BusyButton, input, primary } from '../ui';
+import { REVEAL_MARGIN } from '../../lib/scroll';
 import { setParams } from '../../lib/deeplink';
 import { WAIT_NOTICE_MS } from '../../lib/pageError';
 import { formatWhen } from '../../lib/library';
 import { STATUS_LABEL, objErrorText, type Objective, type ObjectiveStatus } from '../../lib/objectives';
-import { STAGE_LABEL, listStage, needsWorkLine } from '../../lib/objectiveFlow';
+import { LIST_FILTERS, LIST_PAGE, STAGE_LABEL, hasMore, listCountText, listFilterOf, listStage, matchesQuery, mergePage, needsWorkLine } from '../../lib/objectiveFlow';
 import DuplicateObjective from './DuplicateObjective';
 import NewObjective from './NewObjective';
 import ObjectiveDetail from './ObjectiveDetail';
@@ -28,10 +30,6 @@ export function StagePill({ objective: o }: { objective: Objective }) {
   return <span className={`rounded px-2 py-0.5 text-xs font-medium ${statusTone(o.status)}`}>{STAGE_LABEL[listStage(o)]}</span>;
 }
 
-const FILTERS: { value: string; label: string }[] = [
-  { value: '', label: 'All' }, { value: 'active', label: 'Active' }, { value: 'draft', label: 'Drafts' }, { value: 'ended', label: 'Ended' },
-];
-
 /**
  * The Objectives page. State lives in the address so a link can be shared and reloaded:
  *   ?id=<objective> opens one, ?new=1 the new form, ?status=<filter> filters the list. Detail adds ?tab= and ?item=.
@@ -41,35 +39,71 @@ export default function Objectives() {
   const { canWrite } = useRoles();
   const [selected] = useQueryParam('id');
   const [newParam] = useQueryParam('new');
-  const [status] = useQueryParam('status');
+  const [statusParam] = useQueryParam('status');
+  const [qParam] = useQueryParam('q');
+  const status = listFilterOf(statusParam);
+  const q = qParam ?? '';
   const [list, setList] = useState<Objective[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [moreBusy, setMoreBusy] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [slow, setSlow] = useState(false);
   const [dupParam] = useQueryParam('dup');
+  const [fetched, setFetched] = useState<Objective | null>(null);
+  const rightRef = useRef<HTMLElement>(null);
   const creating = newParam === '1' && canWrite && !selected;
-  const source = list.find((o) => o.id === selected);
+  const source = list.find((o) => o.id === selected) ?? (fetched?.id === selected ? fetched : undefined);
   const duplicating = dupParam === '1' && canWrite;
   const showRight = creating || !!selected;
   const open = () => setParams({ id: null, new: null, dup: null, tab: null, item: null }, 'push');
+  useReveal(rightRef, showRight && (selected ?? 'new'));
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const query = (offset: number) => `limit=${LIST_PAGE}&offset=${offset}${status ? `&status=${encodeURIComponent(status)}` : ''}`;
+  /** `reset` shows the first page again (new filter, Try again). Otherwise the first page is merged in so loaded rows stay. */
+  const load = useCallback(async (reset = true) => {
+    if (reset) { setLoading(true); setList([]); }
     setError(null);
     try {
-      setList((await api.list(`limit=50${status ? `&status=${encodeURIComponent(status)}` : ''}`)).data);
+      const r = await api.list(query(0));
+      setList((l) => (reset ? r.data : mergePage(l, r.data).sort((x, y) => y.created_at.localeCompare(x.created_at))));
+      setTotal(r.total);
     } catch (e) {
       setError(objErrorText(e, 'Could not load objectives.'));
     } finally {
       setLoading(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, status]);
   useEffect(() => void load(), [load]);
+
+  async function more() {
+    setMoreBusy(true);
+    setMoreError(null);
+    try {
+      const r = await api.list(query(list.length));
+      setList((l) => mergePage(l, r.data));
+      setTotal(r.total);
+    } catch (e) {
+      setMoreError(objErrorText(e, 'Could not load more objectives.'));
+    } finally {
+      setMoreBusy(false);
+    }
+  }
+  useEffect(() => {
+    if (!selected || !canWrite || list.some((o) => o.id === selected)) return;
+    let live = true;
+    api.get(selected).then((o) => live && setFetched(o)).catch(() => undefined);
+    return () => { live = false; };
+  }, [api, selected, canWrite, list]);
   useEffect(() => {
     if (!loading) return setSlow(false);
     const t = setTimeout(() => setSlow(true), WAIT_NOTICE_MS);
     return () => clearTimeout(t);
   }, [loading]);
+
+  const shown = list.filter((o) => matchesQuery(o, q));
 
   return (
     <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -78,22 +112,26 @@ export default function Objectives() {
           <h1 className="text-xl font-semibold">Objectives</h1>
           {canWrite && <button type="button" onClick={() => setParams({ new: '1', id: null, tab: null, item: null }, 'push')} className={`${primary} whitespace-nowrap`}>New objective</button>}
         </div>
+        <input type="search" aria-label="Search objectives" placeholder="Search name, goal or ID" value={q} onChange={(e) => setParams({ q: e.target.value || null })} className={`${input} mb-3 w-full`} />
         <div role="group" aria-label="Show" className="mb-3 flex flex-wrap gap-2">
-          {FILTERS.map((f) => (
-            <button key={f.value} type="button" aria-pressed={(status ?? '') === f.value} onClick={() => setParams({ status: f.value || null })}
-              className={`min-h-11 rounded-full border px-4 text-sm ${(status ?? '') === f.value ? 'border-brand bg-brand text-white' : 'border-neutral-300 dark:border-neutral-700'}`}>{f.label}</button>
+          {LIST_FILTERS.map((f) => (
+            <button key={f.value} type="button" aria-pressed={status === f.value} onClick={() => setParams({ status: f.value || null })}
+              className={`min-h-11 rounded-full border px-4 text-sm ${status === f.value ? 'border-brand bg-brand text-white' : 'border-neutral-300 dark:border-neutral-700'}`}>{f.label}</button>
           ))}
         </div>
         {error ? (
           <Wait active={false} message="" error={error} onRetry={() => void load()} scroll={false} className="mb-2" />
         ) : (
           <>
-            <p aria-live="polite" className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">{loading ? 'Loading…' : list.length === 0 ? 'No objectives yet.' : `${list.length} objective${list.length === 1 ? '' : 's'}`}</p>
+            <p aria-live="polite" className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">{loading ? 'Loading…' : listCountText(shown.length, list.length, total, q)}</p>
             <Wait active={loading && slow} message="Loading objectives" usually="This is taking longer than usual." scroll={false} className="mb-2" />
           </>
         )}
+        {!loading && !error && shown.length === 0 && (q.trim() || status) && (
+          <p className="mb-2 text-sm">No objectives match. <button type="button" onClick={() => setParams({ q: null, status: null })} className="min-h-11 font-medium underline">Clear search and filter</button></p>
+        )}
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
-          {list.map((o) => (
+          {shown.map((o) => (
             <li key={o.id}>
               <button type="button" onClick={() => setParams({ id: o.id, new: null, dup: null, tab: null, item: null }, 'push')} aria-current={selected === o.id ? 'true' : undefined}
                 className={`grid min-h-14 w-full gap-1 rounded-lg border p-3 text-left ${selected === o.id ? 'border-brand' : 'border-neutral-200 dark:border-neutral-800'}`}>
@@ -108,20 +146,27 @@ export default function Objectives() {
             </li>
           ))}
         </ul>
+        {!loading && !error && hasMore(list.length, total) && (
+          <div className="mt-3 grid justify-items-start gap-2">
+            <BusyButton variant="secondary" busy={moreBusy} busyLabel="Loading more…" onClick={() => void more()}>Show more</BusyButton>
+            {q.trim() && <p className="text-xs text-neutral-600 dark:text-neutral-400">Search looks only at the {list.length} loaded. Show more to look further.</p>}
+            {moreError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{moreError}</p>}
+          </div>
+        )}
       </section>
 
       {showRight && (
-        <section aria-label={creating ? 'New objective' : 'Objective'} className="min-w-0 flex-1 p-4">
+        <section ref={rightRef} aria-label={creating ? 'New objective' : 'Objective'} className={`${REVEAL_MARGIN} min-w-0 flex-1 p-4`}>
           <button type="button" onClick={open} className="mb-3 min-h-11 font-medium underline lg:hidden">← All objectives</button>
           {creating ? (
-            <NewObjective onCancel={open} onCreated={(o) => { setParams({ id: o.id, new: null, tab: null }, 'push'); void load(); }} />
+            <NewObjective onCancel={open} onCreated={(o) => { setParams({ id: o.id, new: null, tab: 'posts' }, 'push'); void load(false); }} />
           ) : (
             duplicating && source ? (
               <DuplicateObjective source={source} onCancel={() => setParams({ dup: null })}
-                onCreated={(o) => { setParams({ id: o.id, dup: null, tab: null, item: null }, 'push'); void load(); }} />
+                onCreated={(o) => { setParams({ id: o.id, dup: null, tab: null, item: null }, 'push'); void load(false); }} />
             ) : selected && <>
-              {canWrite && source && <button type="button" onClick={() => setParams({ dup: '1' })} className="mb-3 min-h-11 rounded-lg border border-neutral-300 px-4 text-sm font-medium dark:border-neutral-700">Duplicate objective</button>}
-              <ObjectiveDetail key={selected} id={selected} onChanged={() => void load()} onDeleted={() => { setParams({ id: null, tab: null, item: null }, 'replace'); void load(); }} />
+              {canWrite && <button type="button" disabled={!source} onClick={() => setParams({ dup: '1' })} className="mb-3 min-h-11 rounded-lg border border-neutral-300 px-4 text-sm font-medium disabled:opacity-50 dark:border-neutral-700">Duplicate objective</button>}
+              <ObjectiveDetail key={selected} id={selected} onChanged={() => void load(false)} onDeleted={() => { setParams({ id: null, tab: null, item: null }, 'replace'); setList((l) => l.filter((x) => x.id !== selected)); void load(false); }} />
             </>
           )}
         </section>

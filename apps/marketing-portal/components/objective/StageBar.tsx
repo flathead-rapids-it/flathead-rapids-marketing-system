@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { currentLink, setParams } from '../../lib/deeplink';
-import { STAGE_LABEL, nextStep, stageOf, type Stage } from '../../lib/objectiveFlow';
+import { STAGE_LABEL, nextStep, stageOf, stepParams, type Stage } from '../../lib/objectiveFlow';
 import type { Item, Objective, ScheduleRow } from '../../lib/objectives';
-import { primary } from '../ui';
+import { primary, secondary } from '../ui';
 import { useCopied } from '../useCopied';
 import { useObjApi, useRoles } from './useObjApi';
 
@@ -21,6 +21,7 @@ export default function StageBar({ objective: o, rev, onStage }: { objective: Ob
   const [items, setItems] = useState<Item[] | null>(null);
   const [rows, setRows] = useState<ScheduleRow[] | undefined>(undefined);
   const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
   const [copied, copy] = useCopied();
 
   useEffect(() => {
@@ -36,16 +37,31 @@ export default function StageBar({ objective: o, rev, onStage }: { objective: Ob
         const got = await Promise.all(approved.map((i) => api.schedule(o.id, i.id).then((r) => r.data).catch(() => null)));
         if (live) setRows(got.some((g) => g === null) ? undefined : got.flat() as ScheduleRow[]);
       } catch {
-        if (live) setFailed(true); // the Posts tab shows its own error; this bar just stays quiet
+        if (live) setFailed(true);
       }
     })();
     return () => { live = false; };
-  }, [api, o.id, o.status, rev]);
+  }, [api, o.id, o.status, rev, tries]);
 
   const stage = items ? stageOf(o, items, undefined, rows) : null;
   useEffect(() => { if (stage) onStage?.(stage); }, [stage, onStage]);
 
-  if (failed || !items || !stage) return null;
+  const box = 'grid min-h-24 gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800';
+  if (failed) {
+    return (
+      <section aria-label="Next step" className={box}>
+        <p role="alert" className="text-sm text-red-700 dark:text-red-400">Could not load the next step.</p>
+        <button type="button" onClick={() => { setFailed(false); setTries((n) => n + 1); }} className={`${secondary} justify-self-start`}>Try again</button>
+      </section>
+    );
+  }
+  if (!items || !stage) {
+    return (
+      <section aria-label="Next step" aria-busy="true" className={box}>
+        <p role="status" className="text-sm text-neutral-600 dark:text-neutral-400">Loading the next step…</p>
+      </section>
+    );
+  }
   const step = nextStep(stage, items, { isAdmin, schedules: rows });
   const ready = items.filter((i) => i.state === 'approved' || i.state === 'posted' || i.state === 'pending_approval').length;
   const b = step.button;
@@ -53,11 +69,11 @@ export default function StageBar({ objective: o, rev, onStage }: { objective: Ob
   function go() {
     if (!b) return;
     if (b.copy) return void copy(currentLink({}));
-    setParams({ tab: b.tab ?? null, item: b.item ?? null, add: b.add ? '1' : null }, 'push');
+    setParams(stepParams(b), 'push');
   }
 
   return (
-    <section aria-label="Next step" className="grid gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+    <section aria-label="Next step" className={box}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="rounded bg-brand px-2 py-0.5 text-xs font-semibold text-white">{STAGE_LABEL[stage]}</span>
         {items.length > 0 && <span className="text-sm text-neutral-600 dark:text-neutral-400">{ready} of {items.length} posts submitted or approved</span>}
