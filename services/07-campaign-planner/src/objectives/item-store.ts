@@ -67,3 +67,44 @@ export function incompleteReasons(p: Pick<ItemView, 'kind' | 'caption' | 'channe
   if (!p.channels.length) missing.push('a channel');
   return missing;
 }
+
+/** What the Reel on a post looks like to the reader. `unknown` = the Reel library could not be read just now. */
+export type ReelState = 'ready' | 'making' | 'failed' | 'missing' | 'unknown';
+const STATE_OF: Record<string, ReelState> = { complete: 'ready', pending: 'making', processing: 'making', failed: 'failed' };
+
+/**
+ * Adds to `item.reel`: state, status, error, title, duration_ms, hidden, missing, used_in (posts that hold this Reel, this one included).
+ * Read straight from reel_renders (one query for all items, no Studio call, so any role can read it). Only the two GET routes use it:
+ * readItems stays a plain read for the approval routes. A failure never throws: every Reel then gets `state: 'unknown'`.
+ * No poster_url: signing a link needs Studio. The portal gets posters from Studio's list (`GET /reels?ids=`).
+ */
+export async function withReelDetails<T extends { reel: any | null }>(db: Q, items: T[]): Promise<T[]> {
+  const ids = [...new Set(items.filter((p) => p.reel).map((p) => p.reel.render_id as string))];
+  if (!ids.length) return items;
+  let rows: any[] | null = null;
+  try {
+    rows = (await db.query(
+      `SELECT x.id AS render_id, r.status, r.error, r.title, r.duration_ms, r.archived_at IS NOT NULL AS hidden, r.id IS NULL AS missing,
+              (SELECT COUNT(*) FROM media_item_reels m WHERE m.render_id = x.id) AS used_in
+         FROM unnest($1::uuid[]) AS x(id) LEFT JOIN reel_renders r ON r.id = x.id`,
+      [ids]
+    )).rows;
+  } catch (err) {
+    console.error('campaign-planner reel details failed', { err: String((err as Error)?.message ?? err) });
+  }
+  const by = new Map((rows ?? []).map((r) => [r.render_id, r]));
+  for (const p of items) {
+    if (!p.reel) continue;
+    const r = by.get(p.reel.render_id);
+    if (!r) { p.reel.state = 'unknown'; continue; }
+    p.reel.missing = !!r.missing;
+    p.reel.hidden = !!r.hidden;
+    p.reel.used_in = Number(r.used_in);
+    p.reel.state = (r.missing ? 'missing' : STATE_OF[r.status] ?? 'unknown');
+    p.reel.status = r.status ?? null;
+    p.reel.error = r.error ?? null;
+    p.reel.title = r.title ?? null;
+    p.reel.duration_ms = r.duration_ms ?? null;
+  }
+  return items;
+}

@@ -902,6 +902,60 @@ paths:
         '502':
           description: Meta refused the container, or the Publisher did not answer. Nothing was posted.
 
+  /objectives/{id}/items/{itemId}/reel:
+    put:
+      tags: [objectives]
+      summary: Put (replace) the Reel of a draft Reel post (marketing_manager, admin)
+      description: >
+        Body is the Reel (`render_id`, music fields) plus optional `expected_updated_at`. The post's `updated_at` moves in the same statement,
+        and an out-of-date `expected_updated_at` gives `409 STALE` with `current`. Answers the Reel row plus `item_updated_at`.
+        `?confirm=1` allows a Reel hidden in the library (REEL_HIDDEN) or one already held by another post of this objective (REEL_DUPLICATE_IN_OBJECTIVE, with `item_ids`).
+        A hidden Reel never blocks on its own; only a missing or failed one does. OPTIONS answers 204 before auth.
+      security:
+        - BearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: confirm, in: query, required: false, schema: { type: string, enum: ['1'] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [render_id]
+              properties:
+                render_id: { type: string, format: uuid }
+                expected_updated_at: { type: string, format: date-time }
+      responses:
+        '200': { description: The saved Reel row and item_updated_at }
+        '400': { description: Bad body }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403': { description: Caller is not a manager or admin }
+        '404': { description: "No such objective, post or Reel (REEL_MISSING)" }
+        '409': { description: "STALE, REEL_NOT_READY, REEL_FAILED, REEL_HIDDEN, REEL_DUPLICATE_IN_OBJECTIVE, or the post is not a draft" }
+        '422': { description: Reel length or size is not allowed }
+    delete:
+      tags: [objectives]
+      summary: Take the Reel off a draft post (marketing_manager, admin)
+      description: >
+        Answers the removed Reel row plus `item_updated_at`, so an Undo can PUT it back. Optional `expected_updated_at` in the query or body (409 STALE).
+        The Reel stays in the library. History row `reel_removed`. OPTIONS answers 204 before auth.
+      security:
+        - BearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: expected_updated_at, in: query, required: false, schema: { type: string, format: date-time } }
+      responses:
+        '200': { description: The removed Reel row }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403': { description: Caller is not a manager or admin }
+        '404': { description: "No such objective or post, or the post has no Reel" }
+        '409': { description: "STALE, or the post is not a draft" }
+
   /campaigns/{id}/posts/{postId}/assets:
     post:
       tags: [posts]

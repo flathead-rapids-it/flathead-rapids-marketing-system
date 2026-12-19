@@ -28,6 +28,12 @@ const RENDER = '66666666-6666-4666-8666-666666666666';
 const MANAGER = '00000000-0000-4000-8000-0000000000aa';
 const ADMIN = '00000000-0000-4000-8000-0000000000cc';
 const NOPE = '99999999-9999-4999-8999-999999999999';
+const R_MAKING = 'aaaaaaaa-0000-4000-8000-000000000001';
+const R_FAILED = 'aaaaaaaa-0000-4000-8000-000000000002';
+const R_HIDDEN = 'aaaaaaaa-0000-4000-8000-000000000003';
+const R_GONE = 'aaaaaaaa-0000-4000-8000-000000000004';
+const R_USED = 'aaaaaaaa-0000-4000-8000-000000000006';
+const R_OTHER = 'aaaaaaaa-0000-4000-8000-000000000005';
 
 const studio: StudioClient = {
   async viewUrl(id) {
@@ -36,6 +42,8 @@ const studio: StudioClient = {
       : { ok: true, url: `https://img.example/${id}.jpg`, storage_key: `variants/${id}/p.jpg`, width: 1080, height: 1080 };
   },
   async reelViewUrl(id) {
+    if (id === R_GONE) return { ok: false, kind: 'not_found', message: 'Reel does not exist' };
+    if (id === R_MAKING || id === R_FAILED) return { ok: false, kind: 'not_ready', message: 'Reel is not complete' };
     return { ok: true, url: `https://reel.example/${id}.mp4`, storage_key: `reels/${id}.mp4`, width: 1080, height: 1920, duration_ms: 15000, audio: renderAudio };
   },
 };
@@ -70,6 +78,12 @@ beforeAll(async () => {
     await pg.exec(readFileSync(join(__dirname, '../src/db/migrations', f), 'utf8').replace(/CREATE INDEX ASYNC/g, 'CREATE INDEX'));
   }
   await pg.exec(PUBLISHED_POSTS_SQL);
+  // Studio's table, in the same database. Only the columns the planner reads.
+  await pg.exec(`CREATE TABLE reel_renders (id UUID PRIMARY KEY, status TEXT NOT NULL, error TEXT, title TEXT, duration_ms INT, archived_at TIMESTAMPTZ)`);
+  await pg.exec(`INSERT INTO reel_renders (id, status, error, title, duration_ms, archived_at) VALUES
+    ('${RENDER}', 'complete', NULL, 'Spring', 15000, NULL), ('${R_OTHER}', 'complete', NULL, 'Other', 9000, NULL), ('${R_USED}', 'complete', NULL, 'Used', 8000, NULL),
+    ('${R_MAKING}', 'processing', NULL, NULL, NULL, NULL), ('${R_FAILED}', 'failed', 'ffmpeg exited 1', NULL, NULL, NULL),
+    ('${R_HIDDEN}', 'complete', NULL, 'Old', 9000, NOW())`);
   app = express();
   app.use(express.json());
   app.use('/objectives', createObjectivesRouter({ db: db as any, studio, publisher, scheduler, authConfig: { tenantId: 't', clientId: 'c' } }));
@@ -101,7 +115,7 @@ const approvedItem = async (oid: string, channels = ['facebook']): Promise<strin
 };
 
 describe('preflight and sign-in', () => {
-  it.each(['/', '/templates', `/${NOPE}`, `/${NOPE}/kpis`, `/${NOPE}/items`, `/${NOPE}/items/${NOPE}`, `/${NOPE}/items/${NOPE}/assets`, `/${NOPE}/items/${NOPE}/reel`,
+  it.each(['/', '/templates', `/${NOPE}`, `/${NOPE}/kpis`, `/${NOPE}/items`, `/${NOPE}/items/${NOPE}`, `/${NOPE}/items/${NOPE}/assets`, `/${NOPE}/items/${NOPE}/reel`, `/${NOPE}/items/${NOPE}/reel?confirm=1&expected_updated_at=2027-01-01T00:00:00.000Z`,
     `/${NOPE}/items/${NOPE}/submit`, `/${NOPE}/items/${NOPE}/approve`, `/${NOPE}/items/${NOPE}/schedule`, `/${NOPE}/items/${NOPE}/schedule/dismiss`, `/${NOPE}/items/${NOPE}/post-now`, `/${NOPE}/items/${NOPE}/retry`, `/${NOPE}/items/${NOPE}/music-check`, `/${NOPE}/history`])(
     'OPTIONS %s answers 204 with no sign-in', async (path) => {
       expect((await request(app).options(`/objectives${path === '/' ? '' : path}`)).status).toBe(204);
@@ -220,9 +234,9 @@ describe('media items and approval', () => {
     expect((await call('put', `/${oid}/items/${a}/reel`, { render_id: RENDER })).body).toMatchObject({ audio_id: null, audio_volume: null });
     renderAudio = { audio_id: '555', audio_title: 'Go Go Go', audio_artist: 'Dhruv' };
     const b = await mkReel();
-    expect((await call('put', `/${oid}/items/${b}/reel`, { render_id: RENDER })).body).toMatchObject({ audio_id: '555', audio_title: 'Go Go Go', audio_artist: 'Dhruv', audio_volume: 100, video_volume: 100 });
+    expect((await call('put', `/${oid}/items/${b}/reel?confirm=1`, { render_id: RENDER })).body).toMatchObject({ audio_id: '555', audio_title: 'Go Go Go', audio_artist: 'Dhruv', audio_volume: 100, video_volume: 100 });
     const c = await mkReel();
-    expect((await call('put', `/${oid}/items/${c}/reel`, { render_id: RENDER, audio_id: '777', audio_volume: 60, video_volume: 40 })).body).toMatchObject({ audio_id: '777', audio_title: null, audio_volume: 60, video_volume: 40 });
+    expect((await call('put', `/${oid}/items/${c}/reel?confirm=1`, { render_id: RENDER, audio_id: '777', audio_volume: 60, video_volume: 40 })).body).toMatchObject({ audio_id: '777', audio_title: null, audio_volume: 60, video_volume: 40 });
     const f = await itemReelFields(db, studio, b, 'Bearer x');
     expect(f).toMatchObject({ ok: true, reel: { audio: { audio_id: '555', audio_volume: 100, video_volume: 100 } } });
     renderAudio = undefined;
@@ -573,5 +587,117 @@ describe('Facebook first, Instagram only after Facebook', () => {
       expect(res.body.results).toEqual({ facebook: 'posted', instagram: 'posted' });
       expect(published.map((p) => p.targets[0])).toEqual(['facebook', 'instagram']);
     });
+  });
+});
+
+describe('the Reel of a post: details, remove, typed errors, version check', () => {
+  const mkReelPost = async (oid: string) => (await call('post', `/${oid}/items`, { kind: 'reel', channels: ['facebook'], caption: 'x' })).body;
+  const put = (oid: string, id: string, body: object, q = '', roles = 'marketing_manager') => call('put', `/${oid}/items/${id}/reel${q}`, body, roles);
+
+  it('GET list and GET one carry state, title, hidden, missing and used_in; any reading role gets them', async () => {
+    const oid = await mk();
+    const a = await mkReelPost(oid);
+    const b = await mkReelPost(oid);
+    expect((await put(oid, a.id, { render_id: R_USED })).status).toBe(200);
+    expect((await put(oid, b.id, { render_id: R_USED })).status).toBe(409); // same objective: asks first
+    expect((await put(oid, b.id, { render_id: R_USED }, '?confirm=1')).status).toBe(200);
+    const one = (await call('get', `/${oid}/items/${a.id}`, undefined, 'volunteer')).body.reel;
+    expect(one).toMatchObject({ render_id: R_USED, state: 'ready', status: 'complete', title: 'Used', duration_ms: 8000, hidden: false, missing: false, used_in: 2, error: null });
+    const list = (await call('get', `/${oid}/items`, undefined, 'volunteer')).body.data;
+    expect(list.map((i: any) => i.reel.used_in)).toEqual([2, 2]);
+  });
+  it('a Reel row with no render says missing; an unreadable library says unknown and is not an error', async () => {
+    const oid = await mk();
+    const a = await mkReelPost(oid);
+    await pg.query('INSERT INTO media_item_reels (item_id, render_id, share_to_feed, is_ai_generated, added_by) VALUES ($1, $2, TRUE, FALSE, $3)', [a.id, R_GONE, MANAGER]);
+    expect((await call('get', `/${oid}/items/${a.id}`)).body.reel).toMatchObject({ state: 'missing', missing: true, status: null, used_in: 1 });
+    await pg.exec('ALTER TABLE reel_renders RENAME TO reel_renders_off');
+    try {
+      const res = await call('get', `/${oid}/items/${a.id}`);
+      expect(res.status).toBe(200);
+      expect(res.body.reel.state).toBe('unknown');
+      expect(res.body.reel.render_id).toBe(R_GONE);
+    } finally { await pg.exec('ALTER TABLE reel_renders_off RENAME TO reel_renders'); }
+  });
+  it('other routes do not read the Reel library (no extra fields)', async () => {
+    const oid = await mk();
+    const a = await mkReelPost(oid);
+    await put(oid, a.id, { render_id: RENDER });
+    const sub = await call('post', `/${oid}/items/${a.id}/submit`);
+    expect(sub.status).toBe(200);
+    expect(sub.body.reel).not.toHaveProperty('state');
+  });
+  it('typed errors: missing 404, not ready 409, failed 409 with the reason, hidden 409 until confirmed', async () => {
+    const oid = await mk();
+    const a = await mkReelPost(oid);
+    expect((await put(oid, a.id, { render_id: R_GONE })).body).toMatchObject({ code: 'REEL_MISSING' });
+    expect((await put(oid, a.id, { render_id: R_GONE })).status).toBe(404);
+    const making = await put(oid, a.id, { render_id: R_MAKING });
+    expect([making.status, making.body.code]).toEqual([409, 'REEL_NOT_READY']);
+    const failed = await put(oid, a.id, { render_id: R_FAILED });
+    expect([failed.status, failed.body.code]).toEqual([409, 'REEL_FAILED']);
+    expect(failed.body.message).toContain('ffmpeg exited 1');
+    const hidden = await put(oid, a.id, { render_id: R_HIDDEN });
+    expect([hidden.status, hidden.body.code]).toEqual([409, 'REEL_HIDDEN']);
+    expect((await put(oid, a.id, { render_id: R_HIDDEN }, '?confirm=1')).status).toBe(200);
+    expect((await call('get', `/${oid}/items/${a.id}`)).body.reel).toMatchObject({ state: 'ready', hidden: true });
+  });
+  it('the same Reel in another objective is not asked about; in the same objective it names the other post', async () => {
+    const o1 = await mk(); const o2 = await mk();
+    const a = await mkReelPost(o1); const b = await mkReelPost(o1); const c = await mkReelPost(o2);
+    expect((await put(o1, a.id, { render_id: R_OTHER })).status).toBe(200);
+    expect((await put(o2, c.id, { render_id: R_OTHER })).status).toBe(200);
+    const dup = await put(o1, b.id, { render_id: R_OTHER });
+    expect([dup.status, dup.body.code, dup.body.item_ids]).toEqual([409, 'REEL_DUPLICATE_IN_OBJECTIVE', [a.id]]);
+    expect((await put(o1, a.id, { render_id: R_OTHER, audio_id: '9' })).status).toBe(200); // the same post again is not a duplicate
+  });
+  it('two PUTs with the same expected_updated_at: the second gets STALE and nothing is written', async () => {
+    const oid = await mk();
+    const a = await mkReelPost(oid);
+    const seen = (await call('get', `/${oid}/items/${a.id}`)).body.updated_at;
+    const first = await put(oid, a.id, { render_id: RENDER, expected_updated_at: seen });
+    expect(first.status).toBe(200);
+    expect(first.body.item_updated_at).not.toBe(seen);
+    const second = await put(oid, a.id, { render_id: R_OTHER, expected_updated_at: seen });
+    expect([second.status, second.body.code]).toEqual([409, 'STALE']);
+    expect(second.body.current.reel.render_id).toBe(RENDER);
+    expect((await call('get', `/${oid}/items/${a.id}`)).body.reel.render_id).toBe(RENDER);
+  });
+  it('a Reel change makes an open caption editor stale; no version sent keeps the old behaviour', async () => {
+    const oid = await mk();
+    const a = await mkReelPost(oid);
+    const seen = (await call('get', `/${oid}/items/${a.id}`)).body.updated_at;
+    expect((await put(oid, a.id, { render_id: RENDER })).status).toBe(200);
+    expect((await call('patch', `/${oid}/items/${a.id}`, { caption: 'late', expected_updated_at: seen })).body.code).toBe('STALE');
+    expect((await put(oid, a.id, { render_id: RENDER, expected_updated_at: 'not a date' })).status).toBe(400);
+  });
+  it('DELETE takes the Reel off a draft and answers the removed row; Undo is a PUT of it', async () => {
+    const oid = await mk();
+    const a = await mkReelPost(oid);
+    await put(oid, a.id, { render_id: RENDER, audio_id: '777', audio_volume: 60, video_volume: 40, cover_ms: 1000 });
+    const seen = (await call('get', `/${oid}/items/${a.id}`)).body.updated_at;
+    const del = await call('delete', `/${oid}/items/${a.id}/reel?expected_updated_at=${encodeURIComponent(seen)}`);
+    expect(del.status).toBe(200);
+    expect(del.body).toMatchObject({ render_id: RENDER, audio_id: '777', audio_volume: 60, cover_ms: 1000 });
+    expect(del.body.item_updated_at).not.toBe(seen);
+    const after = (await call('get', `/${oid}/items/${a.id}`)).body;
+    expect(after.reel).toBeNull();
+    expect((await call('delete', `/${oid}/items/${a.id}/reel`)).status).toBe(404);
+    expect((await call('get', `/${oid}/items/${a.id}/history`)).status).toBeLessThan(500);
+    expect((await put(oid, a.id, { render_id: RENDER, audio_id: '777', audio_volume: 60, video_volume: 40, cover_ms: 1000 })).status).toBe(200);
+    expect((await call('delete', `/${oid}/items/${a.id}/reel?expected_updated_at=${encodeURIComponent(seen)}`)).body.code).toBe('STALE');
+  });
+  it('DELETE: not after the post left draft, not on a photo post, and a reader gets 403; so does a PUT', async () => {
+    const oid = await mk();
+    const a = await mkReelPost(oid);
+    await put(oid, a.id, { render_id: RENDER });
+    expect((await call('delete', `/${oid}/items/${a.id}/reel`, undefined, 'volunteer')).status).toBe(403);
+    expect((await put(oid, a.id, { render_id: RENDER }, '', 'volunteer')).status).toBe(403);
+    expect((await request(app).delete(`/objectives/${oid}/items/${a.id}/reel`)).status).toBe(401);
+    const photo = (await call('post', `/${oid}/items`, { kind: 'image', channels: ['facebook'], caption: 'x' })).body.id;
+    expect((await call('delete', `/${oid}/items/${photo}/reel`)).status).toBe(409);
+    expect((await call('post', `/${oid}/items/${a.id}/submit`)).status).toBe(200);
+    expect((await call('delete', `/${oid}/items/${a.id}/reel`)).body.code).toBe('INVALID_STATE');
+    expect((await put(oid, a.id, { render_id: R_OTHER })).status).toBe(409);
   });
 });
