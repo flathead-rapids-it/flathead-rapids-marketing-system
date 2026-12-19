@@ -43,6 +43,24 @@ export const stateTone = (s: Item['state']) =>
   : 'bg-neutral-100 dark:bg-neutral-900';
 export const StatePill = ({ state }: { state: Item['state'] }) => <span className={`rounded px-2 py-0.5 text-xs font-medium ${stateTone(state)}`}>{ITEM_STATE_LABEL[state]}</span>;
 
+/** Grey bars in the shape of the post screen while it loads. Shown after 300 ms so a fast load never flashes. */
+export function ItemSkeleton() {
+  const [show, setShow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setShow(true), 300); return () => clearTimeout(t); }, []);
+  const bar = 'rounded bg-neutral-200 motion-safe:animate-pulse dark:bg-neutral-800';
+  return (
+    <div role="status" aria-busy="true" aria-label="Loading the post" data-skeleton className="grid grid-cols-[minmax(0,1fr)] gap-4">
+      <span className="sr-only">Loading the post…</span>
+      {show && (
+        <div aria-hidden className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <div className="grid gap-3"><div className={`${bar} h-7 w-2/3`} /><div className={`${bar} h-4 w-full`} /><div className={`${bar} aspect-square w-full max-w-xs`} /></div>
+          <div className="grid gap-3"><div className={`${bar} h-24 w-full`} /><div className={`${bar} h-11 w-full`} /><div className={`${bar} h-11 w-full`} /></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** One Post or Reel of an objective. The address (?item=) names it, so the link can be shared. */
 export default function ItemView({ objective, itemId, onChanged, onClose }: { objective: Objective; itemId: string; onChanged: () => void; onClose: () => void }) {
   const api = useObjApi();
@@ -179,7 +197,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
   if (!item) {
     if (kind) return <NotFound what="post" id={itemId} kind={kind} backHref={`/objectives/?id=${encodeURIComponent(objective.id)}&tab=posts`} backLabel="Back to the posts" />;
     if (error) return <Wait active={false} message="" error={error} onRetry={() => { setError(null); void load(); }} scroll={false} />;
-    return <p role="status" aria-busy="true" className="text-sm">Loading the post…</p>;
+    return <ItemSkeleton />;
   }
 
   const actions = itemActions(item.state, isAdmin, item.objective_status);
@@ -302,7 +320,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
       )}
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start">
-        <div ref={mediaRef} className={REVEAL_MARGIN}>
+        <div ref={mediaRef} className={`${REVEAL_MARGIN} max-lg:order-2`}>
           {item.kind === 'image' ? (
             <section aria-label="Photo" className="grid grid-cols-[minmax(0,1fr)] gap-2">
               <h4 className="font-semibold">Photo</h4>
@@ -331,7 +349,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
           )}
         </div>
 
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 max-lg:order-1">
           {editable ? (
             <div onBlur={autoFlush} className="grid grid-cols-[minmax(0,1fr)] gap-3">
               {offer && (
@@ -367,7 +385,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
               <fieldset ref={channelsRef} className={`grid gap-1 text-sm ${REVEAL_MARGIN}`}>
                 <legend className="mb-1">Post to</legend>
                 {(['facebook', 'instagram'] as Channel[]).map((c) => (
-                  <label key={c} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={channels.includes(c)} disabled={c === 'facebook' && channels.includes('facebook') && channels.includes('instagram')} onChange={() => toggle(c)} className="size-5" />{CHANNEL_LABEL[c]}</label>
+                  <label key={c} className="flex min-h-11 items-center gap-2 rounded-md border border-neutral-300 px-3 dark:border-neutral-700"><input type="checkbox" checked={channels.includes(c)} disabled={c === 'facebook' && channels.includes('facebook') && channels.includes('instagram')} onChange={() => toggle(c)} className="size-6 shrink-0" />{CHANNEL_LABEL[c]}</label>
                 ))}
                 <p className="text-xs text-neutral-500">{FACEBOOK_FIRST_NOTE}</p>
               </fieldset>

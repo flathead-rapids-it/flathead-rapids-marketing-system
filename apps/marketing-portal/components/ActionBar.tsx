@@ -34,7 +34,7 @@ export default function ActionBar({ back, primary, middle, id = 'action-bar', ch
   const st = primary ? primaryState(primary) : null;
   const reasonId = `${id}-reason`;
   return (
-    <div className="sticky bottom-[var(--bar-bottom,var(--tabbar-h))] z-10 -mx-4 mt-auto grid gap-1 border-t border-neutral-200 bg-white/95 px-4 py-1 md:bottom-0 md:gap-2 md:py-2 md:pb-[max(0.5rem,env(safe-area-inset-bottom))] dark:border-neutral-800 dark:bg-neutral-950/95" data-action-bar>
+    <div className="sticky bottom-[var(--bar-bottom,var(--tabbar-h))] z-10 -mx-4 mt-auto grid gap-1 border-t border-neutral-200 bg-white px-4 py-1 shadow-[0_-6px_8px_-6px_rgba(0,0,0,0.15)] md:bottom-0 md:gap-2 md:py-2 md:pb-[max(0.5rem,env(safe-area-inset-bottom))] dark:border-neutral-800 dark:bg-neutral-950" data-action-bar>
       {children}
       {st?.reason && (
         <p id={reasonId} className="text-xs leading-tight text-neutral-700 md:text-sm dark:text-neutral-300">
