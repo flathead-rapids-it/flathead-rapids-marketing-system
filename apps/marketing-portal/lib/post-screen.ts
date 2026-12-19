@@ -104,3 +104,6 @@ export const canEditApproved = (stage: Stage, actions: string[], canWrite: boole
 
 /** The ?item address of a post (the shared link). */
 export const postLinkParams = (objectiveId: string, itemId: string) => ({ id: objectiveId, tab: 'posts', item: itemId });
+
+/** The one line shown where a person who may only look would otherwise see a button that changes things. */
+export const VIEW_ONLY_LINE = 'View only. People who can edit do this.';

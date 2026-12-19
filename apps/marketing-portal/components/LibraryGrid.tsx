@@ -5,6 +5,8 @@ import Media from './Media';
 import DensityToggle from './DensityToggle';
 import { DEFAULT_DENSITY, densityFromSearch, gridClass, readDensity, writeDensity, type Density } from '../lib/density';
 import { useLibraryContext } from './LibraryContext';
+import { useRoles } from './objective/useObjApi';
+import { VIEW_ONLY_LINE } from '../lib/post-screen';
 import { gridUrl } from '../lib/library';
 import { addable, rangeIds } from '../lib/selection';
 import type { Asset } from '../lib/api';
@@ -23,6 +25,7 @@ const MOVE_PX = 10;
  */
 export default function LibraryGrid({ assets, dateBy, hiddenView, onOpen }: { assets: Asset[]; dateBy: 'taken' | 'added'; hiddenView: boolean; onOpen: (a: Asset, opener: HTMLElement) => void }) {
   const { selecting, selected, setSelecting, toggle } = useLibraryContext();
+  const { canWrite } = useRoles();
   const last = useRef<string | null>(null);
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
   const swallow = useRef(false);
@@ -59,7 +62,8 @@ export default function LibraryGrid({ assets, dateBy, hiddenView, onOpen }: { as
       {assets.length > 0 && (
         <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
           <DensityToggle value={density} onChange={chooseDensity} />
-          {!hiddenView && (
+          {!hiddenView && !canWrite && <span className="mr-auto text-sm text-neutral-600 dark:text-neutral-400">{VIEW_ONLY_LINE}</span>}
+          {!hiddenView && canWrite && (
           <button type="button" aria-pressed={selecting} onClick={() => setSelecting(!selecting)} className="min-h-11 rounded-lg border border-neutral-300 px-4 font-medium dark:border-neutral-700">
             {selecting ? 'Done selecting' : 'Select'}
           </button>
@@ -83,7 +87,7 @@ export default function LibraryGrid({ assets, dateBy, hiddenView, onOpen }: { as
                   else onOpen(a, e.currentTarget);
                 }}
                 onPointerDown={(e) => {
-                  if (hiddenView || selecting || e.pointerType === 'mouse') return;
+                  if (hiddenView || !canWrite || selecting || e.pointerType === 'mouse') return;
                   cancelPress();
                   press.current = {
                     x: e.clientX,

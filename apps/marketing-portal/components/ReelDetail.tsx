@@ -21,6 +21,8 @@ import { buildReelInput } from '../lib/campaigns';
 import { attachProblem, objectiveReelPath, parseReturn, readyInMinutes, returnHref, returnQuery, waitingText, type ReelReturn } from '../lib/reel-draft';
 import { objectivesApi } from '../lib/objectives';
 import ReelToObjective from './objective/ReelToObjective';
+import { useRoles } from './objective/useObjApi';
+import { VIEW_ONLY_LINE } from '../lib/post-screen';
 import { musicLoading } from '../lib/reelMusic';
 import { MOVES_BEFORE_NOTICE, OFF_BEAT_NOTE, RENDER_POLL_MS, audioTimeFor, needsResync, reelLength, renderDone, renderText, resyncTarget, trackLabel } from '../lib/reels';
 
@@ -37,6 +39,7 @@ function audioIdOf(r: ReelRender): string | null {
 export default function ReelDetail() {
   const api = useApi();
   const router = useRouter();
+  const { canWrite } = useRoles();
   const [id, setId] = useState<string | null | undefined>(undefined);
   const [render, setRender] = useState<ReelRender | null>(null);
   const [view, setView] = useState<ReelViewUrl | null>(null);
@@ -325,7 +328,7 @@ export default function ReelDetail() {
             {renaming === null ? (
               <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold">
                 {title}
-                <button type="button" className="hit text-sm font-normal underline" onClick={() => setRenaming(render.title ?? '')}>Rename</button>
+                {canWrite ? <button type="button" className="hit text-sm font-normal underline" onClick={() => setRenaming(render.title ?? '')}>Rename</button> : <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium dark:bg-neutral-800">View only</span>}
               </h1>
             ) : (
               <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void rename(); }}>
@@ -372,9 +375,9 @@ export default function ReelDetail() {
                 <dd>{new Date(render.created_at).toLocaleString()}</dd>
                 {render.photo_count ? (<><dt className="text-neutral-600 dark:text-neutral-400">Photos</dt><dd>{render.photo_count}</dd></>) : null}
               </dl>
-              <div className="flex flex-wrap gap-2">
+              {canWrite && <div className="flex flex-wrap gap-2">
                 <button type="button" className={secondary} disabled={busy || usageState === 'loading'} onClick={() => setSheet('delete')}>{posted ? 'Hide from library' : 'Delete'}</button>
-              </div>
+              </div>}
               {usageState === 'unavailable' && <p className="text-xs text-neutral-600 dark:text-neutral-400">Earlier posts cannot be checked yet, so there is no repeat-post warning. Check the Post log below or Posts first.</p>}
 
               {sheet === 'post' && warning && (
@@ -419,14 +422,14 @@ export default function ReelDetail() {
           {gone && <div ref={goneRef} className={REVEAL_MARGIN}><Alert>{gone}</Alert></div>}
           {postError && <Wait active={false} message="" error={postError} onRetry={() => openPost(render.id)} />}
           <ActionBar
-            back={{ label: 'Duplicate', onClick: () => router.push(`/reels/new/?from=${encodeURIComponent(render.id)}${returnQuery(ret)}`) }}
+            back={canWrite ? { label: 'Duplicate', onClick: () => router.push(`/reels/new/?from=${encodeURIComponent(render.id)}${returnQuery(ret)}`) } : undefined}
             primary={{
               label: ret && !gone ? 'Use this Reel' : 'Post this Reel',
               onClick: () => (warning ? setSheet('post') : openPost(render.id)),
               busy: acting === 'post',
               busyLabel: 'Adding…',
-              disabled: !complete || busy,
-              reason: ret && !complete && render.status !== 'failed' ? waitingText(readyInMinutes(render.created_at)) : postReason(render.status),
+              disabled: !canWrite || !complete || busy,
+              reason: !canWrite ? VIEW_ONLY_LINE : ret && !complete && render.status !== 'failed' ? waitingText(readyInMinutes(render.created_at)) : postReason(render.status),
             }}
           />
         </>
