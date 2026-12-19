@@ -123,8 +123,8 @@ describe('the screen', () => {
   });
   it('Schedule and Post now always render for a writer, with a reason when off', () => {
     const v = src('components/objective/ItemView.tsx');
-    expect(v).toContain('<ItemSchedule item={item} onChanged={refresh} disabledReason={publishWhy} />');
-    expect(v).toContain('<ItemPostNow item={item} onDone={refresh} disabledReason={publishWhy} />');
+    expect(v).toContain('<ItemSchedule item={item} onChanged={refresh} disabledReason={publishNote} />');
+    expect(v).toContain('<ItemPostNow item={item} onDone={refresh} disabledReason={publishNote} />');
     expect(src('components/objective/ItemSchedule.tsx')).toContain('disabledReason?: string');
     expect(src('components/objective/ItemPostNow.tsx')).toContain('disabledReason?: string');
   });

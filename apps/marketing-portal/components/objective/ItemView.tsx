@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import ActionBar from '../ActionBar';
 import CopyButton from '../CopyButton';
 import CopyLink from '../CopyLink';
 import IdChip from '../IdChip';
@@ -8,9 +9,13 @@ import NotFound from '../NotFound';
 import VariantThumb from '../VariantThumb';
 import Wait from '../Wait';
 import { Alert, BusyButton, input, primary, secondary } from '../ui';
+import { useReveal } from '../useReveal';
+import { POST_POLL_MS } from '../../lib/campaigns';
+import { revealSection, REVEAL_MARGIN } from '../../lib/scroll';
+import { EDIT_APPROVED_LINE, POSTING_LOCKED, TONE_CLASS, canEditApproved, leftOf, leftChecklist, postLinkParams, postStage, primaryOf, type Target } from '../../lib/post-screen';
 import { loadErrorKind } from '../../lib/campaigns';
 import { setParams } from '../../lib/deeplink';
-import { attachedState, publishReason } from '../../lib/reel-attach';
+import { publishReason } from '../../lib/reel-attach';
 import { useQueryParam } from '../useQueryParam';
 import { clearBackup, createAutosaver, isDirty, isStale, patchOf, readBackup, restorable, writeBackup, type Autosaver, type Backup, type Fields, type SaveState } from '../../lib/autosave';
 import { subscribeNetwork } from '../../lib/network';
@@ -59,6 +64,20 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
   const [reason, setReason] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [tick, setTick] = useState(0);
+  // The post's schedule rows, to tell scheduled, posting and failed apart. Null: not read (the post's own state decides).
+  const [rows, setRows] = useState<{ state: string; dry_run?: boolean }[] | null>(null);
+  // Counts the steps (send, approve...) that finished, so the header scrolls into view after each one.
+  const [stepTick, setStepTick] = useState(0);
+  const headRef = useRef<HTMLElement>(null);
+  const mediaRef = useRef<HTMLDivElement>(null);
+  const captionRef = useRef<HTMLTextAreaElement>(null);
+  const channelsRef = useRef<HTMLFieldSetElement>(null);
+  const publishRef = useRef<HTMLDivElement>(null);
+  const rejectRef = useRef<HTMLFormElement>(null);
+  const deleteRef = useRef<HTMLDivElement>(null);
+  useReveal(headRef, stepTick, { focus: false, block: 'start' });
+  useReveal(rejectRef, rejecting);
+  useReveal(deleteRef, deleting);
   const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' });
   const [theirs, setTheirs] = useState<Versioned | null>(null);
   const [offer, setOffer] = useState<Backup | null>(null);
@@ -85,6 +104,26 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
     }
   }, [api, objective.id, itemId]);
   useEffect(() => void load(), [load]);
+
+  const itemState = item?.state;
+  const loadRows = useCallback(async () => {
+    if (itemState !== 'approved' && itemState !== 'posted') return setRows(null);
+    try { setRows((await api.schedule(objective.id, itemId)).data); } catch { setRows(null); }
+  }, [api, objective.id, itemId, itemState]);
+  useEffect(() => void loadRows(), [loadRows, tick]);
+  // A Reel stays "firing" while Meta makes the video: ask again until it settles, then read the post.
+  const firing = !!rows?.some((r) => r.state === 'firing');
+  const wasFiring = useRef(false);
+  useEffect(() => {
+    if (!firing) return;
+    const t = setInterval(() => void loadRows(), POST_POLL_MS);
+    return () => clearInterval(t);
+  }, [firing, loadRows]);
+  useEffect(() => {
+    if (wasFiring.current && !firing) { void load(); onChanged(); }
+    wasFiring.current = firing;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firing]);
 
   runRef.current = async () => {
     const it = itemRef.current;
@@ -155,8 +194,15 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
     }
   }
 
-  const sendBlocked = item.kind === 'reel' && attachedState(item.reel) === 'missing';
+  const who = { isAdmin, canWrite };
+  const stage = postStage(item, rows, who);
+  const primaryAct = primaryOf(item, stage, who);
+  const left = leftOf(item);
   const publishWhy = publishReason(item, actions);
+  // A post that is going out cannot be scheduled or posted again.
+  const publishNote = stage.locked ? POSTING_LOCKED : publishWhy;
+  const showBar = !!(actionError || primaryAct || (canWrite && actions.includes('withdraw')) || (isAdmin && canWrite && actions.includes('reject') && !rejecting));
+  const go = (t: Target) => revealSection({ media: mediaRef, caption: captionRef, channels: channelsRef, publish: publishRef }[t].current, { block: t === 'publish' ? 'start' : 'nearest' });
   // A Reel change moves the post's version, so unsaved text is saved first; if it cannot be saved, the Reel does not change.
   const prepareReel = async () => {
     if (editable && isDirty(fieldsRef.current, serverFields(itemRef.current ?? item))) await saver.flush();
@@ -173,102 +219,159 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
     if (editable && isDirty(fieldsRef.current, serverFields(itemRef.current ?? item))) await saver.flush();
     if (editable && itemRef.current && isDirty(fieldsRef.current, serverFields(itemRef.current))) throw new Error('Your changes are not saved yet. Save them first.');
     return api.step(objective.id, item.id, a);
-  }, undefined, a);
+  }, () => setStepTick((n) => n + 1), a);
   // The three ways out of a conflict. The person's own text is only replaced when they pick "theirs".
   const useTheirs = () => { if (theirs) { adopt(theirs); clearBackup(localStorage, theirs.id); } else void load(); setTheirs(null); saver.unblock(); setSaveState({ kind: 'idle' }); };
   const keepMine = () => { if (theirs) { itemRef.current = theirs; setItem(theirs); } setTheirs(null); saver.unblock(); void saver.flush(); };
   const copyMine = () => { void navigator.clipboard?.writeText(caption).catch(() => undefined); useTheirs(); };
 
   return (
-    <article className="grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-4">
-      <button type="button" onClick={onClose} className="min-h-11 self-start font-medium underline">← All posts</button>
-      <header className="flex flex-wrap items-center gap-2">
-        <h3 className="text-lg font-semibold">{KIND_LABEL[item.kind]}</h3>
-        <StatePill state={item.state} />
+    <article className="grid grid-cols-[minmax(0,1fr)] gap-4">
+      <button type="button" onClick={onClose} className="min-h-11 justify-self-start self-start font-medium underline">← All posts</button>
+      <header ref={headRef} aria-label="Post status" className={`grid grid-cols-[minmax(0,1fr)] gap-2 ${REVEAL_MARGIN}`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-lg font-semibold">{KIND_LABEL[item.kind]}</h3>
+          <span data-stage={stage.key} className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium ${TONE_CLASS[stage.tone]}`}>
+            {(stage.key === 'posting') && <span aria-hidden className="size-3 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin" />}
+            {stage.label}
+          </span>
+          {!canWrite && <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium dark:bg-neutral-800">View only</span>}
+        </div>
+        <p role="status" className="text-sm text-neutral-700 dark:text-neutral-300">{stage.next}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <IdChip id={item.id} label="Post ID" showLabel />
+          <CopyLink params={postLinkParams(objective.id, item.id)} label="Copy link" />
+          {canWrite && (actions.includes('delete') || actions.includes('remove')) && (
+            <details className="relative">
+              <summary className={`${secondary} inline-flex cursor-pointer items-center`}>More</summary>
+              <div className="absolute left-0 z-10 mt-1 grid min-w-48 gap-2 rounded-md border border-neutral-200 bg-white p-2 dark:border-neutral-800 dark:bg-neutral-950">
+                {actions.includes('delete') && !deleting && <button type="button" disabled={busy} onClick={() => setDeleting(true)} className={secondary}>Delete…</button>}
+                {actions.includes('remove') && <BusyButton variant="secondary" busy={doing === 'remove'} busyLabel="Removing…" disabled={busy} onClick={() => void step('remove')} title="Only works after the live post was deleted">Remove from this objective</BusyButton>}
+              </div>
+            </details>
+          )}
+        </div>
       </header>
-      <div className="flex flex-wrap items-center gap-2">
-        <IdChip id={item.id} label="Post ID" showLabel />
-        <CopyLink params={{ id: objective.id, tab: 'posts', item: item.id }} label="Copy link" />
-      </div>
       {item.state === 'rejected' && (
         <p role="status" className="whitespace-pre-wrap break-words rounded-md bg-red-50 p-3 text-sm text-red-900 dark:bg-red-950 dark:text-red-100"><strong>Rejected.</strong> {item.rejected_reason || 'No reason was given.'}</p>
       )}
-      {item.state === 'pending_approval' && !isAdmin && <p className="text-sm text-neutral-600 dark:text-neutral-400">An admin has to approve this.</p>}
-
-      {editable ? (
-        <div onBlur={autoFlush} className="grid grid-cols-[minmax(0,1fr)] gap-3">
-          {offer && (
-            <div role="alert" className="grid gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
-              <p><strong>Unsaved text found.</strong> You typed this on this device at {when(offer.at)} and it was never saved.</p>
-              <p className="whitespace-pre-wrap break-words">{offer.caption || '(empty caption)'}</p>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => { setCaption(offer.caption); setChannels(offer.channels as Channel[]); setLink(offer.link); setOffer(null); }} className={primary}>Restore your unsaved text</button>
-                <button type="button" onClick={() => { clearBackup(localStorage, item.id); setOffer(null); }} className="min-h-11 px-3 font-medium underline">Discard it</button>
-              </div>
-            </div>
-          )}
-          {saveState.kind === 'stale' && (
-            <div role="alert" className="grid gap-2 rounded-md border border-red-300 p-3 text-sm dark:border-red-800">
-              <p><strong>Someone else changed this post at {when(theirs?.updated_at)}.</strong> Your text is still here and is not saved. Nothing was overwritten.</p>
-              {theirs && (
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <div className="grid gap-1"><span className="font-medium">Yours</span><span className="whitespace-pre-wrap break-words rounded bg-neutral-100 p-2 dark:bg-neutral-900">{caption || '—'}</span></div>
-                  <div className="grid gap-1"><span className="font-medium">Theirs</span><span className="whitespace-pre-wrap break-words rounded bg-neutral-100 p-2 dark:bg-neutral-900">{theirs.caption || '—'}</span></div>
-                </div>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {theirs && <button type="button" onClick={keepMine} className={primary}>Keep mine</button>}
-                {theirs && <button type="button" onClick={useTheirs} className={secondary}>Use theirs</button>}
-                <button type="button" onClick={copyMine} className={secondary}>Copy mine and reload</button>
-              </div>
-            </div>
-          )}
-          <label className="grid gap-1 text-sm">Caption
-            <textarea value={caption} onChange={(e) => setCaption(e.target.value)} rows={4} maxLength={CAPTION_MAX} className={`${input} w-full py-2`} />
-            <span className="text-xs text-neutral-500">{caption.length} / {CAPTION_MAX}</span>
-          </label>
-          <fieldset className="grid gap-1 text-sm">
-            <legend className="mb-1">Post to</legend>
-            {(['facebook', 'instagram'] as Channel[]).map((c) => (
-              <label key={c} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={channels.includes(c)} disabled={c === 'facebook' && channels.includes('facebook') && channels.includes('instagram')} onChange={() => toggle(c)} className="size-5" />{CHANNEL_LABEL[c]}</label>
+      {left.length > 0 && item.state !== 'posted' && item.state !== 'removed' && (
+        <section aria-label="What is left" className="grid grid-cols-[minmax(0,1fr)] gap-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+          <h4 className="font-semibold">What is left</h4>
+          <ul className="grid gap-1">
+            {leftChecklist(item).map((r) => (
+              <li key={r.key} className="flex items-start gap-2">
+                <span aria-hidden className="mt-3 shrink-0">{r.ok ? '✓' : '○'}</span>
+                {r.ok ? <span className="min-h-11 py-2 text-neutral-600 dark:text-neutral-400"><span className="sr-only">Done: </span>{r.label}</span>
+                  : editable ? <button type="button" onClick={() => go(r.target)} className="min-h-11 py-2 text-left font-medium underline">{r.reason}</button>
+                  : <span className="min-h-11 py-2">{r.reason}</span>}
+              </li>
             ))}
-            <p className="text-xs text-neutral-500">{FACEBOOK_FIRST_NOTE}</p>
-          </fieldset>
-          <label className="grid gap-1 text-sm">Link people should open (optional)
-            <input type="url" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" className={`${input} w-full`} />
-          </label>
-          <div className="flex flex-wrap items-center gap-2">
-            <BusyButton busy={saving} busyLabel="Saving…" disabled={busy || !dirty || saveState.kind === 'stale'} onClick={() => void saver.flush()}>Save changes</BusyButton>
-            <SaveChip state={saveState} />
+          </ul>
+        </section>
+      )}
+      {rejecting && (
+        <form ref={rejectRef} onSubmit={(e) => { e.preventDefault(); void run(() => api.step(objective.id, item.id, 'reject', { reason: reason.trim() }), () => { setRejecting(false); setReason(''); setStepTick((n) => n + 1); }, 'reject'); }} className={`grid grid-cols-[minmax(0,1fr)] gap-2 ${REVEAL_MARGIN}`}>
+          <label className="grid gap-1 text-sm">Why is it rejected?<textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} className={`${input} w-full py-2`} required autoFocus /></label>
+          <div className="flex gap-2"><BusyButton type="submit" variant="secondary" busy={doing === 'reject'} busyLabel="Rejecting…" disabled={busy || !reason.trim()}>Reject post</BusyButton><button type="button" onClick={() => setRejecting(false)} className="min-h-11 px-3 font-medium underline">Cancel</button></div>
+        </form>
+      )}
+      {deleting && (
+        <div ref={deleteRef} role="alertdialog" aria-label="Delete this draft" className={`grid gap-2 rounded-md border border-red-300 p-3 text-sm dark:border-red-800 ${REVEAL_MARGIN}`}>
+          <p>Delete this draft? This cannot be undone.</p>
+          <div className="flex gap-2">
+            <BusyButton variant="danger" busy={doing === 'delete'} busyLabel="Deleting…" disabled={busy} onClick={() => void run(() => api.deleteItem(objective.id, item.id), onClose, 'delete')}>Yes, delete it</BusyButton>
+            <button type="button" onClick={() => setDeleting(false)} className="min-h-11 px-3 font-medium underline">Keep it</button>
           </div>
         </div>
-      ) : (
-        <dl className="grid grid-cols-[6rem_1fr] gap-y-2 text-sm">
-          <dt className="text-neutral-500">Post to</dt><dd>{item.channels.map((c) => CHANNEL_LABEL[c]).join(' and ') || 'Not chosen'}</dd>
-          <dt className="text-neutral-500">Caption</dt><dd className="whitespace-pre-wrap break-words">{item.caption || '—'}</dd>
-          <dt className="text-neutral-500">Link</dt><dd className="break-all">{item.link_url ?? '—'}</dd>
-        </dl>
       )}
 
-      {item.kind === 'image' ? (
-        <section aria-label="Photo" className="grid grid-cols-[minmax(0,1fr)] gap-2">
-          <h4 className="font-semibold">Photo</h4>
-          {photo ? <VariantThumb variantId={photo} className="aspect-square w-full max-w-xs rounded-md" /> : <p className="text-sm text-neutral-500">No photo yet.</p>}
-          {editable && !picking && (
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy} onClick={() => setPicking(true)} className={secondary}>{photo ? 'Change photo' : 'Choose a photo'}</button>
-              {photo && <BusyButton variant="secondary" busy={doing === 'photo'} busyLabel="Removing…" disabled={busy} onClick={() => void run(() => api.removePhoto(objective.id, item.id, photo), undefined, 'photo')}>Remove photo</BusyButton>}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start">
+        <div ref={mediaRef} className={REVEAL_MARGIN}>
+          {item.kind === 'image' ? (
+            <section aria-label="Photo" className="grid grid-cols-[minmax(0,1fr)] gap-2">
+              <h4 className="font-semibold">Photo</h4>
+              {photo ? <VariantThumb variantId={photo} className="aspect-square w-full max-w-xs rounded-md" /> : <p className="text-sm text-neutral-500">No photo yet.</p>}
+              {editable && !picking && (
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={busy} onClick={() => setPicking(true)} className={secondary}>{photo ? 'Change photo' : 'Choose a photo'}</button>
+                  {photo && <BusyButton variant="secondary" busy={doing === 'photo'} busyLabel="Removing…" disabled={busy} onClick={() => void run(() => api.removePhoto(objective.id, item.id, photo), undefined, 'photo')}>Remove photo</BusyButton>}
+                </div>
+              )}
+              {editable && picking && (
+                <PhotoPicker channels={item.channels} onCancel={() => setPicking(false)}
+                  onPick={(v) => void run(async () => { if (photo && photo !== v) await api.removePhoto(objective.id, item.id, photo); await api.addPhoto(objective.id, item.id, v); }, () => setPicking(false))} />
+              )}
+            </section>
+          ) : (
+            <ReelAttach key={item.id} objectiveId={objective.id} item={item} canWrite={canWrite} isAdmin={isAdmin} editable={editable}
+              prepare={prepareReel} version={() => itemRef.current?.updated_at} onChanged={() => { void load(); onChanged(); }} onReload={reloadAll} />
+          )}
+        </div>
+
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+          {editable ? (
+            <div onBlur={autoFlush} className="grid grid-cols-[minmax(0,1fr)] gap-3">
+              {offer && (
+                <div role="alert" className="grid gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+                  <p><strong>Unsaved text found.</strong> You typed this on this device at {when(offer.at)} and it was never saved.</p>
+                  <p className="whitespace-pre-wrap break-words">{offer.caption || '(empty caption)'}</p>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => { setCaption(offer.caption); setChannels(offer.channels as Channel[]); setLink(offer.link); setOffer(null); }} className={primary}>Restore your unsaved text</button>
+                    <button type="button" onClick={() => { clearBackup(localStorage, item.id); setOffer(null); }} className="min-h-11 px-3 font-medium underline">Discard it</button>
+                  </div>
+                </div>
+              )}
+              {saveState.kind === 'stale' && (
+                <div role="alert" className="grid gap-2 rounded-md border border-red-300 p-3 text-sm dark:border-red-800">
+                  <p><strong>Someone else changed this post at {when(theirs?.updated_at)}.</strong> Your text is still here and is not saved. Nothing was overwritten.</p>
+                  {theirs && (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div className="grid gap-1"><span className="font-medium">Yours</span><span className="whitespace-pre-wrap break-words rounded bg-neutral-100 p-2 dark:bg-neutral-900">{caption || '—'}</span></div>
+                      <div className="grid gap-1"><span className="font-medium">Theirs</span><span className="whitespace-pre-wrap break-words rounded bg-neutral-100 p-2 dark:bg-neutral-900">{theirs.caption || '—'}</span></div>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    {theirs && <button type="button" onClick={keepMine} className={primary}>Keep mine</button>}
+                    {theirs && <button type="button" onClick={useTheirs} className={secondary}>Use theirs</button>}
+                    <button type="button" onClick={copyMine} className={secondary}>Copy mine and reload</button>
+                  </div>
+                </div>
+              )}
+              <label className={`grid gap-1 text-sm ${REVEAL_MARGIN}`}>Caption
+                <textarea ref={captionRef} value={caption} onChange={(e) => setCaption(e.target.value)} rows={4} maxLength={CAPTION_MAX} className={`${input} w-full py-2`} />
+                <span className="text-xs text-neutral-500">{caption.length} / {CAPTION_MAX}</span>
+              </label>
+              <fieldset ref={channelsRef} className={`grid gap-1 text-sm ${REVEAL_MARGIN}`}>
+                <legend className="mb-1">Post to</legend>
+                {(['facebook', 'instagram'] as Channel[]).map((c) => (
+                  <label key={c} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={channels.includes(c)} disabled={c === 'facebook' && channels.includes('facebook') && channels.includes('instagram')} onChange={() => toggle(c)} className="size-5" />{CHANNEL_LABEL[c]}</label>
+                ))}
+                <p className="text-xs text-neutral-500">{FACEBOOK_FIRST_NOTE}</p>
+              </fieldset>
+              <label className="grid gap-1 text-sm">Link people should open (optional)
+                <input type="url" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" className={`${input} w-full`} />
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <BusyButton busy={saving} busyLabel="Saving…" disabled={busy || !dirty || saveState.kind === 'stale'} onClick={() => void saver.flush()}>Save changes</BusyButton>
+                <SaveChip state={saveState} />
+              </div>
+            </div>
+          ) : (
+            <dl className="grid grid-cols-[6rem_1fr] gap-y-2 text-sm">
+              <dt className="text-neutral-500">Post to</dt><dd>{item.channels.map((c) => CHANNEL_LABEL[c]).join(' and ') || 'Not chosen'}</dd>
+              <dt className="text-neutral-500">Caption</dt><dd className="whitespace-pre-wrap break-words">{item.caption || '—'}</dd>
+              <dt className="text-neutral-500">Link</dt><dd className="break-all">{item.link_url ?? '—'}</dd>
+            </dl>
+          )}
+          {canEditApproved(stage, actions, canWrite) && (
+            <div className="grid gap-2 rounded-md bg-neutral-50 p-3 text-sm dark:bg-neutral-900">
+              <p>{EDIT_APPROVED_LINE}</p>
+              <div><BusyButton variant="secondary" busy={doing === 'revise'} busyLabel="Working…" disabled={busy} onClick={() => void step('revise')}>Edit (back to draft)</BusyButton></div>
             </div>
           )}
-          {editable && picking && (
-            <PhotoPicker channels={item.channels} onCancel={() => setPicking(false)}
-              onPick={(v) => void run(async () => { if (photo && photo !== v) await api.removePhoto(objective.id, item.id, photo); await api.addPhoto(objective.id, item.id, v); }, () => setPicking(false))} />
-          )}
-        </section>
-      ) : (
-        <ReelAttach key={item.id} objectiveId={objective.id} item={item} canWrite={canWrite} isAdmin={isAdmin} editable={editable}
-          prepare={prepareReel} version={() => itemRef.current?.updated_at} onChanged={() => { void load(); onChanged(); }} onReload={reloadAll} />
-      )}
+        </div>
+      </div>
 
       {item.link_url && item.channels.length > 0 && (
         <section aria-label="Tracked links" className="grid grid-cols-[minmax(0,1fr)] gap-2">
@@ -285,36 +388,30 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
         </section>
       )}
 
-      {actionError && <Alert>{actionError}</Alert>}
-      {sendBlocked && canWrite && actions.includes('submit') && <p role="status" className="text-sm text-neutral-700 dark:text-neutral-300">This Reel is gone. Choose another Reel before sending the post for approval.</p>}
-      <div className="flex flex-wrap gap-2">
-        {canWrite && actions.includes('submit') && <BusyButton busy={doing === 'submit'} busyLabel="Sending…" disabled={busy || sendBlocked} onClick={() => void step('submit')}>Send for approval</BusyButton>}
-        {isAdmin && actions.includes('approve') && <BusyButton busy={doing === 'approve'} busyLabel="Approving…" disabled={busy} onClick={() => void step('approve')}>Approve</BusyButton>}
-        {isAdmin && actions.includes('reject') && !rejecting && <button type="button" disabled={busy} onClick={() => setRejecting(true)} className={secondary}>Reject…</button>}
-        {canWrite && actions.includes('withdraw') && <BusyButton variant="secondary" busy={doing === 'withdraw'} busyLabel="Withdrawing…" disabled={busy} onClick={() => void step('withdraw')}>Withdraw</BusyButton>}
-        {canWrite && actions.includes('revise') && <BusyButton variant="secondary" busy={doing === 'revise'} busyLabel="Working…" disabled={busy} onClick={() => void step('revise')}>{item.state === 'approved' ? 'Edit (needs new approval)' : 'Back to draft'}</BusyButton>}
-        {canWrite && actions.includes('remove') && <BusyButton variant="secondary" busy={doing === 'remove'} busyLabel="Removing…" disabled={busy} onClick={() => void step('remove')} title="Only works after the live post was deleted">Remove from this objective</BusyButton>}
-        {canWrite && actions.includes('delete') && !deleting && <button type="button" disabled={busy} onClick={() => setDeleting(true)} className={secondary}>Delete…</button>}
-      </div>
-      {rejecting && (
-        <form onSubmit={(e) => { e.preventDefault(); void run(() => api.step(objective.id, item.id, 'reject', { reason: reason.trim() }), () => { setRejecting(false); setReason(''); }, 'reject'); }} className="grid grid-cols-[minmax(0,1fr)] gap-2">
-          <label className="grid gap-1 text-sm">Why is it rejected?<textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} className={`${input} w-full py-2`} required autoFocus /></label>
-          <div className="flex gap-2"><BusyButton type="submit" variant="secondary" busy={doing === 'reject'} busyLabel="Rejecting…" disabled={busy || !reason.trim()}>Reject post</BusyButton><button type="button" onClick={() => setRejecting(false)} className="min-h-11 px-3 font-medium underline">Cancel</button></div>
-        </form>
-      )}
-      {deleting && (
-        <div role="alertdialog" aria-label="Delete this draft" className="grid gap-2 rounded-md border border-red-300 p-3 text-sm dark:border-red-800">
-          <p>Delete this draft? This cannot be undone.</p>
-          <div className="flex gap-2">
-            <BusyButton variant="danger" busy={doing === 'delete'} busyLabel="Deleting…" disabled={busy} onClick={() => void run(() => api.deleteItem(objective.id, item.id), onClose, 'delete')}>Yes, delete it</BusyButton>
-            <button type="button" onClick={() => setDeleting(false)} className="min-h-11 px-3 font-medium underline">Keep it</button>
-          </div>
+      {canWrite && item.state !== 'removed' && (
+        <div ref={publishRef} className={`grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 lg:items-start ${REVEAL_MARGIN}`}>
+          <ItemSchedule item={item} onChanged={refresh} disabledReason={publishNote} />
+          <ItemPostNow item={item} onDone={refresh} disabledReason={publishNote} />
         </div>
       )}
-
-      {canWrite && item.state !== 'removed' && <ItemSchedule item={item} onChanged={refresh} disabledReason={publishWhy} />}
-      {canWrite && item.state !== 'removed' && <ItemPostNow item={item} onDone={refresh} disabledReason={publishWhy} />}
       <Thread id={objective.id} itemId={item.id} refresh={`${item.state}-${tick}`} />
+
+      {showBar && (
+        <ActionBar
+          back={isAdmin && canWrite && actions.includes('reject') && !rejecting ? { label: 'Reject…', onClick: () => setRejecting(true), disabled: busy } : undefined}
+          primary={primaryAct ? {
+            label: primaryAct.label,
+            onClick: () => (primaryAct.kind === 'go' ? go(primaryAct.target) : void step(primaryAct.step)),
+            busy: primaryAct.kind === 'step' && doing === primaryAct.step,
+            busyLabel: primaryAct.kind === 'step' ? primaryAct.busyLabel : undefined,
+            disabled: primaryAct.kind === 'step' && (busy || !!primaryAct.disabled),
+            reason: primaryAct.kind === 'step' ? primaryAct.reason : null,
+          } : undefined}
+        >
+          {actionError && <Alert>{actionError}</Alert>}
+          {canWrite && actions.includes('withdraw') && <div><BusyButton variant="secondary" busy={doing === 'withdraw'} busyLabel="Withdrawing…" disabled={busy} onClick={() => void step('withdraw')}>Withdraw</BusyButton></div>}
+        </ActionBar>
+      )}
     </article>
   );
 }

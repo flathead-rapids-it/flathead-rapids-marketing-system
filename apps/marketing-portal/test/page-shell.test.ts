@@ -27,6 +27,11 @@ describe('PageShell', () => {
       expect(readFileSync(join(__dirname, '..', 'components', 'objective', `${f}.tsx`), 'utf8')).not.toMatch(/max-w-/);
     }
   });
+  it('has no max width on the post screen', () => {
+    const src = readFileSync(join(__dirname, '..', 'components', 'objective', 'ItemView.tsx'), 'utf8');
+    expect(src).not.toMatch(/max-w-(3xl|2xl|5xl|4xl)/);
+    expect(src).toMatch(/<article className="grid grid-cols-\[minmax\(0,1fr\)\] gap-4">/);
+  });
   it('is used by every single-column page', () => {
     const files = ['ReelLibrary', 'ReelDetail', 'ReelBuilder', 'PostHistory', 'UploadSwitch', 'PageLoading'];
     for (const f of files) {
