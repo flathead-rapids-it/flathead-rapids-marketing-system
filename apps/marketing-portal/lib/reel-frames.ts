@@ -1,7 +1,8 @@
 // Per-photo zoom, pan and ease for a Reel (plan motion type 'frames'). Pure functions: no React, no network.
 // A framing is the window shown at one moment: its centre (cx, cy, fractions of the photo) and zoom (1 = the whole photo).
 // The window keeps the photo's 9:16 shape, so it is 1/zoom wide and 1/zoom tall as a fraction of the photo.
-import { motionSafe, type Ease, type Focus } from '@frys/reel-plan';
+// Types only: the plan engine is loaded on demand (see test/bundle-budget.test.ts), so the face check takes it as an argument.
+import type { Ease, Focus, Motion } from '@frys/reel-plan';
 
 export type Framing = { cx: number; cy: number; zoom: number };
 export type FramesMove = { from: Framing; to: Framing; ease: Ease };
@@ -129,10 +130,10 @@ export function focusFromFaces(faces: FaceBox[], natural: { w: number; h: number
 }
 
 /** 'ok' when both ends keep the face in frame, 'risk' when one end would not, 'unknown' when the faces are not known. */
-export function faceGuard(m: FramesMove, focus: Focus | null | undefined): 'ok' | 'risk' | 'unknown' {
-  if (focus === undefined) return 'unknown';
+export function faceGuard(m: FramesMove, focus: Focus | null | undefined, safe?: (m: Motion, focus: Focus) => boolean): 'ok' | 'risk' | 'unknown' {
+  if (focus === undefined || !safe) return 'unknown';
   if (focus === null) return 'ok';
-  return motionSafe(planFrames(m), focus) ? 'ok' : 'risk';
+  return safe(planFrames(m), focus) ? 'ok' : 'risk';
 }
 
 /** The Reel-wide motion choice as a move, so a photo that follows it can be shown and edited from there. */

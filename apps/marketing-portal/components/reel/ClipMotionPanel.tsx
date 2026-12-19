@@ -73,7 +73,10 @@ export default function ClipMotionPanel({
       .finally(() => { if (live) setFaceBusy(false); });
     return () => { live = false; };
   }, [photo.assetId, photo.originalUrl]); // eslint-disable-line react-hooks/exhaustive-deps -- api is stable
-  const guard = faceGuard(cur, focus);
+  // The plan engine is loaded when a panel opens, not with the page.
+  const [safe, setSafe] = useState<{ fn: typeof import('@frys/reel-plan').motionSafe } | null>(null);
+  useEffect(() => { void import('@frys/reel-plan').then((m) => setSafe({ fn: m.motionSafe })); }, []);
+  const guard = faceGuard(cur, focus, safe?.fn);
 
   const set = (next: FramesMove) => onChange({ ...next, from: clampFraming(next.from), to: clampFraming(next.to) });
   const edit = (end: End, f: (x: FramesMove[End]) => FramesMove[End]) => set({ ...cur, [end]: f(cur[end]) });

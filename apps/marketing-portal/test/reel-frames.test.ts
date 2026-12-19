@@ -1,7 +1,7 @@
 import { PRESETS, STRENGTHS, boxOf, clampFraming, faceGuard, focusFromFaces, framesToSend, motionAsMove, moveFraming, presetMove, presetOf, swapMove, withFrames, zoomFraming } from '../lib/reel-frames';
 import { fixedPlan, slideshowSpec, type Photo } from '../lib/reels';
 import { parseView, type ReelDraft } from '../lib/reel-draft';
-import { check, validate, planSchema, type Plan } from '@frys/reel-plan';
+import { check, validate, planSchema, motionSafe, type Plan } from '@frys/reel-plan';
 
 const photo = (id: string): Photo => ({ assetId: `a-${id}`, variantId: id, name: id, thumbUrl: null });
 
@@ -84,11 +84,12 @@ describe('face guard', () => {
   it('is ok, risk (either end) or unknown', () => {
     const focus = { x: 0.1, y: 0.4, w: 0.15, h: 0.15 };
     const stay = { from: { cx: 0.5, cy: 0.5, zoom: 1 }, to: { cx: 0.2, cy: 0.48, zoom: 1.2 }, ease: 'in_out' as const };
-    expect(faceGuard(stay, focus)).toBe('ok');
-    expect(faceGuard({ ...stay, to: { cx: 0.8, cy: 0.5, zoom: 1.6 } }, focus)).toBe('risk');
-    expect(faceGuard(swapMove({ ...stay, to: { cx: 0.8, cy: 0.5, zoom: 1.6 } }), focus)).toBe('risk');
-    expect(faceGuard(stay, undefined)).toBe('unknown');
-    expect(faceGuard(stay, null)).toBe('ok');
+    expect(faceGuard(stay, focus, motionSafe)).toBe('ok');
+    expect(faceGuard({ ...stay, to: { cx: 0.8, cy: 0.5, zoom: 1.6 } }, focus, motionSafe)).toBe('risk');
+    expect(faceGuard(swapMove({ ...stay, to: { cx: 0.8, cy: 0.5, zoom: 1.6 } }), focus, motionSafe)).toBe('risk');
+    expect(faceGuard(stay, undefined, motionSafe)).toBe('unknown');
+    expect(faceGuard(stay, focus)).toBe('unknown');
+    expect(faceGuard(stay, null, motionSafe)).toBe('ok');
   });
 });
 
