@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { FRAME_NAMES, STAMP_NAMES, overlayAlpha, type Overlay } from '@frys/reel-plan';
+import { FRAME_NAMES, STAMP_NAMES, overlayAlpha, overlayScale, type Overlay } from '@frys/reel-plan';
 import { checkOutput, parseMediaInfo, slideshowArgs, slideshowGraph, slideshowTimeline, videoArgs, type SlideshowSpec } from '../src/reel-args';
 import { assetsDir, drawOverlay, overlayInputArgs, overlayParts, prepareOverlays, textSvg, type PreparedOverlay } from '../src/reel-overlays';
 import { rampVideoArgs } from '../src/reel-ramp';
@@ -181,6 +181,22 @@ maybe('real ffmpeg with overlays', () => {
     expect(grey[75]).toBeGreaterThan(235);
     expect(grey[150]).toBeLessThan(20);
   });
+
+  it('pop-in parity: a white square grows like overlayScale (width on the middle row, every frame)', async () => {
+    const o = ov({ kind: 'logo', asset_id: UUID, width: 0.5, start_ms: 1000, end_ms: 4000, fade_ms: 0, motion: 'pop-in' });
+    const { out } = await run([o], 'pop');
+    const raw = ff(['-i', out, '-vf', 'format=gray,crop=1080:1:0:960', '-f', 'rawvideo', '-']);
+    let worst = 0;
+    for (let n = 30; n < 120; n++) {
+      const row = raw.subarray(n * 1080, (n + 1) * 1080);
+      const got = row.reduce((c, v) => c + (v > 128 ? 1 : 0), 0);
+      const want = 540 * overlayScale(o, (n * 1000) / 30);
+      worst = Math.max(worst, Math.abs(got - want));
+    }
+    console.log(`pop-in worst width difference: ${worst} px of 540`);
+    expect(worst).toBeLessThanOrEqual(6); // measured: about 2 px
+    expect(raw.subarray(29 * 1080, 30 * 1080).every((v) => v < 128)).toBe(true);
+  }, 60_000);
 
   it('timing: 10 overlays keep the frame count and add little time', async () => {
     const list: Overlay[] = [
