@@ -205,3 +205,37 @@ describe('output check', () => {
     expect(checkOutput(parseMediaInfo(OUT), 8200, 1, head)).toHaveLength(1);
   });
 });
+
+describe('per-photo frames (F3)', () => {
+  const move = { from: { cx: 0.5, cy: 0.5, zoom: 1 }, to: { cx: 0.4, cy: 0.5, zoom: 1.3 }, ease: 'out' };
+  it('keeps a clean copy, drops ids not in the Reel, and is absent when not sent', () => {
+    const other = '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e99';
+    const r = checkReelRequest(show({ frames: { [V2]: { ...move, extra: 1 }, [other]: move } }));
+    expect(r).toMatchObject({ ok: true });
+    if (r.ok && r.value.kind === 'slideshow') expect(r.value.spec.frames).toEqual({ [V2]: move });
+    const none = checkReelRequest(show());
+    if (none.ok && none.value.kind === 'slideshow') expect('frames' in none.value.spec).toBe(false);
+  });
+  it.each([
+    ['zoom 3.5', { ...move, to: { ...move.to, zoom: 3.5 } }],
+    ['centre 1.2', { ...move, from: { ...move.from, cx: 1.2 } }],
+    ['bad ease', { ...move, ease: 'bounce' }],
+    ['NaN', { ...move, to: { ...move.to, cy: NaN } }],
+  ])('refuses %s', (_n, m) => {
+    expect(checkReelRequest(show({ frames: { [V1]: m } }))).toMatchObject({ ok: false });
+  });
+  it('refuses a bad key and a non-object', () => {
+    expect(checkReelRequest(show({ frames: { nope: move } }))).toMatchObject({ ok: false });
+    expect(checkReelRequest(show({ frames: [move] }))).toMatchObject({ ok: false });
+  });
+  it('only the photo with frames changes in the graph', () => {
+    const spec = { ...(show().spec as any), frames: { [V2]: move } } as SlideshowSpec;
+    const plain = slideshowGraph({ ...spec, frames: undefined }, slideshowTimeline([3000, 3000, 3000], 500));
+    const g = slideshowGraph(spec, slideshowTimeline([3000, 3000, 3000], 500));
+    const chain = (t: string, i: number) => t.split(';')[i];
+    expect(chain(g, 0)).toBe(chain(plain, 0));
+    expect(chain(g, 2)).toBe(chain(plain, 2));
+    expect(chain(g, 1)).not.toBe(chain(plain, 1));
+    expect(chain(g, 1)).toContain('(on/');
+  });
+});
