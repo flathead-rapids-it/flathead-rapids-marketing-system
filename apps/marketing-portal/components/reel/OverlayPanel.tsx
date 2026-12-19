@@ -139,6 +139,13 @@ export default function OverlayPanel({ o, art, totalMs, onChange, onDuplicate, o
         <input type="range" min={0} max={Math.floor(len / 2)} step={50} value={o.fade_ms} onChange={(e) => set({ fade_ms: Number(e.target.value) })} className="h-11 w-full" />
       </label>
 
+      {!frame && (
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={o.motion === 'pop-in'} onChange={(e) => set({ motion: e.target.checked ? 'pop-in' : 'none' })} className="size-5" />
+          <span>Pop in <span className="text-neutral-600 dark:text-neutral-400">(grows in with a small bounce)</span></span>
+        </label>
+      )}
+
       <div className="flex flex-wrap gap-2">
         <button type="button" className={btn} onClick={onDuplicate}>Duplicate</button>
         <button type="button" className={`${btn} border-red-700 text-red-800 dark:text-red-300`} onClick={onDelete}>Delete</button>

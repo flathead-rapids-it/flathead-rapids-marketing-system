@@ -69,3 +69,26 @@ export function overlayAlpha(o: Pick<Overlay, 'start_ms' | 'end_ms' | 'fade_ms'>
   if (o.fade_ms <= 0) return 1;
   return Math.max(0, Math.min(1, (ms - o.start_ms) / o.fade_ms, (o.end_ms - ms) / o.fade_ms));
 }
+
+/** "Pop in": the overlay grows from nothing to full size with a small overshoot (about 7%), over POP_MS from its start (at most half its length). */
+export const POP_MS = 350;
+const POP_C1 = 1.4; // ease-out-back strength: peak scale = 1 + 0.07
+export const popMs = (o: Pick<Overlay, 'start_ms' | 'end_ms'>): number => Math.max(1, Math.min(POP_MS, Math.floor((o.end_ms - o.start_ms) / 2)));
+
+/**
+ * Size factor of an overlay at Reel time `ms` (1 = its normal size). Only `pop-in` stamps, text and logos change size; frames never do.
+ * The preview calls this. The render builds the same curve with `popScaleExpr`.
+ */
+export function overlayScale(o: Pick<Overlay, 'kind' | 'start_ms' | 'end_ms' | 'motion'>, ms: number): number {
+  if (o.motion !== 'pop-in' || o.kind === 'frame') return 1;
+  const u = Math.max(0, Math.min(1, (ms - o.start_ms) / popMs(o))) - 1;
+  return 1 + (POP_C1 + 1) * u * u * u + POP_C1 * u * u;
+}
+
+/** The same curve as an ffmpeg expression in `t` (seconds). `t` is the Reel time because the overlay stream starts at 0. */
+export function popScaleExpr(o: Pick<Overlay, 'start_ms' | 'end_ms'>): string {
+  const s = Number((o.start_ms / 1000).toFixed(3));
+  const d = Number((popMs(o) / 1000).toFixed(3));
+  const u = `(clip((t-${s})/${d},0,1)-1)`;
+  return `(1+${POP_C1 + 1}*${u}*${u}*${u}+${POP_C1}*${u}*${u})`;
+}

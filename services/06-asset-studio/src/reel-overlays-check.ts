@@ -28,16 +28,17 @@ export function checkOverlays(raw: unknown, durationMs: number): OverlaysChecked
     if (ids.has(o.id.toLowerCase())) return no(`${at} repeats an id`);
     ids.add(o.id.toLowerCase());
     if (!oneOf(OVERLAY_KINDS, o.kind)) return no(`${at} has an unknown type`);
-    if (!frac(o.x) || !frac(o.y)) return no(`${at} must sit inside the picture (x and y from 0 to 1)`);
-    if (!frac(o.width) || o.width <= 0) return no(`${at} needs a width above 0 and up to 1`);
-    if (!num(o.rotation) || o.rotation < -180 || o.rotation > 180) return no(`${at} rotation must be -180 to 180 degrees`);
+    const frame = o.kind === 'frame'; // a frame always covers the whole picture: position, width and turn are not read
+    if (!frame && (!frac(o.x) || !frac(o.y))) return no(`${at} must sit inside the picture (x and y from 0 to 1)`);
+    if (!frame && (!frac(o.width) || o.width <= 0)) return no(`${at} needs a width above 0 and up to 1`);
+    if (!frame && (!num(o.rotation) || o.rotation < -180 || o.rotation > 180)) return no(`${at} rotation must be -180 to 180 degrees`);
     if (!Number.isInteger(o.start_ms) || !Number.isInteger(o.end_ms) || o.start_ms < 0) return no(`${at} needs whole-millisecond start and end times`);
     if (o.end_ms <= o.start_ms) return no(`${at} must end after it starts`);
     if (o.end_ms > durationMs) return no(`${at} ends after the Reel ends`);
     if (!Number.isInteger(o.fade_ms) || o.fade_ms < 0 || o.fade_ms * 2 > o.end_ms - o.start_ms) return no(`${at} fade must be 0 or more and at most half its length`);
     if (o.motion !== undefined && !oneOf(OVERLAY_MOTIONS, o.motion)) return no(`${at} has an unknown motion`);
-    const v: Overlay = { id: o.id, kind: o.kind, x: o.x, y: o.y, width: o.width, rotation: o.rotation, start_ms: o.start_ms, end_ms: o.end_ms, fade_ms: o.fade_ms };
-    if (o.motion !== undefined) v.motion = o.motion;
+    const v: Overlay = { id: o.id, kind: o.kind, x: frame ? 0.5 : o.x, y: frame ? 0.5 : o.y, width: frame ? 1 : o.width, rotation: frame ? 0 : o.rotation, start_ms: o.start_ms, end_ms: o.end_ms, fade_ms: o.fade_ms };
+    if (o.motion !== undefined && !frame) v.motion = o.motion;
     if (o.kind === 'stamp' || o.kind === 'frame') {
       if (!oneOf(o.kind === 'stamp' ? STAMP_NAMES : FRAME_NAMES, o.name)) return no(`${at} uses a ${o.kind} that is not on the list`);
       v.name = o.name;

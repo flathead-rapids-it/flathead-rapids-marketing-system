@@ -1,6 +1,6 @@
 import { readdirSync } from 'fs';
 import { join } from 'path';
-import { STAMP_NAMES, FRAME_NAMES, overlayAlpha, type Overlay } from '@frys/reel-plan';
+import { STAMP_NAMES, FRAME_NAMES, overlayAlpha, overlayScale, type Overlay } from '@frys/reel-plan';
 import {
   MAX_OVERLAYS, SAFE, applyCorner, applyPinch, boxPx, dragBy, duplicateOverlay, fitOverlay, laneRows, makeOverlay, moveEdge, moveIntoSafe, newOverlayId, overlayName, overlaysForLength,
   parseOverlayView, pinchOf, readOverlays, recallLogoSpot, rememberLogoSpot, safeWarning, slide, unsafeSides, cutText, STAMP_GROUPS, overlayProblems, withOverlays,
@@ -208,6 +208,17 @@ describe('preview drawing follows the render rules', () => {
     drawOverlay(ctx, stamp({ x: 0.5, y: 0.5, width: 0.5 }), 1500, 540, 960, art);
     expect(calls.find((c) => c.startsWith('translate'))).toMatch(/^translate:270,480/);
     expect(calls.find((c) => c.startsWith('drawImage'))).toMatch(/^drawImage:,-135,-135,270,270/);
+  });
+  it('pop-in grows from the centre with the shared overlayScale; no pop-in draws at 1', () => {
+    const o = stamp({ start_ms: 1000, end_ms: 3000, fade_ms: 0, motion: 'pop-in' });
+    drawOverlay(ctx, o, 1090, 540, 960, art);
+    const k = overlayScale(o, 1090);
+    expect(k).toBeGreaterThan(0.3);
+    expect(k).toBeLessThan(1);
+    expect(calls.find((c) => c.startsWith('scale'))).toBe(`scale:${Math.round(k * 100) / 100},${Math.round(k * 100) / 100}@1`);
+    calls.length = 0;
+    drawOverlay(ctx, { ...o, motion: 'none' }, 1090, 540, 960, art);
+    expect(calls.find((c) => c.startsWith('scale'))).toBe('scale:1,1@1');
   });
   it('a stamp whose picture has not loaded is skipped, not drawn wrong', () => {
     drawOverlay(ctx, stamp(), 1500, 540, 960, { ...art, stamp: () => null });

@@ -1,7 +1,7 @@
 // Draws Reel overlays on the preview canvas from the same data the render uses (services/06-asset-studio/src/reel-overlays.ts).
 // Same rules: stamps and frames are the same SVG files, text uses the same three fonts and six colours with a 14-unit outline on a 120-unit font,
 // and overlayAlpha decides when and how strongly an overlay shows. Text is scaled so its ink is exactly `width` of the frame wide.
-import { overlayAlpha, type Overlay, type TextFont } from '@frys/reel-plan';
+import { overlayAlpha, overlayScale, type Overlay, type TextFont } from '@frys/reel-plan';
 import { FRAME_W, boxPx, estimateAspect } from '../reel-overlays';
 
 export const FONT_FAMILY: Record<TextFont, { family: string; weight: number; file: string }> = {
@@ -80,6 +80,8 @@ export function drawOverlay(c: CanvasRenderingContext2D, o: Overlay, ms: number,
     const tw = o.width * W;
     c.translate(cx, cy);
     c.rotate((o.rotation * Math.PI) / 180);
+    const pop = overlayScale(o, ms); // pop-in: grows around the centre, same rule as the render
+    c.scale(pop, pop);
     if (o.kind === 'text' && o.text && o.style) {
       const ink = textInk(c, o.text, o.style.font, o.style.outline);
       const s = tw / ink.w;

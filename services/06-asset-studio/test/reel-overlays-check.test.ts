@@ -13,6 +13,17 @@ describe('checkOverlays', () => {
     expect(checkOverlays(undefined, DUR)).toEqual({ ok: true, value: [] });
     expect(msg([stamp(), text(), logo(), { ...stamp(4), kind: 'frame', name: 'film', x: 0.5, y: 0.5, width: 1 }])).toBe('ok');
   });
+  it('a frame is saved clean: whole picture, no turn, no motion, whatever was sent', () => {
+    const r = checkOverlays([{ ...stamp(4), kind: 'frame', name: 'film', x: 0.2, y: 0.9, width: 0.3, rotation: 45, motion: 'pop-in' }], DUR);
+    expect(r.ok && r.value[0]).toMatchObject({ x: 0.5, y: 0.5, width: 1, rotation: 0 });
+    expect(r.ok && 'motion' in r.value[0]).toBe(false);
+    expect(msg([{ ...stamp(4), kind: 'frame', name: 'film' }])).toBe('ok');
+  });
+  it('keeps pop-in on a stamp and refuses an unknown motion', () => {
+    const r = checkOverlays([stamp(1, { motion: 'pop-in' })], DUR);
+    expect(r.ok && r.value[0].motion).toBe('pop-in');
+    expect(msg([stamp(1, { motion: 'spin' })])).toMatch(/unknown motion/);
+  });
   it('refuses the 21st overlay', () => {
     expect(msg(Array.from({ length: 20 }, (_, i) => stamp(i + 1)))).toBe('ok');
     expect(msg(Array.from({ length: 21 }, (_, i) => stamp(i + 1)))).toMatch(/at most 20/);

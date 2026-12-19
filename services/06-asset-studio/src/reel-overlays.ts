@@ -5,11 +5,11 @@ import { assetsDir } from './reel-fontenv.js'; // first: sets FONTCONFIG_FILE be
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { FRAME_NAMES, STAMP_NAMES, type Overlay, type TextColor, type TextFont } from '@frys/reel-plan';
+import { FRAME_NAMES, STAMP_NAMES, popScaleExpr, type Overlay, type TextColor, type TextFont } from '@frys/reel-plan';
 import { FPS, HEIGHT, WIDTH } from './reel-args.js';
 
 /** An overlay ready for ffmpeg: its PNG, where the top-left corner goes (pixels), and its times. */
-export interface PreparedOverlay { file: string; x: number; y: number; start_ms: number; end_ms: number; fade_ms: number }
+export interface PreparedOverlay { file: string; x: number; y: number; start_ms: number; end_ms: number; fade_ms: number; /** pop-in: the PNG's size, so it can grow around its centre */ pop?: { w: number; h: number; motion: Overlay['motion'] } }
 
 export const FONT_FAMILY: Record<TextFont, { family: string; weight: number }> = {
   bold: { family: 'Anton', weight: 400 },
@@ -37,11 +37,11 @@ const CLEAR = { r: 0, g: 0, b: 0, alpha: 0 };
 const MAX_PX = 4000;
 
 /** Draws one overlay to a PNG buffer, rotated, and says where its top-left corner goes. `logo` is the bytes of a Library image. */
-export async function drawOverlay(o: Overlay, logo?: Buffer): Promise<{ png: Buffer; x: number; y: number }> {
+export async function drawOverlay(o: Overlay, logo?: Buffer): Promise<{ png: Buffer; x: number; y: number; w: number; h: number }> {
   if (o.kind === 'frame') {
     if (!(FRAME_NAMES as readonly string[]).includes(o.name ?? '')) throw new Error('unknown frame');
     const png = await sharp(readFileSync(join(assetsDir(), 'frames', `${o.name}.svg`)), { density: 72 }).resize(WIDTH, HEIGHT).png().toBuffer();
-    return { png, x: 0, y: 0 };
+    return { png, x: 0, y: 0, w: WIDTH, h: HEIGHT };
   }
   const tw = Math.max(8, Math.min(MAX_PX, Math.round(o.width * WIDTH)));
   let img: sharp.Sharp;
@@ -59,7 +59,9 @@ export async function drawOverlay(o: Overlay, logo?: Buffer): Promise<{ png: Buf
   }
   const png = o.rotation ? await img.rotate(o.rotation, { background: CLEAR }).png().toBuffer() : await img.png().toBuffer();
   const m = await sharp(png).metadata();
-  return { png, x: Math.round(o.x * WIDTH - (m.width ?? tw) / 2), y: Math.round(o.y * HEIGHT - (m.height ?? tw) / 2) };
+  const w = m.width ?? tw;
+  const h = m.height ?? tw;
+  return { png, x: Math.round(o.x * WIDTH - w / 2), y: Math.round(o.y * HEIGHT - h / 2), w, h };
 }
 
 /** Makes every overlay's PNG inside `dir`. `loadLogo` fetches a Library image's bytes. */
@@ -69,7 +71,7 @@ export async function prepareOverlays(overlays: Overlay[] | undefined, dir: stri
     const d = await drawOverlay(o, o.kind === 'logo' ? await loadLogo(o.asset_id!) : undefined);
     const file = join(dir, `overlay-${k}.png`);
     writeFileSync(file, d.png);
-    out.push({ file, x: d.x, y: d.y, start_ms: o.start_ms, end_ms: o.end_ms, fade_ms: o.fade_ms });
+    out.push({ file, x: d.x, y: d.y, start_ms: o.start_ms, end_ms: o.end_ms, fade_ms: o.fade_ms, ...(o.motion === 'pop-in' && o.kind !== 'frame' ? { pop: { w: d.w, h: d.h, motion: o.motion } } : {}) });
   }
   return out;
 }
@@ -91,8 +93,12 @@ export function overlayParts(ov: PreparedOverlay[] | undefined, inLabel: string,
   let prev = inLabel;
   (ov ?? []).forEach((o, k) => {
     const f = o.fade_ms > 0 ? `,fade=t=in:st=${sec(o.start_ms)}:d=${sec(o.fade_ms)}:alpha=1,fade=t=out:st=${sec(o.end_ms - o.fade_ms)}:d=${sec(o.fade_ms)}:alpha=1` : '';
-    parts.push(`[${firstInput + k}:v]format=rgba${f}[ov${k}]`);
-    parts.push(`[${prev}][ov${k}]overlay=x=${o.x}:y=${o.y}:eof_action=pass:enable='gte(t,${sec(o.start_ms)})*lt(t,${sec(o.end_ms)})'[m${k}]`);
+    // pop-in: the size follows popScaleExpr (shared with the preview) and the centre stays put
+    const S = o.pop ? popScaleExpr(o) : '';
+    const grow = o.pop ? `,scale=w='max(2,trunc(${o.pop.w}*${S}/2)*2)':h='max(2,trunc(${o.pop.h}*${S}/2)*2)':eval=frame` : '';
+    const at = o.pop ? `x=${o.x + o.pop.w / 2}-overlay_w/2:y=${o.y + o.pop.h / 2}-overlay_h/2` : `x=${o.x}:y=${o.y}`;
+    parts.push(`[${firstInput + k}:v]format=rgba${f}${grow}[ov${k}]`);
+    parts.push(`[${prev}][ov${k}]overlay=${at}:eof_action=pass:enable='gte(t,${sec(o.start_ms)})*lt(t,${sec(o.end_ms)})'[m${k}]`);
     prev = `m${k}`;
   });
   return { parts, out: prev };
