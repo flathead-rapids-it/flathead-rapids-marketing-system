@@ -1,5 +1,5 @@
 import { ApiError, type Variant } from '../lib/api';
-import { createErrorText, eachLimited, storyBlocked, usableVariants } from '../lib/postImages';
+import { addPage, autoCropLine, cropBlockedReason, cropName, createErrorText, eachLimited, photoQuery, photosEmptyText, pickCrop, STORY_BLOCKED_TEXT, storyBlocked, usableVariants } from '../lib/postImages';
 
 const v = (preset: Variant['preset'], status = 'complete') => ({ id: preset, preset, status }) as unknown as Variant;
 
@@ -52,5 +52,67 @@ describe('eachLimited', () => {
     });
     expect(peak).toBe(2);
     expect(seen.sort()).toEqual([1, 2, 3, 4, 5]);
+  });
+});
+
+const all = () => (['facebook_feed', 'square', 'ig_portrait', 'story'] as const).map((p) => v(p));
+
+describe('pickCrop (auto-crop per channel)', () => {
+  it('Instagram gets the 4:5 portrait, alone or with Facebook', () => {
+    expect(pickCrop(all(), ['instagram'])?.preset).toBe('ig_portrait');
+    expect(pickCrop(all(), ['facebook', 'instagram'])?.preset).toBe('ig_portrait');
+  });
+  it('Facebook only gets the wide feed crop, and no channel does too', () => {
+    expect(pickCrop(all(), ['facebook'])?.preset).toBe('facebook_feed');
+    expect(pickCrop(all(), [])?.preset).toBe('facebook_feed');
+  });
+  it('never picks Story for Instagram, even when it is the only crop', () => {
+    expect(pickCrop([v('story')], ['instagram'])).toBeNull();
+    expect(pickCrop([v('story')], ['facebook'])?.preset).toBe('story');
+  });
+  it('falls back to Square, then the first allowed crop', () => {
+    expect(pickCrop([v('square'), v('story')], ['instagram'])?.preset).toBe('square');
+    expect(pickCrop([v('facebook_feed')], ['instagram'])?.preset).toBe('facebook_feed');
+  });
+  it('ignores crops that are not finished and handles none', () => {
+    expect(pickCrop([v('ig_portrait', 'failed')], ['instagram'])).toBeNull();
+    expect(pickCrop([], ['facebook'])).toBeNull();
+  });
+});
+
+describe('crop text', () => {
+  it('names the crop with its ratio', () => {
+    expect(cropName('ig_portrait')).toBe('Instagram portrait (4:5)');
+  });
+  it('gives a reason only for Story on Instagram', () => {
+    expect(cropBlockedReason('story', ['instagram'])).toBe(STORY_BLOCKED_TEXT);
+    expect(cropBlockedReason('story', ['facebook'])).toBeNull();
+    expect(cropBlockedReason('square', ['instagram'])).toBeNull();
+  });
+  it('says the crop before the click, per channel', () => {
+    expect(autoCropLine(['instagram'])).toMatch(/4:5/);
+    expect(autoCropLine(['facebook'])).toMatch(/Facebook only/);
+    expect(autoCropLine([])).toMatch(/No channel/);
+  });
+});
+
+describe('paging', () => {
+  const photo = (n: number) => ({ id: `p${n}` });
+  const many = (n: number) => Array.from({ length: n }, (_, i) => photo(i));
+  it('asks for 20 a page, with search and cursor', () => {
+    expect(photoQuery('  ', null)).toBe('media_type=photo&date_by=taken&limit=20');
+    expect(photoQuery('team', 'abc')).toBe('q=team&media_type=photo&date_by=taken&limit=20&cursor=abc');
+  });
+  it('caps a page at 20 and skips repeats (300 photos in 15 pages)', () => {
+    let shown: { id: string }[] = [];
+    for (let i = 0; i < 15; i++) shown = addPage(shown, many(300).slice(i * 20, i * 20 + 25));
+    expect(shown).toHaveLength(300);
+    expect(addPage(many(3), many(3))).toHaveLength(3);
+  });
+  it('explains an empty list', () => {
+    expect(photosEmptyText(0, false, false)).toMatch(/no photos yet/);
+    expect(photosEmptyText(0, false, true)).toMatch(/match/);
+    expect(photosEmptyText(3, false, true)).toBeNull();
+    expect(photosEmptyText(0, true, false)).toBeNull();
   });
 });
