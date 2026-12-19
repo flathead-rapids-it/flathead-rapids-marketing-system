@@ -10,6 +10,7 @@ import { validateRect } from './crop.js';
 import { loadSource, renderVariant } from './render.js';
 import { posterArgs, runFfmpeg, type Ffmpeg } from './playback.js';
 import { checkBeatOutput, checkOutput, FPS, HEIGHT, WIDTH, MAX_SOURCE_BYTES, parseMediaInfo, slideshowArgs, slideshowTimeline, videoArgs, type SlideshowSpec, type VideoSpec } from './reel-args.js';
+import { prepareOverlays } from './reel-overlays.js';
 import { rampVideoArgs, videoFromPlan } from './reel-ramp.js';
 import { beatSlideshowArgs, slideshowFromPlan } from './reel-timeline.js';
 import { audioCopyKey, makePreview, reelPreviewKey } from './reel-preview.js';
@@ -31,6 +32,15 @@ async function download(d: ReelDeps, key: string, to: string): Promise<void> {
   const got = await d.s3.send(new GetObjectCommand({ Bucket: d.bucket, Key: key }));
   if ((got.ContentLength ?? 0) > MAX_SOURCE_BYTES) throw new PermanentError('The source file is too large to convert here');
   await pipeline(got.Body as NodeJS.ReadableStream, createWriteStream(to));
+}
+
+/** A logo is a Library image: read its bytes (size capped like any source). */
+async function loadLogo(d: ReelDeps, assetId: string): Promise<Buffer> {
+  const { rows } = await d.db.query("SELECT media_type, storage_key, size_bytes FROM media_assets WHERE id = $1 AND status = 'active'", [assetId]);
+  if (!rows[0] || rows[0].media_type !== 'photo') throw new PermanentError('A logo is no longer in the Library');
+  if (Number(rows[0].size_bytes) > MAX_SOURCE_BYTES) throw new PermanentError('A logo is too large to use here');
+  const got = await d.s3.send(new GetObjectCommand({ Bucket: d.bucket, Key: rows[0].storage_key }));
+  return Buffer.from(await got.Body!.transformToByteArray());
 }
 
 async function head(path: string, n: number): Promise<Buffer> {
@@ -63,15 +73,16 @@ async function prepare(d: ReelDeps, ff: Ffmpeg, row: any, dir: string, out: stri
     const info = parseMediaInfo(await ff(['-hide_banner', '-nostdin', '-i', src], true));
     if (!info.video || !info.width) throw new PermanentError('No video found in the file');
     if (info.durationMs !== null && spec.end_ms > info.durationMs) throw new PermanentError('The end time is past the end of the video');
+    const ov = await prepareOverlays(spec.overlays, dir, (id) => loadLogo(d, id));
     const c = spec.crop;
     if (c.x + c.w > info.width || c.y + c.h > info.height) throw new PermanentError('The crop box is outside the video');
     if (spec.beat) {
       const v = videoFromPlan(spec.beat.plan, c, info.durationMs ?? undefined);
       if (!v.ok) throw new PermanentError(v.message);
       const opts = { beatMs: spec.beat.beat_ms, beatFrames: Math.round((spec.beat.beat_ms * FPS) / 1000) };
-      return { args: rampVideoArgs(v.value, src, out, opts), expectedMs: Math.round((v.value.total_frames * 1000) / FPS), totalFrames: v.value.total_frames };
+      return { args: rampVideoArgs(v.value, src, out, { ...opts, overlays: ov }), expectedMs: Math.round((v.value.total_frames * 1000) / FPS), totalFrames: v.value.total_frames };
     }
-    return { args: videoArgs(spec, info.audio !== null, src, out), expectedMs: spec.end_ms - spec.start_ms };
+    return { args: videoArgs(spec, info.audio !== null, src, out, ov), expectedMs: spec.end_ms - spec.start_ms };
   }
   const spec = row.spec as SlideshowSpec;
   const files = new Map<string, string>(); // variant id -> local file
@@ -96,14 +107,15 @@ async function prepare(d: ReelDeps, ff: Ffmpeg, row: any, dir: string, out: stri
     }
     files.set(p.variant_id, to);
   }
+  const ov = await prepareOverlays(spec.overlays, dir, (id) => loadLogo(d, id));
   if (spec.beat) {
     const s = slideshowFromPlan(spec.beat.plan);
     if (!s.ok) throw new PermanentError(s.message);
-    const opts = { beatFrames: Math.round((spec.beat.beat_ms * FPS) / 1000) };
+    const opts = { beatFrames: Math.round((spec.beat.beat_ms * FPS) / 1000), overlays: ov };
     return { args: beatSlideshowArgs(s.value, s.value.clips.map((c) => files.get(c.variant_id)!), out, opts), expectedMs: Math.round((s.value.total_frames * 1000) / FPS), totalFrames: s.value.total_frames };
   }
   const tl = slideshowTimeline(spec.photos.map((p) => p.ms), spec.fade_ms);
-  return { args: slideshowArgs(spec, spec.photos.map((p) => files.get(p.variant_id)!), out), expectedMs: Math.round((tl.totalFrames * 1000) / 30) };
+  return { args: slideshowArgs(spec, spec.photos.map((p) => files.get(p.variant_id)!), out, ov), expectedMs: Math.round((tl.totalFrames * 1000) / 30) };
 }
 
 /**

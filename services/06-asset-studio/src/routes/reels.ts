@@ -5,6 +5,7 @@ import type { Request, Response } from 'express';
 import { requireAuth } from '@frys/auth-middleware';
 import { MAX_SOURCE_BYTES } from '../reel-args.js';
 import { checkAnyReelRequest } from '../reel-beat-request.js';
+import { checkLogosActive } from '../reel-overlays-check.js';
 import { deleteReelFiles } from '../reel-render.js';
 import { audioCopyKey, isMissing, reelPreviewKey } from '../reel-preview.js';
 import type { Deps } from './variants.js';
@@ -127,6 +128,10 @@ export function createReelsRouter(d: ReelsDeps): Router {
     const meta = metaChecked.value;
     if (!checked.ok) return bad(res, checked.status, checked.code, checked.message);
     const { kind, spec } = checked.value;
+    if (checked.overlays) {
+      const logos = await checkLogosActive(checked.overlays, (sql, params) => d.db.query(sql, params));
+      if (!logos.ok) return bad(res, 400, 'BAD_OVERLAYS', logos.message);
+    }
     if (kind === 'video') {
       const { rows } = await d.db.query("SELECT media_type, size_bytes FROM media_assets WHERE id = $1 AND status = 'active'", [spec.asset_id]);
       if (!rows[0]) return bad(res, 404, 'NOT_FOUND', 'Video not found');

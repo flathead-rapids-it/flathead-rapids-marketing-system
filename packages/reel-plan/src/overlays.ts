@@ -49,3 +49,13 @@ export type Overlay = {
   fade_ms: number;
   motion?: OverlayMotion;
 };
+
+/**
+ * How visible an overlay is at Reel time `ms`, 0 to 1. The preview and the render both follow this:
+ * hidden outside [start_ms, end_ms), a linear fade in over fade_ms and a linear fade out over the last fade_ms.
+ */
+export function overlayAlpha(o: Pick<Overlay, 'start_ms' | 'end_ms' | 'fade_ms'>, ms: number): number {
+  if (ms < o.start_ms || ms >= o.end_ms) return 0;
+  if (o.fade_ms <= 0) return 1;
+  return Math.max(0, Math.min(1, (ms - o.start_ms) / o.fade_ms, (o.end_ms - ms) / o.fade_ms));
+}

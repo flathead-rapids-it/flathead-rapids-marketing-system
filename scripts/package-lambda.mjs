@@ -8,7 +8,7 @@
 // into the zip's node_modules (see lib/native-deps.mjs).
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, existsSync, readFileSync, writeFileSync, cpSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NATIVE_PACKAGES, nativeInstallArgs } from './lib/native-deps.mjs';
@@ -56,8 +56,13 @@ if (installArgs) {
   execFileSync('npm', installArgs, { cwd: stage, stdio: 'inherit' });
 }
 
+// The Reel render draws overlay text, stamps and frames from files shipped beside dist/ (services/<service>/assets: fonts, SVGs).
+const assets = join(root, 'services', service, 'assets');
+const withAssets = entryName === 'reel-lambda' && existsSync(assets);
+if (withAssets) cpSync(assets, join(stage, 'assets'), { recursive: true });
+
 const zipPath = resolve(out);
 mkdirSync(dirname(zipPath), { recursive: true });
 rmSync(zipPath, { force: true });
-execFileSync('zip', ['-q', '-r', zipPath, 'dist', ...(installArgs ? ['node_modules'] : [])], { cwd: stage });
+execFileSync('zip', ['-q', '-r', zipPath, 'dist', ...(withAssets ? ['assets'] : []), ...(installArgs ? ['node_modules'] : [])], { cwd: stage });
 console.log(`Wrote ${zipPath}`);

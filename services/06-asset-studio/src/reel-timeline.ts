@@ -11,6 +11,7 @@
 import type { Ease, Hit, Motion, Plan } from '@frys/reel-plan';
 import { BASE, AUDIO_OUT, FPS, HEIGHT, MAX_REEL_MS, MAX_PHOTOS, MIN_REEL_MS, NORMALISE, PRESCALE, SILENCE, TAIL, VIDEO_OUT, WIDTH, seconds } from './reel-args';
 import { type HitInput, flashExpr, limitHits, pulseExpr, tauFrames } from './reel-hits';
+import { overlayInputArgs, overlayParts, type PreparedOverlay } from './reel-overlays';
 
 export const MAX_CLIPS = 48;
 
@@ -139,6 +140,8 @@ export interface BeatOptions {
   prescale?: number;
   /** Frames in one beat (the pulse decays over a quarter of it). Default 15, a beat at 120 BPM. */
   beatFrames?: number;
+  /** Overlay PNGs laid over the joined picture. beatSlideshowArgs adds their inputs after the silent track. */
+  overlays?: PreparedOverlay[];
 }
 
 /** Hits that fall on clip i, in the clip's own frame numbers (its first frame is global frame c_i - pre_i). Hits on a cut frame belong to the incoming clip. */
@@ -187,7 +190,8 @@ export function beatGraph(s: BeatSlideshow, opts: BeatOptions = {}): string {
     prev = out;
   }
   // xfade can output 4:4:4, which H.264 High refuses; force 4:2:0 at the end.
-  parts.push('[xout]format=yuv420p[vout]');
+  const ov = overlayParts(opts.overlays, 'xout', n + 1); // overlay inputs follow the n photos and the silent track
+  parts.push(...ov.parts, `[${ov.out}]format=yuv420p[vout]`);
   return parts.join(';');
 }
 
@@ -196,7 +200,7 @@ export function beatSlideshowArgs(s: BeatSlideshow, inputs: string[], output: st
   const dur = seconds(s.total_frames);
   const args = [...BASE];
   for (const f of inputs) args.push('-i', f);
-  args.push('-f', 'lavfi', '-t', dur, '-i', SILENCE);
+  args.push('-f', 'lavfi', '-t', dur, '-i', SILENCE, ...overlayInputArgs(opts.overlays));
   args.push('-filter_complex', beatGraph(s, opts), '-map', '[vout]', '-map', `${inputs.length}:a`);
   args.push(...VIDEO_OUT, '-r', String(FPS), ...AUDIO_OUT, ...TAIL, '-t', dur, output);
   return args;

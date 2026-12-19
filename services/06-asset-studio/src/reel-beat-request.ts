@@ -59,5 +59,6 @@ export function checkAnyReelRequest(body: any): BeatChecked {
   // Overlays ride beside the spec, outside the plan. Shape and limits are checked here; the route still checks that each logo is an active Library image (checkLogosActive).
   const o = checkOverlays(body.overlays, c.durationMs);
   if (!o.ok) return fail(400, 'BAD_OVERLAYS', o.message);
-  return o.value.length ? { ...c, overlays: o.value } : c;
+  // Stored in the spec (beside crops), outside the plan.
+  return o.value.length ? { ...c, value: { ...c.value, spec: { ...c.value.spec, overlays: o.value } } as ReelSpec, overlays: o.value } : c;
 }
