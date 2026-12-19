@@ -79,8 +79,11 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
   const [moreFrom, setMoreFrom] = useState<number | null>(null);
   const moreRef = useRef<HTMLLIElement>(null);
   useReveal(moreRef, moreFrom !== null && pages);
-  // Picked posts that a new search or chip hides are dropped, so Delete never reaches a post nobody sees.
+  // Selected posts that a new search or chip hides are dropped, so Delete never reaches a post nobody sees.
   useEffect(() => setSelected(new Set()), [q, pfParam, sort]);
+
+  // The list's own filters belong to one objective on the Posts tab. Leaving the tab or switching objective clears them.
+  useEffect(() => () => setParams({ pq: null, pf: null, ps: null, pn: null }), [objective.id]);
 
   // Posters come from Studio (marketing managers only), only for the Reels on screen. Without one a row shows the Reel's state in words.
   useEffect(() => {
@@ -148,7 +151,7 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setParams({ add: 'image' }, 'push')} className={primary}>Add post</button>
           <button type="button" onClick={() => setParams({ add: 'reel' }, 'push')} className={secondary}>Add Reel</button>
-          <button type="button" aria-pressed={selecting} disabled={!items?.length} onClick={() => { setSelecting(!selecting); setSelected(new Set()); }} className={secondary}>{selecting ? 'Stop picking' : 'Pick posts'}</button>
+          <button type="button" aria-pressed={selecting} disabled={!items?.length} onClick={() => { setSelecting(!selecting); setSelected(new Set()); }} className={secondary}>{selecting ? 'Done selecting' : 'Select posts'}</button>
         </div>
       )}
       {note && <p className="text-sm text-neutral-600 dark:text-neutral-400">{note}</p>}
@@ -197,7 +200,7 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
           return (
             <li key={i.id} ref={i.id === justAdded ? addedRef : k === moreFrom ? moreRef : undefined} className={`grid gap-2 rounded-lg border p-3 ${i.id === justAdded ? 'border-brand' : 'border-neutral-200 dark:border-neutral-800'} ${REVEAL_MARGIN}`}>
               <div className={selecting ? 'flex items-center gap-2' : undefined}>
-                {selecting && <input type="checkbox" checked={selected.has(i.id)} onChange={() => toggle(i.id)} aria-label={`Pick ${KIND_LABEL[i.kind]}: ${i.caption.slice(0, 40) || 'no caption'}`} className="size-6 shrink-0" />}
+                {selecting && <input type="checkbox" checked={selected.has(i.id)} onChange={() => toggle(i.id)} aria-label={`Select ${KIND_LABEL[i.kind]}: ${i.caption.slice(0, 40) || 'no caption'}`} className="size-6 shrink-0" />}
                 <button type="button" onClick={() => (selecting ? toggle(i.id) : setParams({ item: i.id }, 'push'))} className="grid min-h-14 w-full grid-cols-[3.5rem_minmax(0,1fr)] gap-3 text-left">
                   <Thumb i={i} poster={posters[i.reel?.render_id ?? '']} hint={v.reel?.short} />
                   <span className="grid min-w-0 content-start gap-1">
@@ -232,12 +235,12 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
       )}
       {selecting && items && (
         <>
-          <div aria-hidden className="h-48" />
+          <div aria-hidden className="h-60 md:h-44" />
           <BulkBar
             objective={objective}
             items={shown}
             selected={selected}
-            onSelectDrafts={() => setSelected(new Set(items.filter((i) => i.state === 'draft').map((i) => i.id)))}
+            onSelectPage={() => setSelected(new Set(shown.map((i) => i.id)))}
             onClear={() => setSelected(new Set())}
             onExit={() => { setSelecting(false); setSelected(new Set()); }}
             onChanged={() => { setSelected(new Set()); void load(); onChanged(); }}
