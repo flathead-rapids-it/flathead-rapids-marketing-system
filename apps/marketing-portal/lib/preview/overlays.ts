@@ -66,7 +66,7 @@ export function aspectOf(o: Overlay, art?: OverlayArt): number {
 }
 
 /** Draws one overlay at Reel time `ms`. Does nothing outside its window. `W` and `H` are the canvas size. */
-export function drawOverlay(c: CanvasRenderingContext2D, o: Overlay, ms: number, W: number, H: number, art: OverlayArt): void {
+export function drawOverlay(c: CanvasRenderingContext2D, o: Overlay, ms: number, W: number, H: number, art: OverlayArt, selected = false): void {
   const a = overlayAlpha(o, ms);
   if (a <= 0) return;
   c.save();
@@ -80,7 +80,8 @@ export function drawOverlay(c: CanvasRenderingContext2D, o: Overlay, ms: number,
     const tw = o.width * W;
     c.translate(cx, cy);
     c.rotate((o.rotation * Math.PI) / 180);
-    const pop = overlayScale(o, ms); // pop-in: grows around the centre, same rule as the render
+    // pop-in: grows around the centre, same rule as the render. The selected overlay is shown full size while it would still be growing, so it never looks deleted.
+    const pop = selected ? 1 : overlayScale(o, ms);
     c.scale(pop, pop);
     if (o.kind === 'text' && o.text && o.style) {
       const ink = textInk(c, o.text, o.style.font, o.style.outline);
@@ -106,8 +107,8 @@ export function drawOverlay(c: CanvasRenderingContext2D, o: Overlay, ms: number,
 }
 
 /** Draws every overlay in list order (the render stacks them in the same order). */
-export function drawOverlays(c: CanvasRenderingContext2D, list: Overlay[] | undefined, ms: number, W: number, H: number, art: OverlayArt): void {
-  for (const o of list ?? []) drawOverlay(c, o, ms, W, H, art);
+export function drawOverlays(c: CanvasRenderingContext2D, list: Overlay[] | undefined, ms: number, W: number, H: number, art: OverlayArt, selectedId: string | null = null): void {
+  for (const o of list ?? []) drawOverlay(c, o, ms, W, H, art, o.id === selectedId);
 }
 
 /** The box of an overlay on a stage `stageW` px wide, for the touch handles: centre and size of the box that holds the turned art. */

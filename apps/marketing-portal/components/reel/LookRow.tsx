@@ -33,6 +33,11 @@ export function LookDefs() {
   );
 }
 
+/** Keeps `?look=` equal to the look, also when a draft or a re-opened Reel put it there (the row's own click writes it too). */
+export function useLookInUrl(look: LookName, on = true) {
+  useEffect(() => { if (on) setParams({ look: lookParam(look) }); }, [look, on]);
+}
+
 export function LookProvider({ look, children }: { look: LookName; children: ReactNode }) {
   return (
     <LookCtx.Provider value={look}>
@@ -107,7 +112,7 @@ export default function LookRow({ look, onLook, photo, photoLabel, photoLook, on
         Look
         {busy && <span role="status" className="flex items-center gap-1 text-xs font-normal text-neutral-600 dark:text-neutral-400"><span aria-hidden className="size-3 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin" />Applying the look</span>}
       </p>
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      <div data-testid="look-chips" className="flex flex-wrap gap-2 pb-1">
         {LOOK_NAMES.map((n) => (
           <button key={n} type="button" aria-pressed={look === n} onClick={() => pick(n)} className={`grid min-h-11 min-w-16 shrink-0 justify-items-center gap-1 rounded-lg border-2 p-1 text-xs font-medium ${look === n ? 'border-brand' : 'border-transparent'}`}>
             <Swatch name={n} bitmap={bitmap} />

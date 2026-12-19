@@ -46,7 +46,9 @@ export function checkLooks(look: unknown, looks: unknown, keep: string[]): { loo
     for (const [id, v] of Object.entries(looks as Record<string, unknown>)) {
       if (!UUID.test(id)) return { error: 'looks keys must be photo ids' };
       if (!isLookName(v)) return { error: known };
-      if (keep.includes(id)) per[id] = v; // a photo's own 'none' is kept: it overrides the Reel look
+      // Ids match without regard to case (stored under the Reel's own spelling). A photo used twice in one Reel has one look: it is keyed by photo id, so both uses follow it.
+      const own = keep.find((k) => k.toLowerCase() === id.toLowerCase());
+      if (own) per[own] = v; // a photo's own 'none' is kept: it overrides the Reel look
     }
     if (Object.keys(per).length) out.looks = per;
   }
