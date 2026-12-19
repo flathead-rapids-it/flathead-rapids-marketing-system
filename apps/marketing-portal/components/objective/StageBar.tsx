@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { currentLink, setParams } from '../../lib/deeplink';
-import { STAGE_LABEL, nextStep, stageOf, stepBarMode, stepParams, type Stage } from '../../lib/objectiveFlow';
+import { nextStep, stageOf, stepBarMode, stepParams, type Stage } from '../../lib/objectiveFlow';
 import { useQueryParam } from '../useQueryParam';
-import type { Item, Objective, ScheduleRow } from '../../lib/objectives';
-import { primary, secondary } from '../ui';
+import { fillPct, type Item, type Objective, type ScheduleRow } from '../../lib/objectives';
+import { Alert, primary, secondary } from '../ui';
+import Skeleton from '../Skeleton';
 import { useCopied } from '../useCopied';
 import { useObjApi, useRoles } from './useObjApi';
 
@@ -56,7 +57,7 @@ export default function StageBar({ objective: o, rev, onStage }: { objective: Ob
   if (failed) {
     return (
       <section aria-label="Next step" className={box}>
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">Could not load the next step.</p>
+        <Alert>We could not load what to do next. Try again.</Alert>
         <button type="button" onClick={() => { setFailed(false); setTries((n) => n + 1); }} className={`${secondary} justify-self-start`}>Try again</button>
       </section>
     );
@@ -64,7 +65,7 @@ export default function StageBar({ objective: o, rev, onStage }: { objective: Ob
   if (!items || !stage) {
     return (
       <section aria-label="Next step" aria-busy="true" className={box}>
-        <p role="status" className="text-sm text-neutral-600 dark:text-neutral-400">Loading the next step…</p>
+        <Skeleton label="Loading what to do next" rows={3} className="min-h-0" />
       </section>
     );
   }
@@ -80,12 +81,14 @@ export default function StageBar({ objective: o, rev, onStage }: { objective: Ob
 
   return (
     <section aria-label="Next step" className={box}>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded bg-brand px-2 py-0.5 text-xs font-semibold text-white">{STAGE_LABEL[stage]}</span>
-        {items.length > 0 && <span className="text-sm text-neutral-600 dark:text-neutral-400">{ready} of {items.length} posts submitted or approved</span>}
-      </div>
       {items.length > 0 && (
-        <progress aria-label="Posts submitted or approved" className="h-2 w-full" max={items.length} value={ready} />
+        <>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">{ready} of {items.length} posts submitted or approved</p>
+          <div role="progressbar" aria-label="Posts submitted or approved" aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={ready} aria-valuetext={`${ready} of ${items.length}`}
+            className="h-2 w-full overflow-hidden rounded-full border border-neutral-300 bg-neutral-100 dark:border-neutral-600 dark:bg-neutral-800">
+            <div className="h-full rounded-full bg-brand" style={{ width: `${fillPct(ready, items.length)}%` }} />
+          </div>
+        </>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="min-w-0 break-words font-medium">{step.text}</p>

@@ -192,6 +192,50 @@ export function objectivesApi(api: Pick<Api, 'request'>) {
 // ---- words ---------------------------------------------------------------------------------
 
 export const STATUS_LABEL: Record<ObjectiveStatus, string> = { draft: 'Draft', active: 'Active', paused: 'Paused', ended: 'Ended', archived: 'Archived' };
+/**
+ * The ONE word for where an objective is, used by the list card, the header and the Next step box.
+ * `stageLabel` is STAGE_LABEL[stage] (objectiveFlow imports this file, so it is passed in). A finished objective says
+ * Ended or Archived, not "Done". "Active" is not a word anyone sees: a running objective shows its stage (Planning, Live...).
+ */
+export function objectiveWord(status: ObjectiveStatus, stageLabel: string): string {
+  return status === 'ended' ? 'Ended' : status === 'archived' ? 'Archived' : stageLabel;
+}
+
+export type ChipTone = 'green' | 'amber' | 'grey';
+/** Green for running, amber for paused, grey for everything else. Never blue: blue is for the one button. */
+export const objectiveTone = (status: ObjectiveStatus, word: string): ChipTone =>
+  status === 'paused' ? 'amber' : status === 'active' && word === 'Live' ? 'green' : 'grey';
+
+export const CHIP_CLASS: Record<ChipTone, string> = {
+  green: 'bg-green-100 text-green-900 dark:bg-green-900 dark:text-green-100',
+  amber: 'bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100',
+  grey: 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100',
+};
+
+const ZONE = 'America/Denver';
+/** "Dec 1, 2026" from a date-only value (2026-12-01) or a moment. A date-only value is never shifted by the time zone. */
+export function plainDate(v: string | null | undefined): string {
+  if (!v) return '';
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const d = new Date(dateOnly ? `${v}T12:00:00Z` : v);
+  if (Number.isNaN(d.getTime())) return v;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: dateOnly ? 'UTC' : ZONE });
+}
+/** "Dec 13, 2026, 6:36 AM Denver time": the exact moment, for a hover or focus hint. */
+export function exactTime(iso: string | null | undefined): string {
+  const d = new Date(iso ?? '');
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: ZONE })} Denver time`;
+}
+/** "Dec 1, 2026 to Dec 31, 2026" or "Starts Dec 1, 2026, no end date". */
+export function rangeText(start: string, end: string | null): string {
+  return end ? `${plainDate(start)} to ${plainDate(end)}` : `Starts ${plainDate(start)}, no end date`;
+}
+/** Bar fill 0 to 100. An empty bar stays empty (0), never full. */
+export function fillPct(done: number, total: number): number {
+  return total > 0 ? Math.max(0, Math.min(100, Math.round((done / total) * 100))) : 0;
+}
+
 export const ITEM_STATE_LABEL: Record<ItemState, string> = { draft: 'Draft', pending_approval: 'Waiting for approval', approved: 'Approved', rejected: 'Rejected', posted: 'Posted', removed: 'Removed' };
 export const KIND_LABEL: Record<ItemKind, string> = { image: 'Post', reel: 'Reel' };
 /**

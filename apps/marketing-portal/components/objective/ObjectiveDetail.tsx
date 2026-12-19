@@ -11,15 +11,16 @@ import { REVEAL_MARGIN } from '../../lib/scroll';
 import { Alert, BusyButton } from '../ui';
 import { setParams } from '../../lib/deeplink';
 import { loadErrorKind } from '../../lib/campaigns';
-import { objErrorText, statusActions, type Objective, type ObjectiveStatus } from '../../lib/objectives';
-import { defaultTab, type Stage } from '../../lib/objectiveFlow';
+import { exactTime, objErrorText, rangeText, statusActions, type Objective, type ObjectiveStatus } from '../../lib/objectives';
+import { defaultTab, listStage, type Stage } from '../../lib/objectiveFlow';
+import Skeleton from '../Skeleton';
 import HistoryList from './HistoryList';
 import ItemsTab from './ItemsTab';
 import KpiEditor from './KpiEditor';
 import ResultsTab from './ResultsTab';
 import StageBar from './StageBar';
 import SignupsTab from './SignupsTab';
-import { StatusPill } from './Objectives';
+import { StatusChip } from './Objectives';
 import { useObjApi, useRoles } from './useObjApi';
 
 /** The tabs of one objective, in the order shown. ?tab= keeps the choice in the address. */
@@ -32,7 +33,7 @@ export const TABS = [
 ] as const;
 export type TabKey = (typeof TABS)[number]['key'];
 
-export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: string; onChanged: () => void; onDeleted: () => void }) {
+export default function ObjectiveDetail({ id, onChanged, onDeleted, onStage }: { id: string; onChanged: () => void; onDeleted: () => void; onStage?: (s: Stage) => void }) {
   const api = useObjApi();
   const { canWrite } = useRoles();
   const [o, setO] = useState<Objective | null>(null);
@@ -43,7 +44,8 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
   const [confirm, setConfirm] = useState<ObjectiveStatus | null>(null);
   const [tabParam] = useQueryParam('tab');
   const [itemParam] = useQueryParam('item');
-  const [stage, setStage] = useState<Stage | null>(null);
+  const [stage, setStageState] = useState<Stage | null>(null);
+  const setStage = useCallback((s: Stage) => { setStageState(s); onStage?.(s); }, [onStage]);
   const [rev, setRev] = useState(0);
   const tab: TabKey = (TABS.find((t) => t.key === tabParam)?.key ?? defaultTab(stage)) as TabKey;
   const [key, setKey] = useState(0);
@@ -59,15 +61,16 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
       setError(null);
     } catch (e) {
       setKind(loadErrorKind(e));
-      setError(objErrorText(e, 'Could not load the objective.'));
+      setError(objErrorText(e, 'We could not load this objective. Check your connection and try again.'));
     }
   }, [api, id]);
   useEffect(() => void load(), [load, key]);
 
   if (!o) {
-    if (kind) return <NotFound what="objective" id={id} kind={kind} backHref="/objectives/" backLabel="Back to Objectives" />;
-    if (error) return <Wait active={false} message="" error={error} onRetry={() => { setError(null); setKey((k) => k + 1); }} scroll={false} />;
-    return <p role="status" aria-busy="true" className="text-sm">Loading the objective…</p>;
+    const retry = () => { setError(null); setKind(null); setKey((k) => k + 1); };
+    if (kind) return <NotFound what="objective" id={id} kind={kind} backHref="/objectives/" backLabel="Back to Objectives" onRetry={retry} />;
+    if (error) return <Wait active={false} message="" error={error} onRetry={retry} scroll={false} />;
+    return <Skeleton label="Loading the objective" rows={5} />;
   }
 
   // One post open on the posts tab: on a phone the header shrinks to one line so the post is on the first screen.
@@ -110,11 +113,11 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
       <header className={`grid grid-cols-[minmax(0,1fr)] gap-2 ${onPost ? 'max-md:gap-0' : ''}`}>
         <div className={`flex flex-wrap items-center gap-2 ${onPost ? 'max-md:flex-nowrap' : ''}`}>
           <h2 className={`min-w-0 break-words text-lg font-semibold ${onPost ? 'max-md:flex-1 max-md:truncate' : ''}`}>{o.name}</h2>
-          <StatusPill status={o.status} />
+          <StatusChip status={o.status} stage={stage ?? listStage(o)} />
           {!canWrite && <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium dark:bg-neutral-800">View only</span>}
         </div>
         <p className={`break-words text-sm ${onPost ? 'max-md:hidden' : ''}`}>{o.goal_statement}</p>
-        <p className={`text-sm text-neutral-600 dark:text-neutral-400 ${onPost ? 'max-md:hidden' : ''}`}>{o.start_date} to {o.end_date ?? 'no end date'}</p>
+        <p className={`text-sm text-neutral-600 dark:text-neutral-400 ${onPost ? 'max-md:hidden' : ''}`}><time dateTime={o.start_date} tabIndex={0} title={`Created ${exactTime(o.created_at)}`} className="rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">{rangeText(o.start_date, o.end_date)}</time></p>
         <div className={`flex flex-wrap items-center gap-2 ${onPost ? 'max-md:hidden' : ''}`}>
           <IdChip id={o.id} label="Objective ID" showLabel />
           <CopyLink params={{ id: o.id, tab }} label="Copy link" />
