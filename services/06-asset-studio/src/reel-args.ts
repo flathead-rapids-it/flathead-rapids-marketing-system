@@ -6,6 +6,7 @@
 import type { Ease, Overlay, Plan } from '@frys/reel-plan';
 import { clipMotion } from './reel-timeline.js';
 import { validateRect } from './crop.js';
+import { lookFor, withLook } from './reel-looks.js';
 import { overlayInputArgs, overlayParts, videoWithOverlays, type PreparedOverlay } from './reel-overlays.js';
 
 export const WIDTH = 1080;
@@ -38,9 +39,9 @@ const EASES: readonly string[] = ['linear', 'in', 'out', 'in_out'];
 export interface Crop { x: number; y: number; w: number; h: number }
 /** A checked beat plan (cuts on beats, speed ramps). When present the render uses the beat builders. beat_ms is one beat of the track. */
 export interface BeatInfo { plan: Plan; beat_ms: number }
-export interface VideoSpec { asset_id: string; start_ms: number; end_ms: number; crop: Crop; beat?: BeatInfo; overlays?: Overlay[] }
+export interface VideoSpec { asset_id: string; start_ms: number; end_ms: number; crop: Crop; beat?: BeatInfo; overlays?: Overlay[]; look?: string }
 /** crops: variant_id -> crop box in pixels of the upright original (1080:1920 shape). A missing key means the Story variant is used. */
-export interface SlideshowSpec { photos: { variant_id: string; ms: number }[]; motion: Motion; fade_ms: number; beat?: BeatInfo; crops?: Record<string, Crop>; frames?: Record<string, FramesMove>; overlays?: Overlay[] }
+export interface SlideshowSpec { photos: { variant_id: string; ms: number }[]; motion: Motion; fade_ms: number; beat?: BeatInfo; crops?: Record<string, Crop>; frames?: Record<string, FramesMove>; overlays?: Overlay[]; look?: string; looks?: Record<string, string> }
 export type ReelSpec = { kind: 'video'; spec: VideoSpec } | { kind: 'slideshow'; spec: SlideshowSpec };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -175,7 +176,7 @@ export const NORMALISE = 'scale=out_range=tv,format=yuv420p';
 export function videoArgs(spec: VideoSpec, hasAudio: boolean, input: string, output: string, ov?: PreparedOverlay[]): string[] {
   const dur = secondsMs(spec.end_ms - spec.start_ms);
   const { x, y, w, h } = spec.crop;
-  const vf = `crop=${w}:${h}:${x}:${y},scale=${WIDTH}:${HEIGHT}:flags=lanczos,setsar=1,fps=${FPS},${NORMALISE}`;
+  const vf = `crop=${w}:${h}:${x}:${y},scale=${WIDTH}:${HEIGHT}:flags=lanczos,setsar=1,fps=${FPS},${withLook(spec.look, NORMALISE)}`;
   const args = [...BASE, '-ss', secondsMs(spec.start_ms), '-t', dur, '-i', input];
   if (!hasAudio) args.push('-f', 'lavfi', '-t', dur, '-i', SILENCE);
   if (ov?.length) {
@@ -207,7 +208,7 @@ export function slideshowGraph(spec: SlideshowSpec, tl: Timeline, ov?: PreparedO
     const mv = spec.frames?.[spec.photos[i].variant_id];
     const m = mv ? clipMotion({ type: 'frames', ...mv }, d, '') : motionExpr(spec.motion, d);
     // A single-frame input (no -loop): zoompan makes d frames from it. With -loop it would repeat per input frame.
-    return `[${i}:v]scale=${WIDTH * PRESCALE}:${HEIGHT * PRESCALE}:flags=lanczos,zoompan=z='${m.z}':x='${m.x}':y='${m.y}':d=${d}:s=${WIDTH}x${HEIGHT}:fps=${FPS},setsar=1,settb=AVTB,${NORMALISE}[v${i}]`;
+    return `[${i}:v]scale=${WIDTH * PRESCALE}:${HEIGHT * PRESCALE}:flags=lanczos,zoompan=z='${m.z}':x='${m.x}':y='${m.y}':d=${d}:s=${WIDTH}x${HEIGHT}:fps=${FPS},setsar=1,settb=AVTB,${withLook(lookFor(spec.look, spec.looks, spec.photos[i].variant_id), NORMALISE)}[v${i}]`;
   });
   // Overlays go after the join and before the final format. Inputs: n photos, the silent track, then the overlay PNGs.
   const tail = (from: string) => { const o = overlayParts(ov, from, n + 1); return [...o.parts, `[${o.out}]format=yuv420p[vout]`]; };

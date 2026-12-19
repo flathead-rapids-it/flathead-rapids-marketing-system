@@ -11,6 +11,7 @@
 import type { Ease, Hit, Motion, Plan } from '@frys/reel-plan';
 import { BASE, AUDIO_OUT, FPS, HEIGHT, MAX_REEL_MS, MAX_PHOTOS, MIN_REEL_MS, NORMALISE, PRESCALE, SILENCE, TAIL, VIDEO_OUT, WIDTH, seconds } from './reel-args';
 import { type HitInput, flashExpr, limitHits, pulseExpr, tauFrames } from './reel-hits';
+import { lookFor, withLook } from './reel-looks';
 import { overlayInputArgs, overlayParts, type PreparedOverlay } from './reel-overlays';
 
 export const MAX_CLIPS = 48;
@@ -142,6 +143,9 @@ export interface BeatOptions {
   beatFrames?: number;
   /** Overlay PNGs laid over the joined picture. beatSlideshowArgs adds their inputs after the silent track. */
   overlays?: PreparedOverlay[];
+  /** The Reel's look, and a look per photo (variant id). Applied to each clip before the join, so overlays keep their colour. */
+  look?: string;
+  looks?: Record<string, string>;
 }
 
 /** Hits that fall on clip i, in the clip's own frame numbers (its first frame is global frame c_i - pre_i). Hits on a cut frame belong to the incoming clip. */
@@ -162,7 +166,7 @@ export function clipChain(s: BeatSlideshow, tl: BeatTimeline, i: number, opts: B
   const flash = flashExpr(hits);
   const eq = flash ? `eq=brightness='${flash}':eval=frame,` : '';
   // One still frame per input (no -loop): zoompan makes d frames from it.
-  return `[${i}:v]scale=${WIDTH * p}:${HEIGHT * p}:flags=lanczos,zoompan=z='${m.z}':x='${m.x}':y='${m.y}':d=${d}:s=${WIDTH}x${HEIGHT}:fps=${FPS},setsar=1,settb=AVTB,${eq}${NORMALISE}[v${i}]`;
+  return `[${i}:v]scale=${WIDTH * p}:${HEIGHT * p}:flags=lanczos,zoompan=z='${m.z}':x='${m.x}':y='${m.y}':d=${d}:s=${WIDTH}x${HEIGHT}:fps=${FPS},setsar=1,settb=AVTB,${eq}${withLook(lookFor(opts.look, opts.looks, s.clips[i].variant_id), NORMALISE)}[v${i}]`;
 }
 
 /** The whole filter graph. Runs of hard cuts are concatenated; fades join the runs with xfade. */
