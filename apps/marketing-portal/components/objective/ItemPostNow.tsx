@@ -22,6 +22,9 @@ export default function ItemPostNow({ item, rows, onRows, onDone, disabledReason
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ dry: boolean; at: number } | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
+  const postBox = useRef<HTMLDivElement>(null);
+  /** Cancel or Escape: focus goes back to the button that opened the dialog. */
+  const cancelConfirm = () => { setConfirming(false); postBox.current?.querySelector('button')?.focus(); };
   useReveal(doneRef, done);
 
   async function run() {
@@ -49,7 +52,7 @@ export default function ItemPostNow({ item, rows, onRows, onDone, disabledReason
       {!locked && (dryRun ? <p className="text-sm text-neutral-600 dark:text-neutral-400">{T.practiceOne}</p> : <ModeChip mode="live" band />)}
       {item.kind === 'reel' && <p className="text-sm text-neutral-600 dark:text-neutral-400">Reel: music plays on Instagram only. Facebook posts the video with no music track.</p>}
       {!locked && (
-        <div>
+        <div ref={postBox}>
           <BusyButton variant={dryRun ? 'secondary' : 'danger'} busy={busy} busyLabel="Posting…" onClick={() => (dryRun ? void run() : setConfirming(true))}>
             {dryRun ? T.postNowPractice : T.postNowReal}
           </BusyButton>
@@ -64,12 +67,12 @@ export default function ItemPostNow({ item, rows, onRows, onDone, disabledReason
         </div>
       )}
       {confirming && (
-        <div role="alertdialog" aria-modal="true" aria-labelledby="pn-title" className="fixed inset-0 z-20 flex items-center justify-center bg-black/60 p-4" onKeyDown={(e) => e.key === 'Escape' && setConfirming(false)}>
+        <div role="alertdialog" aria-modal="true" aria-labelledby="pn-title" className="fixed inset-0 z-20 flex items-center justify-center bg-black/60 p-4" onKeyDown={(e) => e.key === 'Escape' && cancelConfirm()}>
           <div className="grid max-w-md gap-4 rounded-lg bg-white p-5 dark:bg-neutral-950">
             <h4 id="pn-title" className="text-lg font-semibold">Post for real now?</h4>
             <p><strong>{REAL_POST_WARNING}</strong> It cannot be taken back from here.</p>
             <div className="flex flex-wrap justify-end gap-2">
-              <button type="button" autoFocus onClick={() => setConfirming(false)} className={secondary}>Cancel</button>
+              <button type="button" autoFocus onClick={cancelConfirm} className={secondary}>Cancel</button>
               <button type="button" onClick={() => void run()} className={danger}>Post publicly</button>
             </div>
           </div>
