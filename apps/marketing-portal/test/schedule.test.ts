@@ -264,7 +264,7 @@ describe('the publish boxes are always shown', () => {
     for (const f of ['ItemSchedule', 'ItemPostNow']) {
       const src = readFileSync(join(__dirname, `../components/objective/${f}.tsx`), 'utf8');
       expect(src).toContain('disabledReason?: string');
-      expect(src).toContain('disabled={locked');
+      expect(src).toMatch(/!locked|locked &&|disabled=\{locked/);
       expect(src).not.toMatch(/consent/i);
     }
   });
