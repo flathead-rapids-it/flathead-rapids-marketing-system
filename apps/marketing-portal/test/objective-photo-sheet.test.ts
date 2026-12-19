@@ -42,9 +42,12 @@ describe('PhotoPicker and AddItem source rules', () => {
     expect(p).toContain('shortId(a.id)');
   });
   it('keeps Escape, focus return and a Tab trap', () => {
-    expect(p).toContain("e.key === 'Escape'");
-    expect(p).toContain('opener?.focus?.()');
-    expect(p).toContain("e.key !== 'Tab'");
+    const sheet = src('components/PickerSheet.tsx');
+    expect(p).toContain('<PickerSheet title="Choose a photo" onClose={onCancel}');
+    expect(sheet).toContain("e.key === 'Escape'");
+    expect(sheet).toContain('opener?.focus?.()');
+    expect(sheet).toContain("e.key !== 'Tab'");
+    expect(sheet).toContain('n.tabIndex >= 0');
   });
   it('spinners respect reduced motion; no bare animate-spin', () => {
     expect(p).toContain('motion-safe:animate-spin');
