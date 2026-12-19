@@ -174,7 +174,13 @@ describe('picker bar is compact', () => {
   it('is one row with the button; no separate warning line', () => {
     expect(src).toContain('data-pick-bar');
     expect(src).not.toContain('{warning && <p className="text-sm');
-    expect(src).toContain('Keep Tab inside the dialog');
+    const sheet = readFileSync(join(__dirname, '../components/PickerSheet.tsx'), 'utf8');
+    expect(sheet).toContain('data-pick-bar');
+    expect(sheet).toContain("e.key !== 'Tab'");
+  });
+  it('uses the shared sheet when opened with onClose', () => {
+    expect(src).toContain('<PickerSheet title="Choose a Reel"');
+    expect(src).toContain('PickerSkeleton');
   });
 });
 
