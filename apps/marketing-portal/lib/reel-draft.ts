@@ -38,6 +38,82 @@ export const returnQuery = (ret: ReelReturn | null): string =>
 export const returnHref = (ret: ReelReturn): string =>
   ret.objective ? `/objectives/?id=${ret.campaign}&tab=posts&item=${ret.post}` : `/campaigns/?id=${ret.campaign}${ret.post === ret.campaign ? '' : `&post=${ret.post}`}`;
 
+/** A Reel takes about a minute to make (the Reel page says so). The estimate never goes below 1 minute. */
+export const REEL_USUAL_MS = 60_000;
+
+/** Whole minutes until a Reel that was started at `createdAt` is probably ready: at least 1. */
+export function readyInMinutes(createdAt: string | null | undefined, now = Date.now()): number {
+  const t = createdAt ? Date.parse(createdAt) : NaN;
+  const left = Number.isFinite(t) ? REEL_USUAL_MS - (now - t) : REEL_USUAL_MS;
+  return Math.max(1, Math.ceil(left / 60_000));
+}
+
+/** The line under a disabled "Use this Reel" while the Reel is made. */
+export const waitingText = (minutes: number): string =>
+  `Ready in about ${minutes} min. Keep this tab open: the Reel is added to the post by itself when it is ready.`;
+
+/** The call that puts a Reel on a post of an Objective. `confirm` allows a hidden Reel or one the objective already holds. */
+export const objectiveReelPath = (objectiveId: string, itemId: string, confirm: boolean): string =>
+  `/campaigns/v1/objectives/${encodeURIComponent(objectiveId)}/items/${encodeURIComponent(itemId)}/reel${confirm ? '?confirm=1' : ''}`;
+
+/**
+ * What to do after the planner refuses a Reel. `wait`: it is still being made, ask again later. `confirm`: ask the person, then call again with confirm.
+ * `gone`: the post is deleted or no longer a draft, so choose another. `stop`: show the text. Never a raw status line.
+ */
+export type AttachProblem = { kind: 'wait' | 'confirm' | 'gone' | 'stop'; text: string };
+
+export function attachProblem(e: unknown): AttachProblem {
+  const x = e as { status?: number; code?: string; message?: string } | null;
+  const status = x?.status ?? 0;
+  const msg = typeof x?.message === 'string' ? x.message : '';
+  switch (x?.code) {
+    case 'REEL_NOT_READY': return { kind: 'wait', text: 'The Reel is still being made.' };
+    case 'REEL_FAILED': return { kind: 'stop', text: 'This Reel could not be made, so it cannot be added. Duplicate it to try again.' };
+    case 'REEL_MISSING': return { kind: 'stop', text: 'This Reel is gone. Choose another Reel.' };
+    case 'REEL_HIDDEN': return { kind: 'confirm', text: 'This Reel is hidden from the library. It still posts fine. Use it anyway?' };
+    case 'REEL_DUPLICATE_IN_OBJECTIVE': return { kind: 'confirm', text: 'This objective already has this Reel in another post. Use it again?' };
+    case 'STALE': return { kind: 'stop', text: 'Someone changed the post a moment ago. Try again.' };
+    case 'INVALID_STATE': return { kind: 'gone', text: 'That post is no longer a draft, so its Reel cannot change. Choose another objective for this Reel.' };
+    case 'REEL_INVALID': return { kind: 'stop', text: msg || 'This Reel does not fit a post.' };
+    case 'STUDIO_ERROR': return { kind: 'stop', text: 'The Reel library did not answer. Try again in a minute.' };
+    case 'FORBIDDEN': return { kind: 'stop', text: 'Your role cannot change posts.' };
+  }
+  if (status === 404) return { kind: 'gone', text: msg.startsWith('Objective') ? 'That objective was deleted. Choose another one.' : 'That post was deleted. Choose another objective for this Reel.' };
+  if (status === 400) return { kind: 'wait', text: 'The post cannot take the Reel yet.' };
+  if (status === 403) return { kind: 'stop', text: 'Your role cannot change posts.' };
+  return { kind: 'stop', text: status === 0 || status >= 500 || !msg ? msg || 'Could not add the Reel to the post. Try again.' : msg };
+}
+
+/** What a person can type to find an objective: its name, goal or ID. */
+export const objectiveMatches = (o: { id: string; name: string; goal_statement?: string | null }, q: string): boolean => {
+  const t = q.trim().toLowerCase();
+  return !t || o.name.toLowerCase().includes(t) || (o.goal_statement ?? '').toLowerCase().includes(t) || o.id.toLowerCase().includes(t);
+};
+
+/** True while looking at the post `itemId` (its address holds `item=`), so a late focus never lands on another page. */
+const onPost = (loc: { search: string }, itemId: string) => new URLSearchParams(loc.search).get('item') === itemId;
+
+/**
+ * After landing on a post, put the cursor in its caption box. The post screen loads its own data, so this looks every 150 ms for up to 8 s,
+ * then gives up. Does nothing if the person already clicked into a field. Returns a stop function.
+ * shortcut: finds the box by `[data-caption]`, else the first text area of the page; use the first when the post screen sets that attribute.
+ */
+export function focusCaptionSoon(doc: Document, loc: { search: string }, itemId: string, tries = 53, every = 150): () => void {
+  let n = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const look = () => {
+    // The address changes a moment after router.push, so "not there yet" is a reason to look again, not to stop.
+    if (onPost(loc, itemId)) {
+      if (doc.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(doc.activeElement.tagName)) return;
+      const box = doc.querySelector<HTMLTextAreaElement>('[data-caption]') ?? doc.querySelector<HTMLTextAreaElement>('main textarea');
+      if (box && !box.disabled) return box.focus();
+    }
+    if (++n < tries) timer = setTimeout(look, every);
+  };
+  timer = setTimeout(look, every);
+  return () => timer && clearTimeout(timer);
+}
+
 /** The step named in `?step=`, or null when absent or unknown. */
 export function parseStep(v: string | null | undefined): Step | null {
   return STEP_ORDER.includes(v as Step) ? (v as Step) : null;
