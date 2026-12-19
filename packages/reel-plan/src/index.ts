@@ -9,5 +9,6 @@ export * from './types.js';
 export { pick, shotType, type PickCandidate, type PickRequest, type PickResult, type PickedPhoto } from './pick.js';
 export { MOODS as PICK_MOODS, MOOD_NAMES as PICK_MOOD_NAMES, PICK_RULES, type Mood as PickMood, type ShotType } from './moods.js';
 export { frameAt, motionAt, pulseTau, VIDEO_LAYER, type PreviewFrame, type PreviewLayer, type PreviewOptions } from './preview.js';
+export { easeAt, motionSafe, maxZoom } from './motion.js';
 export { PACING, cutBeats, holdMsFor, photoCountFor, sizingLengthMs, styleForTempo, DEFAULT_REEL_MS, MAX_REEL_PHOTOS, MIN_REEL_PHOTOS, type Pace, type PhotoCount } from './pacing.js';
 export { moodFor, styleForMood, snapForMood, workingBpm, octaveFactor, tempoView, type TempoView, MOODS as TRACK_MOODS, MOOD_RULE, MOOD_RULE_CHECKED, MOOD_LIMITS, type Mood as TrackMood, type MoodOrUnsure, type MoodInput } from './mood.js';

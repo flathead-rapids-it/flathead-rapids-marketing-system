@@ -3,7 +3,7 @@
 // Zoom and pan are linear in time and the mapped box is linear in zoom and window position,
 // so checking the two end states is enough: the box stays inside in between.
 import { PULSE_ZOOM } from './styles.js';
-import type { Focus, Motion, Style } from './types.js';
+import type { Ease, Focus, Motion, Style } from './types.js';
 import { STYLES } from './styles.js';
 import { clamp, round } from './util.js';
 
@@ -66,16 +66,28 @@ export function planMotion(style: Style, index: number, durMs: number, focus?: F
   return to >= 1.005 ? { type: 'zoom_in', from: 1, to, anchor } : { type: 'still' };
 }
 
+/** Progress (0 to 1) after the ease. Every ease is monotone, so the end states still bound the move. */
+export function easeAt(ease: Ease, u: number): number {
+  switch (ease) {
+    case 'in': return u * u;
+    case 'out': return u * (2 - u);
+    case 'in_out': return u * u * (3 - 2 * u);
+    default: return u;
+  }
+}
+
 /** Does this motion keep the focus box safe? Used by check for edited plans. */
 export function motionSafe(m: Motion, focus?: Focus): boolean {
   if (!focus || m.type === 'still') return true;
-  if (m.type === 'zoom_in') return m.to <= 1 || fits(focus, m.to, zoomCentre(m.anchor, m.to));
+  if (m.type === 'zoom_in') return fits(focus, m.to, zoomCentre(m.anchor, m.to)) && fits(focus, m.from, zoomCentre(m.anchor, m.from));
+  if (m.type === 'frames') return fits(focus, m.from.zoom, { x: m.from.cx, y: m.from.cy }) && fits(focus, m.to.zoom, { x: m.to.cx, y: m.to.cy });
   return m.scale <= 1 || (fits(focus, m.scale, m.from) && fits(focus, m.scale, m.to));
 }
 
 /** Zoom level at `frac` (0 to 1) through the clip. */
 export function zoomAt(m: Motion, frac: number): number {
   if (m.type === 'zoom_in') return m.from + (m.to - m.from) * frac;
+  if (m.type === 'frames') return m.from.zoom + (m.to.zoom - m.from.zoom) * easeAt(m.ease, frac);
   return m.type === 'pan' ? m.scale : 1;
 }
 

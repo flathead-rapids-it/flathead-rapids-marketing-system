@@ -66,7 +66,17 @@ export interface PlanRequest {
 export type Motion =
   | { type: 'still' }
   | { type: 'zoom_in'; from: number; to: number; anchor: { x: number; y: number } }
-  | { type: 'pan'; scale: number; from: { x: number; y: number }; to: { x: number; y: number } };
+  | { type: 'pan'; scale: number; from: { x: number; y: number }; to: { x: number; y: number } }
+  | { type: 'frames'; from: Framing; to: Framing; ease: Ease };
+
+/** One framing of a photo: the window centre (0 to 1 of the photo) and the zoom (1 or more). */
+export interface Framing {
+  cx: number;
+  cy: number;
+  zoom: number;
+}
+
+export type Ease = 'linear' | 'in' | 'out' | 'in_out';
 
 export interface Transition {
   type: 'cut' | 'fade';
