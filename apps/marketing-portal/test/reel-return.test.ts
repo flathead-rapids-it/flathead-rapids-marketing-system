@@ -44,8 +44,8 @@ describe('the screens', () => {
     expect(t).toContain('api.setPostReel(to.campaign, to.post, input)');
     expect(t).toContain('api.setCampaignReel(to.campaign, input)');
     expect(t).toContain('router.push(returnHref(to))');
-    expect(t).toContain('objectivesApi(api).setReel(to.campaign, to.post, reelId)');
-    expect(t).toContain("Add to the post");
+    expect(t).toContain('objectiveReelPath(to.campaign, to.post, confirmed)');
+    expect(t).toContain('Use this Reel');
   });
   it('without a pair, Post this Reel asks which objective gets it', () => {
     const t = src('ReelDetail.tsx');

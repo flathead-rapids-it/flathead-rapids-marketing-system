@@ -10,10 +10,10 @@ describe('Reel page leftovers', () => {
     expect(detail).toContain('{renameError && ');
   });
   it('a failed add shows above the Post button with Try again', () => {
-    expect(detail).toContain("setPostError(msg(e, 'Could not add the Reel to the post.'))");
+    expect(detail).toContain('else setPostError(p.text)');
     expect(detail).toContain('{postError && <Wait');
   });
   it('removes the empty post when attaching the Reel fails', () => {
-    expect(toObjective).toContain('api.deleteItem(o.id, item.id)');
+    expect(toObjective).toContain('api.deleteItem(id, item.id)');
   });
 });

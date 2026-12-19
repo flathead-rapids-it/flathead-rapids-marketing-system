@@ -18,13 +18,13 @@ import { findPreview } from '../lib/reelPreview';
 import { ApiError, type AudioTrack, type ReelRender, type ReelUsage, type ReelViewUrl } from '../lib/api';
 import { alreadyPosted, clock, deleteSheetText, reelLink, repostWarning, reelMusic, reelTitle, shortId } from '../lib/reel-library';
 import { buildReelInput } from '../lib/campaigns';
-import { parseReturn, returnHref, type ReelReturn } from '../lib/reel-draft';
+import { attachProblem, objectiveReelPath, parseReturn, readyInMinutes, returnHref, returnQuery, waitingText, type ReelReturn } from '../lib/reel-draft';
 import { objectivesApi } from '../lib/objectives';
 import ReelToObjective from './objective/ReelToObjective';
 import { musicLoading } from '../lib/reelMusic';
-import { MOVES_BEFORE_NOTICE, OFF_BEAT_NOTE, audioTimeFor, needsResync, reelLength, renderDone, renderText, resyncTarget, trackLabel } from '../lib/reels';
+import { MOVES_BEFORE_NOTICE, OFF_BEAT_NOTE, RENDER_POLL_MS, audioTimeFor, needsResync, reelLength, renderDone, renderText, resyncTarget, trackLabel } from '../lib/reels';
 
-type Sheet = 'post' | 'delete' | null;
+type Sheet = 'post' | 'delete' | 'again' | null;
 
 /** The song of a beat Reel: the column Studio fills from PR 1, else the id inside the saved plan. */
 function audioIdOf(r: ReelRender): string | null {
@@ -76,6 +76,31 @@ export default function ReelDetail() {
     setRet(parseReturn(window.location.search));
   }, []);
 
+  /** Why the post named in the address cannot take a Reel (deleted, no longer a draft, not a Reel post). Then "Post this Reel" asks for another objective. */
+  const [gone, setGone] = useState<string | null>(null);
+  /** The Reel the post holds now, when it is another one: using this Reel replaces it, so ask first. */
+  const [holds, setHolds] = useState<string | null>(null);
+  const [again, setAgain] = useState<string | null>(null);
+  const goneRef = useRef<HTMLDivElement>(null);
+  useReveal(goneRef, gone);
+  const attached = useRef(false);
+  const waits = useRef(0);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => { if (retryTimer.current) clearTimeout(retryTimer.current); }, []);
+  // Look at the post before anyone clicks, so a deleted or sent post is said up front.
+  useEffect(() => {
+    if (!ret?.objective) return;
+    let live = true;
+    objectivesApi(api).item(ret.campaign, ret.post).then((it) => {
+      if (!live) return;
+      if (it.kind !== 'reel') setGone('That post is not a Reel post. Choose another objective for this Reel.');
+      else if (it.state !== 'draft') setGone('That post is no longer a draft, so its Reel cannot change. Choose another objective for this Reel.');
+      else if (it.objective_status === 'ended' || it.objective_status === 'archived') setGone('That objective has ended. Choose another objective for this Reel.');
+      else setHolds(it.reel?.render_id && it.reel.render_id !== id ? it.reel.render_id : null);
+    }).catch((e) => live && attachProblem(e).kind === 'gone' && setGone(attachProblem(e).text));
+    return () => { live = false; };
+  }, [api, ret, id]);
+
   // The Reel itself. While it is still being made, ask again every 2 s.
   useEffect(() => {
     if (!id) return;
@@ -104,6 +129,14 @@ export default function ReelDetail() {
     if (render && !complete && render.status !== 'failed') wasMaking.current = true;
     else if (complete && wasMaking.current) { wasMaking.current = false; setReady(true); }
   }, [render, complete]);
+  // Made on its way from a post: when the Reel is ready, add it without another click. The tab has to stay open.
+  const autoDone = useRef(false);
+  const openPostRef = useRef<(reelId: string) => void>(() => undefined);
+  useEffect(() => {
+    if (!ready || !ret || !id || autoDone.current || attached.current) return;
+    autoDone.current = true;
+    openPostRef.current(id);
+  }, [ready, ret, id]);
   useEffect(() => {
     if (!id || !complete) return;
     let live = true;
@@ -172,7 +205,8 @@ export default function ReelDetail() {
   const warning = repostWarning(usage);
   const hidden = !!render?.archived_at;
 
-  async function attach(reelId: string, to: ReelReturn) {
+  /** `confirmed`: the person already said yes to a repeat or a hidden Reel, so the planner is told with ?confirm=1. */
+  async function attach(reelId: string, to: ReelReturn, confirmed = false) {
     setBusy(true);
     setActing('post');
     setWorking('Adding the Reel to the post');
@@ -182,21 +216,42 @@ export default function ReelDetail() {
     try {
       const input = buildReelInput(reelId);
       // A media item of an Objective, or (old links) a campaign post. Post id = campaign id is the campaign's own post.
-      if (to.objective) await objectivesApi(api).setReel(to.campaign, to.post, reelId);
+      if (to.objective) await api.request('PUT', objectiveReelPath(to.campaign, to.post, confirmed), { render_id: reelId });
       else await (to.post === to.campaign ? api.setCampaignReel(to.campaign, input) : api.setPostReel(to.campaign, to.post, input));
+      attached.current = true;
       router.push(returnHref(to));
     } catch (e) {
-      setPostError(msg(e, 'Could not add the Reel to the post.'));
+      const p = attachProblem(e);
       setBusy(false);
       setActing(null);
       setWorking(null);
+      if (p.kind === 'confirm') { setAgain(p.text); setSheet('again'); }
+      else if (p.kind === 'wait' && waits.current++ < 30) {
+        // The planner says the Reel is not done yet: ask again in a moment. The tab has to stay open.
+        setNotice(`${p.text} This page adds it when it is ready.`);
+        setBusy(true);
+        setActing('post');
+        retryTimer.current = setTimeout(() => void attach(reelId, to, confirmed), RENDER_POLL_MS);
+      }
+      else if (p.kind === 'wait') setPostError('The post still cannot take this Reel. Try "Use this Reel" again in a minute.');
+      else if (p.kind === 'gone') setGone(p.text);
+      else setPostError(p.text);
     }
   }
 
-  function openPost(reelId: string) {
-    if (ret) return void attach(reelId, ret);
-    setChoosing(true);
+  /** Repeat check before the call: a Reel that is already in posts, or a post that holds another Reel, is asked about once. */
+  function openPost(reelId: string, confirmed = false) {
+    if (!ret) return setChoosing(true);
+    if (gone) return setChoosing(true);
+    const used = render?.used_in ?? 0;
+    // With a repeat-post warning, the person has just said yes in the "Post this Reel again" sheet.
+    if (!confirmed && ((used > 0 && !warning) || holds)) {
+      setAgain(holds ? 'This post already has another Reel. Using this one replaces it. Continue?' : `This Reel is already in ${used} ${used === 1 ? 'post' : 'posts'}. Use it here too?`);
+      return setSheet('again');
+    }
+    void attach(reelId, ret, confirmed);
   }
+  openPostRef.current = (reelId) => openPost(reelId);
 
   async function rename() {
     if (renaming === null || !render) return;
@@ -295,7 +350,7 @@ export default function ReelDetail() {
                   {render.status === 'failed' ? (
                     <Wait active={false} message="" error={renderText(render)} scroll={false} />
                   ) : (
-                    <Wait active message={complete ? 'Loading the video' : renderText(render)} usually={complete ? undefined : 'A Reel takes about 1 minute. This page updates by itself. You can leave: it shows as Rendering in the list.'} error={viewError} onRetry={() => setViewTry((n) => n + 1)} />
+                    <Wait active message={complete ? 'Loading the video' : renderText(render)} usually={complete ? undefined : ret ? 'A Reel takes about 1 minute. Keep this tab open: the Reel is added to the post when it is ready.' : 'A Reel takes about 1 minute. This page updates by itself. You can leave: it shows as Rendering in the list.'} error={viewError} onRetry={() => setViewTry((n) => n + 1)} />
                   )}
                 </div>
               )}
@@ -335,6 +390,15 @@ export default function ReelDetail() {
                   </div>
                 </BottomSheet>
               )}
+              {sheet === 'again' && again && (
+                <BottomSheet label="Use this Reel here?" onClose={() => setSheet(null)}>
+                  <p>{again}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <BusyButton busy={acting === 'post'} busyLabel="Adding…" onClick={() => openPost(render.id, true)}>Yes, use it</BusyButton>
+                    <button type="button" className={secondary} onClick={() => setSheet(null)}>Cancel</button>
+                  </div>
+                </BottomSheet>
+              )}
               {choosing && render && <div ref={choosingRef} className={REVEAL_MARGIN}><ReelToObjective reelId={render.id} onClose={() => setChoosing(false)} onDone={(href) => router.push(href)} /></div>}
               {sheet === 'delete' && (
                 <BottomSheet label={posted ? 'Hide this Reel' : 'Delete this Reel'} onClose={() => setSheet(null)}>
@@ -352,10 +416,18 @@ export default function ReelDetail() {
             </div>
           </div>
           <PostLog usage={usage} state={usageState} onRetry={() => { setUsageState('loading'); loadUsage(); }} />
+          {gone && <div ref={goneRef} className={REVEAL_MARGIN}><Alert>{gone}</Alert></div>}
           {postError && <Wait active={false} message="" error={postError} onRetry={() => openPost(render.id)} />}
           <ActionBar
-            back={{ label: 'Duplicate', onClick: () => router.push(`/reels/new/?from=${encodeURIComponent(render.id)}`) }}
-            primary={{ label: ret ? 'Add to the post' : 'Post this Reel', onClick: () => (warning ? setSheet('post') : openPost(render.id)), busy: acting === 'post', busyLabel: 'Adding…', disabled: !complete || busy, reason: postReason(render.status) }}
+            back={{ label: 'Duplicate', onClick: () => router.push(`/reels/new/?from=${encodeURIComponent(render.id)}${returnQuery(ret)}`) }}
+            primary={{
+              label: ret && !gone ? 'Use this Reel' : 'Post this Reel',
+              onClick: () => (warning ? setSheet('post') : openPost(render.id)),
+              busy: acting === 'post',
+              busyLabel: 'Adding…',
+              disabled: !complete || busy,
+              reason: ret && !complete && render.status !== 'failed' ? waitingText(readyInMinutes(render.created_at)) : postReason(render.status),
+            }}
           />
         </>
       )}
