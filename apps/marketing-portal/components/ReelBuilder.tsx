@@ -13,6 +13,8 @@ import ReelPickedStrip from './ReelPickedStrip';
 import ReelPickHow from './ReelPickHow';
 import ReelTrim, { type TrimResult } from './ReelTrim';
 import { VideoOverlays } from './reel/VideoOverlays';
+import LookRow, { LookProvider } from './reel/LookRow';
+import { initialLook, readLook, readPhotoLooks, withLook, type LookName } from '../lib/reel-look';
 import VideoBeatPlan from './beat/VideoBeatPlan';
 import NotFound from './NotFound';
 import CopyLink from './CopyLink';
@@ -57,6 +59,8 @@ const slideToInitial = (s: SlideshowResult): SlideshowInitial => ({
   crops: s.crops,
   frames: s.frames,
   overlays: s.overlays,
+  look: s.look,
+  looks: s.looks,
 });
 
 /** This browser's local storage, or null where it is blocked (some private modes throw on access). */
@@ -103,6 +107,8 @@ export default function ReelBuilder() {
   const [videoBeat, setVideoBeat] = useState<BeatBody | null>(null);
   /** Overlays of a video Reel. For photos they ride in the Timing step's result (`slide.overlays`). */
   const [vOverlays, setVOverlays] = useState<Overlay[]>([]);
+  /** The colour look of a video Reel (?look=). For photos it rides in the Timing step's result (`slide.look`). */
+  const [vLook, setVLook] = useState<LookName>(() => initialLook(typeof window === 'undefined' ? '' : window.location.search, undefined));
   const [notes, setNotes] = useState<string[]>([]);
   const [starting, setStarting] = useState(false);
   const [title, setTitle] = useState('');
@@ -184,8 +190,9 @@ export default function ReelBuilder() {
     setPickedPhotos(d.pickedPhotos);
     setPickedVideo(d.pickedVideo);
     setPhotos(d.photos);
-    setInitial(d.photos.length ? { clips: d.clips, photoMs: d.photoMs, motion: d.motion, fadeMs: d.fadeMs, crops: d.crops, frames: d.frames, overlays: readOverlays(d.overlays) } : null);
+    setInitial(d.photos.length ? { clips: d.clips, photoMs: d.photoMs, motion: d.motion, fadeMs: d.fadeMs, crops: d.crops, frames: d.frames, overlays: readOverlays(d.overlays), look: readLook(d.look), looks: readPhotoLooks(d.looks) } : null);
     setVOverlays(d.kind === 'video' ? readOverlays(d.overlays) : []);
+    setVLook(d.kind === 'video' ? initialLook(window.location.search, readLook(d.look)) : 'none');
     setTitle(d.title);
     setMusicVol(d.musicVol);
     setOrigVol(d.origVol);
@@ -369,8 +376,8 @@ export default function ReelBuilder() {
       // The timing step reports photos in play order; until then the prepared order.
       photos: slide?.photos.length ? slide.photos : photos,
       // Before the timing step reports (just after a restore), keep what the draft had.
-      ...(slide ? slideToInitial(slide) : { clips: initial?.clips ?? null, photoMs: initial?.photoMs ?? null, motion: initial?.motion ?? 'zoom_in', fadeMs: initial?.fadeMs ?? 0, crops: initial?.crops ?? {}, frames: initial?.frames ?? {}, overlays: initial?.overlays ?? [] }),
-      ...(kind === 'video' ? { overlays: vOverlays } : {}),
+      ...(slide ? slideToInitial(slide) : { clips: initial?.clips ?? null, photoMs: initial?.photoMs ?? null, motion: initial?.motion ?? 'zoom_in', fadeMs: initial?.fadeMs ?? 0, crops: initial?.crops ?? {}, frames: initial?.frames ?? {}, overlays: initial?.overlays ?? [], look: initial?.look ?? 'none', looks: initial?.looks ?? {} }),
+      ...(kind === 'video' ? { overlays: vOverlays, look: vLook } : {}),
       title,
       musicVol,
       origVol,
@@ -392,7 +399,7 @@ export default function ReelBuilder() {
       }
     }, 400);
     return () => clearTimeout(t);
-  }, [ready, notFound, step, kind, track, pickedPhotos, pickedVideo, photos, slide, initial, title, musicVol, origVol, draftId, api, viewKey, vOverlays]);
+  }, [ready, notFound, step, kind, track, pickedPhotos, pickedVideo, photos, slide, initial, title, musicVol, origVol, draftId, api, viewKey, vOverlays, vLook]);
 
   // Leaving the Timing step (Back, or on to Make) closes the timeline. Keep its cuts, order, motion and crops, so coming back shows them again.
   useEffect(() => {
@@ -465,7 +472,7 @@ export default function ReelBuilder() {
         setKind('slideshow');
         setPickedPhotos(assets);
         setPhotos(out);
-        setInitial({ clips: re.clips, photoMs: re.photoMs, motion: re.motion, fadeMs: re.fadeMs, crops: re.crops, frames: re.frames, overlays: re.overlays });
+        setInitial({ clips: re.clips, photoMs: re.photoMs, motion: re.motion, fadeMs: re.fadeMs, crops: re.crops, frames: re.frames, look: re.look, looks: re.looks, overlays: re.overlays });
         setTrack(song);
         if (re.audioId && !song) setError('The song of this Reel could not be found, so the cuts are set by seconds per photo.');
         goTo('timing', 'replace');
@@ -593,6 +600,7 @@ export default function ReelBuilder() {
       if (bad.length) return setError(bad[0]);
       const lengthMs = kind === 'video' ? videoLen : slide?.beat ? (slide.beat.plan as { total_ms: number }).total_ms : slide?.totalMs ?? 0;
       body = withOverlays(body, ovl, lengthMs);
+      body = withLook(body, kind === 'video' ? vLook : slide?.look ?? 'none', kind === 'video' ? {} : slide?.looks, slide?.photos.map((p) => p.variantId));
       const made = (await api.createReel({ ...body, meta })).data;
       // Back from the Reel's page still finds the maker as it was; the draft is no longer offered as unfinished.
       const store = deviceStore();
@@ -758,11 +766,14 @@ export default function ReelBuilder() {
       )}
 
       {step === 'timing' && kind === 'video' && pickedVideo[0] && (
+        <LookProvider look={vLook}>
         <VideoOverlays initial={vOverlays} totalMs={videoLen} onCommit={setVOverlays}>
           <ReelTrim asset={pickedVideo[0]} onResult={onTrim} songUrl={songUrl} songOffsetMs={offsetMs} volume={musicVol / 100} planned={!!videoBeat} stageRef={setStageHost} />
+          <LookRow look={vLook} onLook={setVLook} />
           {planDropped && <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">You moved the trim, so the speed changes were removed (a speed plan picks its own part of the video). Your trim is used now. Press Suggest speed changes to make a new plan.</p>}
           {grid && trim?.durationMs ? <VideoBeatPlan grid={grid} offsetMs={offsetMs} durationMs={trim.durationMs} value={videoBeat} onPlan={setVideoBeat} videoUrl={pickedVideo[0].view_url ?? null} crop={trim.crop} songUrl={songUrl} volume={musicVol / 100} moodStyle={appliedMood?.style ?? null} into={stageHost} /> : null}
         </VideoOverlays>
+        </LookProvider>
       )}
 
       {step === 'render' && (

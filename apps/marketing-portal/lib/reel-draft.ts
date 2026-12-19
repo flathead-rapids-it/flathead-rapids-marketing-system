@@ -6,6 +6,7 @@ import type { BeatClip } from './beat-grid';
 import type { Crop, Motion, Photo } from './reels';
 import type { FramesMove } from './reel-frames';
 import type { Overlay } from './reel-overlays';
+import type { LookName, PhotoLooks } from './reel-look';
 
 export type Step = 'music' | 'media' | 'timing' | 'render';
 export const STEP_ORDER: Step[] = ['music', 'media', 'timing', 'render'];
@@ -166,6 +167,9 @@ export type ReelDraft = {
   frames?: Record<string, FramesMove>;
   /** Stamps, text, logos and frames, in Reel time. Drafts saved before this have none. */
   overlays?: Overlay[];
+  /** The Reel's colour look and a look per photo (by photo ID). Drafts saved before this have none. */
+  look?: LookName;
+  looks?: PhotoLooks;
   title: string;
   musicVol: number;
   origVol: number;

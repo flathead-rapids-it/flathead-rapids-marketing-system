@@ -13,6 +13,8 @@ import { secondary as btn } from './ui';
 import { FPS } from '../lib/preview/clock';
 import type { Rect } from '../lib/crop';
 import type { Crop, Photo } from '../lib/reels';
+import { useLookedPhotos } from './reel/useLookedPhotos';
+import type { LookName, PhotoLooks } from '../lib/reel-look';
 
 /** Beat length in output frames, as the render computes it. Without a beat the render default (15) is used. */
 export const beatFramesOf = (beatMs: number | null | undefined) => (beatMs && beatMs > 0 ? Math.max(1, Math.round((beatMs * FPS) / 1000)) : 15);
@@ -98,7 +100,7 @@ export type PreviewPaneHandle = { seek: (ms: number) => void; pause: () => void;
  * the photo strip opens as a sheet (`photosOpen`). The picture is a preview: the file is made at the last step.
  */
 export default function ReelPreviewPane({
-  photos, startsMs, plan, beatMs, crops, onCrop, audioUrl, songOffsetMs, volume, onHead, onPlaying, layout = 'wide', side, photosOpen = false, onPhotosClose, overlayLayer, aside, ref,
+  photos, startsMs, plan, beatMs, crops, onCrop, audioUrl, songOffsetMs, volume, onHead, onPlaying, layout = 'wide', side, photosOpen = false, onPhotosClose, overlayLayer, aside, look = 'none', looks, onLookBusy, ref,
 }: {
   /** In play order. */
   photos: Photo[];
@@ -125,6 +127,10 @@ export default function ReelPreviewPane({
   overlayLayer?: OverlayLayer;
   /** Wide layout: controls shown beside the picture (the overlay tray and panel), so the picture stays in view. */
   aside?: ReactNode;
+  /** The Reel's look and a look per photo: painted on the preview's photos, under the overlays. */
+  look?: LookName;
+  looks?: PhotoLooks;
+  onLookBusy?: (busy: boolean) => void;
   ref?: Ref<PreviewPaneHandle>;
 }) {
   const stage = useRef<ReelStageHandle>(null);
@@ -132,7 +138,9 @@ export default function ReelPreviewPane({
   const [ms, setMs] = useState(0);
   const [sel, setSel] = useState(0);
   const [editing, setEditing] = useState(false);
-  const { photos: sources, failed, loading } = useStagePhotos(photos, crops);
+  const { photos: plain, failed, loading } = useStagePhotos(photos, crops);
+  const { photos: sources, busy: lookBusy } = useLookedPhotos(plain, look, looks);
+  useEffect(() => { onLookBusy?.(lookBusy); }, [lookBusy, onLookBusy]);
   const [songState, setSongState] = useState<SongState>('none');
   const [muted, setMuted] = useState(false);
   const wait = previewWaitText(loading, photos.length, Object.values(sources).some(Boolean), songState);

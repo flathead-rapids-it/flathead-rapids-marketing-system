@@ -4,6 +4,7 @@ import { msToPos, posToMs, type BeatClip } from './beat-grid';
 import { parseFramesMove, type FramesMove } from './reel-frames';
 import type { Crop, Motion } from './reels';
 import { readOverlays, type Overlay } from './reel-overlays';
+import { readLook, readPhotoLooks, type LookName, type PhotoLooks } from './reel-look';
 
 export type Reopen = {
   /** Photo variant ids in play order. */
@@ -20,6 +21,9 @@ export type Reopen = {
   frames: Record<string, FramesMove>;
   /** Stamps, text, logos and frames of the finished Reel (spec.overlays). */
   overlays: Overlay[];
+  /** The colour look of the finished Reel and a look per photo (spec.look, spec.looks). */
+  look: LookName;
+  looks: PhotoLooks;
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -88,6 +92,8 @@ export function parseReopen(r: Pick<ReelRender, 'kind' | 'spec'>): Reopen | null
       motion: wide ? motionOf(wide.motion) : 'zoom_in',
       frames,
       overlays: readOverlays(spec.overlays),
+      look: readLook(spec.look),
+      looks: readPhotoLooks(spec.looks, ids),
       fadeMs: second && second.type === 'fade' && typeof second.ms === 'number' ? Math.round(second.ms) : 0,
     };
   }
@@ -106,6 +112,8 @@ export function parseReopen(r: Pick<ReelRender, 'kind' | 'spec'>): Reopen | null
     crops: pickCrops(ids),
     frames,
     overlays: readOverlays(spec.overlays),
+    look: readLook(spec.look),
+    looks: readPhotoLooks(spec.looks, ids),
     audioId: null,
     clips: null,
     photoMs: photos.map((p) => Number(p.ms)),

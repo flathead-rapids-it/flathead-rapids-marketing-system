@@ -9,6 +9,8 @@ import OverlayCanvas from './reel/OverlayCanvas';
 import OverlayDesk from './reel/OverlayDesk';
 import OverlayHandles from './reel/OverlayHandles';
 import { useVideoOverlays } from './reel/VideoOverlays';
+import { useLook } from './reel/LookRow';
+import { lookCss } from '../lib/reel-look';
 import type { Asset } from '../lib/api';
 import { MAX_REEL_MS, audioTimeFor, centeredCrop, resyncTarget, videoProblems, videoSetEnd, videoSetStart, type VideoWindow } from '../lib/reels';
 
@@ -33,6 +35,7 @@ export default function ReelTrim({ asset, onResult, songUrl = null, songOffsetMs
   const [playing, setPlaying] = useState(false);
   const [headMs, setHeadMs] = useState(0);
   const vo = useVideoOverlays();
+  const look = useLook();
 
   const crop = useMemo(() => (size ? centeredCrop(size.w, size.h) : null), [size]);
   const result = useMemo<TrimResult>(() => {
@@ -150,6 +153,7 @@ export default function ReelTrim({ asset, onResult, songUrl = null, songOffsetMs
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
             onTimeUpdate={(e) => onTime(e.currentTarget)}
+            style={{ filter: lookCss(look) }}
             className="size-full object-cover"
           />
         ) : (

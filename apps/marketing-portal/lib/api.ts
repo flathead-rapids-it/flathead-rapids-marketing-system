@@ -524,6 +524,9 @@ export type ReelCreate = (ReelSpec | { kind: 'slideshow'; beat: BeatBody } | { k
   crops?: Record<string, { x: number; y: number; w: number; h: number }>;
   /** Stamps, text, logos and frames over the Reel, in Reel time. Beside `spec` for every kind of Reel. */
   overlays?: import('./reel-overlays').Overlay[];
+  /** A colour look (warm, cool, vivid, bw, faded) and a look per photo (variant id). Beside `spec` for every kind of Reel. */
+  look?: string;
+  looks?: Record<string, string>;
 };
 
 type Fetch = typeof fetch;
