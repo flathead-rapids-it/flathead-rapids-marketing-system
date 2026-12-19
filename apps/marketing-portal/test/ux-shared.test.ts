@@ -58,7 +58,7 @@ describe('ActionBar', () => {
   it('keeps Back left and primary right, sticky above the tabs', () => {
     const h = html(createElement(ActionBar, { back: { onClick: () => {} }, primary: { label: 'Next', onClick: () => {} } }));
     expect(h.indexOf('Back')).toBeLessThan(h.indexOf('Next'));
-    expect(h).toContain('sticky bottom-[var(--tabbar-h)]');
+    expect(h).toContain('sticky bottom-[var(--bar-bottom,var(--tabbar-h))]');
     expect(h).toContain('md:bottom-0');
   });
   it('shows the reason and links it to the disabled button', () => {

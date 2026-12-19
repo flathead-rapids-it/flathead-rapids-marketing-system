@@ -241,9 +241,11 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
 
   return (
     <article className="grid grid-cols-[minmax(0,1fr)] gap-4">
-      <button type="button" onClick={onClose} className="min-h-11 justify-self-start self-start font-medium underline">← All posts</button>
+      <button type="button" onClick={onClose} className="min-h-11 justify-self-start self-start font-medium underline max-md:hidden">← All posts</button>
       <header ref={headRef} aria-label="Post status" className={`grid grid-cols-[minmax(0,1fr)] gap-2 ${REVEAL_MARGIN}`}>
         <div className="flex flex-wrap items-center gap-2">
+          {/* Phone: Back shares the title row, so the post starts higher. Desktop keeps its own row above. */}
+          <button type="button" onClick={onClose} className="-ml-1 inline-flex min-h-11 items-center px-1 font-medium underline md:hidden">← All posts</button>
           <h3 className="text-lg font-semibold">{KIND_LABEL[item.kind]}</h3>
           <span data-stage={stage.key} className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium ${TONE_CLASS[stage.tone]}`}>
             {stage.label}
@@ -418,6 +420,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
 
       {showBar && (
         <ActionBar
+          middle={canWrite && actions.includes('withdraw') ? <BusyButton variant="secondary" busy={doing === 'withdraw'} busyLabel="Working…" disabled={busy} onClick={() => void step('withdraw')}>Withdraw</BusyButton> : undefined}
           back={isAdmin && canWrite && actions.includes('reject') && !rejecting ? { label: 'Reject…', onClick: () => setRejecting(true), disabled: busy } : undefined}
           primary={primaryAct ? {
             label: primaryAct.label,
@@ -429,7 +432,6 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
           } : undefined}
         >
           {actionError && <Alert>{actionError}</Alert>}
-          {canWrite && actions.includes('withdraw') && <div><BusyButton variant="secondary" busy={doing === 'withdraw'} busyLabel="Withdrawing…" disabled={busy} onClick={() => void step('withdraw')}>Withdraw</BusyButton></div>}
         </ActionBar>
       )}
     </article>
