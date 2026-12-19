@@ -141,7 +141,7 @@ export default function AddItem({ objective, kind, onAdded, onCancel }: { object
             <fieldset className="grid gap-1 text-sm">
               <legend className="mb-1">Post to</legend>
               {(['facebook', 'instagram'] as Channel[]).map((c) => (
-                <label key={c} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={channels.includes(c)} onChange={() => setChannels((l) => toggleChannel(l, c))} className="size-5" />{CHANNEL_LABEL[c]}</label>
+                <label key={c} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={channels.includes(c)} onChange={() => setChannels((l) => toggleChannel(l, c))} className="size-6" />{CHANNEL_LABEL[c]}</label>
               ))}
               <p className="text-xs text-neutral-600 dark:text-neutral-400">{FACEBOOK_FIRST_NOTE}</p>
             </fieldset>

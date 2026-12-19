@@ -12,6 +12,8 @@ import { BusyButton, msg, secondary } from '../ui';
 import { ApiError, type Asset, type Channel, type Variant } from '../../lib/api';
 import { PRESET_LABEL, toRect } from '../../lib/crop';
 import { REVEAL_MARGIN } from '../../lib/scroll';
+import { shortId } from '../../lib/deeplink';
+import { columnsOf, nextGridIndex, tabStop } from '../../lib/photoGrid';
 import { addPage, autoCropLine, cropBlockedReason, cropName, createErrorText, photoQuery, photosEmptyText, pickCrop, usableVariants } from '../../lib/postImages';
 
 /** A pick that the parent has not closed after this long gets its button back, so a failed save is not a dead end. */
@@ -46,12 +48,36 @@ export default function PhotoPicker({ channels, onPick, onCancel }: { channels: 
   const onCancelRef = useRef(onCancel);
   onCancelRef.current = onCancel;
   const useTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const tiles = useRef<(HTMLButtonElement | null)[]>([]);
+  const [active, setActive] = useState(0);
 
-  // Sheet: focus Close, Escape closes, focus goes back to the opener.
+  // Sheet: focus Close, Escape closes, Tab stays inside the sheet, focus goes back to the opener.
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCancelRef.current();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCancelRef.current();
+        return;
+      }
+      if (e.key !== 'Tab' || !sheetRef.current) return;
+      const stops = Array.from(sheetRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href], [tabindex="0"]')).filter((el) => el.tabIndex >= 0);
+      const first = stops[0];
+      const last = stops[stops.length - 1];
+      const at = document.activeElement;
+      if (!first || !last) return;
+      if (!sheetRef.current.contains(at)) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && at === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && at === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
@@ -85,6 +111,7 @@ export default function PhotoPicker({ channels, onPick, onCancel }: { channels: 
       .then((r) => {
         if (mine !== run.current) return;
         setPhotos(addPage([], r.data));
+        setActive(0);
         setCursor(r.next_cursor ?? null);
       })
       .catch((e) => mine === run.current && setError(msg(e, 'Could not load photos.')))
@@ -141,6 +168,17 @@ export default function PhotoPicker({ channels, onPick, onCancel }: { channels: 
     void prepare(a);
   }
 
+  /** Arrow keys, Home and End move between photos; only one photo is a Tab stop. */
+  function onGridKey(e: React.KeyboardEvent, i: number) {
+    const count = photos?.length ?? 0;
+    const els = tiles.current.slice(0, count);
+    const to = nextGridIndex(e.key, i, count, columnsOf(els.map((t) => t?.offsetTop ?? 0)));
+    if (to === null) return;
+    e.preventDefault();
+    setActive(to);
+    els[to]?.focus();
+  }
+
   const auto = variants ? pickCrop(variants, channels) : null;
   const chosenVariant = variants?.find((v) => v.id === crop && !cropBlockedReason(v.preset, channels)) ?? auto;
   useReveal(otherRef, other);
@@ -163,7 +201,7 @@ export default function PhotoPicker({ channels, onPick, onCancel }: { channels: 
   const why = !asset ? 'Tap a photo to choose it.' : preparing ? (making ? 'Making post images. This takes up to 30 seconds.' : 'Loading post images…') : null;
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Choose a photo" className="fixed inset-0 z-[60] flex flex-col bg-white dark:bg-neutral-950">
+    <div ref={sheetRef} role="dialog" aria-modal="true" aria-label="Choose a photo" className="fixed inset-0 z-[60] flex flex-col bg-white dark:bg-neutral-950">
       <header className="flex items-center justify-between gap-2 border-b border-neutral-200 p-3 dark:border-neutral-800">
         <h2 className="text-lg font-semibold">Choose a photo</h2>
         <button ref={closeRef} type="button" onClick={onCancel} className={`${secondary} px-4`}>Close</button>
@@ -177,24 +215,29 @@ export default function PhotoPicker({ channels, onPick, onCancel }: { channels: 
           {!photos && !error && <Wait active message="Loading photos" usually="This takes a few seconds." scroll={false} />}
           {photos && refreshing && <p role="status" className="text-sm text-neutral-600 dark:text-neutral-400">Updating…</p>}
           {empty && <p className="rounded-lg border border-dashed border-neutral-300 p-4 dark:border-neutral-700">{empty}</p>}
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
-            {photos?.map((a) => {
+          {photos && photos.length > 0 && <p id="photo-grid-help" className="sr-only">Use the arrow keys to move between photos. Press Enter to choose one.</p>}
+          <ul aria-label={`Photos, ${photos?.length ?? 0} shown`} aria-describedby="photo-grid-help" className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
+            {photos?.map((a, i) => {
               const on = asset?.id === a.id;
               const src = a.thumb_url ?? a.view_url;
+              const name = a.title ?? a.original_name;
               return (
                 <li key={a.id} className="grid min-w-0 content-start gap-1">
                   <button
                     type="button"
+                    ref={(el) => { tiles.current[i] = el; }}
+                    tabIndex={tabStop(i, Math.min(active, photos.length - 1))}
                     aria-pressed={on}
-                    onClick={() => choose(a)}
-                    aria-label={`${a.title ?? a.original_name}${on ? ', chosen' : ''}`}
+                    onClick={() => { setActive(i); choose(a); }}
+                    onFocus={() => setActive(i)}
+                    onKeyDown={(e) => onGridKey(e, i)}
+                    aria-label={`${name}, ID ${shortId(a.id)}${on ? ', chosen' : ''}`}
                     className={`relative block min-h-11 w-full overflow-hidden rounded-lg border-2 ${on ? 'border-brand' : 'border-neutral-200 dark:border-neutral-800'}`}
                   >
                     {src ? <img src={src} alt="" loading="lazy" className="aspect-square w-full object-cover" /> : <span className="grid aspect-square place-items-center p-1 text-center text-xs">No preview</span>}
-                    {on && <span className="absolute left-1 top-1 rounded bg-brand px-2 py-1 text-xs font-semibold text-white">✓ Chosen</span>}
+                    {on && <span aria-hidden className="absolute left-1 top-1 rounded bg-brand px-1.5 py-0.5 text-xs font-semibold text-white">✓ Chosen</span>}
                   </button>
-                  <p className="truncate text-xs text-neutral-700 dark:text-neutral-300">{a.title ?? a.original_name}</p>
-                  <IdChip id={a.id} label="Photo ID" />
+                  <p className="truncate text-xs text-neutral-700 dark:text-neutral-300" title={`${name} · ${a.id}`}>{name} · <span className="font-mono">{shortId(a.id)}</span></p>
                 </li>
               );
             })}
@@ -223,11 +266,14 @@ export default function PhotoPicker({ channels, onPick, onCancel }: { channels: 
       </div>
       <div className="grid gap-2 border-t border-neutral-200 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-neutral-800 dark:bg-neutral-950" data-pick-bar>
         {asset && (
-          <p className="truncate text-sm font-medium">{asset.title ?? asset.original_name}</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="min-w-0 truncate text-sm font-medium">{asset.title ?? asset.original_name}</p>
+            <IdChip id={asset.id} label="Photo ID" />
+          </div>
         )}
         {why && (
           <p role="status" className="flex items-center gap-2 text-sm text-neutral-700 dark:text-neutral-300">
-            {preparing && <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-neutral-400 border-t-transparent motion-reduce:animate-none" />}
+            {preparing && <span aria-hidden className="size-4 motion-safe:animate-spin rounded-full border-2 border-neutral-400 border-t-transparent" />}
             {why}
           </p>
         )}
