@@ -93,6 +93,13 @@ describe('motion and hits (design 4.3)', () => {
     expect(p.x).toBe('max(0,min(iw-iw/zoom,(0.5+-0.2*on/60)*iw-iw/zoom/2))');
   });
 
+  it('frames: linear and eased zoom and window text', () => {
+    const f = (ease: 'linear' | 'in_out') => clipMotion({ type: 'frames', from: { cx: 0.5, cy: 0.5, zoom: 1 }, to: { cx: 0.4, cy: 0.5, zoom: 1.2 }, ease }, 31, '');
+    expect(f('linear').z).toBe('1+0.2*(on/30)');
+    expect(f('in_out').z).toBe('1+0.2*(on/30)*(on/30)*(3-2*(on/30))');
+    expect(f('linear').x).toContain('max(0,min(iw-iw/zoom,');
+  });
+
   it('pulse is added to the zoom, starts on the hit frame and is 0 before it', () => {
     const e = pulseExpr([{ frame: 12, type: 'zoom_pulse', strength: 0.5 }], 'on', 4);
     expect(e).toBe('0.02*gte(on,12)*exp(-max(0,on-12)/4)');

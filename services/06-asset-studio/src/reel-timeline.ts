@@ -8,7 +8,7 @@
 //   join k starts at offset_k = c_k - pre_k, and the stream before it ends at c_k + post_k = offset_k + f_k, which is what xfade needs.
 //   sum(L_i) - sum(f_k) = total, exactly.
 // Hard cuts (f = 0) never go through xfade: runs of clips joined by hard cuts are concatenated (frame exact), and xfade only joins the runs.
-import type { Hit, Motion, Plan } from '@frys/reel-plan';
+import type { Ease, Hit, Motion, Plan } from '@frys/reel-plan';
 import { BASE, AUDIO_OUT, FPS, HEIGHT, MAX_REEL_MS, MAX_PHOTOS, MIN_REEL_MS, NORMALISE, PRESCALE, SILENCE, TAIL, VIDEO_OUT, WIDTH, seconds } from './reel-args';
 import { type HitInput, flashExpr, limitHits, pulseExpr, tauFrames } from './reel-hits';
 
@@ -109,8 +109,27 @@ export function clipMotion(m: Motion, d: number, pulses: string): { z: string; x
       const cy = `(${num(m.from.y)}+${num(m.to.y - m.from.y)}*on/${last})`;
       return { z: `${num(m.scale)}${add}`, x: clampX(`${cx}*iw-iw/zoom/2`), y: `max(0,min(ih-ih/zoom,${cy}*ih-ih/zoom/2))` };
     }
+    case 'frames': {
+      // Same window maths as pan (centre, clamped to the photo); zoom and centre move by the eased progress. Mirrors motionAt.
+      const u = easeExpr(m.ease, `on/${last}`);
+      const lerp = (a: number, b: number) => `${num(a)}+${num(b - a)}*${u}`;
+      return {
+        z: `${lerp(m.from.zoom, m.to.zoom)}${add}`,
+        x: clampX(`(${lerp(m.from.cx, m.to.cx)})*iw-iw/zoom/2`),
+        y: `max(0,min(ih-ih/zoom,(${lerp(m.from.cy, m.to.cy)})*ih-ih/zoom/2))`,
+      };
+    }
     default:
       return { z: `1${add}`, x: 'iw/2-(iw/zoom/2)', y: 'ih/2-(ih/zoom/2)' };
+  }
+}
+/** ffmpeg text for the eased progress. Mirrors easeAt in @frys/reel-plan. */
+function easeExpr(ease: Ease, t: string): string {
+  switch (ease) {
+    case 'in': return `(${t})*(${t})`;
+    case 'out': return `(${t})*(2-(${t}))`;
+    case 'in_out': return `(${t})*(${t})*(3-2*(${t}))`;
+    default: return `(${t})`;
   }
 }
 const num = (v: number): string => String(Number(v.toFixed(6)));
