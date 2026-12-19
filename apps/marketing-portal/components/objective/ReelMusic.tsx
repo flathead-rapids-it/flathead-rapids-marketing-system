@@ -100,7 +100,7 @@ export default function ReelMusic({ objectiveId, item, editable, isAdmin, render
       {audioId && item.channels.includes('instagram') && (
         <div className="grid gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
           <BusyButton variant="secondary" busy={check.state === 'running'} busyLabel="Checking…" disabled={!isAdmin} onClick={() => void runCheck()} className="self-start">Check the music</BusyButton>
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">A practice run with Instagram. Nothing is posted.{isAdmin ? '' : ' Admins only.'}</p>
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">A test with Instagram. Nothing is posted.{isAdmin ? '' : ' Admins only.'}</p>
           {check.state === 'done' && check.result && (
             <p role="status" className={`text-sm ${check.result.accepted ? 'text-green-800 dark:text-green-300' : check.result.accepted === false ? 'text-red-800 dark:text-red-300' : ''}`}>{checkText(check.result)}</p>
           )}

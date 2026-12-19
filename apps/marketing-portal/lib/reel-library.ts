@@ -32,7 +32,7 @@ export type Badges = {
   problem: boolean;
 };
 
-/** Posted badges of one Reel, from the posts summary of GET /reels. A dry run never counts as posted. */
+/** Posted badges of one Reel, from the posts summary of GET /reels. A test run never counts as posted. */
 export function badgesFor(r: Pick<ReelRenderSummary, 'posts'>): Badges {
   const p = r.posts;
   if (!p) return { known: false, published: [], dryRun: false, problem: false };
@@ -103,7 +103,7 @@ export function repostWarning(u: Pick<ReelUsage, 'posts'> | null): string | null
 
 export const POST_STATUS_TEXT: Record<PostStatus, string> = {
   published: 'Published',
-  dry_run: 'Dry run',
+  dry_run: 'Test run',
   failed: 'Failed',
   unknown: 'Unknown',
   pending: 'Processing',

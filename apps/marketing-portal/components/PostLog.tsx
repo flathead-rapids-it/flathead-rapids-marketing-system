@@ -24,7 +24,7 @@ function PostId({ id }: { id: string }) {
   );
 }
 
-/** Every post made from this Reel, newest first. A dry run is grey and says so: it is a rehearsal, never a real post. */
+/** Every post made from this Reel, newest first. A test run (saved before test runs were removed) is grey and says so. */
 export default function PostLog({ usage, state, onRetry }: { usage: ReelUsage | null; state: 'loading' | 'ready' | 'unavailable' | 'error'; onRetry?: () => void }) {
   return (
     <section aria-label="Post log" className="grid min-w-0 gap-2">

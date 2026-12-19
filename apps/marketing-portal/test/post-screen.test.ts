@@ -33,7 +33,7 @@ describe('postStage', () => {
     expect(u.locked).toBe(true);
     expect(u.next.startsWith(POSTING_LOCKED)).toBe(true);
   });
-  it('unknown and firing beat failed and scheduled; cancelled rows and practice-done rows count for nothing', () => {
+  it('unknown and firing beat failed and scheduled; cancelled rows and test-run rows count for nothing', () => {
     expect(stage(item({ state: 'approved' }), [{ state: 'failed' }, { state: 'firing' }]).key).toBe('posting');
     expect(stage(item({ state: 'approved' }), [{ state: 'scheduled' }, { state: 'unknown' }]).key).toBe('unknown');
     expect(stage(item({ state: 'approved' }), [{ state: 'cancelled' }]).key).toBe('approved');

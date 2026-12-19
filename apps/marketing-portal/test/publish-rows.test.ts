@@ -6,14 +6,12 @@ const src = (f: string) => readFileSync(join(__dirname, `../components/objective
 
 describe('Post now sentence', () => {
   it('says Posting while a row is firing, never "done"', () => {
-    expect(postNowLine(true, [{ state: 'firing' }, { state: 'scheduled' }])).toMatch(/^Posting/);
-    expect(postNowLine(true, [{ state: 'firing' }])).not.toMatch(/done/);
-    expect(postNowLine(false, [{ state: 'firing' }])).toMatch(/^Posting/);
+    expect(postNowLine([{ state: 'firing' }, { state: 'scheduled' }])).toMatch(/^Posting/);
+    expect(postNowLine([{ state: 'firing' }])).not.toMatch(/done/);
   });
   it('says done only when no row is firing', () => {
-    expect(postNowLine(true, [{ state: 'done' }])).toBe('Practice run done. Nothing was posted.');
-    expect(postNowLine(true, [])).toBe('Practice run done. Nothing was posted.');
-    expect(postNowLine(false, [{ state: 'done' }])).toMatch(/^Sent/);
+    expect(postNowLine([{ state: 'done' }])).toMatch(/^Sent/);
+    expect(postNowLine([])).toMatch(/^Sent/);
   });
 });
 
@@ -33,10 +31,11 @@ describe('one owner of the schedule rows', () => {
     expect(src('ItemSchedule.tsx').match(/<Dots \/>/g)?.length).toBeGreaterThanOrEqual(1);
     expect(src('ItemView.tsx')).not.toMatch(/stage\.key === 'posting'\) && <span/);
   });
-  it('practice stays the default and a real post still asks', () => {
-    expect(src('ItemPostNow.tsx')).toContain('useState(DEFAULT_DRY_RUN)');
+  it('every real post asks once in the shared confirm', () => {
     expect(src('ItemPostNow.tsx')).toContain('setConfirming(true)');
+    expect(src('ItemPostNow.tsx')).toContain('<ConfirmPost');
     expect(src('ItemSchedule.tsx')).toContain('setConfirming(true)');
+    expect(src('ItemSchedule.tsx')).toContain('<ConfirmPost');
   });
 });
 

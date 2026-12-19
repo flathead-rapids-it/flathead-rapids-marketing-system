@@ -85,11 +85,9 @@ describe('rows', () => {
     expect([...g.keys()]).toEqual(['2027-01-12', '2027-01-13']);
     expect(g.get('2027-01-12')!.map((r) => r.item_id)).toEqual(['a', 'b']);
   });
-  it('filters by channel and mode', () => {
+  it('filters by channel', () => {
     const rows = [row({ item_id: 'a' }), row({ item_id: 'b', channel: 'instagram', dry_run: false })];
-    expect(applyFilters(rows, { channel: 'instagram', mode: null }).map((r) => r.item_id)).toEqual(['b']);
-    expect(applyFilters(rows, { channel: null, mode: 'live' }).map((r) => r.item_id)).toEqual(['b']);
-    expect(applyFilters(rows, { channel: null, mode: 'practice' }).map((r) => r.item_id)).toEqual(['a']);
-    expect(applyFilters(rows, { channel: null, mode: null })).toHaveLength(2);
+    expect(applyFilters(rows, { channel: 'instagram' }).map((r) => r.item_id)).toEqual(['b']);
+    expect(applyFilters(rows, { channel: null })).toHaveLength(2);
   });
 });

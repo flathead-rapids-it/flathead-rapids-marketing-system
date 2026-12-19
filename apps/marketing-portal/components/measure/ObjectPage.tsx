@@ -117,7 +117,7 @@ function Body({ o, keep, params }: { o: ObjectView; keep: Record<string, string 
   );
 }
 
-/** The existing Post log for a Reel: which channel, when, dry run or real. */
+/** The existing Post log for a Reel: which channel, when, test run or real. */
 function ReelLog({ reelId }: { reelId: string }) {
   const api = useApi();
   const [usage, setUsage] = useState<ReelUsage | null>(null);

@@ -1,5 +1,5 @@
 import type { TodayRow, TodayView } from '../lib/objectives';
-import { LIVE_MEANING, PRACTICE_MEANING, RESCHEDULE_LEAD_MS, bandOf, controlsFor, heldCheck, heldWas, pauseToastText, rescheduleTimes, countdownText, groupPosts, justPosted, needsYou, nextUp, objectiveIdOf, objectivesInView, staleText, timeText } from '../lib/today';
+import { RESCHEDULE_LEAD_MS, controlsFor, heldCheck, pauseToastText, rescheduleTimes, countdownText, groupPosts, justPosted, needsYou, nextUp, objectiveIdOf, objectivesInView, staleText, timeText } from '../lib/today';
 
 const NOW = Date.parse('2027-03-10T18:00:00Z'); // 11:00 in Denver
 const OBJ = '11111111-1111-4111-8111-111111111111';
@@ -16,9 +16,6 @@ describe('groupPosts', () => {
     const posts = groupPosts([row({}), row({ channel: 'instagram' }), row({ item_id: 'i2' })]);
     expect(posts).toHaveLength(2);
     expect(posts[0].channels).toEqual(['facebook', 'instagram']);
-  });
-  it('says mixed when one channel is live and the other practice', () => {
-    expect(groupPosts([row({ dry_run: true }), row({ channel: 'instagram', dry_run: false })])[0].mode).toBe('mixed');
   });
 });
 
@@ -56,28 +53,6 @@ describe('needsYou', () => {
   });
   it('still reads a failed post with no saved reason', () => {
     expect(needsYou(view({ needs_you: [row({ state: 'failed', result: null })] }))[0].detail).toBe('The post failed. No reason was saved.');
-  });
-});
-
-describe('bandOf', () => {
-  it('is practice when every waiting post is a practice run, and explains what that means', () => {
-    const b = bandOf(view({ next_up: [row({})] }));
-    expect(b?.mode).toBe('practice');
-    expect(b?.text).toBe(PRACTICE_MEANING);
-    expect(PRACTICE_MEANING).toMatch(/never sent to Facebook or Instagram/);
-    expect(PRACTICE_MEANING).toMatch(/type LIVE/);
-  });
-  it('shows no band when nothing is waiting, even if LIVE posts exist elsewhere on the page', () => {
-    expect(bandOf(view())).toBeNull();
-    expect(bandOf(view({ just_posted: [row({ dry_run: false, state: 'done' })], needs_you: [row({ dry_run: false, state: 'failed' })] }))).toBeNull();
-  });
-  it('is live when a post is live, and mixed with counts', () => {
-    expect(bandOf(view({ next_up: [row({ dry_run: false })] }))).toMatchObject({ mode: 'live', text: LIVE_MEANING });
-    const b = bandOf(view({ next_up: [row({ dry_run: false }), row({ item_id: 'i2', dry_run: false }), row({ item_id: 'i3' })] }));
-    expect(b).toMatchObject({ mode: 'mixed', live: 2, practice: 1, text: '2 LIVE, 1 PRACTICE' });
-  });
-  it('is paused when every waiting post belongs to a paused objective', () => {
-    expect(bandOf(view({ next_up: [row({ objective_status: 'paused', dry_run: false })] }))?.mode).toBe('paused');
   });
 });
 
@@ -134,26 +109,22 @@ describe('W-4b actions', () => {
     expect(heldCheck(groupPosts(ended.needs_you)[0], ended).ok).toBe(false);
   });
 
-  it('lists pause controls with LIVE counts, and says what Pause and Resume do', () => {
+  it('lists pause controls with post counts, and says what Pause and Resume do', () => {
     const v = view({ next_up: [row({ dry_run: false })] });
     const [c] = controlsFor([{ id: OBJ, name: 'Spring', status: 'active' }, { id: 'x', name: 'Done', status: 'ended' }], v, null);
     expect(c).toMatchObject({ live: 1, waiting: 1, status: 'active' });
     expect(controlsFor([{ id: OBJ, name: 'Spring', status: 'active' }], v, 'other')).toHaveLength(0);
     expect(pauseToastText('Spring', 'paused', 1)).toMatch(/held, not dropped/);
-    expect(pauseToastText('Spring', 'active', 2)).toMatch(/2 LIVE posts/);
+    expect(pauseToastText('Spring', 'active', 2)).toMatch(/2 posts will go out/);
   });
 });
 
-describe('H1: held post shows its original mode', () => {
-  const held = (dry_run: boolean) => row({ state: 'cancelled', held: true, dry_run, result: { code: 'PAUSED', held: true } });
-  it('names LIVE, PRACTICE and a mix', () => {
-    expect(heldWas(groupPosts([held(false)])[0])).toBe('LIVE');
-    expect(heldWas(groupPosts([held(true)])[0])).toBe('PRACTICE');
-    expect(heldWas(groupPosts([held(false), row({ channel: 'instagram', state: 'cancelled', held: true, dry_run: true })])[0])).toBe('LIVE and PRACTICE');
-  });
-  it('puts the mode in the held title', () => {
-    expect(needsYou(view({ needs_you: [held(false)] }))[0].title).toMatch(/Held \(LIVE\)/);
-    expect(needsYou(view({ needs_you: [held(true)] }))[0].title).toMatch(/Held \(PRACTICE\)/);
+describe('held post', () => {
+  it('says held and not posted, with no mode word', () => {
+    const held = row({ state: 'cancelled', held: true, dry_run: false, result: { code: 'PAUSED', held: true } });
+    const line = needsYou(view({ needs_you: [held] }))[0];
+    expect(line.title).toBe('Held, not posted to Facebook');
+    expect(line.title + line.detail).not.toMatch(/practice|LIVE/i);
   });
 });
 

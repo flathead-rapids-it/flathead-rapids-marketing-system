@@ -1,7 +1,7 @@
 // Bulk actions on the posts of one objective (W-8). Pure rules first, so they test in node.
-// Safety: nothing here approves, schedules a new time, or switches practice to LIVE.
+// Safety: nothing here approves or schedules a new time. A row saved as a test run is never turned into a real post here.
 //   edit    drafts only: set channels, add text to the end of the caption
-//   shift   moves times that are already scheduled; each post keeps its own practice/live mode
+//   shift   moves times that are already scheduled; a test-run row is refused; the post page asks before it goes real
 //   submit  draft -> waiting for approval, one by one, stops at the first failure
 //   delete  drafts only (the screen asks for the typed count and holds the delete for the toast Undo)
 
@@ -56,14 +56,14 @@ export type ShiftPlan = { ok: true; times: Record<string, string>; dryRun: boole
 
 /**
  * New times for one post, moved by whole days on the Denver clock (10:00 stays 10:00 across a clock change).
- * Only a post whose every active row is still waiting can move. Each row keeps its mode: the plan fails when
- * the rows disagree, so no row can flip between practice and live. Each new time must be 5+ minutes away.
+ * Only a post whose every active row is still waiting can move. The plan fails when
+ * the rows disagree on test run or real, so no row can flip between the two. Each new time must be 5+ minutes away.
  */
 export function planShift(rows: SimpleRow[], days: number, nowMs: number): ShiftPlan {
   const live = rows.filter((r) => r.state !== 'cancelled');
   if (!live.length) return { ok: false, reason: 'not scheduled' };
   if (live.some((r) => r.state !== 'scheduled')) return { ok: false, reason: 'already posting, posted or failed' };
-  if (new Set(live.map((r) => r.dry_run)).size > 1) return { ok: false, reason: 'channels differ in practice/live mode' };
+  if (new Set(live.map((r) => r.dry_run)).size > 1) return { ok: false, reason: 'channels differ: some are a test run' };
   const times: Record<string, string> = {};
   for (const r of live) {
     const local = toDenverInput(Date.parse(r.scheduled_at));

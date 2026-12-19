@@ -8,13 +8,12 @@ import NotFound from '../NotFound';
 import PageShell from '../PageShell';
 import Wait from '../Wait';
 import { useQueryParam } from '../useQueryParam';
-import ModeChip from '../objective/ModeChip';
 import { useObjApi } from '../objective/useObjApi';
 import { statusOf, WAIT_NOTICE_MS } from '../../lib/pageError';
 import { settleAt, useLivePoll, wantsFast } from '../../lib/livePoll';
 import { setParams } from '../../lib/deeplink';
 import { STATUS_LABEL, type Objective, type TodayView } from '../../lib/objectives';
-import { bandOf, objectiveIdOf, objectivesInView, staleText } from '../../lib/today';
+import { objectiveIdOf, objectivesInView, staleText } from '../../lib/today';
 import JustPosted from './JustPosted';
 import NeedsYou from './NeedsYou';
 import NextUp from './NextUp';
@@ -94,7 +93,6 @@ function TodayBody({ objectiveId }: { objectiveId: string | null }) {
     return <PageShell><NotFound what="objective" id={objectiveId} kind={missing} backHref="/today/" backLabel="Back to Today" /></PageShell>;
   }
 
-  const band = view ? bandOf(view) : null;
   const inView = view ? (objectiveId ? [{ id: objectiveId, name: objectives.find((o) => o.id === objectiveId)?.name ?? 'This objective' }] : objectivesInView(view)) : [];
 
   return (
@@ -110,13 +108,6 @@ function TodayBody({ objectiveId }: { objectiveId: string | null }) {
         <h1 className="text-xl font-semibold">Today</h1>
         <CopyLink params={{ objective: objectiveId }} label="Copy link to this view" />
       </div>
-
-      {band && (
-        <div className="grid gap-1">
-          <ModeChip mode={band.mode} band />
-          {band.text && <p className="text-sm font-medium">{band.text}</p>}
-        </div>
-      )}
 
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex flex-wrap items-center gap-2 text-sm font-medium">

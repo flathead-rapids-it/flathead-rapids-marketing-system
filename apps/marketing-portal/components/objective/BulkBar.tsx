@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from 'react';
 import { BusyButton, danger, input, link, secondary } from '../ui';
+import ConfirmPost from './ConfirmPost';
 import { pushToast } from '../../lib/toast';
 import { hideAllowed } from '../../lib/selection';
 import { isStale } from '../../lib/autosave';
@@ -19,7 +20,7 @@ const fail = (e: unknown, fallback: string): never => {
 
 /**
  * The bar at the bottom while posts are selected (W-8). It never approves, never schedules a new time and never
- * turns practice into live. Edit and Delete touch drafts only. Shift moves times that already exist, practice posts only.
+ * schedules a new time. Edit and Delete touch drafts only. Shift moves times that already exist, after one confirm.
  * Submit all stops at the first problem. Delete asks for the typed count, then waits 8 s with an Undo button.
  */
 export default function BulkBar({ objective, items, selected, onSelectPage, onClear, onExit, onChanged }: { objective: Objective; items: Item[]; selected: Set<string>; onSelectPage: () => void; onClear: () => void; onExit: () => void; onChanged: () => void }) {
@@ -33,6 +34,8 @@ export default function BulkBar({ objective, items, selected, onSelectPage, onCl
   const [days, setDays] = useState('1');
   const [typed, setTyped] = useState('');
   const [more, setMore] = useState(false);
+  const [confirmShift, setConfirmShift] = useState(false);
+  const moveBtn = useRef<HTMLButtonElement>(null);
 
   const chosen = useMemo(() => items.filter((i) => selected.has(i.id)), [items, selected]);
   const { drafts } = splitDrafts(chosen);
@@ -60,6 +63,7 @@ export default function BulkBar({ objective, items, selected, onSelectPage, onCl
       await fn();
     } finally {
       setBusy(false);
+      setConfirmShift(false);
     }
   };
 
@@ -85,9 +89,9 @@ export default function BulkBar({ objective, items, selected, onSelectPage, onCl
       try { rows = (await api.schedule(objective.id, id)).data; } catch (e) { return fail(e, 'could not read the schedule'); }
       const plan = planShift(rows, n, Date.now());
       if (!plan.ok) throw new Error(plan.reason);
-      // A live post is moved one by one, where the real-post step asks first.
-      if (!plan.dryRun) throw new Error('live post: change it on its own page');
-      try { await api.setSchedule(objective.id, id, plan.times, true); } catch (e) { fail(e, 'could not move it'); }
+      // A test-run row would turn into a real post here. It is moved one by one, where the confirm asks first.
+      if (plan.dryRun) throw new Error('test run: open the post to schedule it');
+      try { await api.setSchedule(objective.id, id, plan.times, false); } catch (e) { fail(e, 'could not move it'); }
     });
     done(resultText(`Moved ${n} day${Math.abs(n) === 1 ? '' : 's'}`, r, name, chosen.length - approved.length, 'not scheduled'));
   });
@@ -178,15 +182,21 @@ export default function BulkBar({ objective, items, selected, onSelectPage, onCl
         )}
         {panel === 'shift' && (
           <div className="grid gap-2">
-            <label className="grid gap-1 text-sm">Move practice times by this many days (Denver time; a minus sign goes back)
+            <label className="grid gap-1 text-sm">Move times by this many days (Denver time; a minus sign goes back)
               <input value={days} onChange={(e) => setDays(e.target.value)} inputMode="numeric" autoComplete="off" className={`${input} w-28`} />
             </label>
-            <p className="text-sm text-neutral-600 dark:text-neutral-400">Only approved posts with a practice run move. A new time must be at least 5 minutes from now. Posts that cannot move are listed after.</p>
+            <p className="text-sm text-neutral-600 dark:text-neutral-400">Only approved posts that are scheduled move. You are asked once before they move. A new time must be at least 5 minutes from now. Posts that cannot move are listed after.</p>
             <div className="flex gap-2">
-              <BusyButton variant="secondary" busy={busy} busyLabel="Moving…" disabled={!approved.length} onClick={() => void applyShift()}>Move {approved.length}</BusyButton>
+              <BusyButton ref={moveBtn} variant="secondary" busy={busy} busyLabel="Moving…" disabled={!approved.length} onClick={() => (parseShift(days) === null ? setMessage(`Type a whole number of days, 1 to ${MAX_SHIFT_DAYS}, with a minus sign to go back.`) : setConfirmShift(true))}>Move {approved.length}</BusyButton>
               {cancel}
             </div>
           </div>
+        )}
+        {confirmShift && (
+          <ConfirmPost
+            title="Move these posts?" what={`${approved.length} post${s(approved.length)}`} when={`Each keeps its time of day and moves ${parseShift(days)} day${Math.abs(parseShift(days) ?? 0) === 1 ? '' : 's'}`}
+            postLabel="Move" busyLabel="Moving…" busy={busy} onCancel={() => { setConfirmShift(false); moveBtn.current?.focus(); }} onPost={() => void applyShift()}
+          />
         )}
         {panel === 'submit' && (
           <div className="grid gap-2 text-sm">

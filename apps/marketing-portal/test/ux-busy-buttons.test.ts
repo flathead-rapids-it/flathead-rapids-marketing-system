@@ -5,7 +5,7 @@ import { join } from 'node:path';
 const read = (f: string) => readFileSync(join(__dirname, '..', 'components', f), 'utf8');
 
 const MOVED: Array<[string, RegExp]> = [
-  ['today/QuickActions.tsx', /busyLabel="Rescheduling…"[\s\S]*busyLabel="Running…"[\s\S]*busyLabel="Dropping…"/],
+  ['today/QuickActions.tsx', /busyLabel="Rescheduling…"[\s\S]*busyLabel="Posting…"[\s\S]*busyLabel="Dropping…"/],
   ['FaceMerge.tsx', /busyLabel="Merging…"/],
   ['UploadSwitch.tsx', /busyLabel="Turning off…"/],
   ['CollectionPage.tsx', /busyLabel="Saving…"/],

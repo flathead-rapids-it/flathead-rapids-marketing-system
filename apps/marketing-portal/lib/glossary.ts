@@ -350,21 +350,15 @@ export const helpFor = (metric: string): Term | null => GLOSSARY[metric] ?? null
 
 /**
  * Words for the Schedule and Post now boxes. One verb per action, sentence case.
- * Practice is the default; a real post is always its own named step and its own confirm.
+ * Every post is a real post. The last step is one confirm dialog with Cancel and Post.
  */
 export const PUBLISH_COPY = {
   scheduleBtn: 'Schedule…',
   changeBtn: 'Change time',
   cancelBtn: 'Cancel schedule',
   saveNewTime: 'Save new time',
-  schedulePractice: 'Schedule a practice run',
-  scheduleReal: 'Schedule a real post',
-  postNowPractice: 'Practice post now',
-  postNowReal: 'Post for real now…',
-  switchToReal: 'Post for real instead…',
-  backToPractice: 'Back to practice',
-  practiceDefault: 'Practice is on. Nothing is posted until you switch to a real post.',
-  practiceOne: 'Practice: nothing is posted.',
+  schedule: 'Schedule post',
+  postNow: 'Post now…',
   approveFirst: 'Approve first. Then you can schedule.',
   noRowsYet: 'Not scheduled yet.',
   calendarFail: 'Could not load the calendar. You can still pick a time.',
@@ -374,7 +368,7 @@ export const PUBLISH_COPY = {
   scheduleFail: 'Could not schedule. Nothing was posted. Try again.',
   cancelFail: 'Could not cancel. The time is unchanged. Try again.',
   postFail: 'Could not post. Nothing was posted. Try again.',
-  switchTitle: 'Switch to a real post?',
-  switchBody: 'Type LIVE to switch.',
-  switchConfirm: 'Switch to real',
+  confirmNowTitle: 'Post now?',
+  confirmScheduleTitle: 'Schedule this post?',
+  testRow: 'Test run: nothing was posted.',
 } as const;

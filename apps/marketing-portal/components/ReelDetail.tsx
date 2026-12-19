@@ -386,7 +386,7 @@ export default function ReelDetail() {
                   <ul className="list-disc pl-5">
                     {alreadyPosted(usage).map((d) => d.link && <li key={d.channel}><a className="hit underline" href={d.link} target="_blank" rel="noreferrer">Open the earlier {d.channel === 'instagram' ? 'Instagram' : 'Facebook'} post</a></li>)}
                   </ul>
-                  <p className="text-xs">A new post starts as a practice run and needs an admin to approve it, as always.</p>
+                  <p className="text-xs">A new post starts as a draft and needs an admin to approve it, as always.</p>
                   <div className="flex flex-wrap gap-2">
                     <BusyButton busy={acting === 'post'} busyLabel="Adding…" onClick={() => openPost(render.id)}>Yes, post it again</BusyButton>
                     <button type="button" className={secondary} onClick={() => setSheet(null)}>Cancel</button>
