@@ -123,7 +123,7 @@ describe('How screen', () => {
 describe('wiring in the maker', () => {
   const src = read('components/ReelBuilder.tsx');
   it('keeps the screen in the address and reads it on Back, Forward and a draft reload', () => {
-    expect(src).toContain('setParams({ step: s, pick: p }, mode)');
+    expect(src).toContain('setParams({ step: s, pick: p, ...(changed ? { panel: null, overlay: null } : {}) }, mode)');
     expect(src).toContain("readParam(window.location.search, 'pick')");
     expect(src).toContain('defaultPane(d.pickedPhotos.length)');
   });

@@ -147,7 +147,7 @@ export default function OverlayHandles({ overlays, selectedId, headMs, art, tota
                 onPointerMove={move}
                 onPointerUp={(e) => up(e, o)}
                 onPointerCancel={(e) => up(e, o)}
-                className="pointer-events-auto absolute -bottom-7 -right-7 grid size-11 touch-none place-items-center"
+                className="pointer-events-auto absolute -bottom-12 -right-12 grid size-11 touch-none place-items-center"
               >
                 <span aria-hidden className="grid size-6 place-items-center rounded-full border-2 border-white bg-brand text-xs text-white shadow">⤡</span>
               </span>

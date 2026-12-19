@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { setParams } from '../../lib/deeplink';
-import { MIN_OVERLAY_MS, duplicateOverlay, fitOverlay, makeOverlay, overlayName, parseOverlayView, recallLogoSpot, rememberLogoSpot, type NewOverlay, type Overlay } from '../../lib/reel-overlays';
+import { MIN_OVERLAY_MS, duplicateOverlay, fitOverlay, makeOverlay, overlayName, parseOverlayView, viewMs, recallLogoSpot, rememberLogoSpot, type NewOverlay, type Overlay } from '../../lib/reel-overlays';
 
 const store = (): Storage | null => {
   try { return window.localStorage; } catch { return null; }
@@ -62,7 +62,7 @@ export function useOverlayEditor({ initial, totalMs, headMs, onCommit, seek }: {
       setTrayOpen(false);
       setParams({ panel: 'stamps', overlay: id });
       const o = listRef.current.find((x) => x.id === id);
-      if (o && opts.seek) seek(Math.min(o.end_ms - 1, Math.max(o.start_ms + 1, headMs)));
+      if (o && opts.seek) seek(Math.min(o.end_ms - 1, Math.max(viewMs(o), headMs)));
     } else setParams({ overlay: null, panel: trayOpen ? 'stamps' : null });
   }, [seek, headMs, trayOpen]);
 
@@ -79,8 +79,7 @@ export function useOverlayEditor({ initial, totalMs, headMs, onCommit, seek }: {
     setSelectedId(o.id);
     setTrayOpen(false);
     setParams({ panel: 'stamps', overlay: o.id });
-    if (o.kind === 'logo') seek(o.start_ms + 1);
-    else seek(Math.max(o.start_ms + 1, Math.min(headMs, o.end_ms - 1)));
+    seek(viewMs(o));
     return o;
   }, [headMs, change, seek]);
 

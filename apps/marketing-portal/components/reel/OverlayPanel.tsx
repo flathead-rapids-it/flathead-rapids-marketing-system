@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { drawableText } from '@frys/reel-plan';
 import IdChip from '../IdChip';
 import { secondary as btn } from '../ui';
 import { COLOR_HEX, aspectOf, type OverlayArt } from '../../lib/preview/overlays';
@@ -77,7 +78,8 @@ export default function OverlayPanel({ o, art, totalMs, onChange, onDuplicate, o
         <div className="grid gap-2">
           <label className="grid gap-1 text-sm">
             <span className="font-medium">Text <span className="font-normal text-neutral-600 dark:text-neutral-400">({[...(o.text ?? '')].length} of {MAX_OVERLAY_TEXT})</span></span>
-            <input type="text" value={o.text ?? ''} maxLength={MAX_OVERLAY_TEXT * 2} onChange={(e) => set({ text: e.target.value })} className={field} />
+            <input type="text" value={o.text ?? ''} maxLength={MAX_OVERLAY_TEXT * 2} onChange={(e) => set({ text: drawableText(e.target.value) })} className={field} />
+            <span className="text-xs text-neutral-600 dark:text-neutral-400">Letters, numbers and common punctuation. Emoji and other scripts cannot be drawn.</span>
           </label>
           {!(o.text ?? '').trim() && <p className="text-sm text-red-700 dark:text-red-300">Type some text, or delete this one. A Reel cannot be made with empty text.</p>}
           <fieldset className="grid gap-1">

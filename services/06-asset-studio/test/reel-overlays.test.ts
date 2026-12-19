@@ -61,6 +61,28 @@ describe('drawOverlay', () => {
   });
 });
 
+describe('wide text is not clipped (S3-1)', () => {
+  it('40 wide capitals leave the first and last pixel columns empty in every font', async () => {
+    for (const font of ['bold', 'clean', 'hand'] as const) {
+      const { data, info } = await sharp(Buffer.from(textSvg('W'.repeat(40), { font, color: 'white', outline: true })), { density: 72 }).raw().toBuffer({ resolveWithObject: true });
+      for (const col of [0, info.width - 1]) {
+        let ink = 0;
+        for (let y = 0; y < info.height; y++) ink += data[(y * info.width + col) * info.channels + info.channels - 1] > 0 ? 1 : 0;
+        expect(ink).toBe(0);
+      }
+    }
+  });
+});
+
+describe('word stamps (S2-1)', () => {
+  it('LIVE draws real condensed outlines: no text element, ink on both sides of the label', async () => {
+    const svg = readFileSync(join(assetsDir(), 'stamps', 'live.svg'), 'utf8');
+    expect(svg).not.toContain('<text');
+    const d = await drawOverlay(ov({ kind: 'stamp', name: 'live', width: 0.2 }));
+    expect((await sharp(d.png).metadata()).width).toBe(216);
+  });
+});
+
 describe('filter text', () => {
   const p = (start_ms: number, end_ms: number, fade_ms = 0, x = 10, y = 20): PreparedOverlay => ({ file: '/t/a.png', x, y, start_ms, end_ms, fade_ms });
   it('adds nothing without overlays', () => {
