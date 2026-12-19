@@ -54,6 +54,6 @@ describe('the screens', () => {
     expect(t).not.toContain('/campaigns/?reel=');
   });
   it('a Reel post of an objective offers to make a Reel for itself', () => {
-    expect(src('objective/ItemView.tsx')).toContain('/reels/new/?objective=${encodeURIComponent(objective.id)}&item=${encodeURIComponent(item.id)}');
+    expect(src('objective/ReelAttach.tsx')).toContain('/reels/new/?objective=${encodeURIComponent(objectiveId)}&item=${encodeURIComponent(item.id)}');
   });
 });
