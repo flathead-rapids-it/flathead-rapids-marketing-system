@@ -40,7 +40,7 @@ export default function Objectives() {
   const [selected] = useQueryParam('id');
   const [newParam] = useQueryParam('new');
   const [statusParam] = useQueryParam('status');
-  const [qParam] = useQueryParam('q');
+  const [qParam] = useQueryParam('oq');
   const status = listFilterOf(statusParam);
   const q = qParam ?? '';
   const [list, setList] = useState<Objective[]>([]);
@@ -112,7 +112,7 @@ export default function Objectives() {
           <h1 className="text-xl font-semibold">Objectives</h1>
           {canWrite && <button type="button" onClick={() => setParams({ new: '1', id: null, tab: null, item: null }, 'push')} className={`${primary} whitespace-nowrap`}>New objective</button>}
         </div>
-        <input type="search" aria-label="Search objectives" placeholder="Search name, goal or ID" value={q} onChange={(e) => setParams({ q: e.target.value || null })} className={`${input} mb-3 w-full`} />
+        <input type="search" aria-label="Search objectives" placeholder="Search name, goal or ID" value={q} onChange={(e) => setParams({ oq: e.target.value || null })} className={`${input} mb-3 w-full`} />
         <div role="group" aria-label="Show" className="mb-3 flex flex-wrap gap-2">
           {LIST_FILTERS.map((f) => (
             <button key={f.value} type="button" aria-pressed={status === f.value} onClick={() => setParams({ status: f.value || null })}
@@ -128,7 +128,7 @@ export default function Objectives() {
           </>
         )}
         {!loading && !error && shown.length === 0 && (q.trim() || status) && (
-          <p className="mb-2 text-sm">No objectives match. <button type="button" onClick={() => setParams({ q: null, status: null })} className="min-h-11 font-medium underline">Clear search and filter</button></p>
+          <p className="mb-2 text-sm">No objectives match. <button type="button" onClick={() => setParams({ oq: null, status: null })} className="min-h-11 font-medium underline">Clear search and filter</button></p>
         )}
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
           {shown.map((o) => (
