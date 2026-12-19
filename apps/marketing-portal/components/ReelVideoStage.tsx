@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { frameAt, VIDEO_LAYER, type Plan } from '@frys/reel-plan';
 import ReelStage, { type ReelStageHandle } from './ReelStage';
+import OverlayHandles from './reel/OverlayHandles';
+import { useVideoOverlays } from './reel/VideoOverlays';
 import Wait from './Wait';
 import { beatFramesOf } from './ReelPreviewPane';
 import { FPS } from '../lib/preview/clock';
@@ -33,6 +35,7 @@ export default function ReelVideoStage({ videoUrl, crop, plan, beatMs, audioUrl,
   onPlaying?: (playing: boolean) => void;
 }) {
   const stage = useRef<ReelStageHandle>(null);
+  const vo = useVideoOverlays();
   const video = useRef<HTMLVideoElement>(null);
   const lastSeek = useRef<number | null>(null);
   const [tries, setTries] = useState(0);
@@ -72,6 +75,11 @@ export default function ReelVideoStage({ videoUrl, crop, plan, beatMs, audioUrl,
   }, []);
 
   const onTime = useCallback((t: number) => { setMs(t); onHead?.(t); }, [onHead]);
+  // The overlay editor above moves this stage and learns where it is.
+  const reg = vo?.registerSeek;
+  useEffect(() => { reg?.((t) => stage.current?.seek(t)); return () => reg?.(null); }, [reg]);
+  const rep = vo?.reportHead;
+  useEffect(() => { rep?.(ms); }, [rep, ms]);
   const onPlay = useCallback((v: boolean) => {
     setPlaying(v);
     if (!v) video.current?.pause();
@@ -115,11 +123,14 @@ export default function ReelVideoStage({ videoUrl, crop, plan, beatMs, audioUrl,
           audioUrl={audioUrl}
           songOffsetMs={songOffsetMs}
           volume={volume}
+          overlays={vo?.ed.list}
+          overlayArt={vo?.art}
           width={540}
           beforeDraw={sync}
           onTime={onTime}
           onPlayingChange={onPlay}
         />
+        {vo && <OverlayHandles overlays={vo.ed.list} selectedId={vo.ed.selectedId} headMs={ms} art={vo.art} totalMs={vo.ed.totalMs} onSelect={(id) => vo.ed.select(id, { seek: true })} onChange={vo.ed.update} />}
       </div>
       <div className="flex items-center gap-2">
         <button type="button" className={`${btn} min-w-24`} disabled={!size} onClick={() => (playing ? stage.current?.pause() : void stage.current?.play())}>

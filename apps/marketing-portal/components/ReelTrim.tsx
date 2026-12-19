@@ -5,6 +5,10 @@ import Wait from './Wait';
 import IdChip from './IdChip';
 import VideoClipLane from './beat/VideoClipLane';
 import { secondary } from './ui';
+import OverlayCanvas from './reel/OverlayCanvas';
+import OverlayDesk from './reel/OverlayDesk';
+import OverlayHandles from './reel/OverlayHandles';
+import { useVideoOverlays } from './reel/VideoOverlays';
 import type { Asset } from '../lib/api';
 import { MAX_REEL_MS, audioTimeFor, centeredCrop, resyncTarget, videoProblems, videoSetEnd, videoSetStart, type VideoWindow } from '../lib/reels';
 
@@ -28,6 +32,7 @@ export default function ReelTrim({ asset, onResult, songUrl = null, songOffsetMs
   const [loadError, setLoadError] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [headMs, setHeadMs] = useState(0);
+  const vo = useVideoOverlays();
 
   const crop = useMemo(() => (size ? centeredCrop(size.w, size.h) : null), [size]);
   const result = useMemo<TrimResult>(() => {
@@ -51,6 +56,17 @@ export default function ReelTrim({ asset, onResult, songUrl = null, songOffsetMs
     if (video.current) video.current.currentTime = ms / 1000;
     setHeadMs(ms);
   };
+  // The overlay editor (video Reels) moves this player and learns where it is. Reel time is the video time minus the start.
+  const reg = vo?.registerSeek;
+  const startRef = useRef(startMs);
+  startRef.current = startMs;
+  useEffect(() => {
+    if (planned) return;
+    reg?.((ms) => seek(startRef.current + ms));
+    return () => reg?.(null);
+  }, [reg, planned]); // eslint-disable-line react-hooks/exhaustive-deps -- seek only uses refs and a setter
+  const rep = vo?.reportHead;
+  useEffect(() => { if (!planned) rep?.(Math.max(0, headMs - startMs)); }, [rep, planned, headMs, startMs]);
   const apply = (w: VideoWindow) => {
     setStartMs(w.startMs);
     setEndMs(w.endMs);
@@ -139,6 +155,8 @@ export default function ReelTrim({ asset, onResult, songUrl = null, songOffsetMs
         ) : (
           <p className="p-4 text-sm text-white">No preview link for this video.</p>
         )}
+        {vo && !planned && <OverlayCanvas overlays={vo.ed.list} art={vo.art} ms={Math.max(0, headMs - startMs)} />}
+        {vo && !planned && <OverlayHandles overlays={vo.ed.list} selectedId={vo.ed.selectedId} headMs={Math.max(0, headMs - startMs)} art={vo.art} totalMs={vo.ed.totalMs} onSelect={(id) => vo.ed.select(id, { seek: true })} onChange={vo.ed.update} />}
         {songUrl && <audio ref={audio} src={songUrl} preload="auto" />}
       </div>
       {planned && <div ref={stageRef} data-testid="plan-preview-slot" className="mx-auto w-full max-w-72" />}
@@ -176,6 +194,7 @@ export default function ReelTrim({ asset, onResult, songUrl = null, songOffsetMs
             {result.problems.map((p) => <li key={p}>{p}</li>)}
           </ul>
         )}
+        {vo && <OverlayDesk ed={vo.ed} art={vo.art} part="editor" />}
       </div>
       {durationMs != null && (
         <VideoClipLane durationMs={durationMs} win={{ startMs, endMs }} onChange={apply} onScrub={seek} onSeek={seek} headMs={headMs} videoUrl={asset.view_url} posterUrl={asset.poster_url ?? null} />

@@ -522,6 +522,8 @@ export type ReelCreate = (ReelSpec | { kind: 'slideshow'; beat: BeatBody } | { k
   meta?: { title?: string | null; audio?: { id: string; title?: string | null; artist?: string | null } | null };
   /** Studio PR 2: a crop per photo, keyed by photo variant id. For a beat plan it goes here; for a plain spec it goes in `spec.crops`. */
   crops?: Record<string, { x: number; y: number; w: number; h: number }>;
+  /** Stamps, text, logos and frames over the Reel, in Reel time. Beside `spec` for every kind of Reel. */
+  overlays?: import('./reel-overlays').Overlay[];
 };
 
 type Fetch = typeof fetch;
