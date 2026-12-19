@@ -130,8 +130,8 @@ describe('ItemView source', () => {
     expect(src).toContain('useReveal');
   });
   it('passes the posting reason to Schedule and Post now and keeps their props otherwise', () => {
-    expect(src).toMatch(/<ItemSchedule item=\{item\} onChanged=\{refresh\} disabledReason=\{publishNote\} \/>/);
-    expect(src).toMatch(/<ItemPostNow item=\{item\} onDone=\{refresh\} disabledReason=\{publishNote\} \/>/);
+    expect(src).toMatch(/<ItemSchedule item=\{item\} rows=\{rows \?\? \[\]\} onRows=\{setRows\} reload=\{loadRows\} onChanged=\{refresh\} disabledReason=\{publishNote\} \/>/);
+    expect(src).toMatch(/<ItemPostNow item=\{item\} rows=\{rows \?\? \[\]\} onRows=\{setRows\} onDone=\{refresh\} disabledReason=\{publishNote\} \/>/);
   });
   it('has no consent text and no auto post', () => {
     expect(src).not.toMatch(/consent/i);

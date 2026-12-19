@@ -247,3 +247,9 @@ export function failureText(r: Pick<ScheduleRow, 'result'>): string {
   if (!m) return 'It did not go out. Nothing was posted.';
   return /nothing was posted/i.test(m) ? m : `${m} Nothing was posted.`;
 }
+
+/** The one sentence Post now shows after a click. The rows themselves are shown once, in Schedule. While a row is firing the post is not done. */
+export function postNowLine(dryRun: boolean, rows: Pick<ScheduleRow, 'state'>[]): string {
+  if (rows.some((r) => r.state === 'firing')) return dryRun ? 'Posting (practice). Nothing is posted for real.' : 'Posting. The result shows in Schedule when it is done.';
+  return dryRun ? 'Practice run done. Nothing was posted.' : 'Sent. The result is in Schedule and in Post history.';
+}
