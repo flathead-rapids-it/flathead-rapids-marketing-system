@@ -52,6 +52,7 @@ const slideToInitial = (s: SlideshowResult): SlideshowInitial => ({
   motion: s.motion,
   fadeMs: s.fadeMs,
   crops: s.crops,
+  frames: s.frames,
 });
 
 /** This browser's local storage, or null where it is blocked (some private modes throw on access). */
@@ -176,7 +177,7 @@ export default function ReelBuilder() {
     setPickedPhotos(d.pickedPhotos);
     setPickedVideo(d.pickedVideo);
     setPhotos(d.photos);
-    setInitial(d.photos.length ? { clips: d.clips, photoMs: d.photoMs, motion: d.motion, fadeMs: d.fadeMs, crops: d.crops } : null);
+    setInitial(d.photos.length ? { clips: d.clips, photoMs: d.photoMs, motion: d.motion, fadeMs: d.fadeMs, crops: d.crops, frames: d.frames } : null);
     setTitle(d.title);
     setMusicVol(d.musicVol);
     setOrigVol(d.origVol);
@@ -360,7 +361,7 @@ export default function ReelBuilder() {
       // The timing step reports photos in play order; until then the prepared order.
       photos: slide?.photos.length ? slide.photos : photos,
       // Before the timing step reports (just after a restore), keep what the draft had.
-      ...(slide ? slideToInitial(slide) : { clips: initial?.clips ?? null, photoMs: initial?.photoMs ?? null, motion: initial?.motion ?? 'zoom_in', fadeMs: initial?.fadeMs ?? 0, crops: initial?.crops ?? {} }),
+      ...(slide ? slideToInitial(slide) : { clips: initial?.clips ?? null, photoMs: initial?.photoMs ?? null, motion: initial?.motion ?? 'zoom_in', fadeMs: initial?.fadeMs ?? 0, crops: initial?.crops ?? {}, frames: initial?.frames ?? {} }),
       title,
       musicVol,
       origVol,
@@ -575,7 +576,7 @@ export default function ReelBuilder() {
         if (checked.errors.length) return setError(checked.errors[0].message);
         setNotes(planMessages({ errors: [], warnings: checked.warnings }));
         body = { kind: 'slideshow', beat: { request: slide.beat.request, plan: checked }, ...(Object.keys(slide.crops).length ? { crops: slide.crops } : {}) };
-      } else if (slide) body = slideshowSpec(slide.photos, slide.photoMs, slide.motion, slide.fadeMs, slide.crops);
+      } else if (slide) body = slideshowSpec(slide.photos, slide.photoMs, slide.motion, slide.fadeMs, slide.crops, slide.frames);
       if (!body) return setError('Nothing to make yet.');
       const made = (await api.createReel({ ...body, meta })).data;
       // Back from the Reel's page still finds the maker as it was; the draft is no longer offered as unfinished.

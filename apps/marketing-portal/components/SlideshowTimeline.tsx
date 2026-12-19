@@ -17,6 +17,8 @@ import {
   CONFIDENCE_TEXT, SNAP_LABEL, barBeat, fmtBeats, clampCustom, clipEnd, clipTimes, gridSummary, nudgeCut, preciseClock, commit, cutOnDrop, dropTimes, lengthToReachDrop, reorderPhotos, redo, setLength, snapBeats, startHistory, totalMs, undo, type BeatClip, type SnapUnit,
 } from '../lib/beat-grid';
 import { parseView } from '../lib/reel-draft';
+import { framesToSend, motionAsMove, withFrames, type FramesMove } from '../lib/reel-frames';
+import ClipMotionPanel from './reel/ClipMotionPanel';
 import { setParams } from '../lib/deeplink';
 import { deleteKeyApplies, editCap, resolveSel, setLengthCapped } from '../lib/timeline-fixes';
 import { endLimit, lenForSeconds, moveClip, nearestBeat, removeClip, swapPhotos, trimEdge } from '../lib/timeline-edit';
@@ -25,10 +27,10 @@ import {
   slideshowTotalMs, totalOutOfRange, type Crop, type Motion, type Photo, type Style,
 } from '../lib/reels';
 
-export type SlideshowResult = { photos: Photo[]; photoMs: number[]; fadeMs: number; motion: Motion; problems: string[]; totalMs: number; beat: BeatBody | null; crops: Record<string, Crop> };
+export type SlideshowResult = { photos: Photo[]; photoMs: number[]; fadeMs: number; motion: Motion; problems: string[]; totalMs: number; beat: BeatBody | null; crops: Record<string, Crop>; frames: Record<string, FramesMove> };
 
 /** Where to start from when a finished Reel is re-opened (see lib/reel-reopen.ts). */
-export type SlideshowInitial = { clips: BeatClip[] | null; photoMs: number[] | null; motion: Motion; fadeMs: number; crops: Record<string, Crop> };
+export type SlideshowInitial = { clips: BeatClip[] | null; photoMs: number[] | null; motion: Motion; fadeMs: number; crops: Record<string, Crop>; frames?: Record<string, FramesMove> };
 
 const btn = 'min-h-11 min-w-11 rounded-lg border border-neutral-300 px-3 font-medium disabled:opacity-40 dark:border-neutral-700';
 const tight = 'min-h-11 min-w-0 rounded-lg border border-neutral-300 px-1 text-sm font-medium disabled:opacity-40 dark:border-neutral-700';
@@ -59,7 +61,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   // The selected photo: its index and its id. After Undo or a move the index can point at another photo, so `ci` is found again by id.
   const [clipSelRaw, setClipSelRaw] = useState<{ i: number; id: string } | null>(null);
   // The view lives in the address (?clip=<photo id>&t=<ms>&zoom=<px/s>), so a reload or a shared link lands in the same place.
-  const [view0] = useState(() => (typeof window === 'undefined' ? { clip: null, t: null, zoom: null } : parseView(window.location.search)));
+  const [view0] = useState(() => (typeof window === 'undefined' ? { clip: null, t: null, zoom: null, panel: null } : parseView(window.location.search)));
   const [hintGone, setHintGone] = useState(true); // shown once per device; read after mount to match the server render
   useEffect(() => {
     try { if (!localStorage.getItem('reel.timelineHint')) setHintGone(false); } catch { /* storage blocked: no hint */ }
@@ -90,6 +92,8 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const [announce, setAnnounce] = useState('');
   const [fixed, setFixed] = useState<{ id: string; ms: number }[]>(() => ids.map((id, i) => ({ id, ms: initial?.photoMs?.[i] ?? DEFAULT_PHOTO_MS })));
   const [crops, setCrops] = useState<Record<string, Crop>>(() => initial?.crops ?? {});
+  const [frames, setFrames] = useState<Record<string, FramesMove>>(() => initial?.frames ?? {});
+  const [motionId, setMotionId] = useState<string | null>(() => (view0.panel === 'motion' && view0.clip && ids.includes(view0.clip) ? view0.clip : null)); // ?clip=<photo>&panel=motion
   const [hist, setHist] = useState(() => startHistory<BeatClip[]>(grid ? (initial?.clips && initial.clips.every((c) => ids.includes(c.photoId)) ? initial.clips : pacedClips(ids, grid, moodStyle?.style ?? 'calm')) : []));
   const clips = hist.present;
   const snap = { unit: snapUnit, custom };
@@ -119,16 +123,25 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const result = useMemo<SlideshowResult>(() => {
     if (grid) {
       const photoMs = beatClipsToPhotoMs(clips, beats, offsetMs, fadeMs);
-      return { photos: clips.map((c) => byId[c.photoId]).filter(Boolean), photoMs, fadeMs, motion, problems: beatSlideshowProblems(clips.length, totalMs(clips, beats, offsetMs)), totalMs: totalMs(clips, beats, offsetMs), beat: slideshowBeatBody(grid, clips, style, { unit: snapUnit, custom }, offsetMs, fadeMs, motion), crops: cropsToSend(clips.map((c) => byId[c.photoId]).filter(Boolean), crops) };
+      return { photos: clips.map((c) => byId[c.photoId]).filter(Boolean), photoMs, fadeMs, motion, problems: beatSlideshowProblems(clips.length, totalMs(clips, beats, offsetMs)), totalMs: totalMs(clips, beats, offsetMs), beat: withFrames(slideshowBeatBody(grid, clips, style, { unit: snapUnit, custom }, offsetMs, fadeMs, motion), frames), crops: cropsToSend(clips.map((c) => byId[c.photoId]).filter(Boolean), crops), frames: framesToSend(ids, frames) };
     }
     const photoMs = fixed.map((f) => f.ms);
-    return { photos: fixed.map((f) => byId[f.id]).filter(Boolean), photoMs, fadeMs, motion, problems: slideshowProblems(photoMs, fadeMs), totalMs: slideshowTotalMs(photoMs, fadeMs), beat: null, crops: cropsToSend(fixed.map((f) => byId[f.id]).filter(Boolean), crops) };
-  }, [grid, clips, beats, offsetMs, fadeMs, motion, fixed, byId, style, snapUnit, custom, crops]);
+    return { photos: fixed.map((f) => byId[f.id]).filter(Boolean), photoMs, fadeMs, motion, problems: slideshowProblems(photoMs, fadeMs), totalMs: slideshowTotalMs(photoMs, fadeMs), beat: null, crops: cropsToSend(fixed.map((f) => byId[f.id]).filter(Boolean), crops), frames: framesToSend(ids, frames) };
+  }, [grid, clips, beats, offsetMs, fadeMs, motion, fixed, byId, ids, style, snapUnit, custom, crops, frames]);
 
   // What the preview draws: the beat plan, or a plain plan from seconds per photo.
-  const previewPlan = useMemo(() => result.beat?.plan ?? (result.photos.length ? fixedPlan(result.photos, result.photoMs, fadeMs, motion) : null), [result, fadeMs, motion]);
+  const previewPlan = useMemo(() => result.beat?.plan ?? (result.photos.length ? fixedPlan(result.photos, result.photoMs, fadeMs, motion, frames) : null), [result, fadeMs, motion, frames]);
   const startsMs = useMemo(() => (grid ? clipTimes(clips, beats, offsetMs).map((t) => t.startMs) : (previewPlan as ReturnType<typeof fixedPlan> | null)?.clips.map((c) => Math.round((c.start_frame * 1000) / 30)) ?? []), [grid, clips, beats, offsetMs, previewPlan]);
   useEffect(() => onResult(result), [result, onResult]);
+  // Per-photo motion panel: ?clip=<photo id>&panel=motion. Opening seeks the preview to that photo.
+  const motionTapped = useRef(false);
+  const mIdx = motionId ? result.photos.findIndex((p) => p.variantId === motionId) : -1;
+  const openMotion = (id: string) => { motionTapped.current = true; setMotionId(id); setParams({ clip: id, panel: 'motion' }); const k = result.photos.findIndex((p) => p.variantId === id); if (k >= 0) pane.current?.seek(startsMs[k] ?? 0); };
+  const closeMotion = () => { setMotionId(null); setParams({ panel: null }); };
+  const motionPanel = mIdx >= 0 && motionId && (
+    <ClipMotionPanel key={motionId} photo={result.photos[mIdx]} index={mIdx} count={result.photos.length} move={frames[motionId] ?? null} base={motionAsMove(motion)} reveal={motionTapped.current} onClose={closeMotion}
+      onChange={(m) => setFrames((f) => ({ ...f, [motionId]: m }))} onApplyAll={(m) => setFrames(Object.fromEntries(ids.map((i) => [i, m])))} onReset={() => setFrames(({ [motionId]: _d, ...rest }) => (void _d, rest))} />
+  );
 
   const edit = (next: BeatClip[], text: string) => {
     setHist((h) => commit(h, next));
@@ -293,7 +306,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
     if (view0.clip) {
       const i = clips.findIndex((c) => c.photoId === view0.clip);
       if (grid && i >= 0) setClipSel(i);
-      else if (grid) setMissingClip(view0.clip);
+      else if (grid || view0.panel) setMissingClip(view0.clip);
     }
     const timer = window.setTimeout(() => {
       if (view0.t != null) pane.current?.seek(view0.t);
@@ -351,6 +364,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
         <button type="button" className={tight} disabled={ci === 0} onClick={() => toPlayhead('start')}>Start here<span className="sr-only"> (at the red line)</span></button>
         <button type="button" className={tight} onClick={() => toPlayhead('end')}>End here<span className="sr-only"> (at the red line)</span></button>
         <button type="button" className={tight} disabled={!byId[clips[ci].photoId]?.originalUrl || !byId[clips[ci].photoId]?.storyCrop} onClick={() => pane.current?.openCrop(ci)}>Crop<span className="sr-only"> photo {ci + 1}</span></button>
+        <button type="button" className={tight} aria-expanded={motionId === clips[ci].photoId} onClick={() => openMotion(clips[ci].photoId)}>Motion<span className="sr-only"> for photo {ci + 1}</span></button>
         <button type="button" className={`${tight} text-red-700 dark:text-red-300`} disabled={clips.length <= 1} onClick={removeSel}>Remove<span className="sr-only"> photo {ci + 1}</span></button>
       </div>
       {phone && <div data-testid="sheet-trim">{trimRow}</div>}
@@ -524,6 +538,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
             <span className="flex gap-1">
               <button type="button" aria-label={`Move photo ${i + 1} up`} disabled={i === 0} onClick={() => movePhoto(i, -1)} className={btn}>↑</button>
               <button type="button" aria-label={`Move photo ${i + 1} down`} disabled={i === photos.length - 1} onClick={() => movePhoto(i, 1)} className={btn}>↓</button>
+              <button type="button" aria-expanded={motionId === row.id} onClick={() => openMotion(row.id)} className={btn}>Motion<span className="sr-only"> for photo {i + 1}</span></button>
             </span>
           </li>
         );
@@ -628,6 +643,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
         </div>
         {sheet === 'list' && <Sheet label="Photos in order" onClose={() => setSheet(null)}>{listEl}</Sheet>}
         {sheet === 'motion' && <Sheet label="Motion and fade" onClose={() => setSheet(null)}>{motionRow}</Sheet>}
+        {motionPanel && <Sheet label="Photo motion" onClose={closeMotion}>{motionPanel}</Sheet>}
         {sheet === 'fit' && <Sheet label="Fit to beat" onClose={() => setSheet(null)}>{fitPanel}</Sheet>}
         {sheet === 'more' && (
           <Sheet label="More" onClose={() => setSheet(null)}>
@@ -673,6 +689,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
       {(!grid || tab === 'list') && listEl}
 
       {motionRow}
+      {motionPanel}
       {problemsEl}
     </div>
   );

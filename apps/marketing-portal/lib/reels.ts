@@ -2,6 +2,7 @@
 
 import type { AudioTrack, BeatBody, BeatGridData, BeatsAnswer, ReelCreate, ReelPlan, ReelRender, ReelSpec } from './api';
 import { clipTimes, type BeatClip, type Snap } from './beat-grid';
+import { framesToSend, planFrames, type FramesMove } from './reel-frames';
 export type { TrimMode } from './timeline-edit';
 import type { TrimMode } from './timeline-edit';
 
@@ -79,9 +80,10 @@ export function cropsToSend(photos: Pick<Photo, 'variantId' | 'storyCrop'>[], cr
   return out;
 }
 
-export function slideshowSpec(photos: Photo[], photoMs: number[], motion: Motion, fadeMs: number, crops: Record<string, Crop> = {}): ReelSpec {
+export function slideshowSpec(photos: Photo[], photoMs: number[], motion: Motion, fadeMs: number, crops: Record<string, Crop> = {}, frames: Record<string, FramesMove> = {}): ReelSpec {
   const send = cropsToSend(photos, crops);
-  return { kind: 'slideshow', spec: { photos: photos.map((p, i) => ({ variant_id: p.variantId, ms: Math.round(photoMs[i]) })), motion, fade_ms: fadeMs, ...(Object.keys(send).length ? { crops: send } : {}) } };
+  const own = framesToSend(photos.map((p) => p.variantId), frames);
+  return { kind: 'slideshow', spec: { photos: photos.map((p, i) => ({ variant_id: p.variantId, ms: Math.round(photoMs[i]) })), motion, fade_ms: fadeMs, ...(Object.keys(send).length ? { crops: send } : {}), ...(Object.keys(own).length ? { frames: own } : {}) } };
 }
 
 /** The library fields of a new Reel: a title, and the song when there is one. Empty title is left out. */
@@ -94,7 +96,7 @@ export function reelMeta(title: string, track: Pick<AudioTrack, 'audio_id' | 'ti
  * A reel-plan/1 for the preview when there is no beat plan (plain seconds per photo). Cuts sit where the render puts them:
  * each photo starts one fade after the one before ends. shortcut: no pulses and the first fade is not centred exactly as in the file; fine for a preview, the final file is the truth.
  */
-export function fixedPlan(photos: Pick<Photo, 'variantId'>[], photoMs: number[], fadeMs: number, motion: Motion) {
+export function fixedPlan(photos: Pick<Photo, 'variantId'>[], photoMs: number[], fadeMs: number, motion: Motion, frames: Record<string, FramesMove> = {}) {
   const fps = 30;
   const f = Math.round((fadeMs * fps) / 1000);
   let at = 0;
@@ -110,7 +112,7 @@ export function fixedPlan(photos: Pick<Photo, 'variantId'>[], photoMs: number[],
     audio: { audio_id: null, offset_ms: 0 },
     clips: photos.map((p, i) => ({
       index: i, photo_id: p.variantId, start_frame: starts[i], end_frame: i + 1 < starts.length ? starts[i + 1] : total, start_ms: 0, end_ms: 0, start_beat_idx: 0, length_beats: 0, on_downbeat: false,
-      transition_in: i > 0 && f > 0 ? { type: 'fade' as const, ms: fadeMs } : { type: 'cut' as const, ms: 0 }, motion: m, reasons: [],
+      transition_in: i > 0 && f > 0 ? { type: 'fade' as const, ms: fadeMs } : { type: 'cut' as const, ms: 0 }, motion: frames[p.variantId] ? planFrames(frames[p.variantId]) : m, reasons: [],
     })),
     speed_ramps: [], hits: [], source: null, stats: { cuts: 0, cuts_on_downbeat: 0, max_cut_to_beat_ms: 0, min_hold_ms: 0, max_hold_ms: 0 }, warnings: [], errors: [],
   };
