@@ -26,7 +26,7 @@ describe('reelLockedReason', () => {
   it('is null only for a draft of an open objective', () => {
     expect(reelLockedReason('draft', 'active')).toBeNull();
     expect(reelLockedReason('draft', 'ended')).toMatch(/ended/);
-    expect(reelLockedReason('approved', 'active')).toMatch(/Edit \(needs new approval\)/);
+    expect(reelLockedReason('approved', 'active')).toMatch(/Edit \(back to draft\)/);
     expect(reelLockedReason('pending_approval', 'active')).toMatch(/Withdraw/);
     expect(reelLockedReason('posted', 'active')).toMatch(/Posting/);
   });

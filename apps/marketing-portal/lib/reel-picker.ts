@@ -48,6 +48,35 @@ export function matchesPickFilter(r: ReelRenderSummary, f: PickFilter): boolean 
 export const pickerRows = (rows: ReelRenderSummary[], f: PickFilter, q: string): ReelRenderSummary[] =>
   rows.filter((r) => matchesPickFilter(r, f) && matchesSearch(r, q));
 
+export type PickQuery = { q?: string; status?: string; archived?: boolean };
+
+/**
+ * The list calls one filter chip needs. Studio takes one status per call, so Making asks for
+ * pending and processing separately and the caller merges them. Hidden asks for archived only;
+ * every other chip asks for shown Reels only. The local filter still runs on the answer, so an
+ * older Studio that ignores these gives the same tiles.
+ */
+export function pickQueries(f: PickFilter, q: string): PickQuery[] {
+  const base: PickQuery = q ? { q } : {};
+  if (f === 'hidden') return [{ ...base, archived: true }];
+  if (f === 'making') return [{ ...base, status: 'pending', archived: false }, { ...base, status: 'processing', archived: false }];
+  if (f === 'failed') return [{ ...base, status: 'failed', archived: false }];
+  if (f === 'ready') return [{ ...base, status: 'complete', archived: false }];
+  return [{ ...base, archived: false }];
+}
+
+/** Newest first, no repeats. Used to join the pending and processing answers. */
+export function joinPages(pages: ReelRenderSummary[][]): ReelRenderSummary[] {
+  const seen = new Set<string>();
+  return pages
+    .flat()
+    .filter((r) => !seen.has(r.id) && !!seen.add(r.id))
+    .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+}
+
+/** The address changes that close the picker: the picker's own params all go. */
+export const CLOSE_PICKER: Record<string, null> = { [PICK_PARAM]: null, rq: null, rf: null };
+
 /** Only a ready Reel can be used. */
 export const selectable = (r: ReelRenderSummary): boolean => tileState(r) === 'ready';
 
