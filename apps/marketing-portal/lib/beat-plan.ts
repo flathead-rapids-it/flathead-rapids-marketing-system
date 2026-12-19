@@ -160,7 +160,7 @@ export const videoBeatBody = (request: object, plan: FullPlan): BeatBody => ({ r
 export const planMessages = (p: Pick<FullPlan, 'errors' | 'warnings'>) => [...p.errors, ...p.warnings].map((m) => m.message);
 
 // ---- speed lane ----
-export type LaneRamp = { id: string; startMs: number; endMs: number; from: number; to: number; text: string };
+export type LaneRamp = { id: string; startMs: number; endMs: number; from: number; to: number; text: string; smooth?: boolean };
 
 const x = (n: number) => `${Math.round(n * 100) / 100}x`;
 
@@ -172,7 +172,8 @@ export function laneRamps(plan: Pick<FullPlan, 'speed_ramps'>): LaneRamp[] {
     endMs: r.end_ms,
     from: r.speed_from,
     to: r.speed_to,
-    text: r.speed_from === r.speed_to ? `${x(r.speed_from)} slow` : `${x(r.speed_from)} to ${x(r.speed_to)}`,
+    smooth: r.easing === 'smooth',
+    text: r.speed_from === r.speed_to ? `${x(r.speed_from)}${r.speed_from < 1 ? ' slow' : ''}` : `${x(r.speed_from)} to ${x(r.speed_to)}`,
   }));
 }
 
