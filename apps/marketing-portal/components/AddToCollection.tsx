@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Wait from './Wait';
-import { secondary } from './ui';
+import { BusyButton, secondary } from './ui';
 import { ApiError, type Collection, type createApi } from '../lib/api';
 import { addToCollectionText, cleanCollectionName, collectionLabel, findCollection, removeFromCollectionText } from '../lib/collections';
 import { outcomeText, runChunks } from '../lib/selection';
@@ -131,9 +131,7 @@ export default function AddToCollection({
               }}
             >
               <input value={name} onChange={(e) => setName(e.target.value)} aria-label="New collection name" placeholder="New collection" className="min-h-11 min-w-0 flex-1 rounded-md border border-neutral-300 px-3 dark:border-neutral-700 dark:bg-neutral-900" />
-              <button type="submit" disabled={busy || !cleanCollectionName(name)} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-40">
-                Make and add
-              </button>
+              <BusyButton type="submit" busy={busy} busyLabel="Adding…" disabled={!cleanCollectionName(name)}>Make and add</BusyButton>
             </form>
             {error && (
               <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">

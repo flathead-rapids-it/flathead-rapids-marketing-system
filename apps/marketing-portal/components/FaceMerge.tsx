@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import IdChip from './IdChip';
 import LoadingImage from './LoadingImage';
-import { Alert, msg, primary, secondary } from './ui';
+import { Alert, BusyButton, msg, secondary } from './ui';
 import { shortId } from '../lib/deeplink';
 import type { FaceSummary, createApi } from '../lib/api';
 
@@ -95,9 +95,7 @@ export default function FaceMerge({ api, id, photoCount, onMerged }: { api: Api;
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <IdChip id={picked.face_id} label="Face ID" />
-            <button type="button" disabled={busy} onClick={() => void merge()} className={primary}>
-              {busy ? 'Merging…' : 'Yes, merge'}
-            </button>
+            <BusyButton busy={busy} busyLabel="Merging…" onClick={() => void merge()}>Yes, merge</BusyButton>
           </div>
         </div>
       )}
