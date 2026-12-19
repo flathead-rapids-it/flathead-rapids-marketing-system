@@ -1,18 +1,20 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import LoadingImage from '../LoadingImage';
 import VariantThumb from '../VariantThumb';
 import Wait from '../Wait';
 import { useApi } from '../Shell';
 import { useQueryParam } from '../useQueryParam';
 import { useReveal } from '../useReveal';
-import { Alert, BusyButton, primary, secondary } from '../ui';
-import { setParams } from '../../lib/deeplink';
-import { CHANNEL_LABEL, KIND_LABEL, objErrorText, type Item, type Objective } from '../../lib/objectives';
+import CopyButton from '../CopyButton';
+import CopyLink from '../CopyLink';
+import { Alert, BusyButton, input, primary, secondary } from '../ui';
+import { setParams, shortId } from '../../lib/deeplink';
+import { CHANNEL_LABEL, ITEM_STATE_LABEL, KIND_LABEL, objErrorText, type Item, type Objective } from '../../lib/objectives';
 import type { ReelRenderSummary } from '../../lib/api';
 import { REVEAL_MARGIN } from '../../lib/scroll';
-import { closedLine, emptyText, isClosed, parseAdd, posterQueries, rowView, type AddResult } from '../../lib/objectiveItems';
+import { CHANNEL_CHIPS, PLAIN_CHIPS, POSTS_PAGE, POST_SORTS, STATE_CHIPS, chipCounts, closedLine, emptyText, isClosed, isNarrowed, listPosts, parseAdd, parseChips, parsePages, parsePostSort, posterQueries, postsCountText, rowView, shownCount, toggleChip, type AddResult } from '../../lib/objectiveItems';
 import AddItem from './AddItem';
 import BulkBar from './BulkBar';
 import ItemView, { StatePill } from './ItemView';
@@ -21,6 +23,7 @@ import { useObjApi, useRoles } from './useObjApi';
 /** The add form's own address parts. Cleared whenever the form closes. */
 const ADD_PARAMS = { add: null, skip: null, pick: null, rq: null, rf: null } as const;
 
+const EMPTY: Item[] = [];
 const HINT_TONE = { ok: 'text-green-800 dark:text-green-300', wait: 'text-neutral-700 dark:text-neutral-300', bad: 'text-red-800 dark:text-red-300', quiet: 'text-neutral-600 dark:text-neutral-400' } as const;
 
 /** The Posts and Reels of one objective. ?item=<id> opens one; ?add=image or ?add=reel opens the add form (any other ?add= shows the list). */
@@ -52,19 +55,45 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
       const list = (await api.items(objective.id)).data;
       setItems(list);
       setError(null);
-      // Posters come from Studio (marketing managers only). Without one a row shows the Reel's state in words.
-      if (canWrite) {
-        for (const path of posterQueries(list.map((i) => (i.kind === 'reel' && i.reel && !i.reel.missing ? i.reel.render_id : null)))) {
-          studio.request<{ data: ReelRenderSummary[] }>('GET', path).then((r) => {
-            setPosters((p) => ({ ...p, ...Object.fromEntries(r.data.filter((x) => x.poster_url).map((x) => [x.id, x.poster_url as string])) }));
-          }).catch(() => undefined);
-        }
-      }
     } catch (e) {
       setError(objErrorText(e, 'Could not load the posts.'));
     }
-  }, [api, studio, objective.id, canWrite]);
+  }, [api, objective.id]);
   useEffect(() => void load(), [load]);
+
+  // The list's own address parts: ?pq search, ?pf chips, ?ps sort, ?pn pages of 20 that are open.
+  const [pqParam] = useQueryParam('pq');
+  const [pfParam] = useQueryParam('pf');
+  const [psParam] = useQueryParam('ps');
+  const [pnParam] = useQueryParam('pn');
+  const q = pqParam ?? '';
+  const sort = parsePostSort(psParam);
+  const chips = parseChips(pfParam);
+  const pages = parsePages(pnParam);
+  const all = items ?? EMPTY;
+  const matching = useMemo(() => listPosts(all, q, pfParam, sort), [all, q, pfParam, sort]);
+  const count = shownCount(pages, matching.length);
+  const shown = useMemo(() => matching.slice(0, count), [matching, count]);
+  const counts = useMemo(() => chipCounts(all), [all]);
+  const narrowed = isNarrowed(q, pfParam);
+  const [moreFrom, setMoreFrom] = useState<number | null>(null);
+  const moreRef = useRef<HTMLLIElement>(null);
+  useReveal(moreRef, moreFrom !== null && pages);
+  // Picked posts that a new search or chip hides are dropped, so Delete never reaches a post nobody sees.
+  useEffect(() => setSelected(new Set()), [q, pfParam, sort]);
+
+  // Posters come from Studio (marketing managers only), only for the Reels on screen. Without one a row shows the Reel's state in words.
+  useEffect(() => {
+    if (!canWrite) return;
+    const want = shown.map((i) => (i.kind === 'reel' && i.reel && !i.reel.missing ? i.reel.render_id : null)).filter((id): id is string => !!id && !(id in posters));
+    for (const path of posterQueries(want)) {
+      studio.request<{ data: ReelRenderSummary[] }>('GET', path).then((r) => {
+        setPosters((p) => ({ ...p, ...Object.fromEntries(r.data.filter((x) => x.poster_url).map((x) => [x.id, x.poster_url as string])) }));
+      }).catch(() => undefined);
+    }
+    // shortcut: a Reel without a poster is asked for again when the page changes; fine, the list call is cheap.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, canWrite, studio]);
 
   useReveal(addedRef, justAdded && items?.some((i) => i.id === justAdded));
   useReveal(landRef, itemId && landError);
@@ -127,13 +156,46 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
       {error && <Wait active={false} message="" error={error} onRetry={() => void load()} scroll={false} />}
       {!items && !error && <Wait active message="Loading the posts" scroll={false} />}
       {items?.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">{emptyText({ status: objective.status, canWrite })}</p>}
+      {items && items.length > 0 && (
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="search" aria-label="Search posts" placeholder="Search caption or ID" value={q} onChange={(e) => setParams({ pq: e.target.value || null, pn: null })} className={`${input} min-w-0 flex-1 basis-48`} />
+            <label className="flex items-center gap-2 text-sm">
+              <span className="text-neutral-600 dark:text-neutral-400">Sort</span>
+              <select aria-label="Sort posts" value={sort} onChange={(e) => setParams({ ps: e.target.value || null, pn: null })} className={input}>
+                {POST_SORTS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </label>
+          </div>
+          <div role="group" aria-label="Filter posts" className="flex flex-wrap gap-2">
+            {[...STATE_CHIPS.map((t) => ({ token: t as string, label: ITEM_STATE_LABEL[t] })), ...CHANNEL_CHIPS.map((t) => ({ token: t as string, label: CHANNEL_LABEL[t] })), ...PLAIN_CHIPS.map((c) => ({ token: c.token as string, label: c.label }))]
+              .filter((c) => counts[c.token] > 0 || chips.includes(c.token))
+              .map((c) => (
+                <button key={c.token} type="button" aria-pressed={chips.includes(c.token)} onClick={() => setParams({ pf: toggleChip(pfParam, c.token), pn: null })}
+                  className={`min-h-11 rounded-full border px-3 text-sm ${chips.includes(c.token) ? 'border-brand bg-brand/10 font-semibold text-brand dark:text-sky-400' : 'border-neutral-300 dark:border-neutral-700'}`}>
+                  {c.label} <span className="text-neutral-600 dark:text-neutral-400">{counts[c.token]}</span>
+                </button>
+              ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p role="status" className="text-sm text-neutral-600 dark:text-neutral-400">{postsCountText(count, matching.length, all.length)}</p>
+            <span className="flex flex-wrap items-center gap-2">
+              {narrowed && <button type="button" onClick={() => setParams({ pq: null, pf: null, pn: null })} className="min-h-11 text-sm font-medium underline">Clear search and filters</button>}
+              <CopyLink params={{ pq: q || null, pf: pfParam, ps: sort || null, pn: pages > 1 ? String(pages) : null }} label="Copy link to this list" />
+            </span>
+          </div>
+        </div>
+      )}
+      {items && items.length > 0 && matching.length === 0 && (
+        <p className="rounded-md bg-neutral-100 p-3 text-sm dark:bg-neutral-900">No posts match. <button type="button" onClick={() => setParams({ pq: null, pf: null, pn: null })} className="min-h-11 font-medium underline">Clear search and filters</button></p>
+      )}
       <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
-        {items?.map((i) => {
+        {shown.map((i, k) => {
           const v = rowView(i);
           const err = rowError?.id === i.id ? rowError.text : null;
           const showSend = canWrite && !closed && !selecting && v.showSend;
           return (
-            <li key={i.id} ref={i.id === justAdded ? addedRef : undefined} className={`grid gap-2 rounded-lg border p-3 ${i.id === justAdded ? 'border-brand' : 'border-neutral-200 dark:border-neutral-800'} ${REVEAL_MARGIN}`}>
+            <li key={i.id} ref={i.id === justAdded ? addedRef : k === moreFrom ? moreRef : undefined} className={`grid gap-2 rounded-lg border p-3 ${i.id === justAdded ? 'border-brand' : 'border-neutral-200 dark:border-neutral-800'} ${REVEAL_MARGIN}`}>
               <div className={selecting ? 'flex items-center gap-2' : undefined}>
                 {selecting && <input type="checkbox" checked={selected.has(i.id)} onChange={() => toggle(i.id)} aria-label={`Pick ${KIND_LABEL[i.kind]}: ${i.caption.slice(0, 40) || 'no caption'}`} className="size-6 shrink-0" />}
                 <button type="button" onClick={() => (selecting ? toggle(i.id) : setParams({ item: i.id }, 'push'))} className="grid min-h-14 w-full grid-cols-[3.5rem_minmax(0,1fr)] gap-3 text-left">
@@ -147,6 +209,10 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
                   </span>
                 </button>
               </div>
+              <div className="flex flex-wrap items-center gap-2 pl-[4.25rem]">
+                <code className="rounded bg-neutral-100 px-2 py-1 text-xs dark:bg-neutral-800" title={i.id}>{shortId(i.id)}</code>
+                <CopyButton text={i.id} label="Copy ID" what="post ID" />
+              </div>
               {showSend && (
                 <div className="flex flex-wrap items-center gap-2 pl-[4.25rem]">
                   <BusyButton variant="secondary" busy={sending === i.id} busyLabel="Sending…" disabled={!!v.sendReason || !!sending} aria-describedby={v.sendReason ? `why-${i.id}` : undefined} onClick={() => void send(i)}>Send for approval</BusyButton>
@@ -158,12 +224,18 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
           );
         })}
       </ul>
+      {count < matching.length && (
+        <div className="grid justify-items-start gap-1">
+          <button type="button" onClick={() => { setMoreFrom(count); setParams({ pn: String(pages + 1) }); }} className={secondary}>Show more</button>
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">{matching.length - count} not shown yet</p>
+        </div>
+      )}
       {selecting && items && (
         <>
           <div aria-hidden className="h-48" />
           <BulkBar
             objective={objective}
-            items={items}
+            items={shown}
             selected={selected}
             onSelectDrafts={() => setSelected(new Set(items.filter((i) => i.state === 'draft').map((i) => i.id)))}
             onClear={() => setSelected(new Set())}

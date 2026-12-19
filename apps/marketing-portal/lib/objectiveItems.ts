@@ -1,8 +1,8 @@
 // The posts list and the Add post flow of one objective. Pure helpers (no network, no React) so they test in node.
 // Screens: components/objective/ItemsTab.tsx and AddItem.tsx.
 
-import type { Channel, Item, ItemKind, ItemReel, ObjectiveStatus } from './objectives';
-import { objErrorText } from './objectives';
+import type { Channel, Item, ItemKind, ItemReel, ItemState, ObjectiveStatus } from './objectives';
+import { CHANNEL_LABEL, ITEM_STATE_LABEL, KIND_LABEL, objErrorText } from './objectives';
 
 /** ?add=image or ?add=reel opens the add form. Anything else (including the old add=1) is the list. */
 export function parseAdd(v: string | null | undefined): ItemKind | null {
@@ -140,3 +140,113 @@ export const isPickingMedia = (pick: string | null | undefined, kind: ItemKind):
 
 /** The add form's unsaved text is kept under this id (see lib/autosave) when the form closes with text in it. */
 export const addBackupId = (objectiveId: string): string => `add:${objectiveId}`;
+
+// ---- the Posts list: search, filter chips, sort and paging (all on the loaded posts) -----------
+// The items call returns every post of the objective in one answer, so these run in the browser.
+// shortcut: no server paging; fine to a few thousand posts, then add limit/offset to the items list route.
+// Address parts: ?pq search, ?pf chips (comma list), ?ps sort, ?pn pages shown.
+
+export const POSTS_PAGE = 20;
+const MAX_PAGES = 100;
+
+export type PostSort = '' | 'new' | 'old' | 'attn';
+export const POST_SORTS: { value: PostSort; label: string }[] = [
+  { value: '', label: 'Plan order' }, { value: 'new', label: 'Newest first' }, { value: 'old', label: 'Oldest first' }, { value: 'attn', label: 'Needs work first' },
+];
+export const parsePostSort = (raw: string | null | undefined): PostSort => (POST_SORTS.some((s) => s.value === raw) ? (raw as PostSort) : '');
+
+/** Chip words in ?pf. A state, a channel, "nomedia" (no photo or Reel yet) or "reelbad" (the Reel failed or is gone). */
+export const STATE_CHIPS: ItemState[] = ['draft', 'pending_approval', 'approved', 'rejected', 'posted', 'removed'];
+export const CHANNEL_CHIPS: Channel[] = ['facebook', 'instagram'];
+export const PLAIN_CHIPS = [{ token: 'nomedia', label: 'Needs media' }, { token: 'reelbad', label: 'Reel problem' }] as const;
+const ALL_TOKENS: string[] = [...STATE_CHIPS, ...CHANNEL_CHIPS, ...PLAIN_CHIPS.map((c) => c.token)];
+
+export type PostFilter = { states: ItemState[]; channels: Channel[]; noMedia: boolean; reelBad: boolean };
+
+/** The chips named in ?pf, in a fixed order. Unknown words are dropped. */
+export function parseChips(raw: string | null | undefined): string[] {
+  const have = new Set((raw ?? '').split(',').map((s) => s.trim()));
+  return ALL_TOKENS.filter((t) => have.has(t));
+}
+export function parseFilter(raw: string | null | undefined): PostFilter {
+  const c = parseChips(raw);
+  return { states: STATE_CHIPS.filter((s) => c.includes(s)), channels: CHANNEL_CHIPS.filter((s) => c.includes(s)), noMedia: c.includes('nomedia'), reelBad: c.includes('reelbad') };
+}
+/** ?pf after pressing one chip. Null (no param) when no chip is left. */
+export function toggleChip(raw: string | null | undefined, token: string): string | null {
+  const c = parseChips(raw);
+  const next = c.includes(token) ? c.filter((t) => t !== token) : [...c, token];
+  return ALL_TOKENS.filter((t) => next.includes(t)).join(',') || null;
+}
+
+const reelBroken = (i: Item): boolean => i.kind === 'reel' && !!i.reel && (i.reel.missing === true || i.reel.state === 'missing' || i.reel.state === 'failed');
+
+/** Words a search looks at: the caption, the ID (whole or its short end), the kind, state and channel names. */
+export function matchesPost(i: Item, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const hay = [i.caption, i.id, KIND_LABEL[i.kind], ITEM_STATE_LABEL[i.state], ...i.channels.map((c) => CHANNEL_LABEL[c])];
+  return hay.some((v) => (v ?? '').toLowerCase().includes(q));
+}
+
+/** Within a group a post matches any chip; across groups it must match each group that has a chip. */
+export function matchesFilter(i: Item, f: PostFilter): boolean {
+  if (f.states.length && !f.states.includes(i.state)) return false;
+  if (f.channels.length && !i.channels.some((c) => f.channels.includes(c))) return false;
+  if (f.noMedia && itemHasMedia(i)) return false;
+  if (f.reelBad && !reelBroken(i)) return false;
+  return true;
+}
+
+const ATTN_RANK: Record<ItemState, number> = { rejected: 1, draft: 3, pending_approval: 4, approved: 5, posted: 6, removed: 7 };
+function attention(i: Item): number {
+  if (i.state !== 'removed' && i.state !== 'posted' && reelBroken(i)) return 0;
+  if ((i.state === 'draft' || i.state === 'rejected') && needsOf(needsInput(i)).length) return 2;
+  return ATTN_RANK[i.state] + 2;
+}
+
+export function sortPosts(items: Item[], sort: PostSort): Item[] {
+  if (!sort) return items;
+  const at = (i: Item) => Date.parse(i.created_at) || 0;
+  const idx = new Map(items.map((i, k) => [i.id, k]));
+  const by = sort === 'new' ? (a: Item, b: Item) => at(b) - at(a) : sort === 'old' ? (a: Item, b: Item) => at(a) - at(b) : (a: Item, b: Item) => attention(a) - attention(b);
+  return [...items].sort((a, b) => by(a, b) || (idx.get(a.id)! - idx.get(b.id)!));
+}
+
+/** Search, chips, then sort. */
+export const listPosts = (items: Item[], query: string, chips: string | null | undefined, sort: PostSort): Item[] => {
+  const f = parseFilter(chips);
+  return sortPosts(items.filter((i) => matchesPost(i, query) && matchesFilter(i, f)), sort);
+};
+
+/** How many posts each chip would show (of all posts). */
+export function chipCounts(items: Item[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const t of ALL_TOKENS) out[t] = 0;
+  for (const i of items) {
+    out[i.state]++;
+    for (const c of new Set(i.channels)) out[c]++;
+    if (!itemHasMedia(i)) out.nomedia++;
+    if (reelBroken(i)) out.reelbad++;
+  }
+  return out;
+}
+
+/** ?pn: how many pages of 20 are open. 1 when missing or not a number. */
+export function parsePages(raw: string | null | undefined): number {
+  const n = Number.parseInt(raw ?? '', 10);
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, MAX_PAGES) : 1;
+}
+export const shownCount = (pages: number, matching: number): number => Math.min(matching, pages * POSTS_PAGE);
+
+/** The line above the list. */
+export function postsCountText(shown: number, matching: number, total: number): string {
+  const posts = (n: number) => `${n} post${n === 1 ? '' : 's'}`;
+  if (total === 0) return 'No posts yet.';
+  if (matching === 0) return `No match in ${posts(total)}`;
+  if (matching < total) return `${matching} of ${total} match. Showing ${shown}.`;
+  return shown < total ? `Showing ${shown} of ${posts(total)}` : posts(total);
+}
+
+/** True when the person narrowed the list (search or chips), so an empty answer means "no match" and not "no posts". */
+export const isNarrowed = (query: string, chips: string | null | undefined): boolean => !!query.trim() || parseChips(chips).length > 0;
