@@ -8,6 +8,7 @@ import { BASE, AUDIO_OUT, FPS, HEIGHT, NORMALISE, SILENCE, TAIL, VIDEO_OUT, WIDT
 import type { Hit, Plan } from '@frys/reel-plan';
 import { type HitInput, pulseExpr, tauFrames } from './reel-hits';
 import type { Result } from './reel-timeline';
+import { overlayInputArgs, videoWithOverlays, type PreparedOverlay } from './reel-overlays';
 
 export const MAX_RAMPS = 8;
 export const MIN_SPEED = 0.25;
@@ -137,7 +138,7 @@ export function checkRamps(v: BeatVideo, srcMs?: number): string | null {
  * Order: setpts and fps first (so 1080p scaling runs on 30 frames a second, not 60), then crop and scale.
  * Slow motion repeats frames: smooth only when the source has enough frames (design 4.4 item 6).
  */
-export function rampVideoArgs(v: BeatVideo, input: string, output: string, opts: { beatMs?: number; beatFrames?: number } = {}): string[] {
+export function rampVideoArgs(v: BeatVideo, input: string, output: string, opts: { beatMs?: number; beatFrames?: number; overlays?: PreparedOverlay[] } = {}): string[] {
   const steps = buildSteps(v.ramps, v.total_frames, opts.beatMs);
   const used = sourceUsed(steps);
   const outDur = seconds(v.total_frames);
@@ -154,5 +155,9 @@ export function rampVideoArgs(v: BeatVideo, input: string, output: string, opts:
     `scale=${WIDTH}:${HEIGHT}:flags=lanczos`,
     `setsar=1`,
   ].join(',') + `,${zoom}${NORMALISE}`;
-  return [...BASE, '-ss', secondsMs(v.src_start_ms), '-t', secondsMs(readMs), '-i', input, '-f', 'lavfi', '-t', outDur, '-i', SILENCE, '-map', '0:v:0', '-map', '1:a:0', '-vf', vf, ...VIDEO_OUT, '-r', String(FPS), '-fps_mode', 'cfr', ...AUDIO_OUT, ...TAIL, '-t', outDur, output];
+  const head = [...BASE, '-ss', secondsMs(v.src_start_ms), '-t', secondsMs(readMs), '-i', input, '-f', 'lavfi', '-t', outDur, '-i', SILENCE];
+  // With overlays the one -vf chain becomes the first part of a graph (inputs: video, silence, then the overlay PNGs).
+  const g = opts.overlays?.length ? videoWithOverlays(vf, opts.overlays, 2) : null;
+  const picture = g ? [...overlayInputArgs(opts.overlays), '-filter_complex', g.graph, '-map', g.label, '-map', '1:a:0'] : ['-map', '0:v:0', '-map', '1:a:0', '-vf', vf];
+  return [...head, ...picture, ...VIDEO_OUT, '-r', String(FPS), '-fps_mode', 'cfr', ...AUDIO_OUT, ...TAIL, '-t', outDur, output];
 }

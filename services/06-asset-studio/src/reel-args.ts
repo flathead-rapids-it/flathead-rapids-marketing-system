@@ -3,9 +3,10 @@
 // closed GOP of 2 s, AAC-LC stereo 48 kHz, index (moov) first. Every file has an audio track (silent when the
 // source has none): Instagram adds its own music at post time.
 
-import type { Ease, Plan } from '@frys/reel-plan';
+import type { Ease, Overlay, Plan } from '@frys/reel-plan';
 import { clipMotion } from './reel-timeline.js';
 import { validateRect } from './crop.js';
+import { overlayInputArgs, overlayParts, videoWithOverlays, type PreparedOverlay } from './reel-overlays.js';
 
 export const WIDTH = 1080;
 export const HEIGHT = 1920;
@@ -37,9 +38,9 @@ const EASES: readonly string[] = ['linear', 'in', 'out', 'in_out'];
 export interface Crop { x: number; y: number; w: number; h: number }
 /** A checked beat plan (cuts on beats, speed ramps). When present the render uses the beat builders. beat_ms is one beat of the track. */
 export interface BeatInfo { plan: Plan; beat_ms: number }
-export interface VideoSpec { asset_id: string; start_ms: number; end_ms: number; crop: Crop; beat?: BeatInfo }
+export interface VideoSpec { asset_id: string; start_ms: number; end_ms: number; crop: Crop; beat?: BeatInfo; overlays?: Overlay[] }
 /** crops: variant_id -> crop box in pixels of the upright original (1080:1920 shape). A missing key means the Story variant is used. */
-export interface SlideshowSpec { photos: { variant_id: string; ms: number }[]; motion: Motion; fade_ms: number; beat?: BeatInfo; crops?: Record<string, Crop>; frames?: Record<string, FramesMove> }
+export interface SlideshowSpec { photos: { variant_id: string; ms: number }[]; motion: Motion; fade_ms: number; beat?: BeatInfo; crops?: Record<string, Crop>; frames?: Record<string, FramesMove>; overlays?: Overlay[] }
 export type ReelSpec = { kind: 'video'; spec: VideoSpec } | { kind: 'slideshow'; spec: SlideshowSpec };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -171,13 +172,17 @@ export const SILENCE = 'anullsrc=r=48000:cl=stereo';
 export const NORMALISE = 'scale=out_range=tv,format=yuv420p';
 
 /** Trim and crop a video clip. The crop box is on the upright picture (ffmpeg turns phone video upright first). */
-export function videoArgs(spec: VideoSpec, hasAudio: boolean, input: string, output: string): string[] {
+export function videoArgs(spec: VideoSpec, hasAudio: boolean, input: string, output: string, ov?: PreparedOverlay[]): string[] {
   const dur = secondsMs(spec.end_ms - spec.start_ms);
   const { x, y, w, h } = spec.crop;
   const vf = `crop=${w}:${h}:${x}:${y},scale=${WIDTH}:${HEIGHT}:flags=lanczos,setsar=1,fps=${FPS},${NORMALISE}`;
   const args = [...BASE, '-ss', secondsMs(spec.start_ms), '-t', dur, '-i', input];
   if (!hasAudio) args.push('-f', 'lavfi', '-t', dur, '-i', SILENCE);
-  args.push('-map', '0:v:0', '-map', hasAudio ? '0:a:0' : '1:a:0', '-vf', vf);
+  if (ov?.length) {
+    args.push(...overlayInputArgs(ov));
+    const g = videoWithOverlays(vf, ov, hasAudio ? 1 : 2);
+    args.push('-filter_complex', g.graph, '-map', g.label, '-map', hasAudio ? '0:a:0' : '1:a:0');
+  } else args.push('-map', '0:v:0', '-map', hasAudio ? '0:a:0' : '1:a:0', '-vf', vf);
   if (hasAudio) args.push('-af', 'apad'); // sound shorter than the picture is padded with silence; -t below cuts it to length
   args.push(...VIDEO_OUT, ...AUDIO_OUT, ...TAIL, '-t', dur, output);
   return args;
@@ -196,7 +201,7 @@ export function motionExpr(motion: Motion, d: number): { z: string; x: string; y
 }
 
 /** The filter graph: one chain per photo, then joins. Exported for tests. */
-export function slideshowGraph(spec: SlideshowSpec, tl: Timeline): string {
+export function slideshowGraph(spec: SlideshowSpec, tl: Timeline, ov?: PreparedOverlay[]): string {
   const n = spec.photos.length;
   const chains = tl.clipFrames.map((d, i) => {
     const mv = spec.frames?.[spec.photos[i].variant_id];
@@ -204,6 +209,11 @@ export function slideshowGraph(spec: SlideshowSpec, tl: Timeline): string {
     // A single-frame input (no -loop): zoompan makes d frames from it. With -loop it would repeat per input frame.
     return `[${i}:v]scale=${WIDTH * PRESCALE}:${HEIGHT * PRESCALE}:flags=lanczos,zoompan=z='${m.z}':x='${m.x}':y='${m.y}':d=${d}:s=${WIDTH}x${HEIGHT}:fps=${FPS},setsar=1,settb=AVTB,${NORMALISE}[v${i}]`;
   });
+  // Overlays go after the join and before the final format. Inputs: n photos, the silent track, then the overlay PNGs.
+  const tail = (from: string) => { const o = overlayParts(ov, from, n + 1); return [...o.parts, `[${o.out}]format=yuv420p[vout]`]; };
+  if (tl.fadeFrames === 0 && ov?.length) {
+    return [...chains, `${Array.from({ length: n }, (_, i) => `[v${i}]`).join('')}concat=n=${n}:v=1:a=0[xout]`, ...tail('xout')].join(';');
+  }
   if (tl.fadeFrames === 0) {
     // Hard cuts: plain concat is frame exact.
     return `${chains.join(';')};${Array.from({ length: n }, (_, i) => `[v${i}]`).join('')}concat=n=${n}:v=1:a=0,format=yuv420p[vout]`;
@@ -216,18 +226,18 @@ export function slideshowGraph(spec: SlideshowSpec, tl: Timeline): string {
     prev = out;
   }
   // xfade can output 4:4:4, which H.264 High refuses; force 4:2:0 at the end.
-  return `${chains.join(';')};${joins.join(';')};[xout]format=yuv420p[vout]`;
+  return `${chains.join(';')};${joins.join(';')};${tail('xout').join(';')}`;
 }
 
 /** `inputs` are the local photo files, one per entry of spec.photos (a repeated photo repeats its path). */
-export function slideshowArgs(spec: SlideshowSpec, inputs: string[], output: string): string[] {
+export function slideshowArgs(spec: SlideshowSpec, inputs: string[], output: string, ov?: PreparedOverlay[]): string[] {
   const tl = slideshowTimeline(spec.photos.map((p) => p.ms), spec.fade_ms);
   const dur = seconds(tl.totalFrames);
   const args = [...BASE];
   for (const f of inputs) args.push('-i', f);
   // The silent track gets the exact length of the picture: with xfade the total is shorter than the sum of the clips.
-  args.push('-f', 'lavfi', '-t', dur, '-i', SILENCE);
-  args.push('-filter_complex', slideshowGraph(spec, tl), '-map', '[vout]', '-map', `${inputs.length}:a`);
+  args.push('-f', 'lavfi', '-t', dur, '-i', SILENCE, ...overlayInputArgs(ov));
+  args.push('-filter_complex', slideshowGraph(spec, tl, ov), '-map', '[vout]', '-map', `${inputs.length}:a`);
   args.push(...VIDEO_OUT, '-r', String(FPS), ...AUDIO_OUT, ...TAIL, '-t', dur, output);
   return args;
 }
