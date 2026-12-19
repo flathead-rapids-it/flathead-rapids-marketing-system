@@ -8,7 +8,7 @@ import IdChip from '../IdChip';
 import NotFound from '../NotFound';
 import VariantThumb from '../VariantThumb';
 import Wait from '../Wait';
-import { Alert, BusyButton, input, primary, secondary } from '../ui';
+import { Alert, BusyButton, input, link, primary, secondary } from '../ui';
 import { useReveal } from '../useReveal';
 import { POST_POLL_MS } from '../../lib/campaigns';
 import { revealSection, REVEAL_MARGIN } from '../../lib/scroll';
@@ -306,7 +306,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
       {rejecting && (
         <form ref={rejectRef} onSubmit={(e) => { e.preventDefault(); void run(() => api.step(objective.id, item.id, 'reject', { reason: reason.trim() }), () => { setRejecting(false); setReason(''); setStepTick((n) => n + 1); }, 'reject'); }} className={`grid grid-cols-[minmax(0,1fr)] gap-2 ${REVEAL_MARGIN}`}>
           <label className="grid gap-1 text-sm">Why is it rejected?<textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} className={`${input} w-full py-2`} required autoFocus /></label>
-          <div className="flex gap-2"><BusyButton type="submit" variant="secondary" busy={doing === 'reject'} busyLabel="Rejecting…" disabled={busy || !reason.trim()}>Reject post</BusyButton><button type="button" onClick={() => setRejecting(false)} className="min-h-11 px-3 font-medium underline">Cancel</button></div>
+          <div className="flex gap-2"><BusyButton type="submit" variant="secondary" busy={doing === 'reject'} busyLabel="Rejecting…" disabled={busy || !reason.trim()}>Reject post</BusyButton><button type="button" onClick={() => setRejecting(false)} className={link}>Cancel</button></div>
         </form>
       )}
       {deleting && (
@@ -314,7 +314,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
           <p>Delete this draft? This cannot be undone.</p>
           <div className="flex gap-2">
             <BusyButton variant="danger" busy={doing === 'delete'} busyLabel="Deleting…" disabled={busy} onClick={() => void run(() => api.deleteItem(objective.id, item.id), onClose, 'delete')}>Yes, delete it</BusyButton>
-            <button type="button" onClick={() => setDeleting(false)} className="min-h-11 px-3 font-medium underline">Keep it</button>
+            <button type="button" onClick={() => setDeleting(false)} className={link}>Keep it</button>
           </div>
         </div>
       )}
@@ -358,7 +358,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
                   <p className="whitespace-pre-wrap break-words">{offer.caption || '(empty caption)'}</p>
                   <div className="flex gap-2">
                     <button type="button" onClick={() => { setCaption(offer.caption); setChannels(offer.channels as Channel[]); setLink(offer.link); setOffer(null); }} className={primary}>Restore your unsaved text</button>
-                    <button type="button" onClick={() => { clearBackup(localStorage, item.id); setOffer(null); }} className="min-h-11 px-3 font-medium underline">Discard it</button>
+                    <button type="button" onClick={() => { clearBackup(localStorage, item.id); setOffer(null); }} className={link}>Discard it</button>
                   </div>
                 </div>
               )}

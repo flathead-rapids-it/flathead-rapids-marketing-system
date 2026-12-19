@@ -2,7 +2,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { MODE_LABEL } from '../../lib/campaigns';
-import { BusyButton, danger, input, secondary } from '../ui';
+import { BusyButton, danger, input, link, secondary } from '../ui';
 import RevealAlert from '../RevealAlert';
 import { useApi } from '../Shell';
 import { useReveal } from '../useReveal';
@@ -315,7 +315,7 @@ export default function ItemSchedule({ item, rows, onRows, reload, onChanged, di
           {error && <RevealAlert>{error}</RevealAlert>}
           <div className="flex flex-wrap gap-2">
             <BusyButton type="submit" busy={busy} busyLabel="Saving…">{shown.length ? T.saveNewTime : dryRun ? T.schedulePractice : T.scheduleReal}</BusyButton>
-            <button type="button" disabled={busy} onClick={() => { setEditing(false); setError(null); }} className="min-h-11 px-3 font-medium underline">Close</button>
+            <button type="button" disabled={busy} onClick={() => { setEditing(false); setError(null); }} className={link}>Close</button>
           </div>
         </form>
       )}

@@ -14,6 +14,8 @@ const base = 'min-h-11 rounded-lg px-4 disabled:cursor-not-allowed disabled:opac
 export const primary = `${base} bg-brand font-semibold text-white`;
 export const secondary = `${base} border border-neutral-300 font-medium dark:border-neutral-700`;
 export const danger = `${base} bg-red-700 font-semibold text-white`;
+/** Text button (Cancel, Remove, Keep it): 44 px tall, underlined, same weight everywhere. */
+export const link = 'min-h-11 px-3 font-medium underline';
 
 const VARIANT = { primary, secondary, danger } as const;
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, input, primary, secondary } from '../ui';
+import { Alert, input, link, primary, secondary } from '../ui';
 import { objErrorText, parseTarget, valueText, type Kpi, type Objective } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
 import { InfoIcon, MetricLabel } from '../InfoIcon';
@@ -82,14 +82,14 @@ export default function KpiEditor({ objective, editable, onChanged }: { objectiv
               <div className="flex flex-wrap gap-2">
                 <button type="button" disabled={busy} onClick={() => { setEditing(k.id); setEditTarget(k.target_value === null ? '' : String(k.target_value)); }} className={secondary}>Set target</button>
                 {!k.is_primary && <button type="button" disabled={busy} onClick={() => void run(() => api.updateKpi(objective.id, k.id, { is_primary: true }))} className={secondary}>Make main KPI</button>}
-                <button type="button" disabled={busy} onClick={() => void run(() => api.removeKpi(objective.id, k.id))} className="min-h-11 px-3 font-medium underline">Remove</button>
+                <button type="button" disabled={busy} onClick={() => void run(() => api.removeKpi(objective.id, k.id))} className={link}>Remove</button>
               </div>
             )}
             {editing === k.id && (
               <div className="flex flex-wrap items-end gap-2">
                 <label className="grid gap-1">Target (empty = no target)<input inputMode="decimal" value={editTarget} onChange={(e) => setEditTarget(e.target.value)} className={`${input} w-40`} autoFocus /></label>
                 <button type="button" disabled={busy} onClick={() => saveTarget(k)} className={primary}>Save</button>
-                <button type="button" onClick={() => setEditing(null)} className="min-h-11 px-3 font-medium underline">Cancel</button>
+                <button type="button" onClick={() => setEditing(null)} className={link}>Cancel</button>
                 <div className="basis-full"><TargetHelp metric={k.metric} period={k.period} plan={plan} onUse={(n) => setEditTarget(String(n))} /></div>
               </div>
             )}
@@ -114,7 +114,7 @@ export default function KpiEditor({ objective, editable, onChanged }: { objectiv
               {(Object.keys(PERIOD_LABEL) as Kpi['period'][]).map((p) => <option key={p} value={p}>{PERIOD_LABEL[p]}</option>)}
             </select>
           </label>
-          <div className="flex gap-2"><button type="submit" disabled={busy} className={primary}>{busy ? 'Adding…' : 'Add KPI'}</button><button type="button" onClick={() => setAdding(false)} className="min-h-11 px-3 font-medium underline">Cancel</button></div>
+          <div className="flex gap-2"><button type="submit" disabled={busy} className={primary}>{busy ? 'Adding…' : 'Add KPI'}</button><button type="button" onClick={() => setAdding(false)} className={link}>Cancel</button></div>
         </form>
       )}
       {error && <Alert>{error}</Alert>}
