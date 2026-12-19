@@ -35,9 +35,9 @@ export function InfoIcon({ metric, label }: { metric: string; label: string }) {
         onPointerLeave={() => setTip(null)}
         onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) showTip(); }}
         onBlur={() => setTip(null)}
-        className="relative inline-grid size-5 shrink-0 place-items-center rounded-full border border-neutral-400 text-xs font-semibold leading-none text-neutral-700 before:absolute before:-inset-3 before:content-[''] dark:border-neutral-500 dark:text-neutral-300"
+        className="relative inline-grid size-11 shrink-0 place-items-center text-xs font-semibold leading-none text-neutral-700 -m-[14px] dark:text-neutral-300"
       >
-        <span aria-hidden>i</span>
+        <span aria-hidden className="grid size-5 place-items-center rounded-full border border-neutral-400 dark:border-neutral-500">i</span>
       </button>
       {tip && !open && typeof document !== 'undefined' && createPortal(<Tip id={`${id}-tip`} at={tip} help={help} label={label} />, document.body)}
       {open && typeof document !== 'undefined' && createPortal(<InfoSheet id={id} label={label} help={help} onClose={close} />, document.body)}

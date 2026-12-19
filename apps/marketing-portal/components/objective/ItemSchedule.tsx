@@ -29,10 +29,11 @@ const Dots = () => <span aria-hidden className="size-4 shrink-0 rounded-full bor
 export function RealPostSwitch({ dryRun, onChange }: { dryRun: boolean; onChange: (dry: boolean) => void }) {
   const [asking, setAsking] = useState(false);
   const [typed, setTyped] = useState('');
-  const close = () => { setAsking(false); setTyped(''); };
+  const opener = useRef<HTMLButtonElement>(null);
+  const close = () => { setAsking(false); setTyped(''); opener.current?.focus(); };
   return (
     <>
-      <button type="button" onClick={() => (dryRun ? setAsking(true) : onChange(true))} className={`${secondary} w-fit`}>
+      <button ref={opener} type="button" onClick={() => (dryRun ? setAsking(true) : onChange(true))} className={`${secondary} w-fit`}>
         {dryRun ? T.switchToReal : T.backToPractice}
       </button>
       {asking && (
@@ -43,7 +44,7 @@ export function RealPostSwitch({ dryRun, onChange }: { dryRun: boolean; onChange
             <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Type LIVE to confirm" className={`${input} w-full`} />
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" onClick={close} className={secondary}>Cancel</button>
-              <button type="button" disabled={typed.trim().toUpperCase() !== 'LIVE'} onClick={() => { onChange(false); close(); }} className={danger}>{T.switchConfirm}</button>
+              <button type="button" disabled={typed.trim() !== 'LIVE'} onClick={() => { onChange(false); close(); }} className={danger}>{T.switchConfirm}</button>
             </div>
           </div>
         </div>
@@ -141,6 +142,9 @@ export default function ItemSchedule({ item, rows, onRows, reload, onChanged, di
   const [calError, setCalError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState(0);
   const rowsRef = useRef<HTMLDivElement>(null);
+  const confirmOpener = useRef<HTMLElement | null>(null);
+  /** Cancel or Escape: focus goes back to the button that opened the dialog. */
+  const cancelConfirm = () => { setConfirming(false); confirmOpener.current?.focus(); };
   useReveal(rowsRef, savedAt);
 
   const shown = activeRows(rows);
@@ -205,7 +209,7 @@ export default function ItemSchedule({ item, rows, onRows, reload, onChanged, di
     const c = check();
     if (!c.ok) return setError(c.error);
     setError(null);
-    if (!dryRun) return setConfirming(true);
+    if (!dryRun) { confirmOpener.current = document.activeElement as HTMLElement | null; return setConfirming(true); }
     void save(c.times);
   }
 
@@ -321,12 +325,12 @@ export default function ItemSchedule({ item, rows, onRows, reload, onChanged, di
       )}
       {!editing && error && <RevealAlert>{error}</RevealAlert>}
       {confirming && (
-        <div role="alertdialog" aria-modal="true" aria-labelledby="sched-title" className="fixed inset-0 z-20 flex items-center justify-center bg-black/60 p-4" onKeyDown={(e) => e.key === 'Escape' && setConfirming(false)}>
+        <div role="alertdialog" aria-modal="true" aria-labelledby="sched-title" className="fixed inset-0 z-20 flex items-center justify-center bg-black/60 p-4" onKeyDown={(e) => e.key === 'Escape' && cancelConfirm()}>
           <div className="grid max-w-md gap-4 rounded-lg bg-white p-5 dark:bg-neutral-950">
             <h4 id="sched-title" className="text-lg font-semibold">Schedule a real post?</h4>
             <p><strong>{REAL_POST_WARNING}</strong> It will post by itself at the time you chose.</p>
             <div className="flex flex-wrap justify-end gap-2">
-              <button type="button" autoFocus onClick={() => setConfirming(false)} className={secondary}>Cancel</button>
+              <button type="button" autoFocus onClick={cancelConfirm} className={secondary}>Cancel</button>
               <button type="button" onClick={() => void save()} className={danger}>Schedule it</button>
             </div>
           </div>

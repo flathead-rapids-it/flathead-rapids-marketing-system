@@ -421,7 +421,7 @@ export default function ReelDetail() {
           <PostLog usage={usage} state={usageState} onRetry={() => { setUsageState('loading'); loadUsage(); }} />
           {gone && <div ref={goneRef} className={REVEAL_MARGIN}><Alert>{gone}</Alert></div>}
           {postError && <Wait active={false} message="" error={postError} onRetry={() => openPost(render.id)} />}
-          <ActionBar
+          {!choosing && <ActionBar
             back={canWrite ? { label: 'Duplicate', onClick: () => router.push(`/reels/new/?from=${encodeURIComponent(render.id)}${returnQuery(ret)}`) } : undefined}
             primary={{
               label: ret && !gone ? 'Use this Reel' : 'Post this Reel',
@@ -431,7 +431,7 @@ export default function ReelDetail() {
               disabled: !canWrite || !complete || busy,
               reason: !canWrite ? VIEW_ONLY_LINE : ret && !complete && render.status !== 'failed' ? waitingText(readyInMinutes(render.created_at)) : postReason(render.status),
             }}
-          />
+          />}
         </>
       )}
     </main>

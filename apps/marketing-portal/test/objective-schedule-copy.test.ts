@@ -31,7 +31,7 @@ describe('schedule screen copy and buttons', () => {
   });
   it('hides the buttons that cannot be used and shows the reason once per box', () => {
     expect(sched).toMatch(/!editing && !locked/);
-    expect(now).toMatch(/\{!locked && \(\s*<div>/);
+    expect(now).toMatch(/\{!locked && \(\s*<div( ref=\{postBox\})?>/);
   });
   it('practice stays the default and the real post keeps its own confirm', () => {
     expect(now).toContain('useState(DEFAULT_DRY_RUN)');
