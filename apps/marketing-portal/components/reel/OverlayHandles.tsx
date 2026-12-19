@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { overlayAlpha } from '@frys/reel-plan';
 import { aspectOf, handleBox, type OverlayArt } from '../../lib/preview/overlays';
-import { FRAME_H, FRAME_W, SAFE, applyCorner, applyPinch, dragBy, fitOverlay, overlayName, pinchOf, safeWarning, type Overlay } from '../../lib/reel-overlays';
+import { FRAME_H, FRAME_W, SAFE, applyCorner, applyPinch, dragBy, fitOverlay, handleCorner, overlayName, pinchOf, safeWarning, type Overlay } from '../../lib/reel-overlays';
 
 type Pt = { x: number; y: number };
 
@@ -123,6 +123,7 @@ export default function OverlayHandles({ overlays, selectedId, headMs, art, tota
         const full = o.kind === 'frame';
         const bw = full ? w : Math.max(b.w, 28);
         const bh = full ? h : Math.max(b.h, 28);
+        const cn = handleCorner(b.cx, b.cy, bw, bh, o.rotation, w, h);
         return (
           <div
             key={o.id}
@@ -147,7 +148,7 @@ export default function OverlayHandles({ overlays, selectedId, headMs, art, tota
                 onPointerMove={move}
                 onPointerUp={(e) => up(e, o)}
                 onPointerCancel={(e) => up(e, o)}
-                className="pointer-events-auto absolute -bottom-12 -right-12 grid size-11 touch-none place-items-center"
+                className={`pointer-events-auto absolute ${cn.sy > 0 ? '-bottom-12' : '-top-12'} ${cn.sx > 0 ? '-right-12' : '-left-12'} grid size-11 touch-none place-items-center`}
               >
                 <span aria-hidden className="grid size-6 place-items-center rounded-full border-2 border-white bg-brand text-xs text-white shadow">⤡</span>
               </span>

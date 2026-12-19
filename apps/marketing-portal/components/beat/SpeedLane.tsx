@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import type { LaneRamp } from '../../lib/beat-plan';
 import { pxToMs } from '../../lib/beat-grid';
+import { shortId } from '../../lib/deeplink';
 
 /** One frame at 30 fps, times 3: the step of an arrow key on a ramp edge. */
 const KEY_STEP_MS = 100;
@@ -71,7 +72,8 @@ export default function SpeedLane({ ramps, x, pxPerSec, onAdd, onResize, selecte
       style={{ height: edit ? 56 : 40, touchAction: 'pan-x' }}
       onClick={edit ? (e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).dataset.empty) onAdd?.(msAt(e.clientX)); } : undefined}
     >
-      <span className="pointer-events-none absolute left-1 top-0 z-10 text-xs font-medium text-neutral-600 dark:text-neutral-400">Speed</span>
+      {/* sticky: stays at the left edge of what is on screen when the timeline is scrolled (it was clipped at 390 px) */}
+      <span className="pointer-events-none sticky left-1 top-0 z-10 ml-1 block w-fit rounded bg-white/80 px-1 text-xs font-medium text-neutral-700 dark:bg-neutral-900/80 dark:text-neutral-300">Speed</span>
       {ramps.map((r) => {
         const live = drag?.id === r.id ? drag : null;
         const s = live?.edge === 'start' ? live.ms : r.startMs;
@@ -85,7 +87,7 @@ export default function SpeedLane({ ramps, x, pxPerSec, onAdd, onResize, selecte
               type="button"
               data-ramp={r.id}
               aria-pressed={picked}
-              aria-label={`Speed change ${r.id}: ${r.text}${r.smooth ? ', smooth' : ''}`}
+              aria-label={`Speed change ${shortId(r.id)}: ${r.text}${r.smooth ? ', smooth' : ''}`}
               onClick={(ev) => { ev.stopPropagation(); onSelect?.(picked ? null : r.id); }}
               title={r.text}
               className={`h-full w-full overflow-hidden whitespace-nowrap rounded border px-1 text-left text-xs ${picked ? 'border-2 border-amber-600 bg-amber-200 dark:bg-amber-800' : 'border-neutral-600 bg-amber-100 dark:bg-amber-900'}`}

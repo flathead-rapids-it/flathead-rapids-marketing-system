@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { drawableText, isDrawableText, overlayAlpha } from '@frys/reel-plan';
-import { makeOverlay, overlayProblems, viewMs, type Overlay } from '../lib/reel-overlays';
+import { handleCorner, makeOverlay, overlayProblems, viewMs, type Overlay } from '../lib/reel-overlays';
 import { parseReopen } from '../lib/reel-reopen';
 
 const src = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
@@ -69,8 +69,14 @@ describe('S3-3 the step change clears the overlay view from the address', () => 
 describe('S3-5 and the Undo name', () => {
   it('the corner handle sits outside the box so it cannot cover a small stamp', () => {
     const s = src('components/reel/OverlayHandles.tsx');
-    expect(s).toContain('-bottom-12 -right-12');
+    expect(s).toContain("'-bottom-12' : '-top-12'");
     expect(s).toContain('size-11');
+  });
+  it('the corner handle moves to a corner that stays on the stage (polish)', () => {
+    expect(handleCorner(100, 100, 40, 40, 0, 270, 480)).toEqual({ sx: 1, sy: 1 }); // roomy: bottom right
+    expect(handleCorner(250, 100, 40, 40, 0, 270, 480)).toEqual({ sx: -1, sy: 1 }); // near the right edge
+    expect(handleCorner(250, 460, 40, 40, 0, 270, 480)).toEqual({ sx: -1, sy: -1 }); // bottom right corner of the stage
+    expect(handleCorner(135, 440, 40, 40, 0, 270, 480)).toEqual({ sx: 1, sy: -1 }); // near the bottom edge
   });
   it('the removal bar button has its own name', () => {
     expect(src('components/reel/OverlayDesk.tsx')).toContain('aria-label={`Undo removing ${ed.removed.name}`}');

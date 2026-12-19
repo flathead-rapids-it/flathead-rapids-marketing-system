@@ -40,6 +40,14 @@ describe('fixedPlan for the preview', () => {
   it('is as long as the render says: sum of times minus one fade per cut', () => {
     expect(plan.total_frames).toBe(Math.round((8000 * 30) / 1000));
   });
+  it('every photo is on screen for its own time, as in the render (fade overlaps included)', () => {
+    const p = plan as unknown as Plan;
+    for (const id of ['v1', 'v2', 'v3']) {
+      let n = 0;
+      for (let f = 0; f < plan.total_frames; f++) if (frameAt(p, f).layers.some((l) => l.photo_id === id)) n++;
+      expect(n).toBe(90); // 3000 ms at 30 fps, the render's clip length
+    }
+  });
   it('drives frameAt: the first photo at the start, the last at the end, a blend during a fade', () => {
     const p = plan as unknown as Plan;
     expect(frameAt(p, 0).layers.map((l) => l.photo_id)).toEqual(['v1']);

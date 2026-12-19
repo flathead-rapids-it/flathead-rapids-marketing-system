@@ -150,6 +150,10 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const mIdx = motionId ? result.photos.findIndex((p) => p.variantId === motionId) : -1;
   const openMotion = (id: string) => { motionTapped.current = true; setMotionId(id); setParams({ clip: id, panel: 'motion' }); const k = result.photos.findIndex((p) => p.variantId === id); if (k >= 0) pane.current?.seek(startsMs[k] ?? 0); };
   const closeMotion = () => { setMotionId(null); setParams({ panel: null }); };
+  // The photo the panel was open on is gone (removed, or undone away): close the panel and take it out of the address too.
+  useEffect(() => {
+    if (motionId && mIdx < 0) { setMotionId(null); setParams({ panel: null }); }
+  }, [motionId, mIdx]); // eslint-disable-line react-hooks/exhaustive-deps
   const motionPanel = mIdx >= 0 && motionId && (
     <ClipMotionPanel key={motionId} photo={result.photos[mIdx]} crop={crops[motionId] ?? null} index={mIdx} count={result.photos.length} move={frames[motionId] ?? null} base={motionAsMove(motion)} reveal={motionTapped.current} onClose={closeMotion}
       onChange={(m) => setFrames((f) => ({ ...f, [motionId]: m }))} onApplyAll={(m) => setFrames(Object.fromEntries(ids.map((i) => [i, m])))} onReset={() => setFrames(({ [motionId]: _d, ...rest }) => (void _d, rest))} />
@@ -386,8 +390,8 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
 
   const undoRedo = grid && (
     <>
-      <button type="button" disabled={!hist.past.length} onClick={() => setHist(undo)} className={btn}>Undo</button>
-      <button type="button" disabled={!hist.future.length} onClick={() => setHist(redo)} className={btn}>Redo</button>
+      <button type="button" disabled={!hist.past.length} onClick={() => setHist(undo)} aria-label="Undo timeline edit" className={btn}>Undo</button>
+      <button type="button" disabled={!hist.future.length} onClick={() => setHist(redo)} aria-label="Redo timeline edit" className={btn}>Redo</button>
     </>
   );
   const totalEl = (

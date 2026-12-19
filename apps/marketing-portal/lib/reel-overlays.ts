@@ -124,6 +124,24 @@ export function readOverlays(raw: unknown): Overlay[] {
   return raw.filter((o): o is Overlay => !!o && typeof o.id === 'string' && ['stamp', 'text', 'logo', 'frame'].includes(o.kind) && [o.x, o.y, o.width, o.rotation, o.start_ms, o.end_ms, o.fade_ms].every(num)).slice(0, MAX_OVERLAYS);
 }
 
+/**
+ * Which corner of a selected overlay's box carries the resize handle: bottom right unless that spot would leave the stage (`w` x `h` px),
+ * then the next corner that stays inside (or the one that sticks out least). `bw`, `bh`: the box in px, `cx`, `cy`: its centre, `rot`: degrees.
+ */
+export function handleCorner(cx: number, cy: number, bw: number, bh: number, rot: number, w: number, h: number): { sx: 1 | -1; sy: 1 | -1 } {
+  const r = (rot * Math.PI) / 180;
+  const half = 22; // half of the 44 px handle
+  const out = (sx: number, sy: number) => {
+    const ox = sx * (bw / 2 + 26);
+    const oy = sy * (bh / 2 + 26);
+    const x = cx + ox * Math.cos(r) - oy * Math.sin(r);
+    const y = cy + ox * Math.sin(r) + oy * Math.cos(r);
+    return Math.max(0, half - x) + Math.max(0, x - (w - half)) + Math.max(0, half - y) + Math.max(0, y - (h - half));
+  };
+  const order: Array<{ sx: 1 | -1; sy: 1 | -1 }> = [{ sx: 1, sy: 1 }, { sx: -1, sy: 1 }, { sx: 1, sy: -1 }, { sx: -1, sy: -1 }];
+  return order.reduce((best, c) => (out(c.sx, c.sy) < out(best.sx, best.sy) ? c : best), order[0]);
+}
+
 /** A short plain name for the lane and the panel. */
 export function overlayName(o: Overlay): string {
   if (o.kind === 'stamp') return STAMP_LABEL[o.name ?? ''] ?? 'Stamp';
