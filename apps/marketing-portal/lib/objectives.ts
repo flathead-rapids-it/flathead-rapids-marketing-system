@@ -136,6 +136,9 @@ const P = '/campaigns/v1/objectives';
 const A = '/analytics/v1/objectives';
 
 /** All the calls of the Objective screens. `api.request` is the shared fetch with the sign-in token. */
+/** The server asks once before the same Reel goes into two posts of one objective. Answer it with setReel(..., true). */
+export const isReelReuse = (e: unknown): boolean => (e as { code?: string } | null)?.code === 'REEL_DUPLICATE_IN_OBJECTIVE';
+
 export function objectivesApi(api: Pick<Api, 'request'>) {
   const r = api.request;
   return {
@@ -160,7 +163,7 @@ export function objectivesApi(api: Pick<Api, 'request'>) {
     deleteItem: (id: string, itemId: string) => r<unknown>('DELETE', `${P}/${enc(id)}/items/${enc(itemId)}`),
     addPhoto: (id: string, itemId: string, variantId: string) => r<ItemAsset>('POST', `${P}/${enc(id)}/items/${enc(itemId)}/assets`, { asset_variant_id: variantId }),
     removePhoto: (id: string, itemId: string, variantId: string) => r<unknown>('DELETE', `${P}/${enc(id)}/items/${enc(itemId)}/assets/${enc(variantId)}`),
-    setReel: (id: string, itemId: string, renderId: string) => r<unknown>('PUT', `${P}/${enc(id)}/items/${enc(itemId)}/reel`, { render_id: renderId }),
+    setReel: (id: string, itemId: string, renderId: string, confirm = false) => r<unknown>('PUT', `${P}/${enc(id)}/items/${enc(itemId)}/reel${confirm ? '?confirm=1' : ''}`, { render_id: renderId }),
     /** Saves the music of a draft Reel post. PUT replaces the row: build the body with reelMusicBody. */
     putReel: (id: string, itemId: string, body: object) => r<ItemReel>('PUT', `${P}/${enc(id)}/items/${enc(itemId)}/reel`, body),
     /** One practice container at Instagram. Never posts. */

@@ -19,7 +19,8 @@ import { ApiError, type AudioTrack, type ReelRender, type ReelUsage, type ReelVi
 import { alreadyPosted, clock, deleteSheetText, reelLink, repostWarning, reelMusic, reelTitle, shortId } from '../lib/reel-library';
 import { buildReelInput } from '../lib/campaigns';
 import { parseReturn, returnHref, type ReelReturn } from '../lib/reel-draft';
-import { objectivesApi } from '../lib/objectives';
+import { isReelReuse, objectivesApi } from '../lib/objectives';
+import ReuseReelDialog from './objective/ReuseReelDialog';
 import ReelToObjective from './objective/ReelToObjective';
 import { musicLoading } from '../lib/reelMusic';
 import { MOVES_BEFORE_NOTICE, OFF_BEAT_NOTE, audioTimeFor, needsResync, reelLength, renderDone, renderText, resyncTarget, trackLabel } from '../lib/reels';
@@ -50,6 +51,7 @@ export default function ReelDetail() {
   const [notice, setNotice] = useState<string | null>(null);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [reuse, setReuse] = useState<{ reelId: string; to: ReelReturn } | null>(null);
   const [busy, setBusy] = useState(false);
   // Errors that belong to one control show next to it: the name form, and the Post button.
   const [renameError, setRenameError] = useState<string | null>(null);
@@ -172,7 +174,7 @@ export default function ReelDetail() {
   const warning = repostWarning(usage);
   const hidden = !!render?.archived_at;
 
-  async function attach(reelId: string, to: ReelReturn) {
+  async function attach(reelId: string, to: ReelReturn, confirm = false) {
     setBusy(true);
     setActing('post');
     setWorking('Adding the Reel to the post');
@@ -182,11 +184,12 @@ export default function ReelDetail() {
     try {
       const input = buildReelInput(reelId);
       // A media item of an Objective, or (old links) a campaign post. Post id = campaign id is the campaign's own post.
-      if (to.objective) await objectivesApi(api).setReel(to.campaign, to.post, reelId);
+      if (to.objective) await objectivesApi(api).setReel(to.campaign, to.post, reelId, confirm);
       else await (to.post === to.campaign ? api.setCampaignReel(to.campaign, input) : api.setPostReel(to.campaign, to.post, input));
       router.push(returnHref(to));
     } catch (e) {
-      setPostError(msg(e, 'Could not add the Reel to the post.'));
+      if (isReelReuse(e)) setReuse({ reelId, to });
+      else setPostError(msg(e, 'Could not add the Reel to the post.'));
       setBusy(false);
       setActing(null);
       setWorking(null);
@@ -262,6 +265,7 @@ export default function ReelDetail() {
       {error && !render && <Wait active={false} message="" error={error} onRetry={error.includes('could not be found') ? undefined : () => setReload((n) => n + 1)} />}
       {error && render && <Alert>{error}</Alert>}
       <Wait active={!!working} message={working ?? ''} />
+      {reuse && <ReuseReelDialog onCancel={() => setReuse(null)} onConfirm={() => { const r = reuse; setReuse(null); void attach(r.reelId, r.to, true); }} />}
       {notice && <p role="status" className="text-sm">{notice}</p>}
       {ready && <p role="status" className="text-sm font-medium">The Reel is ready.</p>}
       {render && (

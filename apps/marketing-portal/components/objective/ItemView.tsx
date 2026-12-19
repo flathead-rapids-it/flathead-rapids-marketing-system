@@ -13,12 +13,13 @@ import { setParams } from '../../lib/deeplink';
 import { clearBackup, createAutosaver, isDirty, isStale, patchOf, readBackup, restorable, writeBackup, type Autosaver, type Backup, type Fields, type SaveState } from '../../lib/autosave';
 import { subscribeNetwork } from '../../lib/network';
 import {
-  CAPTION_MAX, CHANNEL_LABEL, FACEBOOK_FIRST_NOTE, ITEM_STATE_LABEL, KIND_LABEL, itemActions, objErrorText, toggleChannel, trackedLink, type Channel, type Item, type Objective,
+  CAPTION_MAX, CHANNEL_LABEL, FACEBOOK_FIRST_NOTE, ITEM_STATE_LABEL, KIND_LABEL, isReelReuse, itemActions, objErrorText, toggleChannel, trackedLink, type Channel, type Item, type Objective,
 } from '../../lib/objectives';
 import Thread from './Thread';
 import ItemPostNow from './ItemPostNow';
 import ItemSchedule from './ItemSchedule';
 import PhotoPicker from './PhotoPicker';
+import ReuseReelDialog from './ReuseReelDialog';
 import ReelSection from './ReelSection';
 import SaveChip from './SaveChip';
 import { useObjApi, useRoles } from './useObjApi';
@@ -49,6 +50,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
   const [link, setLink] = useState('');
   const [picking, setPicking] = useState(false);
   const [reelText, setReelText] = useState('');
+  const [reuseId, setReuseId] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -142,6 +144,23 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
       refresh();
     } catch (e) {
       setActionError(objErrorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Attach a Reel by id. If the objective already has it in another post, ask once, then retry with confirm. */
+  async function attachReel(renderId: string, confirm = false) {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await api.setReel(objective.id, itemId, renderId, confirm);
+      setReelText('');
+      setReuseId(null);
+      refresh();
+    } catch (e) {
+      if (isReelReuse(e)) setReuseId(renderId);
+      else setActionError(objErrorText(e));
     } finally {
       setBusy(false);
     }
@@ -258,7 +277,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
               <label className="grid gap-1">{item.reel ? 'Use a different Reel: paste its id from the Reel library' : 'Or paste a Reel id from the Reel library'}
                 <input value={reelText} onChange={(e) => setReelText(e.target.value)} className={`${input} max-w-sm`} spellCheck={false} autoComplete="off" />
               </label>
-              <button type="button" disabled={busy || !isRenderId(reelText)} onClick={() => void run(() => api.setReel(objective.id, item.id, reelText.trim().toLowerCase()), () => setReelText(''))} className={`${secondary} self-start`}>Attach this Reel</button>
+              <button type="button" disabled={busy || !isRenderId(reelText)} onClick={() => void attachReel(reelText.trim().toLowerCase())} className={`${secondary} self-start`}>Attach this Reel</button>
             </div>
           )}
         </section>
@@ -280,6 +299,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
       )}
 
       {actionError && <Alert>{actionError}</Alert>}
+      {reuseId && <ReuseReelDialog busy={busy} onCancel={() => setReuseId(null)} onConfirm={() => void attachReel(reuseId, true)} />}
       <div className="flex flex-wrap gap-2">
         {canWrite && actions.includes('submit') && <button type="button" disabled={busy} onClick={() => void step('submit')} className={primary}>Send for approval</button>}
         {isAdmin && actions.includes('approve') && <button type="button" disabled={busy} onClick={() => void step('approve')} className={primary}>Approve</button>}
