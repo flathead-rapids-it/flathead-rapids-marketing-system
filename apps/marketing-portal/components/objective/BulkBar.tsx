@@ -32,6 +32,7 @@ export default function BulkBar({ objective, items, selected, onSelectPage, onCl
   const [text, setText] = useState('');
   const [days, setDays] = useState('1');
   const [typed, setTyped] = useState('');
+  const [more, setMore] = useState(false);
 
   const chosen = useMemo(() => items.filter((i) => selected.has(i.id)), [items, selected]);
   const { drafts } = splitDrafts(chosen);
@@ -119,27 +120,43 @@ export default function BulkBar({ objective, items, selected, onSelectPage, onCl
   const why = busy ? 'Working… the buttons come back when this is done.' : tooMany ? `Select ${MAX_BULK} posts or fewer.` : null;
   const off = busy || tooMany || !chosen.length;
   const s = (n: number) => (n === 1 ? '' : 's');
+  const open = (p: Panel) => {
+    setMore(false);
+    setPanel(p);
+  };
   const cancel = <button type="button" onClick={() => setPanel(null)} className={link}>Cancel</button>;
-  const actionBtn = `${btn} w-full justify-center px-2 text-sm md:w-auto md:px-4`;
+  const actionBtn = `${btn} justify-center px-2 text-sm md:px-3`;
 
-  // Phone: the count and Done sit on the first row, so the way out never scrolls off. Four actions sit in a 2-column grid.
-  // The bar rests on the tab bar (--bar-bottom) and, on a desktop, on the screen edge with the safe-area inset.
+  // One compact row on every width. Phone: count, Send, More, Done; the rarely used actions open under More.
+  // Desktop: the same row holds every action. The bar rests on the tab bar (--bar-bottom), 1 px clear of its border,
+  // and on a desktop, on the screen edge with the safe-area inset.
+  const row = 'order-6 basis-full';
   return (
-    <div role="region" aria-label="Selected posts" className="fixed inset-x-0 bottom-[var(--bar-bottom,var(--tabbar-h))] z-30 grid max-h-[50dvh] gap-2 overflow-y-auto border-t border-neutral-300 bg-white p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] md:bottom-0 md:left-56 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-neutral-700 dark:bg-neutral-950">
-      <div className="flex items-center justify-between gap-2">
-        <p role="status" aria-live="polite" className="min-w-0 text-sm">
-          <strong>{chosen.length}</strong> selected ({drafts.length} draft{s(drafts.length)}, {approved.length} approved)
-        </p>
-        <button type="button" onClick={onExit} className="min-h-11 shrink-0 px-3 font-semibold underline">Done selecting</button>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-4">
-        <button type="button" disabled={busy} onClick={onSelectPage} className="min-h-11 text-sm font-medium underline disabled:opacity-40">Select all on this page</button>
-        {chosen.length > 0 && <button type="button" disabled={busy} onClick={onClear} className="min-h-11 text-sm font-medium underline disabled:opacity-40">Clear selection</button>}
-      </div>
-      {why && <p className="text-sm text-neutral-600 dark:text-neutral-400">{why}</p>}
-      {message && <p role="status" className="break-words rounded-md bg-neutral-100 p-2 text-sm dark:bg-neutral-900">{message}</p>}
+    <div role="region" aria-label="Selected posts" className="fixed inset-x-0 bottom-[var(--bar-bottom,var(--tabbar-h))] z-30 flex max-h-[50dvh] flex-wrap items-center gap-x-2 gap-y-1 overflow-y-auto border-t border-neutral-300 bg-white p-2 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] max-md:mb-px md:bottom-0 md:left-56 md:p-3 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-neutral-700 dark:bg-neutral-950">
+      <p role="status" aria-live="polite" className="order-1 min-w-0 flex-1 text-sm md:flex-none">
+        <strong>{chosen.length}</strong> selected<span className="max-md:hidden"> ({drafts.length} draft{s(drafts.length)}, {approved.length} approved)</span>
+      </p>
+      {!panel && (
+        <>
+          <button type="button" aria-label="Send for approval" disabled={off || !drafts.length} onClick={() => setPanel('submit')} className={`${actionBtn} order-2`}>
+            <span className="md:hidden">Send</span><span className="max-md:hidden">Send for approval</span>
+          </button>
+          <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className={`${actionBtn} order-3 md:hidden`}>More</button>
+          <div className={`${more ? 'flex' : 'hidden'} ${row} flex-wrap items-center gap-x-2 gap-y-1 md:contents`}>
+            <p className="basis-full text-sm md:hidden">{drafts.length} draft{s(drafts.length)}, {approved.length} approved</p>
+            <button type="button" disabled={off || !drafts.length} onClick={() => open('edit')} className={`${actionBtn} md:order-3`}>Edit drafts</button>
+            <button type="button" disabled={off || !approved.length} onClick={() => open('shift')} className={`${actionBtn} md:order-3`}>Move times</button>
+            <button type="button" disabled={off || !drafts.length} onClick={() => open('delete')} className={`${actionBtn} text-red-700 md:order-3 dark:text-red-400`}>Delete drafts</button>
+            <button type="button" disabled={busy} onClick={onSelectPage} className="min-h-11 text-sm font-medium underline disabled:opacity-40 md:order-3">Select all on this page</button>
+            {chosen.length > 0 && <button type="button" disabled={busy} onClick={onClear} className="min-h-11 text-sm font-medium underline disabled:opacity-40 md:order-3">Clear selection</button>}
+          </div>
+        </>
+      )}
+      <button type="button" onClick={onExit} className="order-4 min-h-11 shrink-0 px-2 text-sm font-semibold underline md:order-last md:px-2">Done<span className="max-md:sr-only"> selecting</span></button>
+      {why && <p className={`${row} text-sm text-neutral-600 dark:text-neutral-400`}>{why}</p>}
+      {message && <p role="status" className={`${row} break-words rounded-md bg-neutral-100 p-2 text-sm dark:bg-neutral-900`}>{message}</p>}
 
-      <div ref={panelRef} tabIndex={-1} className="grid gap-2 outline-none scroll-mt-4 empty:hidden">
+      <div ref={panelRef} tabIndex={-1} className="order-6 grid basis-full gap-2 outline-none scroll-mt-4 empty:hidden">
         {panel === 'edit' && (
           <div className="grid gap-2">
             <fieldset className="grid gap-1 text-sm">
@@ -196,14 +213,6 @@ export default function BulkBar({ objective, items, selected, onSelectPage, onCl
         )}
       </div>
 
-      {!panel && (
-        <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap">
-          <button type="button" disabled={off || !drafts.length} onClick={() => setPanel('submit')} className={actionBtn}>Send for approval</button>
-          <button type="button" disabled={off || !drafts.length} onClick={() => setPanel('edit')} className={actionBtn}>Edit drafts</button>
-          <button type="button" disabled={off || !approved.length} onClick={() => setPanel('shift')} className={actionBtn}>Move times</button>
-          <button type="button" disabled={off || !drafts.length} onClick={() => setPanel('delete')} className={`${actionBtn} text-red-700 dark:text-red-400`}>Delete drafts</button>
-        </div>
-      )}
     </div>
   );
 }

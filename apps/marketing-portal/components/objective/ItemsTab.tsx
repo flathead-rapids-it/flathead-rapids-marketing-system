@@ -200,7 +200,7 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
           return (
             <li key={i.id} ref={i.id === justAdded ? addedRef : k === moreFrom ? moreRef : undefined} className={`grid gap-2 rounded-lg border p-3 ${i.id === justAdded ? 'border-brand' : 'border-neutral-200 dark:border-neutral-800'} ${REVEAL_MARGIN}`}>
               <div className={selecting ? 'flex items-center gap-2' : undefined}>
-                {selecting && <input type="checkbox" checked={selected.has(i.id)} onChange={() => toggle(i.id)} aria-label={`Select ${KIND_LABEL[i.kind]}: ${i.caption.slice(0, 40) || 'no caption'}`} className="size-6 shrink-0" />}
+                {selecting && <label className="flex size-11 shrink-0 items-center justify-center"><input type="checkbox" checked={selected.has(i.id)} onChange={() => toggle(i.id)} aria-label={`Select ${KIND_LABEL[i.kind]}: ${i.caption.slice(0, 40) || 'no caption'}`} className="size-6" /></label>}
                 <button type="button" onClick={() => (selecting ? toggle(i.id) : setParams({ item: i.id }, 'push'))} className="grid min-h-14 w-full grid-cols-[3.5rem_minmax(0,1fr)] gap-3 text-left">
                   <Thumb i={i} poster={posters[i.reel?.render_id ?? '']} hint={v.reel?.short} />
                   <span className="grid min-w-0 content-start gap-1">
