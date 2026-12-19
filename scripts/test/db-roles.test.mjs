@@ -95,10 +95,11 @@ test('studio owns asset_playback, its playback Lambda signs in as studio, catalo
   assert.ok(sqls().some((s) => s.startsWith('AWS IAM GRANT frys_studio TO') && s.endsWith('-playback-lambda\'')));
 });
 
-test('studio owns reel_renders and no other role touches it', () => {
+test('studio owns reel_renders; analytics and planner may only read it', () => {
   assert.ok(sqls().includes('GRANT SELECT, INSERT, UPDATE, DELETE ON reel_renders TO frys_studio'));
-  // Analytics may only read it.
-  assert.deepEqual(sqls().filter((s) => s.includes(' ON reel_renders ') && !s.endsWith('TO frys_studio')), ['GRANT SELECT ON reel_renders TO frys_analytics']);
+  // Planner reads it for a post's Reel state ("permission denied for table reel_renders" otherwise).
+  assert.deepEqual(sqls().filter((s) => s.includes(' ON reel_renders ') && !s.endsWith('TO frys_studio')).sort(),
+    ['GRANT SELECT ON reel_renders TO frys_analytics', 'GRANT SELECT ON reel_renders TO frys_planner']);
 });
 
 test('studio may only read media_item_reels, media_items and objectives (to refuse deleting a Reel in use)', () => {
