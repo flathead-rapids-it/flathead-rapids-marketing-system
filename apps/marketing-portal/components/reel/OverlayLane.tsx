@@ -34,7 +34,7 @@ export default function OverlayLane({ overlays, totalMs, headMs, selectedId, onS
 
   const down = (e: PointerEvent, o: Overlay, mode: 'start' | 'end' | 'slide') => {
     e.stopPropagation();
-    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* the pointer ended already */ }
     drag.current = { id: o.id, mode, x0: e.clientX, start: o, moved: false };
     if (o.id !== selectedId) onSelect(o.id);
   };

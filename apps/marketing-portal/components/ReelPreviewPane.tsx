@@ -5,6 +5,9 @@ import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
 import { frameAt, type Plan } from '@frys/reel-plan';
 import ReelStage, { type ReelStageHandle, type SongState } from './ReelStage';
 import ReelCropEditor from './ReelCropEditor';
+import OverlayHandles from './reel/OverlayHandles';
+import type { Overlay } from '@frys/reel-plan';
+import type { OverlayArt } from '../lib/preview/overlays';
 import { previewWaitText, useStagePhotos } from './useStagePhotos';
 import { secondary as btn } from './ui';
 import { FPS } from '../lib/preview/clock';
@@ -83,6 +86,9 @@ export function Sheet({ label, onClose, children }: { label: string; onClose: ()
   );
 }
 
+/** Overlays on the picture: drawn by the stage, picked and moved by the touch layer over it. */
+export type OverlayLayer = { overlays: Overlay[]; art: OverlayArt; selectedId: string | null; totalMs: number; onSelect: (id: string | null) => void; onChange: (o: Overlay) => void };
+
 /** What the Timing step can ask of the preview: move the song clock, stop it, open the crop of one photo. */
 export type PreviewPaneHandle = { seek: (ms: number) => void; pause: () => void; play: (fromMs?: number) => void; openCrop: (photoIndex: number) => void };
 
@@ -92,7 +98,7 @@ export type PreviewPaneHandle = { seek: (ms: number) => void; pause: () => void;
  * the photo strip opens as a sheet (`photosOpen`). The picture is a preview: the file is made at the last step.
  */
 export default function ReelPreviewPane({
-  photos, startsMs, plan, beatMs, crops, onCrop, audioUrl, songOffsetMs, volume, onHead, onPlaying, layout = 'wide', side, photosOpen = false, onPhotosClose, ref,
+  photos, startsMs, plan, beatMs, crops, onCrop, audioUrl, songOffsetMs, volume, onHead, onPlaying, layout = 'wide', side, photosOpen = false, onPhotosClose, overlayLayer, aside, ref,
 }: {
   /** In play order. */
   photos: Photo[];
@@ -116,6 +122,9 @@ export default function ReelPreviewPane({
   /** Phone layouts: show the photo strip and its Crop button in a sheet. */
   photosOpen?: boolean;
   onPhotosClose?: () => void;
+  overlayLayer?: OverlayLayer;
+  /** Wide layout: controls shown beside the picture (the overlay tray and panel), so the picture stays in view. */
+  aside?: ReactNode;
   ref?: Ref<PreviewPaneHandle>;
 }) {
   const stage = useRef<ReelStageHandle>(null);
@@ -166,11 +175,14 @@ export default function ReelPreviewPane({
       audioUrl={audioUrl}
       songOffsetMs={songOffsetMs}
       volume={muted ? 0 : volume}
+      overlays={overlayLayer?.overlays}
+      overlayArt={overlayLayer?.art}
       width={540}
       onTime={onTime}
       onPlayingChange={onPlay}
       onSongState={setSongState}
     />
+    {overlayLayer && <OverlayHandles overlays={overlayLayer.overlays} selectedId={overlayLayer.selectedId} headMs={ms} art={overlayLayer.art} totalMs={overlayLayer.totalMs} onSelect={overlayLayer.onSelect} onChange={overlayLayer.onChange} />}
     {wait && (
       <div role="status" className="absolute inset-0 grid place-items-center rounded-lg bg-black/60 p-2 text-center text-xs text-white">
         <span className="grid justify-items-center gap-2">
@@ -288,6 +300,7 @@ export default function ReelPreviewPane({
 
       <div className="grid min-w-0 content-start gap-3">
         <p className="text-xs text-neutral-600 dark:text-neutral-400">Preview. It shows the 9:16 picture with your crops. The final file is made in the last step. Tap the picture to play.</p>
+        {aside}
         {strip}
         {cropEl}
       </div>

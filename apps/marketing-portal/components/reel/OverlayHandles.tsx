@@ -49,7 +49,7 @@ export default function OverlayHandles({ overlays, selectedId, headMs, art, tota
 
   const down = (e: PointerEvent, o: Overlay, corner = false) => {
     e.stopPropagation();
-    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* the pointer ended already */ }
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const g = gesture.current;
     const here = rel(e);
@@ -147,7 +147,7 @@ export default function OverlayHandles({ overlays, selectedId, headMs, art, tota
                 onPointerMove={move}
                 onPointerUp={(e) => up(e, o)}
                 onPointerCancel={(e) => up(e, o)}
-                className="pointer-events-auto absolute -bottom-5 -right-5 grid size-11 touch-none place-items-center"
+                className="pointer-events-auto absolute -bottom-7 -right-7 grid size-11 touch-none place-items-center"
               >
                 <span aria-hidden className="grid size-6 place-items-center rounded-full border-2 border-white bg-brand text-xs text-white shadow">⤡</span>
               </span>

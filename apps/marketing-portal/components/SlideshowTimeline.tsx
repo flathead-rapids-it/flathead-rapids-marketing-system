@@ -18,6 +18,13 @@ import {
 } from '../lib/beat-grid';
 import { parseView } from '../lib/reel-draft';
 import { framesToSend, motionAsMove, withFrames, type FramesMove } from '../lib/reel-frames';
+import type { Overlay } from '../lib/reel-overlays';
+import { MAX_OVERLAYS } from '../lib/reel-overlays';
+import OverlayDesk from './reel/OverlayDesk';
+import OverlayPanel from './reel/OverlayPanel';
+import StampTray from './reel/StampTray';
+import { useOverlayArt } from './reel/useOverlayArt';
+import { useOverlayEditor } from './reel/useOverlayEditor';
 import ClipMotionPanel from './reel/ClipMotionPanel';
 import { setParams } from '../lib/deeplink';
 import { deleteKeyApplies, editCap, resolveSel, setLengthCapped } from '../lib/timeline-fixes';
@@ -27,10 +34,10 @@ import {
   slideshowTotalMs, totalOutOfRange, type Crop, type Motion, type Photo, type Style,
 } from '../lib/reels';
 
-export type SlideshowResult = { photos: Photo[]; photoMs: number[]; fadeMs: number; motion: Motion; problems: string[]; totalMs: number; beat: BeatBody | null; crops: Record<string, Crop>; frames: Record<string, FramesMove> };
+export type SlideshowResult = { photos: Photo[]; photoMs: number[]; fadeMs: number; motion: Motion; problems: string[]; totalMs: number; beat: BeatBody | null; crops: Record<string, Crop>; frames: Record<string, FramesMove>; overlays: Overlay[] };
 
 /** Where to start from when a finished Reel is re-opened (see lib/reel-reopen.ts). */
-export type SlideshowInitial = { clips: BeatClip[] | null; photoMs: number[] | null; motion: Motion; fadeMs: number; crops: Record<string, Crop>; frames?: Record<string, FramesMove> };
+export type SlideshowInitial = { clips: BeatClip[] | null; photoMs: number[] | null; motion: Motion; fadeMs: number; crops: Record<string, Crop>; frames?: Record<string, FramesMove>; overlays?: Overlay[] };
 
 const btn = 'min-h-11 min-w-11 rounded-lg border border-neutral-300 px-3 font-medium disabled:opacity-40 dark:border-neutral-700';
 const tight = 'min-h-11 min-w-0 rounded-lg border border-neutral-300 px-1 text-sm font-medium disabled:opacity-40 dark:border-neutral-700';
@@ -120,7 +127,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const beats = useMemo(() => grid?.beats_ms ?? [], [grid]);
 
   // Result for the builder.
-  const result = useMemo<SlideshowResult>(() => {
+  const result = useMemo<Omit<SlideshowResult, 'overlays'>>(() => {
     if (grid) {
       const photoMs = beatClipsToPhotoMs(clips, beats, offsetMs, fadeMs);
       return { photos: clips.map((c) => byId[c.photoId]).filter(Boolean), photoMs, fadeMs, motion, problems: beatSlideshowProblems(clips.length, totalMs(clips, beats, offsetMs)), totalMs: totalMs(clips, beats, offsetMs), beat: withFrames(slideshowBeatBody(grid, clips, style, { unit: snapUnit, custom }, offsetMs, fadeMs, motion), frames), crops: cropsToSend(clips.map((c) => byId[c.photoId]).filter(Boolean), crops), frames: framesToSend(ids, frames) };
@@ -132,7 +139,12 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   // What the preview draws: the beat plan, or a plain plan from seconds per photo.
   const previewPlan = useMemo(() => result.beat?.plan ?? (result.photos.length ? fixedPlan(result.photos, result.photoMs, fadeMs, motion, frames) : null), [result, fadeMs, motion, frames]);
   const startsMs = useMemo(() => (grid ? clipTimes(clips, beats, offsetMs).map((t) => t.startMs) : (previewPlan as ReturnType<typeof fixedPlan> | null)?.clips.map((c) => Math.round((c.start_frame * 1000) / 30)) ?? []), [grid, clips, beats, offsetMs, previewPlan]);
-  useEffect(() => onResult(result), [result, onResult]);
+  // Stamps, text, logos and frames. `ed.list` is live; `committed` follows a moment after the last change and goes up with the result.
+  const [committed, setCommitted] = useState<Overlay[]>(() => initial?.overlays ?? []);
+  const ed = useOverlayEditor({ initial: initial?.overlays ?? [], totalMs: result.totalMs, headMs: head, onCommit: setCommitted, seek: (ms) => pane.current?.seek(ms) });
+  const { art } = useOverlayArt(ed.list);
+  const overlayLayer = { overlays: ed.list, art, selectedId: ed.selectedId, totalMs: result.totalMs, onSelect: (id: string | null) => ed.select(id, { seek: true }), onChange: ed.update };
+  useEffect(() => onResult({ ...result, overlays: committed }), [result, committed, onResult]);
   // Per-photo motion panel: ?clip=<photo id>&panel=motion. Opening seeks the preview to that photo.
   const motionTapped = useRef(false);
   const mIdx = motionId ? result.photos.findIndex((p) => p.variantId === motionId) : -1;
@@ -572,7 +584,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   );
 
   const paneProps = {
-    photos: result.photos, startsMs, plan: previewPlan, beatMs: medianBeatMs(beats), crops, onCrop: setCrop, audioUrl: songUrl, songOffsetMs: offsetMs, volume, onHead: setHead, onPlaying: setPlaying,
+    photos: result.photos, startsMs, plan: previewPlan, beatMs: medianBeatMs(beats), crops, onCrop: setCrop, audioUrl: songUrl, songOffsetMs: offsetMs, volume, onHead: setHead, onPlaying: setPlaying, overlayLayer,
   };
 
   if (phone) {
@@ -604,6 +616,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
             {alerts}
             {problemsEl}
             {grid ? timelineEl : listEl}
+            <OverlayDesk ed={ed} art={art} phone />
           </div>
           {ghost && (
             <div role="region" aria-label="Suggested cuts" className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border-2 border-brand p-2">
@@ -613,7 +626,9 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
             </div>
           )}
           <div className={`flex shrink-0 flex-col justify-end ${layout === 'phone' && grid ? 'min-h-36' : ''}`}>
-          {ci != null ? photoSheet : selIdx != null && grid ? (
+          {ed.selected ? (
+            <OverlayPanel compact key={ed.selected.id} o={ed.selected} art={art} totalMs={ed.totalMs} onChange={ed.update} onDuplicate={() => ed.duplicate(ed.selected!.id)} onDelete={() => ed.remove(ed.selected!.id)} onClose={() => ed.select(null)} />
+          ) : ci != null ? photoSheet : selIdx != null && grid ? (
             <div role="region" aria-label={`Cut ${selIdx}`} data-testid="clip-sheet" className="grid shrink-0 gap-2 rounded-t-xl border-2 border-amber-500 bg-white p-2 dark:bg-neutral-950">
               <div className="flex items-center justify-between gap-2">
                 <p className={`${layout === 'landscape' ? 'text-sm' : 'text-base'} font-semibold tabular-nums`}>
@@ -632,15 +647,17 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
               </div>
             </div>
           ) : (
-            <nav aria-label="Edit tools" className="grid shrink-0 grid-cols-4 gap-1 border-t border-neutral-200 pt-1 dark:border-neutral-800">
+            <nav aria-label="Edit tools" className="grid shrink-0 grid-cols-5 gap-1 border-t border-neutral-200 pt-1 dark:border-neutral-800">
               {tool('photos', 'Photos', '▦')}
               {tool('list', 'List', '☰')}
               {tool('motion', 'Motion', '◐')}
+              <button type="button" aria-haspopup="dialog" onClick={(e) => { e.currentTarget.focus(); ed.openTray(); }} className="flex min-h-12 flex-col items-center justify-center rounded-lg text-xs font-medium active:bg-neutral-100 dark:active:bg-neutral-900"><span aria-hidden className="text-lg leading-none">★</span>Stamps</button>
               {tool('more', 'More', '⋯')}
             </nav>
           )}
           </div>
         </div>
+        {ed.trayOpen && <Sheet label="Stamps, text and logo" onClose={ed.closeTray}><StampTray onPick={ed.add} full={ed.full} count={ed.list.length} max={MAX_OVERLAYS} /></Sheet>}
         {sheet === 'list' && <Sheet label="Photos in order" onClose={() => setSheet(null)}>{listEl}</Sheet>}
         {sheet === 'motion' && <Sheet label="Motion and fade" onClose={() => setSheet(null)}>{motionRow}</Sheet>}
         {motionPanel && <Sheet label="Photo motion" onClose={closeMotion}>{motionPanel}</Sheet>}
@@ -658,7 +675,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
 
   return (
     <div className="grid min-w-0 gap-3" onKeyDown={onKeys}>
-      <ReelPreviewPane ref={pane} {...paneProps} />
+      <ReelPreviewPane ref={pane} {...paneProps} aside={<OverlayDesk ed={ed} art={art} part="editor" />} />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {grid && (
           <div role="tablist" aria-label="Edit as" className="flex gap-1">
@@ -690,6 +707,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
 
       {motionRow}
       {motionPanel}
+      <OverlayDesk ed={ed} art={art} part="lane" />
       {problemsEl}
     </div>
   );

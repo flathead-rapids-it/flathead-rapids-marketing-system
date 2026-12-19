@@ -3,8 +3,9 @@ import { join } from 'path';
 import { STAMP_NAMES, FRAME_NAMES, overlayAlpha, type Overlay } from '@frys/reel-plan';
 import {
   MAX_OVERLAYS, SAFE, applyCorner, applyPinch, boxPx, dragBy, duplicateOverlay, fitOverlay, laneRows, makeOverlay, moveEdge, moveIntoSafe, newOverlayId, overlayName, overlaysForLength,
-  parseOverlayView, pinchOf, readOverlays, recallLogoSpot, rememberLogoSpot, safeWarning, slide, unsafeSides, cutText, STAMP_GROUPS,
+  parseOverlayView, pinchOf, readOverlays, recallLogoSpot, rememberLogoSpot, safeWarning, slide, unsafeSides, cutText, STAMP_GROUPS, overlayProblems, withOverlays,
 } from '../lib/reel-overlays';
+import { loadDraft, saveDraft, type ReelDraft } from '../lib/reel-draft';
 import { drawOverlay, handleBox, type OverlayArt } from '../lib/preview/overlays';
 
 const TOTAL = 20_000;
@@ -215,5 +216,30 @@ describe('preview drawing follows the render rules', () => {
   it('the handle box matches the drawn size on a stage of that width', () => {
     const b = handleBox(stamp({ x: 0.5, y: 0.5, width: 0.5 }), 200, art);
     expect([b.cx, b.w, b.h]).toEqual([100, 100, 100]);
+  });
+});
+
+describe('the request and the draft', () => {
+  it('an empty text overlay stops the Reel with plain words', () => {
+    const t: Overlay = { ...stamp(), kind: 'text', text: '   ', style: { font: 'bold', color: 'white', outline: true } };
+    expect(overlayProblems([stamp(), t])[0]).toMatch(/empty/);
+    expect(overlayProblems([stamp()])).toEqual([]);
+  });
+  it('overlays ride beside the spec, fitted to the Reel; no overlays leaves the body alone', () => {
+    const body = { kind: 'slideshow', spec: { photos: [] } };
+    expect(withOverlays(body, [], TOTAL)).toBe(body);
+    expect(withOverlays(body, undefined, TOTAL)).toBe(body);
+    const r = withOverlays(body, [stamp({ end_ms: 99_999 }), stamp({ start_ms: 19_900, end_ms: 20_500 })], TOTAL);
+    expect(r.spec).toBe(body.spec);
+    expect(r.overlays).toHaveLength(1);
+    expect(r.overlays![0].end_ms).toBe(TOTAL);
+  });
+  it('a draft keeps its overlays through save and load', () => {
+    const mem: Record<string, string> = {};
+    const store = { getItem: (k: string) => mem[k] ?? null, setItem: (k: string, v: string) => { mem[k] = v; }, removeItem: (k: string) => { delete mem[k]; }, key: (i: number) => Object.keys(mem)[i] ?? null, get length() { return Object.keys(mem).length; } };
+    const o = stamp();
+    const d = { v: 1, savedAt: Date.now(), step: 'timing', kind: 'slideshow', track: null, pickedPhotos: [], pickedVideo: [], photos: [], clips: null, photoMs: null, motion: 'still', fadeMs: 0, crops: {}, title: '', musicVol: 100, origVol: 0, overlays: [o] } as unknown as ReelDraft;
+    expect(saveDraft(store, 'abcd2345', d)).toBe(true);
+    expect(readOverlays(loadDraft(store, 'abcd2345')?.overlays)).toEqual([o]);
   });
 });

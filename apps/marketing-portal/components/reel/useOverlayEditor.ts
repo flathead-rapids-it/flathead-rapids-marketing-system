@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { setParams } from '../../lib/deeplink';
-import { duplicateOverlay, fitOverlay, makeOverlay, overlayName, overlaysForLength, parseOverlayView, recallLogoSpot, rememberLogoSpot, type NewOverlay, type Overlay } from '../../lib/reel-overlays';
+import { MIN_OVERLAY_MS, duplicateOverlay, fitOverlay, makeOverlay, overlayName, parseOverlayView, recallLogoSpot, rememberLogoSpot, type NewOverlay, type Overlay } from '../../lib/reel-overlays';
 
 const store = (): Storage | null => {
   try { return window.localStorage; } catch { return null; }
@@ -51,16 +51,9 @@ export function useOverlayEditor({ initial, totalMs, headMs, onCommit, seek }: {
   }, [flush]);
   useEffect(() => flush, [flush]);
 
-  // The Reel got shorter (cuts moved): pull overlays inside it, and say so when one is lost.
-  useEffect(() => {
-    if (!totalMs) return;
-    const cur = listRef.current;
-    if (!cur.some((o) => o.end_ms > totalMs)) return;
-    const r = overlaysForLength(cur, totalMs);
-    if (r.dropped) setNotice(`The Reel got shorter, so ${r.dropped} overlay${r.dropped === 1 ? '' : 's'} that started after the end ${r.dropped === 1 ? 'was' : 'were'} removed.`);
-    change(r.list);
-    if (selectedId && !r.list.some((o) => o.id === selectedId)) setSelectedId(null);
-  }, [totalMs]); // eslint-disable-line react-hooks/exhaustive-deps -- runs when the length changes
+  // The Reel got shorter (cuts moved, trim moved): nothing is deleted here, so moving it back brings everything back.
+  // At Make time each overlay is fitted to the length, and one that starts after the end is left out. `late` says how many that is now.
+  const late = list.filter((o) => o.start_ms > totalMs - MIN_OVERLAY_MS).length;
 
   const select = useCallback((id: string | null, opts: { seek?: boolean } = {}) => {
     setSelectedId(id);
@@ -139,7 +132,7 @@ export function useOverlayEditor({ initial, totalMs, headMs, onCommit, seek }: {
   const clearMissing = useCallback(() => { setMissing(null); setParams({ overlay: null, panel: null }); }, []);
 
   const selected = useMemo(() => list.find((o) => o.id === selectedId) ?? null, [list, selectedId]);
-  return { list, selected, selectedId, trayOpen, missing, removed: removed ? { name: overlayName(removed.o) } : null, notice, full: list.length >= 20, openTray, closeTray, select, add, update, remove, undoRemove, duplicate, clearMissing, flush, headMs, totalMs, seek };
+  return { list, selected, selectedId, trayOpen, missing, removed: removed ? { name: overlayName(removed.o) } : null, notice, late, full: list.length >= 20, openTray, closeTray, select, add, update, remove, undoRemove, duplicate, clearMissing, flush, headMs, totalMs, seek };
 }
 
 export type OverlayEditorState = ReturnType<typeof useOverlayEditor>;

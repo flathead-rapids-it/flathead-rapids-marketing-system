@@ -260,3 +260,23 @@ export function parseOverlayView(search: string): OverlayView {
   const overlay = id && UUID.test(id) ? id.toLowerCase() : null;
   return { panel: p.get('panel') === 'stamps' || overlay !== null, overlay };
 }
+
+// ---- the request ----
+
+/** Plain-words problems that stop a Reel being made with these overlays. Empty when it can go. */
+export function overlayProblems(list: Overlay[]): string[] {
+  const out: string[] = [];
+  const empty = list.filter((o) => o.kind === 'text' && !(o.text ?? '').trim()).length;
+  if (empty) out.push(`${empty === 1 ? 'A text overlay is' : `${empty} text overlays are`} empty. Type some text or delete ${empty === 1 ? 'it' : 'them'}.`);
+  if (list.length > MAX_OVERLAYS) out.push(`A Reel can have at most ${MAX_OVERLAYS} overlays.`);
+  return out;
+}
+
+/**
+ * The body of POST /reels with the overlays beside the spec (the server reads `overlays` next to `kind` and `spec`).
+ * They are fitted to the Reel's length first. Without overlays the body is returned unchanged.
+ */
+export function withOverlays<B extends object>(body: B, list: Overlay[] | undefined, totalMs: number): B & { overlays?: Overlay[] } {
+  const { list: fit } = overlaysForLength(list ?? [], totalMs);
+  return fit.length ? { ...body, overlays: fit } : body;
+}
