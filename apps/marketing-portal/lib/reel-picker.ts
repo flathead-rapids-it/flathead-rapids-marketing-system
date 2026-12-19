@@ -94,6 +94,43 @@ export function pickerEmpty(loaded: number, shown: number, hasMore: boolean, sea
   return searching ? 'No Reels match your search.' : 'No Reels match this filter.';
 }
 
+/**
+ * Which tile an arrow key moves to, from each tile's position. Left and Right step by one; Up and Down go to the
+ * nearest tile in the row above or below; Home and End jump to the ends. Stays put at an edge.
+ */
+export function gridMove(pos: { x: number; y: number }[], i: number, key: string): number {
+  const last = pos.length - 1;
+  if (key === 'ArrowLeft') return Math.max(0, i - 1);
+  if (key === 'ArrowRight') return Math.min(last, i + 1);
+  if (key === 'Home') return 0;
+  if (key === 'End') return last;
+  const dir = key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : 0;
+  if (!dir) return i;
+  const rows = [...new Set(pos.map((p) => p.y))].sort((a, b) => a - b);
+  const r = rows.indexOf(pos[i].y) + dir;
+  if (r < 0 || r >= rows.length) return i;
+  let best = -1;
+  pos.forEach((p, n) => {
+    if (p.y === rows[r] && (best < 0 || Math.abs(p.x - pos[i].x) < Math.abs(pos[best].x - pos[i].x))) best = n;
+  });
+  return best < 0 ? i : best;
+}
+
+type PageApi = { reelRenders: (limit: number, before: string | null, o?: PickQuery) => Promise<{ data: ReelRenderSummary[]; next_cursor?: string | null }> };
+/**
+ * One page for a chip. Making is two calls (pending, processing), so the older-pages cursor is one per call.
+ * `cursors` null asks for the first page; a null entry means that call has no older page and is skipped.
+ * `next` has one entry per call; all null means the end.
+ */
+export async function loadPickerPage(api: PageApi, filter: PickFilter, q: string, cursors: (string | null)[] | null, size = 20) {
+  const pages = await Promise.all(
+    pickQueries(filter, q).map((o, i) =>
+      cursors && !cursors[i] ? Promise.resolve({ data: [] as ReelRenderSummary[], next_cursor: null as string | null }) : api.reelRenders(size, cursors ? cursors[i] : null, o),
+    ),
+  );
+  return { data: pages.length > 1 ? joinPages(pages.map((p) => p.data)) : pages[0].data, next: pages.map((p) => p.next_cursor ?? null) };
+}
+
 /** Put fresh rows over the ones already loaded (same ID), keeping order. New IDs go first. */
 export function mergeFresh(cur: ReelRenderSummary[], fresh: ReelRenderSummary[]): ReelRenderSummary[] {
   const byId = new Map(fresh.map((r) => [r.id, r]));

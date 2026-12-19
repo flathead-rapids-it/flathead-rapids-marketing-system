@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ReelRenderSummary } from '../lib/api';
 import { tileReason, tileState } from '../lib/reel-library';
-import { CLOSE_PICKER, isPickOpen, joinPages, matchesSearch, pickQueries, mergeFresh, parsePickFilter, pickerEmpty, pickerRows, selectable, usedInLabel } from '../lib/reel-picker';
+import { CLOSE_PICKER, gridMove, loadPickerPage, isPickOpen, joinPages, matchesSearch, pickQueries, mergeFresh, parsePickFilter, pickerEmpty, pickerRows, selectable, usedInLabel } from '../lib/reel-picker';
 import ReelCard from '../components/reel/ReelCard';
 import { createApi } from '../lib/api';
 import { readFileSync } from 'fs';
@@ -122,6 +122,59 @@ describe('ReelCard', () => {
     expect(html(row({ duration_ms: 1000 }), { states: true })).toMatch(/Wrong size/);
     expect(html(row({ used_in: 2 }), { states: true, usedIn: true })).toMatch(/In 2 posts/);
     expect(html(row({ used_in: 2 }))).not.toMatch(/In 2 posts/);
+  });
+});
+
+describe('older pages for every chip', () => {
+  const at = (id: string, d: number) => row({ id, created_at: `2026-12-${String(d).padStart(2, '0')}T00:00:00Z` });
+  it('Making keeps one cursor per status and pages each back', async () => {
+    const calls: unknown[][] = [];
+    const api = {
+      reelRenders: async (_n: number, before: string | null, o?: { status?: string }) => {
+        calls.push([o?.status, before]);
+        if (o?.status === 'pending') return before ? { data: [at('p0', 1)], next_cursor: null } : { data: [at('p1', 9)], next_cursor: 'cp' };
+        return { data: [at('q1', 8)], next_cursor: null };
+      },
+    };
+    const first = await loadPickerPage(api, 'making', '', null);
+    expect(first.data.map((r) => r.id)).toEqual(['p1', 'q1']);
+    expect(first.next).toEqual(['cp', null]);
+    const more = await loadPickerPage(api, 'making', '', first.next);
+    expect(more.data.map((r) => r.id)).toEqual(['p0']);
+    expect(more.next).toEqual([null, null]);
+    // processing had no older page, so it is not asked again
+    expect(calls).toEqual([['pending', null], ['processing', null], ['pending', 'cp']]);
+  });
+  it('a single-call chip passes its cursor through', async () => {
+    const reelRenders = jest.fn().mockResolvedValue({ data: [], next_cursor: 'c2' });
+    const r = await loadPickerPage({ reelRenders }, 'failed', '', ['c1'], 20);
+    expect(reelRenders).toHaveBeenCalledWith(20, 'c1', { status: 'failed', archived: false });
+    expect(r.next).toEqual(['c2']);
+  });
+});
+
+describe('gridMove', () => {
+  const pos = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 50 }, { x: 100, y: 50 }, { x: 0, y: 100 }];
+  it('steps and stays at the edges', () => {
+    expect(gridMove(pos, 0, 'ArrowLeft')).toBe(0);
+    expect(gridMove(pos, 0, 'ArrowRight')).toBe(1);
+    expect(gridMove(pos, 4, 'ArrowRight')).toBe(4);
+    expect(gridMove(pos, 0, 'End')).toBe(4);
+  });
+  it('up and down keep the column, or take the nearest', () => {
+    expect(gridMove(pos, 1, 'ArrowDown')).toBe(3);
+    expect(gridMove(pos, 3, 'ArrowDown')).toBe(4);
+    expect(gridMove(pos, 3, 'ArrowUp')).toBe(1);
+    expect(gridMove(pos, 0, 'ArrowUp')).toBe(0);
+  });
+});
+
+describe('picker bar is compact', () => {
+  const src = readFileSync(join(__dirname, '../components/reel/ReelPicker.tsx'), 'utf8');
+  it('is one row with the button; no separate warning line', () => {
+    expect(src).toContain('data-pick-bar');
+    expect(src).not.toContain('{warning && <p className="text-sm');
+    expect(src).toContain('Keep Tab inside the dialog');
   });
 });
 
