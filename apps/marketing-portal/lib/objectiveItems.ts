@@ -133,3 +133,10 @@ export async function addPost(api: AddApi, objectiveId: string, f: AddInput): Pr
 
 /** Where "Make a new Reel" goes from the add form. The maker needs a post to return to, so it starts plain. */
 export const MAKE_REEL_HREF = '/reels/new/';
+
+/** ?pick= on the add form, same words as the post screen: reel or photo. The old ?pick=image still counts as the photo picker. */
+export const pickValueOf = (kind: ItemKind): 'reel' | 'photo' => (kind === 'reel' ? 'reel' : 'photo');
+export const isPickingMedia = (pick: string | null | undefined, kind: ItemKind): boolean => pick === pickValueOf(kind) || (kind === 'image' && pick === 'image');
+
+/** The add form's unsaved text is kept under this id (see lib/autosave) when the form closes with text in it. */
+export const addBackupId = (objectiveId: string): string => `add:${objectiveId}`;

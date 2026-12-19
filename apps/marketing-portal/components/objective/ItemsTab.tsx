@@ -109,7 +109,7 @@ export default function ItemsTab({ objective, onChanged }: { objective: Objectiv
     );
   }
   if (add && canWrite && !closed) {
-    return <AddItem objective={objective} kind={add} onCancel={() => setParams({ ...ADD_PARAMS }, 'push')} onAdded={onAdded} />;
+    return <AddItem key={add} objective={objective} kind={add} onCancel={() => setParams({ ...ADD_PARAMS }, 'push')} onAdded={onAdded} />;
   }
 
   const note = closedLine(objective.status);
