@@ -26,6 +26,8 @@ import StampTray from './reel/StampTray';
 import { useOverlayArt } from './reel/useOverlayArt';
 import { useOverlayEditor } from './reel/useOverlayEditor';
 import ClipMotionPanel from './reel/ClipMotionPanel';
+import LookRow from './reel/LookRow';
+import { initialLook, type LookName, type PhotoLooks } from '../lib/reel-look';
 import { setParams } from '../lib/deeplink';
 import { deleteKeyApplies, editCap, resolveSel, setLengthCapped } from '../lib/timeline-fixes';
 import { endLimit, lenForSeconds, moveClip, nearestBeat, removeClip, swapPhotos, trimEdge } from '../lib/timeline-edit';
@@ -34,10 +36,10 @@ import {
   slideshowTotalMs, totalOutOfRange, type Crop, type Motion, type Photo, type Style,
 } from '../lib/reels';
 
-export type SlideshowResult = { photos: Photo[]; photoMs: number[]; fadeMs: number; motion: Motion; problems: string[]; totalMs: number; beat: BeatBody | null; crops: Record<string, Crop>; frames: Record<string, FramesMove>; overlays: Overlay[] };
+export type SlideshowResult = { photos: Photo[]; photoMs: number[]; fadeMs: number; motion: Motion; problems: string[]; totalMs: number; beat: BeatBody | null; crops: Record<string, Crop>; frames: Record<string, FramesMove>; overlays: Overlay[]; look: LookName; looks: PhotoLooks };
 
 /** Where to start from when a finished Reel is re-opened (see lib/reel-reopen.ts). */
-export type SlideshowInitial = { clips: BeatClip[] | null; photoMs: number[] | null; motion: Motion; fadeMs: number; crops: Record<string, Crop>; frames?: Record<string, FramesMove>; overlays?: Overlay[] };
+export type SlideshowInitial = { clips: BeatClip[] | null; photoMs: number[] | null; motion: Motion; fadeMs: number; crops: Record<string, Crop>; frames?: Record<string, FramesMove>; overlays?: Overlay[]; look?: LookName; looks?: PhotoLooks };
 
 const btn = 'min-h-11 min-w-11 rounded-lg border border-neutral-300 px-3 font-medium disabled:opacity-40 dark:border-neutral-700';
 const tight = 'min-h-11 min-w-0 rounded-lg border border-neutral-300 px-1 text-sm font-medium disabled:opacity-40 dark:border-neutral-700';
@@ -100,6 +102,10 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const [fixed, setFixed] = useState<{ id: string; ms: number }[]>(() => ids.map((id, i) => ({ id, ms: initial?.photoMs?.[i] ?? DEFAULT_PHOTO_MS })));
   const [crops, setCrops] = useState<Record<string, Crop>>(() => initial?.crops ?? {});
   const [frames, setFrames] = useState<Record<string, FramesMove>>(() => initial?.frames ?? {});
+  // The look (?look=) and a look per photo (not in the address: the maker keeps it in the draft).
+  const [look, setLook] = useState<LookName>(() => initialLook(typeof window === 'undefined' ? '' : window.location.search, initial?.look));
+  const [looks, setLooks] = useState<PhotoLooks>(() => initial?.looks ?? {});
+  const [lookBusy, setLookBusy] = useState(false);
   const [motionId, setMotionId] = useState<string | null>(() => (view0.panel === 'motion' && view0.clip && ids.includes(view0.clip) ? view0.clip : null)); // ?clip=<photo>&panel=motion
   const [hist, setHist] = useState(() => startHistory<BeatClip[]>(grid ? (initial?.clips && initial.clips.every((c) => ids.includes(c.photoId)) ? initial.clips : pacedClips(ids, grid, moodStyle?.style ?? 'calm')) : []));
   const clips = hist.present;
@@ -127,7 +133,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const beats = useMemo(() => grid?.beats_ms ?? [], [grid]);
 
   // Result for the builder.
-  const result = useMemo<Omit<SlideshowResult, 'overlays'>>(() => {
+  const result = useMemo<Omit<SlideshowResult, 'overlays' | 'look' | 'looks'>>(() => {
     if (grid) {
       const photoMs = beatClipsToPhotoMs(clips, beats, offsetMs, fadeMs);
       return { photos: clips.map((c) => byId[c.photoId]).filter(Boolean), photoMs, fadeMs, motion, problems: beatSlideshowProblems(clips.length, totalMs(clips, beats, offsetMs)), totalMs: totalMs(clips, beats, offsetMs), beat: withFrames(slideshowBeatBody(grid, clips, style, { unit: snapUnit, custom }, offsetMs, fadeMs, motion), frames), crops: cropsToSend(clips.map((c) => byId[c.photoId]).filter(Boolean), crops), frames: framesToSend(ids, frames) };
@@ -144,7 +150,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   const ed = useOverlayEditor({ initial: initial?.overlays ?? [], totalMs: result.totalMs, headMs: head, onCommit: setCommitted, seek: (ms) => pane.current?.seek(ms) });
   const { art } = useOverlayArt(ed.list);
   const overlayLayer = { overlays: ed.list, art, selectedId: ed.selectedId, totalMs: result.totalMs, onSelect: (id: string | null) => ed.select(id, { seek: true }), onChange: ed.update };
-  useEffect(() => onResult({ ...result, overlays: committed }), [result, committed, onResult]);
+  useEffect(() => onResult({ ...result, overlays: committed, look, looks }), [result, committed, look, looks, onResult]);
   // Per-photo motion panel: ?clip=<photo id>&panel=motion. Opening seeks the preview to that photo.
   const motionTapped = useRef(false);
   const mIdx = motionId ? result.photos.findIndex((p) => p.variantId === motionId) : -1;
@@ -563,6 +569,10 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
     </div>
   );
 
+  // The photo under the playhead: the Look row paints its swatches on it and sets "Different on this photo" for it.
+  const lookIdx = Math.max(0, startsMs.filter((t) => t <= head + 1).length - 1);
+  const lookPhoto = result.photos[lookIdx] ?? null;
+
   const motionRow = (
     <div className="flex flex-wrap gap-3 text-sm">
       <label className="grid gap-1">
@@ -578,6 +588,9 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
           {FADE_CHOICES.map((c) => <option key={c.ms} value={c.ms}>{c.label}</option>)}
         </select>
       </label>
+      <div className="w-full basis-full">
+        <LookRow look={look} onLook={setLook} photo={lookPhoto} photoLabel={lookPhoto ? `photo ${lookIdx + 1}` : undefined} photoLook={lookPhoto ? looks[lookPhoto.variantId] : undefined} onPhotoLook={lookPhoto ? (n) => setLooks(({ [lookPhoto.variantId]: _d, ...rest }) => (void _d, n ? { ...rest, [lookPhoto.variantId]: n } : rest)) : undefined} busy={lookBusy} />
+      </div>
     </div>
   );
 
@@ -588,7 +601,7 @@ export default function SlideshowTimeline({ photos, grid, offsetMs, songUrl, vol
   );
 
   const paneProps = {
-    photos: result.photos, startsMs, plan: previewPlan, beatMs: medianBeatMs(beats), crops, onCrop: setCrop, audioUrl: songUrl, songOffsetMs: offsetMs, volume, onHead: setHead, onPlaying: setPlaying, overlayLayer,
+    photos: result.photos, startsMs, plan: previewPlan, beatMs: medianBeatMs(beats), crops, onCrop: setCrop, audioUrl: songUrl, songOffsetMs: offsetMs, volume, onHead: setHead, onPlaying: setPlaying, overlayLayer, look, looks, onLookBusy: setLookBusy,
   };
 
   if (phone) {

@@ -5,6 +5,7 @@ import { frameAt, VIDEO_LAYER, type Plan } from '@frys/reel-plan';
 import ReelStage, { type ReelStageHandle } from './ReelStage';
 import OverlayHandles from './reel/OverlayHandles';
 import { useVideoOverlays } from './reel/VideoOverlays';
+import { useLook } from './reel/LookRow';
 import Wait from './Wait';
 import { beatFramesOf } from './ReelPreviewPane';
 import { FPS } from '../lib/preview/clock';
@@ -36,6 +37,7 @@ export default function ReelVideoStage({ videoUrl, crop, plan, beatMs, audioUrl,
 }) {
   const stage = useRef<ReelStageHandle>(null);
   const vo = useVideoOverlays();
+  const look = useLook();
   const video = useRef<HTMLVideoElement>(null);
   const lastSeek = useRef<number | null>(null);
   const [tries, setTries] = useState(0);
@@ -125,6 +127,7 @@ export default function ReelVideoStage({ videoUrl, crop, plan, beatMs, audioUrl,
           volume={volume}
           overlays={vo?.ed.list}
           overlayArt={vo?.art}
+          look={look}
           width={540}
           beforeDraw={sync}
           onTime={onTime}
