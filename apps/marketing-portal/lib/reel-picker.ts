@@ -86,12 +86,14 @@ export function usedInLabel(n: number | null | undefined): string | null {
   return n === 1 ? 'In 1 post' : `In ${n} posts`;
 }
 
-/** What to say when nothing is shown. Null when something is, or when more pages may hold a match. */
-export function pickerEmpty(loaded: number, shown: number, hasMore: boolean, searching: boolean): string | null {
+export const NO_REELS = 'No Reels yet.';
+
+/** What to say when nothing is shown. Null when something is, or when more pages may hold a match. `query` is the search words; `filtered` is a filter other than All. */
+export function pickerEmpty(loaded: number, shown: number, hasMore: boolean, query: string, filtered = false): string | null {
   if (shown > 0) return null;
-  if (loaded === 0) return hasMore ? null : 'No Reels yet.';
+  if (loaded === 0 && !query && !filtered) return hasMore ? null : NO_REELS;
   if (hasMore) return 'None in the newest Reels. Show older Reels to look further.';
-  return searching ? 'No Reels match your search.' : 'No Reels match this filter.';
+  return query ? `No Reel matches "${query}".` : 'No Reels match this filter.';
 }
 
 /**

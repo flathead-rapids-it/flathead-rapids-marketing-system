@@ -12,7 +12,7 @@ import PickerSheet, { PICKER_FOCUS, PickerSkeleton } from '../PickerSheet';
 import ReelCard from './ReelCard';
 import type { ReelRenderSummary } from '../../lib/api';
 import { badgesFor, CHANNEL_NAME, reelTitle, tileReason } from '../../lib/reel-library';
-import { CLOSE_PICKER, gridMove, loadPickerPage, PICK_FILTERS, PICK_PARAM, PICK_VALUE, isPickOpen, joinPages, mergeFresh, parsePickFilter, pickQueries, pickerEmpty, pickerRows, selectable, usedInLabel, type PickFilter } from '../../lib/reel-picker';
+import { CLOSE_PICKER, gridMove, loadPickerPage, PICK_FILTERS, PICK_PARAM, PICK_VALUE, isPickOpen, joinPages, mergeFresh, parsePickFilter, pickQueries, pickerEmpty, NO_REELS, pickerRows, selectable, usedInLabel, type PickFilter } from '../../lib/reel-picker';
 import { reelLength } from '../../lib/reels';
 
 const PAGE = 20;
@@ -151,7 +151,7 @@ export default function ReelPicker({ value = null, onUse, makeHref, warn, useLab
   }
 
   const shown = pickerRows(rows ?? [], filter, text);
-  const empty = rows ? pickerEmpty(rows.length, shown.length, cursor, !!text.trim()) : null;
+  const empty = rows ? pickerEmpty(rows.length, shown.length, cursor, text.trim(), filter !== 'all') : null;
   const current = (rows ?? []).find((r) => r.id === chosen) ?? null;
   const ok = !!current && selectable(current);
 
@@ -191,6 +191,7 @@ export default function ReelPicker({ value = null, onUse, makeHref, warn, useLab
       ))}
     </div>
   );
+  const olderButton = <BusyButton variant="secondary" className="justify-self-start" busy={loadingMore} busyLabel="Loading older Reels…" onClick={() => void more()}>Show older Reels</BusyButton>;
   const body = (
     <>
       {error && !rows && <Wait active={false} message="" error={error} onRetry={() => setTries((n) => n + 1)} />}
@@ -198,16 +199,12 @@ export default function ReelPicker({ value = null, onUse, makeHref, warn, useLab
       {!rows && !error && <Wait active message="Loading your Reels" usually="This takes a few seconds." scroll={false} />}
       {!rows && !error && <PickerSkeleton grid={GRID} />}
       {rows && refreshing && <p role="status" className="text-sm text-neutral-600 dark:text-neutral-400">Updating…</p>}
-      {rows && rows.length === 0 && !cursor && !error && (
-        <div className="grid justify-items-start gap-3 rounded-lg border border-dashed border-neutral-300 p-4 dark:border-neutral-700">
-          <p>No Reels yet.</p>
-          {makeHref && <Link href={makeHref} className={`${secondary} px-3`}>Make a Reel</Link>}
-        </div>
-      )}
-      {empty && !(rows && rows.length === 0 && !cursor) && (
-        <div className="grid justify-items-start gap-2 rounded-lg border border-dashed border-neutral-300 p-4 dark:border-neutral-700">
+      {empty && (
+        <div className="grid scroll-mb-32 justify-items-start gap-2 rounded-lg border border-dashed border-neutral-300 p-4 dark:border-neutral-700">
           <p>{empty}</p>
-          {(filter !== 'all' || !!text.trim()) && <button type="button" onClick={() => { setText(''); setFilterParam(null); }} className={`${secondary} px-3`}>Show all Reels</button>}
+          {empty === NO_REELS && makeHref && <Link href={makeHref} className={`${secondary} px-3`}>Make a Reel</Link>}
+          {empty !== NO_REELS && (filter !== 'all' || !!text.trim()) && <button type="button" onClick={() => { setText(''); setFilterParam(null); }} className={`${secondary} px-3`}>{text.trim() ? 'Clear search' : 'Clear filter'}</button>}
+          {empty !== NO_REELS && cursor && olderButton}
         </div>
       )}
       {rows && <p role="status" className="sr-only">{shown.length === 1 ? '1 Reel shown' : `${shown.length} Reels shown`}</p>}
@@ -218,27 +215,27 @@ export default function ReelPicker({ value = null, onUse, makeHref, warn, useLab
           const attached = r.id === value;
           const on = r.id === chosen;
           return (
-            <li key={r.id} className="grid content-start gap-1">
+            <li key={r.id} className={`flex min-w-0 flex-col justify-between gap-1 rounded-lg border-2 ${on ? 'border-brand' : 'border-neutral-200 dark:border-neutral-800'} ${can ? 'hover:border-neutral-500' : ''}`}>
               <button
                 type="button"
                 aria-pressed={on}
                 aria-disabled={!can || undefined}
                 aria-label={`${reelTitle(r)}${can ? '' : `. ${reason}`}`}
                 onClick={() => can && setChosen(on ? null : r.id)}
-                className={`${PICKER_FOCUS} grid gap-1 rounded-lg border-2 p-2 text-left text-sm ${on ? 'border-brand' : 'border-neutral-200 dark:border-neutral-800'} ${can ? 'hover:border-neutral-500' : 'cursor-not-allowed opacity-60'}`}
+                className={`${PICKER_FOCUS} grid content-start gap-1 rounded-lg p-2 text-left text-sm ${can ? '' : 'cursor-not-allowed opacity-60'}`}
               >
                 <ReelCard r={r} states usedIn />
                 {attached && <span className="text-xs font-medium">✓ Attached now</span>}
                 {on && <span className="text-xs font-medium">✓ Chosen</span>}
                 {reason && <span className="text-xs text-neutral-700 dark:text-neutral-300">{reason}</span>}
               </button>
-              <IdChip id={r.id} label="Reel ID" />
+              <IdChip id={r.id} label="Reel ID" className="px-2 pb-2" />
             </li>
           );
         })}
       </ul>
       {moreError && <Wait active={false} message="" error={moreError} onRetry={() => void more()} scroll={false} />}
-      {cursor && <BusyButton variant="secondary" className="justify-self-start" busy={loadingMore} busyLabel="Loading older Reels…" onClick={() => void more()}>Show older Reels</BusyButton>}
+      {cursor && !empty && olderButton}
     </>
   );
   const bar = (
