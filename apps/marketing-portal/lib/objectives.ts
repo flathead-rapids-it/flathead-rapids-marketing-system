@@ -64,6 +64,8 @@ export interface ItemReel {
   cover_ms: number | null;
   is_ai_generated: boolean;
 }
+/** What PUT and DELETE .../reel answer: the Reel row and the post's new version (use it as expected_updated_at next). */
+export type ReelWrite = ItemReel & { item_updated_at?: string };
 export interface Item {
   id: string;
   objective_id: string;
@@ -162,7 +164,11 @@ export function objectivesApi(api: Pick<Api, 'request'>) {
     removePhoto: (id: string, itemId: string, variantId: string) => r<unknown>('DELETE', `${P}/${enc(id)}/items/${enc(itemId)}/assets/${enc(variantId)}`),
     setReel: (id: string, itemId: string, renderId: string) => r<unknown>('PUT', `${P}/${enc(id)}/items/${enc(itemId)}/reel`, { render_id: renderId }),
     /** Saves the music of a draft Reel post. PUT replaces the row: build the body with reelMusicBody. */
-    putReel: (id: string, itemId: string, body: object) => r<ItemReel>('PUT', `${P}/${enc(id)}/items/${enc(itemId)}/reel`, body),
+    putReel: (id: string, itemId: string, body: object, opts?: { confirm?: boolean }) =>
+      r<ReelWrite>('PUT', `${P}/${enc(id)}/items/${enc(itemId)}/reel${opts?.confirm ? '?confirm=1' : ''}`, body),
+    /** Draft only. Answers the removed row (PUT it back with restoreBody for Undo) and the post's new version. */
+    removeReel: (id: string, itemId: string, expectedUpdatedAt?: string) =>
+      r<ReelWrite>('DELETE', `${P}/${enc(id)}/items/${enc(itemId)}/reel${expectedUpdatedAt ? `?expected_updated_at=${enc(expectedUpdatedAt)}` : ''}`),
     /** One practice container at Instagram. Never posts. */
     musicCheck: (id: string, itemId: string) => r<MusicCheck>('POST', `${P}/${enc(id)}/items/${enc(itemId)}/music-check`),
     step: (id: string, itemId: string, action: 'submit' | 'approve' | 'reject' | 'withdraw' | 'revise' | 'remove', body?: object) =>

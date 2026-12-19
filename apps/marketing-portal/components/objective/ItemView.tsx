@@ -8,8 +8,10 @@ import NotFound from '../NotFound';
 import VariantThumb from '../VariantThumb';
 import Wait from '../Wait';
 import { Alert, BusyButton, input, primary, secondary } from '../ui';
-import { isRenderId, loadErrorKind } from '../../lib/campaigns';
+import { loadErrorKind } from '../../lib/campaigns';
 import { setParams } from '../../lib/deeplink';
+import { attachedState, publishReason } from '../../lib/reel-attach';
+import { useQueryParam } from '../useQueryParam';
 import { clearBackup, createAutosaver, isDirty, isStale, patchOf, readBackup, restorable, writeBackup, type Autosaver, type Backup, type Fields, type SaveState } from '../../lib/autosave';
 import { subscribeNetwork } from '../../lib/network';
 import {
@@ -19,7 +21,7 @@ import Thread from './Thread';
 import ItemPostNow from './ItemPostNow';
 import ItemSchedule from './ItemSchedule';
 import PhotoPicker from './PhotoPicker';
-import ReelSection from './ReelSection';
+import ReelAttach from './ReelAttach';
 import SaveChip from './SaveChip';
 import { useObjApi, useRoles } from './useObjApi';
 
@@ -44,11 +46,15 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
   const [kind, setKind] = useState<'not_found' | 'forbidden' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Which button is working, so only that one shows the spinner.
+  const [doing, setDoing] = useState<string | null>(null);
   const [caption, setCaption] = useState('');
   const [channels, setChannels] = useState<Channel[]>([]);
   const [link, setLink] = useState('');
-  const [picking, setPicking] = useState(false);
-  const [reelText, setReelText] = useState('');
+  // ?pick=photo opens the photo picker (Back closes it). ?pick=reel is the Reel picker, owned by ReelAttach.
+  const [pickParam, setPickParam] = useQueryParam('pick');
+  const picking = pickParam === 'photo';
+  const setPicking = (open: boolean) => setPickParam(open ? 'photo' : null, open ? 'push' : 'replace');
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -133,8 +139,9 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
   const editable = canWrite && actions.includes('edit');
   const refresh = () => { void load(); onChanged(); setTick((n) => n + 1); };
 
-  async function run(fn: () => Promise<unknown>, after?: () => void) {
+  async function run(fn: () => Promise<unknown>, after?: () => void, key: string | null = null) {
     setBusy(true);
+    setDoing(key);
     setActionError(null);
     try {
       await fn();
@@ -144,9 +151,19 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
       setActionError(objErrorText(e));
     } finally {
       setBusy(false);
+      setDoing(null);
     }
   }
 
+  const sendBlocked = item.kind === 'reel' && attachedState(item.reel) === 'missing';
+  const publishWhy = publishReason(item, actions);
+  // A Reel change moves the post's version, so unsaved text is saved first; if it cannot be saved, the Reel does not change.
+  const prepareReel = async () => {
+    if (editable && isDirty(fieldsRef.current, serverFields(itemRef.current ?? item))) await saver.flush();
+    if (editable && itemRef.current && isDirty(fieldsRef.current, serverFields(itemRef.current))) throw new Error('Your changes are not saved yet. Save them first.');
+  };
+  // After "someone else changed this post": read it again. Text typed here stays on this device (the backup offer).
+  const reloadAll = async () => { setTheirs(null); await load(); };
   const dirty = isDirty({ caption, channels, link }, serverFields(item));
   const saving = saveState.kind === 'saving';
   const toggle = (c: Channel) => setChannels((l) => toggleChannel(l, c));
@@ -156,7 +173,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
     if (editable && isDirty(fieldsRef.current, serverFields(itemRef.current ?? item))) await saver.flush();
     if (editable && itemRef.current && isDirty(fieldsRef.current, serverFields(itemRef.current))) throw new Error('Your changes are not saved yet. Save them first.');
     return api.step(objective.id, item.id, a);
-  });
+  }, undefined, a);
   // The three ways out of a conflict. The person's own text is only replaced when they pick "theirs".
   const useTheirs = () => { if (theirs) { adopt(theirs); clearBackup(localStorage, theirs.id); } else void load(); setTheirs(null); saver.unblock(); setSaveState({ kind: 'idle' }); };
   const keepMine = () => { if (theirs) { itemRef.current = theirs; setItem(theirs); } setTheirs(null); saver.unblock(); void saver.flush(); };
@@ -240,7 +257,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
           {editable && !picking && (
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={busy} onClick={() => setPicking(true)} className={secondary}>{photo ? 'Change photo' : 'Choose a photo'}</button>
-              {photo && <button type="button" disabled={busy} onClick={() => void run(() => api.removePhoto(objective.id, item.id, photo))} className="min-h-11 px-3 font-medium underline">Remove photo</button>}
+              {photo && <BusyButton variant="secondary" busy={doing === 'photo'} busyLabel="Removing…" disabled={busy} onClick={() => void run(() => api.removePhoto(objective.id, item.id, photo), undefined, 'photo')}>Remove photo</BusyButton>}
             </div>
           )}
           {editable && picking && (
@@ -249,19 +266,8 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
           )}
         </section>
       ) : (
-        <section aria-label="Reel" className="grid grid-cols-[minmax(0,1fr)] gap-2">
-          <h4 className="font-semibold">Reel</h4>
-          {item.reel ? <ReelSection objectiveId={objective.id} item={item} editable={editable} isAdmin={isAdmin} onSaved={() => { void load(); onChanged(); }} /> : <p className="text-sm text-neutral-500">No Reel attached yet.</p>}
-          {editable && (
-            <div className="grid gap-2 text-sm">
-              <a href={`/reels/new/?objective=${encodeURIComponent(objective.id)}&item=${encodeURIComponent(item.id)}`} className="inline-flex min-h-11 items-center self-start font-medium text-brand underline dark:text-sky-400">Make a new Reel</a>
-              <label className="grid gap-1">{item.reel ? 'Use a different Reel: paste its id from the Reel library' : 'Or paste a Reel id from the Reel library'}
-                <input value={reelText} onChange={(e) => setReelText(e.target.value)} className={`${input} max-w-sm`} spellCheck={false} autoComplete="off" />
-              </label>
-              <button type="button" disabled={busy || !isRenderId(reelText)} onClick={() => void run(() => api.setReel(objective.id, item.id, reelText.trim().toLowerCase()), () => setReelText(''))} className={`${secondary} self-start`}>Attach this Reel</button>
-            </div>
-          )}
-        </section>
+        <ReelAttach key={item.id} objectiveId={objective.id} item={item} canWrite={canWrite} isAdmin={isAdmin} editable={editable}
+          prepare={prepareReel} version={() => itemRef.current?.updated_at} onChanged={() => { void load(); onChanged(); }} onReload={reloadAll} />
       )}
 
       {item.link_url && item.channels.length > 0 && (
@@ -280,33 +286,34 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
       )}
 
       {actionError && <Alert>{actionError}</Alert>}
+      {sendBlocked && canWrite && actions.includes('submit') && <p role="status" className="text-sm text-neutral-700 dark:text-neutral-300">This Reel is gone. Choose another Reel before sending the post for approval.</p>}
       <div className="flex flex-wrap gap-2">
-        {canWrite && actions.includes('submit') && <button type="button" disabled={busy} onClick={() => void step('submit')} className={primary}>Send for approval</button>}
-        {isAdmin && actions.includes('approve') && <button type="button" disabled={busy} onClick={() => void step('approve')} className={primary}>Approve</button>}
+        {canWrite && actions.includes('submit') && <BusyButton busy={doing === 'submit'} busyLabel="Sending…" disabled={busy || sendBlocked} onClick={() => void step('submit')}>Send for approval</BusyButton>}
+        {isAdmin && actions.includes('approve') && <BusyButton busy={doing === 'approve'} busyLabel="Approving…" disabled={busy} onClick={() => void step('approve')}>Approve</BusyButton>}
         {isAdmin && actions.includes('reject') && !rejecting && <button type="button" disabled={busy} onClick={() => setRejecting(true)} className={secondary}>Reject…</button>}
-        {canWrite && actions.includes('withdraw') && <button type="button" disabled={busy} onClick={() => void step('withdraw')} className={secondary}>Withdraw</button>}
-        {canWrite && actions.includes('revise') && <button type="button" disabled={busy} onClick={() => void step('revise')} className={secondary}>{item.state === 'approved' ? 'Edit (needs new approval)' : 'Back to draft'}</button>}
-        {canWrite && actions.includes('remove') && <button type="button" disabled={busy} onClick={() => void step('remove')} className={secondary} title="Only works after the live post was deleted">Remove from this objective</button>}
+        {canWrite && actions.includes('withdraw') && <BusyButton variant="secondary" busy={doing === 'withdraw'} busyLabel="Withdrawing…" disabled={busy} onClick={() => void step('withdraw')}>Withdraw</BusyButton>}
+        {canWrite && actions.includes('revise') && <BusyButton variant="secondary" busy={doing === 'revise'} busyLabel="Working…" disabled={busy} onClick={() => void step('revise')}>{item.state === 'approved' ? 'Edit (needs new approval)' : 'Back to draft'}</BusyButton>}
+        {canWrite && actions.includes('remove') && <BusyButton variant="secondary" busy={doing === 'remove'} busyLabel="Removing…" disabled={busy} onClick={() => void step('remove')} title="Only works after the live post was deleted">Remove from this objective</BusyButton>}
         {canWrite && actions.includes('delete') && !deleting && <button type="button" disabled={busy} onClick={() => setDeleting(true)} className={secondary}>Delete…</button>}
       </div>
       {rejecting && (
-        <form onSubmit={(e) => { e.preventDefault(); void run(() => api.step(objective.id, item.id, 'reject', { reason: reason.trim() }), () => { setRejecting(false); setReason(''); }); }} className="grid grid-cols-[minmax(0,1fr)] gap-2">
+        <form onSubmit={(e) => { e.preventDefault(); void run(() => api.step(objective.id, item.id, 'reject', { reason: reason.trim() }), () => { setRejecting(false); setReason(''); }, 'reject'); }} className="grid grid-cols-[minmax(0,1fr)] gap-2">
           <label className="grid gap-1 text-sm">Why is it rejected?<textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} className={`${input} w-full py-2`} required autoFocus /></label>
-          <div className="flex gap-2"><button type="submit" disabled={busy || !reason.trim()} className={secondary}>Reject post</button><button type="button" onClick={() => setRejecting(false)} className="min-h-11 px-3 font-medium underline">Cancel</button></div>
+          <div className="flex gap-2"><BusyButton type="submit" variant="secondary" busy={doing === 'reject'} busyLabel="Rejecting…" disabled={busy || !reason.trim()}>Reject post</BusyButton><button type="button" onClick={() => setRejecting(false)} className="min-h-11 px-3 font-medium underline">Cancel</button></div>
         </form>
       )}
       {deleting && (
         <div role="alertdialog" aria-label="Delete this draft" className="grid gap-2 rounded-md border border-red-300 p-3 text-sm dark:border-red-800">
           <p>Delete this draft? This cannot be undone.</p>
           <div className="flex gap-2">
-            <button type="button" disabled={busy} onClick={() => void run(() => api.deleteItem(objective.id, item.id), onClose)} className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-50">Yes, delete it</button>
+            <BusyButton variant="danger" busy={doing === 'delete'} busyLabel="Deleting…" disabled={busy} onClick={() => void run(() => api.deleteItem(objective.id, item.id), onClose, 'delete')}>Yes, delete it</BusyButton>
             <button type="button" onClick={() => setDeleting(false)} className="min-h-11 px-3 font-medium underline">Keep it</button>
           </div>
         </div>
       )}
 
-      {canWrite && actions.includes('schedule') && <ItemSchedule item={item} onChanged={refresh} />}
-      {canWrite && actions.includes('post') && <ItemPostNow item={item} onDone={refresh} />}
+      {canWrite && item.state !== 'removed' && <ItemSchedule item={item} onChanged={refresh} disabledReason={publishWhy} />}
+      {canWrite && item.state !== 'removed' && <ItemPostNow item={item} onDone={refresh} disabledReason={publishWhy} />}
       <Thread id={objective.id} itemId={item.id} refresh={`${item.state}-${tick}`} />
     </article>
   );

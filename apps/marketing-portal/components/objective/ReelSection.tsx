@@ -4,30 +4,23 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Wait from '../Wait';
 import { useApi } from '../Shell';
 import { SyncedPlayer } from '../ReelDetail';
-import { useRender } from '../CampaignReel';
 import { Alert, msg } from '../ui';
-import type { AudioTrack, ReelViewUrl } from '../../lib/api';
-import { REEL_CARD_LABEL, formatDuration, reelCardState } from '../../lib/campaigns';
+import type { AudioTrack, ReelRender, ReelViewUrl } from '../../lib/api';
+import { formatDuration, reelCardState } from '../../lib/campaigns';
 import type { Item } from '../../lib/objectives';
 import { IPHONE_NOTE, isIPhone, musicLoading, playerNote, playerNotice } from '../../lib/reelMusic';
 import ReelMusic from './ReelMusic';
-
-const tone = {
-  processing: 'bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100',
-  ready: 'bg-green-100 text-green-900 dark:bg-green-900 dark:text-green-100',
-  failed: 'bg-red-100 text-red-900 dark:bg-red-900 dark:text-red-100',
-};
 
 /**
  * The Reel of a post, top to bottom: state, ONE player (the video with the saved track mixed in), one note, then the Music panel.
  * The track link from Meta lasts about 1.5 days and is never saved, so it is read fresh. A missing or dead link is read once more.
  */
-export default function ReelSection({ objectiveId, item, editable, isAdmin, onSaved }: { objectiveId: string; item: Item; editable: boolean; isAdmin: boolean; onSaved: () => void }) {
+export default function ReelSection({ objectiveId, item, editable, isAdmin, onSaved, render, renderError }: { objectiveId: string; item: Item; editable: boolean; isAdmin: boolean; onSaved: () => void; /** The live render, read by ReelAttach (which also shows the state chip). */ render: ReelRender | null; renderError: string | null }) {
   const api = useApi();
   const reel = item.reel;
   const renderId = reel?.render_id ?? '';
   const audioId = reel?.audio_id ?? null;
-  const { render, error } = useRender(renderId);
+  const error = renderError;
   const state = render ? reelCardState(render.status) : null;
   const [view, setView] = useState<ReelViewUrl | null>(null);
   const [viewError, setViewError] = useState<string | null>(null);
@@ -84,7 +77,6 @@ export default function ReelSection({ objectiveId, item, editable, isAdmin, onSa
   return (
     <div className="grid max-w-sm gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        {state && <span role="status" className={`rounded px-2 py-0.5 text-xs font-medium ${tone[state]}`}>{REEL_CARD_LABEL[state]}</span>}
         {render?.duration_ms ? <span className="text-xs text-neutral-500">{formatDuration(render.duration_ms)}</span> : null}
       </div>
       {!render && !error && <Wait active message="Loading the Reel" scroll={false} />}

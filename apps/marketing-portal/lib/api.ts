@@ -687,8 +687,8 @@ export function createApi(
     reelRenderStatus: (renderId: string) => call<{ data: ReelRender }>('GET', `/studio/v1/reels/${encodeURIComponent(renderId)}`),
     /** Newest first; no spec and no links. */
     /** Newest first. Pass the previous page's next_cursor as `before` for the next page. */
-    reelRenders: (limit = 20, before?: string | null, opts?: { q?: string; status?: string }) =>
-      call<{ data: ReelRenderSummary[]; next_cursor?: string | null }>('GET', `/studio/v1/reels?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ''}${opts?.q ? `&q=${encodeURIComponent(opts.q)}` : ''}${opts?.status ? `&status=${encodeURIComponent(opts.status)}` : ''}`),
+    reelRenders: (limit = 20, before?: string | null, opts?: { q?: string; status?: string; ids?: string[] }) =>
+      call<{ data: ReelRenderSummary[]; next_cursor?: string | null }>('GET', `/studio/v1/reels?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ''}${opts?.ids?.length ? `&ids=${opts.ids.map(encodeURIComponent).join(',')}` : ''}${opts?.q ? `&q=${encodeURIComponent(opts.q)}` : ''}${opts?.status ? `&status=${encodeURIComponent(opts.status)}` : ''}`),
     /** Answers 204. 409 while it renders or while a campaign uses it. */
     deleteReel: (id: string) => call<unknown>('DELETE', `/studio/v1/reels/${encodeURIComponent(id)}`),
     /** Reel drafts kept on the server, so they show on every device. */

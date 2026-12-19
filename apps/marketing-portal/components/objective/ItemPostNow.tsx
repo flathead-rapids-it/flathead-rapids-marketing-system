@@ -19,7 +19,7 @@ const OUTCOME_TEXT: Record<string, string> = {
 };
 
 /** Post an approved item now. Practice run is on by default; a real post needs a confirmation. */
-export default function ItemPostNow({ item, onDone }: { item: Item; onDone: () => void }) {
+export default function ItemPostNow({ item, onDone, disabledReason }: { item: Item; onDone: () => void; /** Set: nothing can be posted now, and this says why. The box stays in place. */ disabledReason?: string }) {
   const api = useObjApi();
   const [dryRun, setDryRun] = useState(DEFAULT_DRY_RUN);
   const [confirming, setConfirming] = useState(false);
@@ -47,12 +47,16 @@ export default function ItemPostNow({ item, onDone }: { item: Item; onDone: () =
   return (
     <section aria-label="Post now" className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
       <h3 className="font-semibold">Post now</h3>
+      {disabledReason ? <p role="status" className="text-sm text-neutral-700 dark:text-neutral-300">{disabledReason}</p> : (
+        <>
       <ModeChip mode={dryRun ? 'practice' : 'live'} band />
       <ModeSwitch dryRun={dryRun} onChange={setDryRun} />
       {item.kind === 'reel' && <p className="text-sm text-neutral-600 dark:text-neutral-400">Reel: music plays on Instagram only. Facebook posts the video with no music track.</p>}
       <BusyButton variant={dryRun ? 'primary' : 'danger'} busy={busy} busyLabel="Posting…" onClick={() => (dryRun ? void run() : setConfirming(true))}>
         {dryRun ? 'Run practice post' : 'Post for real…'}
       </BusyButton>
+        </>
+      )}
       {error && <RevealAlert>{error}</RevealAlert>}
       {done && (
         <div ref={doneRef} aria-live="polite" className={`rounded-md bg-neutral-50 p-3 text-sm dark:bg-neutral-900 ${REVEAL_MARGIN}`}>

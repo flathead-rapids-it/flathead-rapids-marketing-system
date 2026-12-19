@@ -12,7 +12,7 @@ import { useObjApi } from './useObjApi';
 import ModeChip, { ModeSwitch } from './ModeChip';
 
 /** Schedule an approved Post (or Reel): one time for both channels, or one each. Times are Denver time. Practice run is the default. */
-export default function ItemSchedule({ item, onChanged }: { item: Item; onChanged: () => void }) {
+export default function ItemSchedule({ item, onChanged, disabledReason }: { item: Item; onChanged: () => void; /** Set: nothing can be scheduled now, and this says why. The box stays in place. */ disabledReason?: string }) {
   const api = useObjApi();
   const channels: Channel[] = item.channels;
   const [rows, setRows] = useState<ScheduleRow[]>([]);
@@ -125,7 +125,8 @@ export default function ItemSchedule({ item, onChanged }: { item: Item; onChange
           ))}
         </ul>
       )}
-      {!editing && (
+      {disabledReason && <p role="status" className="text-sm text-neutral-700 dark:text-neutral-300">{disabledReason}</p>}
+      {!editing && !disabledReason && (
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={busy} onClick={openForm} className={shown.length ? secondary : primary}>{shown.length ? 'Change' : 'Schedule…'}</button>
           {canCancel(rows) && <button type="button" disabled={busy} onClick={() => void cancel()} className={secondary}>Cancel schedule</button>}
