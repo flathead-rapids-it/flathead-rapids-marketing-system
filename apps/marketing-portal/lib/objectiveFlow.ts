@@ -7,6 +7,15 @@ import { todayISO, type Item, type Objective, type ObjectiveStatus, type Schedul
 
 export type Stage = 'draft' | 'planning' | 'ready' | 'scheduled' | 'live' | 'paused' | 'done';
 
+/**
+ * What the Next step box shows. On a post screen (?item=) it is hidden: the post has its own stage and next line.
+ * While the add form is open (?add=) the button is hidden so it cannot change the form under the person.
+ */
+export function stepBarMode(add: string | null | undefined, item: string | null | undefined): 'hidden' | 'text' | 'full' {
+  if (item) return 'hidden';
+  return add ? 'text' : 'full';
+}
+
 export const STAGE_LABEL: Record<Stage, string> = {
   draft: 'Draft', planning: 'Planning', ready: 'Ready for approval', scheduled: 'Scheduled', live: 'Live', paused: 'Paused', done: 'Done',
 };

@@ -27,7 +27,7 @@ export function StatusPill({ status }: { status: ObjectiveStatus }) {
 
 /** The stage on a list card (from list counts only), tinted like the status. */
 export function StagePill({ objective: o }: { objective: Objective }) {
-  return <span className={`rounded px-2 py-0.5 text-xs font-medium ${statusTone(o.status)}`}>{STAGE_LABEL[listStage(o)]}</span>;
+  return <span className={`rounded px-2 py-0.5 text-xs font-medium ${statusTone(o.status)}`}>Stage: {STAGE_LABEL[listStage(o)]}</span>;
 }
 
 /**

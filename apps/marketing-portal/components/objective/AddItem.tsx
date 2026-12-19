@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { clearBackup, readBackup, writeBackup, type Backup } from '../../lib/autosave';
 import LoadingImage from '../LoadingImage';
 import VariantThumb from '../VariantThumb';
 import ReelPicker from '../reel/ReelPicker';
@@ -14,7 +15,7 @@ import type { ReelRenderSummary } from '../../lib/api';
 import { reelTitle } from '../../lib/reel-library';
 import { usedInLabel } from '../../lib/reel-picker';
 import { reelLength } from '../../lib/reels';
-import { MAKE_REEL_HREF, addPost, needsLine, type AddMedia, type AddResult } from '../../lib/objectiveItems';
+import { MAKE_REEL_HREF, addBackupId, addPost, isPickingMedia, pickValueOf, needsLine, type AddMedia, type AddResult } from '../../lib/objectiveItems';
 import { useObjApi } from './useObjApi';
 
 type Chosen = { media: Exclude<AddMedia, null>; reel?: ReelRenderSummary };
@@ -35,7 +36,19 @@ export default function AddItem({ objective, kind, onAdded, onCancel }: { object
   const [skip, setSkip] = useQueryParam('skip');
   const [pick, setPick] = useQueryParam('pick');
   const skipped = skip === '1' && !chosen;
-  const changing = pick === kind;
+  const changing = isPickingMedia(pick, kind);
+  const [offer, setOffer] = useState<Backup | null>(null);
+  // Typed text is kept on this device when the form closes without adding (Cancel, another tab, Back). Same backup as the post screen.
+  const live = useRef({ caption, link, channels, added: false });
+  live.current = { caption, link, channels, added: live.current.added };
+  const backupId = addBackupId(objective.id);
+  useEffect(() => {
+    setOffer(readBackup(localStorage, backupId));
+    return () => {
+      const l = live.current;
+      if (!l.added && (l.caption.trim() || l.link.trim())) writeBackup(localStorage, backupId, { caption: l.caption, channels: l.channels, link: l.link });
+    };
+  }, [backupId]);
   const picking = chosen ? changing : !skipped;
   const [shown, setShown] = useState(0);
   const formRef = useRef<HTMLDivElement>(null);
@@ -71,7 +84,10 @@ export default function AddItem({ objective, kind, onAdded, onCancel }: { object
     setError(null);
     try {
       const media: AddMedia = chosen ? (chosen.media) : null;
-      onAdded(await addPost(api, objective.id, { kind, channels, caption, link, media }));
+      const r = await addPost(api, objective.id, { kind, channels, caption, link, media });
+      live.current.added = true;
+      clearBackup(localStorage, backupId);
+      onAdded(r);
     } catch (err) {
       setError(objErrorText(err, 'Could not add the post.'));
       setErrAt((n) => n + 1);
@@ -120,7 +136,7 @@ export default function AddItem({ objective, kind, onAdded, onCancel }: { object
           <div className="grid content-start gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-medium">2. Say what to post</p>
-              <button type="button" onClick={() => setPick(kind)} disabled={busy} className={secondary}>{chosen ? `Change ${noun}` : `Choose a ${noun}`}</button>
+              <button type="button" onClick={() => setPick(pickValueOf(kind))} disabled={busy} className={secondary}>{chosen ? `Change ${noun}` : `Choose a ${noun}`}</button>
             </div>
             <fieldset className="grid gap-1 text-sm">
               <legend className="mb-1">Post to</legend>
@@ -151,6 +167,17 @@ export default function AddItem({ objective, kind, onAdded, onCancel }: { object
               <p id="send-reason" className="text-xs text-neutral-600 dark:text-neutral-400">{needs ? `Not yet. ${needs}.` : 'Add the post first. Then you can send it from the list.'}</p>
             </div>
           </aside>
+        </div>
+      )}
+
+      {offer && (
+        <div role="status" className="grid gap-2 rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          <p>Text from a post you did not add is saved on this device.</p>
+          <p className="break-words italic">{offer.caption.slice(0, 120) || offer.link}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={secondary} onClick={() => { setCaption(offer.caption); setLink(offer.link); setChannels(offer.channels as Channel[]); clearBackup(localStorage, backupId); setOffer(null); }}>Put it back</button>
+            <button type="button" className="min-h-11 px-3 font-medium underline" onClick={() => { clearBackup(localStorage, backupId); setOffer(null); }}>Discard it</button>
+          </div>
         </div>
       )}
 

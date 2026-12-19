@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { currentLink, setParams } from '../../lib/deeplink';
-import { STAGE_LABEL, nextStep, stageOf, stepParams, type Stage } from '../../lib/objectiveFlow';
+import { STAGE_LABEL, nextStep, stageOf, stepBarMode, stepParams, type Stage } from '../../lib/objectiveFlow';
+import { useQueryParam } from '../useQueryParam';
 import type { Item, Objective, ScheduleRow } from '../../lib/objectives';
 import { primary, secondary } from '../ui';
 import { useCopied } from '../useCopied';
@@ -23,6 +24,9 @@ export default function StageBar({ objective: o, rev, onStage }: { objective: Ob
   const [failed, setFailed] = useState(false);
   const [tries, setTries] = useState(0);
   const [copied, copy] = useCopied();
+  const [addParam] = useQueryParam('add');
+  const [itemParam] = useQueryParam('item');
+  const mode = stepBarMode(addParam, itemParam);
 
   useEffect(() => {
     let live = true;
@@ -46,6 +50,8 @@ export default function StageBar({ objective: o, rev, onStage }: { objective: Ob
   const stage = items ? stageOf(o, items, undefined, rows) : null;
   useEffect(() => { if (stage) onStage?.(stage); }, [stage, onStage]);
 
+  // The box stays mounted (it reports the stage) but draws nothing on a post screen.
+  if (mode === 'hidden') return null;
   const box = 'grid min-h-24 gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800';
   if (failed) {
     return (
@@ -83,7 +89,7 @@ export default function StageBar({ objective: o, rev, onStage }: { objective: Ob
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="min-w-0 break-words font-medium">{step.text}</p>
-        {b && <button type="button" onClick={go} className={primary}>{b.copy && copied === 'copied' ? 'Link copied' : b.label}</button>}
+        {b && mode === 'full' && <button type="button" onClick={go} className={primary}>{b.copy && copied === 'copied' ? 'Link copied' : b.label}</button>}
       </div>
     </section>
   );
