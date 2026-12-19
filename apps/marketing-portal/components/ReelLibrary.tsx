@@ -14,6 +14,7 @@ import { draftRows, isMade, renderRows } from '../lib/reel-drafts-list';
 import { listDrafts } from '../lib/reel-draft';
 import ReelCard from './reel/ReelCard';
 import ReelDrafts from './ReelDrafts';
+import { useRoles } from './objective/useObjApi';
 import { useQueryParam } from './useQueryParam';
 
 const PAGE = 20;
@@ -22,6 +23,7 @@ export { PostedBadges } from './reel/ReelCard';
 /** /reels/: every Reel made, newest first, as a grid. Old addresses (?render=, ?photo=, ?video=) are sent on to their new page. */
 export default function ReelLibrary() {
   const api = useApi();
+  const { canWrite } = useRoles();
   const router = useRouter();
   const [rows, setRows] = useState<ReelRenderSummary[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -174,7 +176,7 @@ export default function ReelLibrary() {
             {f.label}
           </button>
         ))}
-        {!!shown.length && <button type="button" aria-pressed={selecting} onClick={() => (selecting ? leaveSelect() : setSelecting(true))} className={`${secondary} ml-auto px-3 text-sm`}>{selecting ? 'Done' : 'Select'}</button>}
+        {!!shown.length && canWrite && <button type="button" aria-pressed={selecting} onClick={() => (selecting ? leaveSelect() : setSelecting(true))} className={`${secondary} ml-auto px-3 text-sm`}>{selecting ? 'Done' : 'Select'}</button>}
       </div>
       {hideNote && (
         <div ref={noteRef} role="status" className="flex scroll-mt-16 flex-wrap items-center gap-3 rounded-md bg-neutral-100 p-3 text-sm dark:bg-neutral-900">

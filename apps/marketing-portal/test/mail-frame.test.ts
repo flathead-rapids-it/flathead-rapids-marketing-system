@@ -262,7 +262,7 @@ describe('stubs for old addresses', () => {
   it('is shown inside Shell, so a signed-out person signs in before any redirect', () => {
     const shell = read(join(root, 'components/Shell.tsx'));
     const at = shell.lastIndexOf('{children}');
-    for (const guard of ['if (!account) {', "if (!hasAnyRole(account, ['marketing_manager'])) {"]) {
+    for (const guard of ['if (!account) {', "if (!hasAnyRole(account, ['marketing_manager']) && !harnessReader(rolesOf(account))) {"]) {
       expect(shell.indexOf(guard)).toBeGreaterThan(-1);
       expect(shell.indexOf(guard)).toBeLessThan(at);
     }

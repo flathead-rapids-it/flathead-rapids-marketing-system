@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { displayName, hasAnyRole, rolesOf } from '@frys/web-auth';
+import { harnessReader } from '../lib/harnessRole';
 import { API_URL, useAuth } from './AuthProvider';
 import { ApiError, createApi, type Api } from '../lib/api';
 import CommandPalette, { OPEN_SHORTCUTS_EVENT } from './CommandPalette';
@@ -79,7 +80,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   // How many files wait for review. Null = unknown (not loaded yet, or the load failed): no badge then.
   const [waiting, setWaiting] = useState<number | null>(null);
-  const allowed = ready && !!account && hasAnyRole(account, ['marketing_manager']);
+  const allowed = ready && !!account && (hasAnyRole(account, ['marketing_manager']) || harnessReader(rolesOf(account)));
   const refreshWaiting = useCallback(async () => {
     try {
       const r = await api.moderationQueue();
@@ -171,7 +172,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       </Centered>
     );
   }
-  if (!hasAnyRole(account, ['marketing_manager'])) {
+  if (!hasAnyRole(account, ['marketing_manager']) && !harnessReader(rolesOf(account))) {
     return (
       <Centered>
         <h1 className="text-xl font-semibold">No access</h1>
