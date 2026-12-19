@@ -92,12 +92,14 @@ describe('labels and empty text', () => {
     expect(usedInLabel(3)).toBe('In 3 posts');
   });
   it('empty messages', () => {
-    expect(pickerEmpty(0, 0, false, false)).toBe('No Reels yet.');
-    expect(pickerEmpty(0, 0, true, false)).toBeNull();
-    expect(pickerEmpty(5, 0, true, false)).toMatch(/Show older/);
-    expect(pickerEmpty(5, 0, false, true)).toBe('No Reels match your search.');
-    expect(pickerEmpty(5, 0, false, false)).toBe('No Reels match this filter.');
-    expect(pickerEmpty(5, 2, false, false)).toBeNull();
+    expect(pickerEmpty(0, 0, false, '')).toBe('No Reels yet.');
+    expect(pickerEmpty(0, 0, false, 'qqqq')).toBe('No Reel matches "qqqq".');
+    expect(pickerEmpty(0, 0, false, '', true)).toBe('No Reels match this filter.');
+    expect(pickerEmpty(0, 0, true, '')).toBeNull();
+    expect(pickerEmpty(5, 0, true, '')).toMatch(/Show older/);
+    expect(pickerEmpty(5, 0, false, 'x')).toBe('No Reel matches "x".');
+    expect(pickerEmpty(5, 0, false, '', true)).toBe('No Reels match this filter.');
+    expect(pickerEmpty(5, 2, false, '')).toBeNull();
   });
 });
 
