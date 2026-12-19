@@ -6,7 +6,7 @@ import { useAuth } from './AuthProvider';
 import { useApi } from './Shell';
 import Wait from './Wait';
 import { PAGE_SHELL } from './PageShell';
-import { Alert, msg, primary, secondary } from './ui';
+import { Alert, BusyButton, msg, primary, secondary } from './ui';
 import type { VerificationSetting } from '../lib/api';
 import { OFF_WARNING, SES_NOTE, SWITCH_LABEL, changedText, stateText } from '../lib/uploadSwitch';
 
@@ -71,9 +71,7 @@ export default function UploadSwitch() {
             <div role="alertdialog" aria-label="Turn off verification" className="grid gap-3 rounded-md bg-red-50 p-3 text-red-900 dark:bg-red-950 dark:text-red-100">
               <p className="font-semibold">Turn this off? {OFF_WARNING}.</p>
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={() => void save(false)} disabled={busy} className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-50">
-                  Yes, turn off
-                </button>
+                <BusyButton variant="danger" busy={busy} busyLabel="Turning off…" onClick={() => void save(false)}>Yes, turn off</BusyButton>
                 <button type="button" onClick={() => setConfirmOff(false)} className={secondary}>Keep it on</button>
               </div>
             </div>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { primary, secondary } from './ui';
+import { BusyButton, secondary } from './ui';
 import { useApi } from './Shell';
 import IdChip from './IdChip';
 import CopyLink from './CopyLink';
@@ -131,9 +131,7 @@ export default function LibraryViews({ query, onLoad, admin }: LibraryViewsProps
               <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} className="size-5" />
               Share with the team
             </label>
-            <button type="submit" disabled={busy || !name.trim() || !canSaveView(query)} className={`${primary}`}>
-              Save view
-            </button>
+            <BusyButton type="submit" busy={busy} busyLabel="Saving…" disabled={!name.trim() || !canSaveView(query)}>Save view</BusyButton>
           </form>
           {!canSaveView(query) && <p className="text-sm text-neutral-600 dark:text-neutral-400">Set a filter, search or sort first. Then you can save it.</p>}
           {visible && visible.length === 0 && <p className="text-sm text-neutral-600 dark:text-neutral-400">No saved views yet.</p>}

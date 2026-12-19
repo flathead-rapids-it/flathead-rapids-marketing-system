@@ -1,14 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { BusyButton, secondary } from '../ui';
+import { BusyButton } from '../ui';
 import ModeChip from '../objective/ModeChip';
 import { useObjApi, useRoles } from '../objective/useObjApi';
 import { pushToast } from '../../lib/toast';
 import { objErrorText, type ObjectiveStatus, type TodayView } from '../../lib/objectives';
 import { PRACTICE_NOTE, controlsFor, heldCheck, heldWas, pauseToastText, rescheduleTimes, type TodayPost } from '../../lib/today';
 
-const btn = secondary;
+
 
 /**
  * Pause and Resume for each live objective. The action happens at once; the toast stays until closed and has a
@@ -114,6 +114,7 @@ export function HeldActions({ post, view, onChanged }: { post: TodayPost; view: 
   const api = useObjApi();
   const { canWrite } = useRoles();
   const [busy, setBusy] = useState(false);
+  const [what, setWhat] = useState('');
   const [error, setError] = useState<string | null>(null);
   if (!canWrite) return null;
   const check = heldCheck(post, view);
@@ -122,6 +123,7 @@ export function HeldActions({ post, view, onChanged }: { post: TodayPost; view: 
 
   async function run(label: string, fn: () => Promise<string>) {
     setBusy(true);
+    setWhat(label);
     setError(null);
     try {
       pushToast({ text: await fn() });
@@ -143,6 +145,7 @@ export function HeldActions({ post, view, onChanged }: { post: TodayPost; view: 
   // The two server calls run only after the 8 s Undo hold ends, so nothing changes if the person taps Undo.
   const drop = () => {
     setBusy(true);
+    setWhat('Drop');
     setError(null);
     pushToast({
       text: `Dropping this ${was} post…`,
@@ -173,9 +176,9 @@ export function HeldActions({ post, view, onChanged }: { post: TodayPost; view: 
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy} onClick={() => void reschedule()} className={btn}>Reschedule +1 day as PRACTICE{was === 'PRACTICE' ? '' : ` (was ${was})`}</button>
-        <button type="button" disabled={busy} onClick={() => void practiceNow()} className={btn}>Post now (practice)</button>
-        <button type="button" disabled={busy} onClick={() => void drop()} className={btn}>Drop</button>
+        <BusyButton variant="secondary" busy={busy && what === 'Reschedule'} busyLabel="Rescheduling…" disabled={busy} onClick={() => void reschedule()}>Reschedule +1 day as PRACTICE{was === 'PRACTICE' ? '' : ` (was ${was})`}</BusyButton>
+        <BusyButton variant="secondary" busy={busy && what === 'Practice post'} busyLabel="Running…" disabled={busy} onClick={() => void practiceNow()}>Post now (practice)</BusyButton>
+        <BusyButton variant="secondary" busy={busy && what === 'Drop'} busyLabel="Dropping…" disabled={busy} onClick={() => void drop()}>Drop</BusyButton>
       </div>
       <p className="text-xs text-neutral-700 dark:text-neutral-300">{PRACTICE_NOTE}</p>
       {error && <p role="alert" className="text-sm font-medium text-red-800 dark:text-red-300">{error}</p>}

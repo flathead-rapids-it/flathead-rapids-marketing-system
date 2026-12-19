@@ -8,6 +8,7 @@ import NotFound from './NotFound';
 import { holdDelete, withHeld, withoutHeld, withoutId } from '../lib/heldDelete';
 import { ApiError, type Collection } from '../lib/api';
 import { cleanCollectionName, collectionLabel, findCollection } from '../lib/collections';
+import { BusyButton } from './ui';
 
 /**
  * `collection` is the id in the address bar. `onPick` sets or clears the collection filter.
@@ -120,9 +121,7 @@ export default function LibraryCollections({ collection, onPick, refreshKey = 0 
           }}
         >
           <input value={name} onChange={(e) => setName(e.target.value)} autoFocus aria-label="New collection name" placeholder="Collection name" className="min-h-11 min-w-0 flex-1 rounded-md border border-neutral-300 px-3 dark:border-neutral-700 dark:bg-neutral-900" />
-          <button type="submit" disabled={busy || !cleanCollectionName(name)} className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-40">
-            Make
-          </button>
+          <BusyButton type="submit" busy={busy} busyLabel="Making…" disabled={!cleanCollectionName(name)}>Make</BusyButton>
           <button type="button" onClick={() => (setAdding(false), setName(''))} className="min-h-11 px-3 font-medium underline">
             Cancel
           </button>
