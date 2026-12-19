@@ -32,6 +32,7 @@ import { MOOD_LABEL } from '../lib/music-filter';
 import { sizingLengthMs } from '@frys/reel-plan';
 import { paceText } from '../lib/reel-suggest';
 import { assetIdFromKey, parseReopen } from '../lib/reel-reopen';
+import { hasPlanErrors } from '../lib/speed-edit';
 import { gridUrl } from '../lib/library';
 import { firstReason, makePrimary } from '../lib/actionBar';
 import ActionBar from './ActionBar';
@@ -456,7 +457,7 @@ export default function ReelBuilder() {
         setKind('slideshow');
         setPickedPhotos(assets);
         setPhotos(out);
-        setInitial({ clips: re.clips, photoMs: re.photoMs, motion: re.motion, fadeMs: re.fadeMs, crops: re.crops });
+        setInitial({ clips: re.clips, photoMs: re.photoMs, motion: re.motion, fadeMs: re.fadeMs, crops: re.crops, frames: re.frames });
         setTrack(song);
         if (re.audioId && !song) setError('The song of this Reel could not be found, so the cuts are set by seconds per photo.');
         goTo('timing', 'replace');
@@ -554,7 +555,7 @@ export default function ReelBuilder() {
   }
 
   // With a video beat plan the plan sets the section and the length, so only the crop has to be valid.
-  const timingOk = kind === 'video' ? !!trim?.crop && (!!videoBeat || trim.problems.length === 0) : !!slide && slide.problems.length === 0;
+  const timingOk = kind === 'video' ? !!trim?.crop && (videoBeat ? !hasPlanErrors(videoBeat.plan) : trim.problems.length === 0) : !!slide && slide.problems.length === 0;
   const beatMode = kind === 'video' ? !!videoBeat : !!slide?.beat;
   const plainNote = track && !grid && beats.state === 'failed' ? (beats.error === BEAT_SKIPPED ? 'You skipped reading the beat.' : `Plain timing is used because the beat could not be read (${beats.error}).`) : track && !grid && beats.state === 'pending' ? 'The beat is still being read.' : null;
 

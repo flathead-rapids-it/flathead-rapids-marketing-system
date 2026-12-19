@@ -1,6 +1,7 @@
 // Re-open a finished Reel's plan in the maker (/reels/new/?from=<render id>). Pure: reads the saved spec, no network.
 import type { ReelRender } from './api';
 import { msToPos, posToMs, type BeatClip } from './beat-grid';
+import { parseFramesMove, type FramesMove } from './reel-frames';
 import type { Crop, Motion } from './reels';
 
 export type Reopen = {
@@ -14,6 +15,8 @@ export type Reopen = {
   photoMs: number[] | null;
   motion: Motion;
   fadeMs: number;
+  /** Each photo's own zoom/pan move, by photo (variant) id. */
+  frames: Record<string, FramesMove>;
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -67,13 +70,20 @@ export function parseReopen(r: Pick<ReelRender, 'kind' | 'spec'>): Reopen | null
     const audio = isObj(plan.audio) ? plan.audio : null;
     clips = freeClips(clips, cl, beat, audio);
     const second = cl[1] && isObj(cl[1].transition_in) ? cl[1].transition_in : null;
+    const frames: Record<string, FramesMove> = {};
+    for (const c of cl) {
+      const m = isObj(c.motion) && c.motion.type === 'frames' ? parseFramesMove(c.motion) : null;
+      if (m) frames[c.photo_id as string] = m;
+    }
+    const wide = cl.find((c) => !(isObj(c.motion) && c.motion.type === 'frames'));
     return {
       variantIds: ids,
       crops: pickCrops(ids),
       audioId: audio && typeof audio.audio_id === 'string' ? audio.audio_id : null,
       clips,
       photoMs: null,
-      motion: motionOf(cl[0].motion),
+      motion: wide ? motionOf(wide.motion) : 'zoom_in',
+      frames,
       fadeMs: second && second.type === 'fade' && typeof second.ms === 'number' ? Math.round(second.ms) : 0,
     };
   }
@@ -81,9 +91,16 @@ export function parseReopen(r: Pick<ReelRender, 'kind' | 'spec'>): Reopen | null
   const ids = photos.map((p) => p.variant_id).filter((x): x is string => typeof x === 'string');
   if (!ids.length || ids.length !== photos.length) return null;
   const motion = spec.motion === 'still' || spec.motion === 'zoom_out' || spec.motion === 'pan' ? spec.motion : 'zoom_in';
+  const rawFrames: Record<string, unknown> = isObj(spec.frames) ? spec.frames : {};
+  const frames: Record<string, FramesMove> = {};
+  for (const [k, v] of Object.entries(rawFrames)) {
+    const m = ids.includes(k) ? parseFramesMove(v) : null;
+    if (m) frames[k] = m;
+  }
   return {
     variantIds: ids,
     crops: pickCrops(ids),
+    frames,
     audioId: null,
     clips: null,
     photoMs: photos.map((p) => Number(p.ms)),
