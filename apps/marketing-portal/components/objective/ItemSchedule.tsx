@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
-import { BusyButton, danger, input, primary, secondary } from '../ui';
+import { MODE_LABEL } from '../../lib/campaigns';
+import { BusyButton, danger, input, secondary } from '../ui';
 import RevealAlert from '../RevealAlert';
 import { useApi } from '../Shell';
 import { useReveal } from '../useReveal';
@@ -14,7 +15,8 @@ import {
 } from '../../lib/schedule';
 import { FACEBOOK_FIRST_NOTE, objErrorText, type Channel, type Item } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
-import ModeChip, { ModeSwitch } from './ModeChip';
+import ModeChip from './ModeChip';
+import { PUBLISH_COPY as T } from '../../lib/glossary';
 
 const OBJ = '/campaigns/v1/objectives';
 
@@ -22,6 +24,33 @@ const OBJ = '/campaigns/v1/objectives';
 export const toRows = (data: unknown[]): ScheduleRow[] => (data as { objective_id: string }[]).map((r) => ({ ...r, campaign_id: r.objective_id }) as unknown as ScheduleRow);
 
 const Dots = () => <span aria-hidden className="size-4 shrink-0 rounded-full border-2 border-current border-t-transparent opacity-80 motion-safe:animate-spin" />;
+
+/** Practice to real is its own named step and a typed word. Real back to practice needs no confirm. Both Schedule and Post now use it. */
+export function RealPostSwitch({ dryRun, onChange }: { dryRun: boolean; onChange: (dry: boolean) => void }) {
+  const [asking, setAsking] = useState(false);
+  const [typed, setTyped] = useState('');
+  const close = () => { setAsking(false); setTyped(''); };
+  return (
+    <>
+      <button type="button" onClick={() => (dryRun ? setAsking(true) : onChange(true))} className={`${secondary} w-fit`}>
+        {dryRun ? T.switchToReal : T.backToPractice}
+      </button>
+      {asking && (
+        <div role="alertdialog" aria-modal="true" aria-labelledby="live-title" className="fixed inset-0 z-20 flex items-center justify-center bg-black/60 p-4" onKeyDown={(e) => e.key === 'Escape' && close()}>
+          <div className="grid max-w-md gap-4 rounded-lg bg-white p-5 dark:bg-neutral-950">
+            <h4 id="live-title" className="text-lg font-semibold">{T.switchTitle}</h4>
+            <p>{MODE_LABEL.live}. {T.switchBody}</p>
+            <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Type LIVE to confirm" className={`${input} w-full`} />
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={close} className={secondary}>Cancel</button>
+              <button type="button" disabled={typed.trim().toUpperCase() !== 'LIVE'} onClick={() => { onChange(false); close(); }} className={danger}>{T.switchConfirm}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
 
 /**
  * One line per channel: time, state, mode, the result, a link to the live post, and Retry for a definite failure.
@@ -129,7 +158,7 @@ export default function ItemSchedule({ item, rows, onRows, reload, onChanged, di
       setCal({ rows: c.data, truncated: !!c.truncated, sameReelIds });
       return c.data;
     } catch (e) {
-      setCalError(objErrorText(e, 'Could not load the calendar. You can still pick a time.'));
+      setCalError(objErrorText(e, T.calendarFail));
       return null;
     }
   }, [raw, api, item.kind, item.reel, item.objective_id, item.id]);
@@ -164,9 +193,9 @@ export default function ItemSchedule({ item, rows, onRows, reload, onChanged, di
     setSlotBusy(true);
     const data = cal?.rows ?? (await loadCalendar());
     setSlotBusy(false);
-    if (!data) return setError('Could not read the calendar, so no free time was found. Pick a time yourself.');
+    if (!data) return setError(T.noCalendar);
     const slot = nextFreeSlot(Date.now(), busyTimes(data, item.id));
-    if (!slot) return setError('No free hour in the next 14 days. Pick a time yourself.');
+    if (!slot) return setError(T.noFreeSlot);
     quick(slot);
   }
 
@@ -184,7 +213,7 @@ export default function ItemSchedule({ item, rows, onRows, reload, onChanged, di
     const c = check();
     const t = times ?? (c.ok ? c.times : null);
     setConfirming(false);
-    if (!t) return setError('That time is no longer far enough ahead. Pick a later time.');
+    if (!t) return setError(T.tooSoon);
     setBusy(true);
     setError(null);
     try {
@@ -194,7 +223,7 @@ export default function ItemSchedule({ item, rows, onRows, reload, onChanged, di
       setSavedAt((n) => n + 1);
       onChanged();
     } catch (e) {
-      setError(objErrorText(e, 'Could not schedule.'));
+      setError(objErrorText(e, T.scheduleFail));
     } finally {
       setBusy(false);
     }
@@ -209,7 +238,7 @@ export default function ItemSchedule({ item, rows, onRows, reload, onChanged, di
       setSavedAt((n) => n + 1);
       onChanged();
     } catch (e) {
-      setError(objErrorText(e, 'Could not cancel.'));
+      setError(objErrorText(e, T.cancelFail));
     } finally {
       setBusy(false);
     }
@@ -233,11 +262,16 @@ export default function ItemSchedule({ item, rows, onRows, reload, onChanged, di
         <ChannelRows item={item} rows={rows} onRows={onRows} onChanged={onChanged} />
       </div>
       {locked && <p id={reasonId} role="status" className="text-sm text-neutral-700 dark:text-neutral-300">{disabledReason}</p>}
-      {!locked && !editing && !shown.length && <p className="text-sm text-neutral-600 dark:text-neutral-400">Practice run is the default. Nothing is posted unless you switch to LIVE.</p>}
-      {!editing && (
+      {!locked && !editing && !shown.length && <p className="text-sm text-neutral-600 dark:text-neutral-400">{T.practiceDefault}</p>}
+      {!editing && !locked && (
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={busy || locked} aria-describedby={locked ? reasonId : undefined} onClick={openForm} className={shown.length ? secondary : primary}>{shown.length ? 'Change' : 'Schedule…'}</button>
-          {(canCancel(rows) || locked) && <BusyButton variant="secondary" busy={busy} busyLabel="Cancelling…" disabled={locked || !canCancel(rows)} aria-describedby={locked ? reasonId : undefined} onClick={() => void cancel()}>Cancel schedule</BusyButton>}
+          <button type="button" disabled={busy} onClick={openForm} className={secondary}>{shown.length ? T.changeBtn : T.scheduleBtn}</button>
+          {canCancel(rows) && <BusyButton variant="secondary" busy={busy} busyLabel="Cancelling…" onClick={() => void cancel()}>{T.cancelBtn}</BusyButton>}
+        </div>
+      )}
+      {!editing && locked && canCancel(rows) && (
+        <div className="flex flex-wrap gap-2">
+          <BusyButton variant="secondary" busy={busy} busyLabel="Cancelling…" disabled={locked} aria-describedby={reasonId} onClick={() => void cancel()}>{T.cancelBtn}</BusyButton>
         </div>
       )}
       {editing && (
@@ -275,12 +309,12 @@ export default function ItemSchedule({ item, rows, onRows, reload, onChanged, di
             {item.kind === 'reel' && twin.length === 0 && usedIn > 1 && <p className="text-neutral-600 dark:text-neutral-400">This Reel is used in {usedIn} posts. Check that they do not go out together.</p>}
           </div>
           <ModeChip mode={dryRun ? 'practice' : 'live'} band />
-          <ModeSwitch dryRun={dryRun} onChange={setDryRun} />
+          <RealPostSwitch dryRun={dryRun} onChange={setDryRun} />
           <p className="text-sm text-neutral-600 dark:text-neutral-400">At least 5 minutes from now. Times are Denver time.</p>
           {item.kind === 'reel' && <p className="text-sm text-neutral-600 dark:text-neutral-400">Reel: music plays on Instagram only. Meta needs a few minutes to make the Reel, so it goes live a little after this time.</p>}
           {error && <RevealAlert>{error}</RevealAlert>}
           <div className="flex flex-wrap gap-2">
-            <BusyButton type="submit" busy={busy} busyLabel="Saving…">{shown.length ? 'Save new time' : dryRun ? 'Schedule a practice run' : 'Schedule a real post'}</BusyButton>
+            <BusyButton type="submit" busy={busy} busyLabel="Saving…">{shown.length ? T.saveNewTime : dryRun ? T.schedulePractice : T.scheduleReal}</BusyButton>
             <button type="button" disabled={busy} onClick={() => { setEditing(false); setError(null); }} className="min-h-11 px-3 font-medium underline">Close</button>
           </div>
         </form>

@@ -347,3 +347,34 @@ export const GLOSSARY: Record<string, Term> = Object.fromEntries(Object.entries(
 
 /** The entry for a metric id, or null when there is none (the info icon then stays hidden). */
 export const helpFor = (metric: string): Term | null => GLOSSARY[metric] ?? null;
+
+/**
+ * Words for the Schedule and Post now boxes. One verb per action, sentence case.
+ * Practice is the default; a real post is always its own named step and its own confirm.
+ */
+export const PUBLISH_COPY = {
+  scheduleBtn: 'Schedule…',
+  changeBtn: 'Change time',
+  cancelBtn: 'Cancel schedule',
+  saveNewTime: 'Save new time',
+  schedulePractice: 'Schedule a practice run',
+  scheduleReal: 'Schedule a real post',
+  postNowPractice: 'Practice post now',
+  postNowReal: 'Post for real now…',
+  switchToReal: 'Post for real instead…',
+  backToPractice: 'Back to practice',
+  practiceDefault: 'Practice is on. Nothing is posted until you switch to a real post.',
+  practiceOne: 'Practice: nothing is posted.',
+  approveFirst: 'Approve first. Then you can schedule.',
+  noRowsYet: 'Not scheduled yet.',
+  calendarFail: 'Could not load the calendar. You can still pick a time.',
+  noFreeSlot: 'No free hour in the next 14 days. Pick a time yourself.',
+  noCalendar: 'Could not read the calendar, so no free time was found. Pick a time yourself.',
+  tooSoon: 'That time is too soon. Pick a later time.',
+  scheduleFail: 'Could not schedule. Nothing was posted. Try again.',
+  cancelFail: 'Could not cancel. The time is unchanged. Try again.',
+  postFail: 'Could not post. Nothing was posted. Try again.',
+  switchTitle: 'Switch to a real post?',
+  switchBody: 'Type LIVE to switch.',
+  switchConfirm: 'Switch to real',
+} as const;
