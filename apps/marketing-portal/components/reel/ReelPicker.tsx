@@ -7,16 +7,32 @@ import Wait from '../Wait';
 import IdChip from '../IdChip';
 import { useQueryParam } from '../useQueryParam';
 import { BusyButton, input, msg, secondary } from '../ui';
+import { setParams } from '../../lib/deeplink';
 import ReelCard from './ReelCard';
 import type { ReelRenderSummary } from '../../lib/api';
 import { badgesFor, CHANNEL_NAME, reelTitle, tileReason } from '../../lib/reel-library';
-import { PICK_FILTERS, PICK_PARAM, PICK_VALUE, isPickOpen, mergeFresh, parsePickFilter, pickerEmpty, pickerRows, selectable, usedInLabel } from '../../lib/reel-picker';
+import { CLOSE_PICKER, PICK_FILTERS, PICK_PARAM, PICK_VALUE, isPickOpen, joinPages, mergeFresh, parsePickFilter, pickQueries, pickerEmpty, pickerRows, selectable, usedInLabel, type PickFilter } from '../../lib/reel-picker';
 import { reelLength } from '../../lib/reels';
 
 const PAGE = 20;
 /** How often tiles that are still making are refreshed. */
 const POLL_MS = 5_000;
 const SEARCH_MS = 300;
+
+type Api = ReturnType<typeof useApi>;
+/**
+ * One page for a chip, asking Studio to filter (status, archived, q). Making needs two calls, so
+ * it has no older pages: shortcut: Making Reels are few; add a joint cursor if that changes.
+ */
+async function loadPage(api: Api, filter: PickFilter, q: string, before: string | null) {
+  const qs = pickQueries(filter, q);
+  if (qs.length > 1) {
+    const pages = await Promise.all(qs.map((o) => api.reelRenders(PAGE, before, o)));
+    return { data: joinPages(pages.map((p) => p.data)), next: null as string | null };
+  }
+  const r = await api.reelRenders(PAGE, before, qs[0]);
+  return { data: r.data, next: r.next_cursor ?? null };
+}
 
 export type ReelPickerProps = {
   /** The Reel already on the post. Its tile says "Attached". */
@@ -77,6 +93,8 @@ export default function ReelPicker({ value = null, onUse, makeHref, warn, useLab
 
   const qRef = useRef(serverQ);
   qRef.current = serverQ;
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
 
   // First page. Old tiles stay on screen while a new search loads.
   useEffect(() => {
@@ -84,19 +102,18 @@ export default function ReelPicker({ value = null, onUse, makeHref, warn, useLab
     let live = true;
     setError(null);
     setRefreshing(true);
-    api
-      .reelRenders(PAGE, null, serverQ ? { q: serverQ } : undefined)
+    loadPage(api, filter, serverQ, null)
       .then((r) => {
         if (!live) return;
         setRows(r.data);
-        setCursor(r.next_cursor ?? null);
+        setCursor(r.next);
       })
       .catch((e) => live && setError(msg(e, 'Could not load the Reels.')))
       .finally(() => live && setRefreshing(false));
     return () => {
       live = false;
     };
-  }, [api, qReady, serverQ, tries]);
+  }, [api, qReady, serverQ, filter, tries]);
 
   // Tiles that are still making update on their own and become pickable without a reload.
   const anyMaking = !!rows?.some((r) => r.status !== 'complete' && r.status !== 'failed');
@@ -104,8 +121,7 @@ export default function ReelPicker({ value = null, onUse, makeHref, warn, useLab
     if (!anyMaking) return;
     let live = true;
     const id = setInterval(() => {
-      api
-        .reelRenders(PAGE, null, qRef.current ? { q: qRef.current } : undefined)
+      loadPage(api, filterRef.current, qRef.current, null)
         .then((r) => live && setRows((cur) => mergeFresh(cur ?? [], r.data)))
         .catch(() => { /* the next tick tries again */ });
     }, POLL_MS);
@@ -119,9 +135,9 @@ export default function ReelPicker({ value = null, onUse, makeHref, warn, useLab
     setLoadingMore(true);
     setMoreError(null);
     try {
-      const r = await api.reelRenders(PAGE, cursor, serverQ ? { q: serverQ } : undefined);
+      const r = await loadPage(api, filter, serverQ, cursor);
       setRows((cur) => [...(cur ?? []), ...r.data.filter((n) => !(cur ?? []).some((c) => c.id === n.id))]);
-      setCursor(r.next_cursor ?? null);
+      setCursor(r.next);
     } catch (e) {
       setMoreError(msg(e, 'Could not load more Reels.'));
     } finally {
@@ -141,7 +157,7 @@ export default function ReelPicker({ value = null, onUse, makeHref, warn, useLab
     try {
       await onUse(current);
     } catch (e) {
-      setUseError(msg(e, 'Could not use this Reel.'));
+      setUseError((e instanceof Error && e.message) || 'Could not use this Reel.');
     } finally {
       setUsing(false);
     }
@@ -226,10 +242,10 @@ export default function ReelPicker({ value = null, onUse, makeHref, warn, useLab
   );
 }
 
-/** Is the picker open (?pick=reel)? Opening pushes a history entry, so Back closes the picker first. Closing removes the param. */
+/** Is the picker open (?pick=reel)? Opening pushes a history entry, so Back closes the picker first. Closing removes ?pick and the picker's own ?rq and ?rf. */
 export function useReelPickOpen(): [boolean, (open: boolean) => void] {
   const [v, set] = useQueryParam(PICK_PARAM);
-  const setOpen = useCallback((open: boolean) => set(open ? PICK_VALUE : null, open ? 'push' : 'replace'), [set]);
+  const setOpen = useCallback((open: boolean) => (open ? set(PICK_VALUE, 'push') : setParams(CLOSE_PICKER, 'replace')), [set]);
   return [isPickOpen(v), setOpen];
 }
 

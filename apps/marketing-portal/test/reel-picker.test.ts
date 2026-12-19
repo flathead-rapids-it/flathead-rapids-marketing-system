@@ -2,8 +2,11 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ReelRenderSummary } from '../lib/api';
 import { tileReason, tileState } from '../lib/reel-library';
-import { isPickOpen, matchesSearch, mergeFresh, parsePickFilter, pickerEmpty, pickerRows, selectable, usedInLabel } from '../lib/reel-picker';
+import { CLOSE_PICKER, isPickOpen, joinPages, matchesSearch, pickQueries, mergeFresh, parsePickFilter, pickerEmpty, pickerRows, selectable, usedInLabel } from '../lib/reel-picker';
 import ReelCard from '../components/reel/ReelCard';
+import { createApi } from '../lib/api';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 
 const row = (over: Partial<ReelRenderSummary> = {}): ReelRenderSummary => ({ id: 'abcdef12-3456', kind: 'slideshow', status: 'complete', error: null, created_at: '2026-12-03T10:00:00Z', duration_ms: 9000, ...over });
 const sum = (published = 0) => ({ published: { facebook: published, instagram: 0 }, dry_run: 0, failed: 0, unknown: 0, last_posted_at: null });
@@ -119,5 +122,40 @@ describe('ReelCard', () => {
     expect(html(row({ duration_ms: 1000 }), { states: true })).toMatch(/Wrong size/);
     expect(html(row({ used_in: 2 }), { states: true, usedIn: true })).toMatch(/In 2 posts/);
     expect(html(row({ used_in: 2 }))).not.toMatch(/In 2 posts/);
+  });
+});
+
+describe('picker fixes (final check findings 2, 3, 6)', () => {
+  const src = readFileSync(join(__dirname, '../components/reel/ReelPicker.tsx'), 'utf8');
+  it('shows the typed error message from onUse (2)', () => {
+    expect(src).toContain("setUseError((e instanceof Error && e.message) || 'Could not use this Reel.')");
+  });
+  it('closing removes pick, rq and rf (3)', () => {
+    expect(CLOSE_PICKER).toEqual({ pick: null, rq: null, rf: null });
+    expect(src).toContain('setParams(CLOSE_PICKER');
+  });
+  it('each chip asks Studio to filter (6)', () => {
+    expect(pickQueries('all', '')).toEqual([{ archived: false }]);
+    expect(pickQueries('failed', 'camp')).toEqual([{ q: 'camp', status: 'failed', archived: false }]);
+    expect(pickQueries('ready', '')).toEqual([{ status: 'complete', archived: false }]);
+    expect(pickQueries('hidden', '')).toEqual([{ archived: true }]);
+    expect(pickQueries('making', '').map((o) => o.status)).toEqual(['pending', 'processing']);
+  });
+  it('the list call sends status and archived', async () => {
+    const f = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: [] }), text: async () => '{"data":[]}', headers: new Headers() });
+    const api = createApi('https://a', async () => 't', f);
+    await api.reelRenders(20, null, { status: 'failed', archived: false });
+    await api.reelRenders(20, null, { archived: true });
+    await api.reelRenders(20, null);
+    expect(f.mock.calls.map((c) => c[0])).toEqual([
+      'https://a/studio/v1/reels?limit=20&status=failed&archived=0',
+      'https://a/studio/v1/reels?limit=20&archived=1',
+      'https://a/studio/v1/reels?limit=20',
+    ]);
+  });
+  it('joins the making answers newest first without repeats', () => {
+    const a = row({ id: 'a', created_at: '2026-12-01T00:00:00Z' });
+    const b = row({ id: 'b', created_at: '2026-12-02T00:00:00Z' });
+    expect(joinPages([[a], [b, a]]).map((r) => r.id)).toEqual(['b', 'a']);
   });
 });

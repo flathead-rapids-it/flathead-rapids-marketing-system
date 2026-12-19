@@ -28,7 +28,7 @@ export function reelLockedReason(state: ItemState, objectiveStatus: ObjectiveSta
   switch (state) {
     case 'draft': return null;
     case 'pending_approval': return 'This post is waiting for approval. Withdraw it to change the Reel.';
-    case 'approved': return 'This post is approved. Choose “Edit (needs new approval)” to change the Reel.';
+    case 'approved': return 'This post is approved. Choose “Edit (back to draft)” to change the Reel.';
     case 'rejected': return 'This post was rejected. Choose “Back to draft” to change the Reel.';
     case 'posted': return 'Posting. The Reel cannot change now.';
     default: return 'The Reel cannot change now.';
