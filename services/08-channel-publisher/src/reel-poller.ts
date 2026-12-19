@@ -38,7 +38,9 @@ async function read(g: Graph, job: ReelJob): Promise<Reading> {
     return { kind: 'working', text: s.status_code || 'IN_PROGRESS' };
   }
   const s = await g.facebookReelStatus(job.container_id!);
-  if (s.video_status === 'ready' && s.upload_status === 'complete') return { kind: 'ready' };
+  // Meta keeps a Facebook Reel at 'upload_complete' (processing 'not_started') until the finish call, so that
+  // state means "ready to finish". Waiting for 'ready' never ends (found in production, 2026-12-19).
+  if (['ready', 'upload_complete'].includes(s.video_status) && ['complete', 'completed'].includes(s.upload_status)) return { kind: 'ready' };
   if (['error', 'expired'].includes(s.video_status) || s.upload_status === 'error') {
     return { kind: 'error', text: `Facebook could not process the Reel (${s.video_status || s.upload_status})` };
   }

@@ -421,7 +421,8 @@ describe('Facebook Reel', () => {
     fbStatus = { video_status: 'processing', upload_status: 'in_progress' };
     expect(await pollReel(pollerDeps(), id)).toBe('queued');
     expect(calls.filter((c) => c.url.endsWith('/111/video_reels') && c.body?.upload_phase === 'finish')).toHaveLength(0);
-    fbStatus = { video_status: 'ready', upload_status: 'complete' };
+    // What Meta really answers before the finish call (seen in production): upload_complete, not 'ready'.
+    fbStatus = { video_status: 'upload_complete', upload_status: 'complete' };
     expect(await pollReel(pollerDeps(), id)).toBe('published');
     const fin = calls.find((c) => c.url.endsWith('/111/video_reels') && c.body?.upload_phase === 'finish')!;
     expect(fin.body).toMatchObject({ video_id: '777', video_state: 'PUBLISHED', description: 'Go Rapids!' });
