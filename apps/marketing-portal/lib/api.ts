@@ -293,6 +293,8 @@ export type ReelLibraryFields = {
   photo_count?: number | null;
   /** Set when the Reel is hidden from the library. */
   archived_at?: string | null;
+  /** How many posts hold this Reel (Studio list, once it sends it). */
+  used_in?: number;
 };
 
 export type ReelRenderSummary = Pick<ReelRender, 'id' | 'kind' | 'status' | 'error' | 'created_at' | 'duration_ms'> &

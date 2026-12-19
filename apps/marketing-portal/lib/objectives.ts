@@ -43,6 +43,15 @@ export interface Objective {
 
 export interface ItemAsset { item_id: string; asset_variant_id: string; caption: string | null }
 export interface ItemReel {
+  /** Added by the two GET routes only; all optional (older servers send none). `unknown` = the Reel library could not be read. */
+  state?: 'ready' | 'making' | 'failed' | 'missing' | 'unknown';
+  status?: string | null;
+  error?: string | null;
+  title?: string | null;
+  duration_ms?: number | null;
+  hidden?: boolean;
+  missing?: boolean;
+  used_in?: number;
   item_id: string;
   render_id: string;
   audio_id: string | null;
