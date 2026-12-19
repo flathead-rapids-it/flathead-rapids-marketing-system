@@ -35,7 +35,7 @@ export default function Results({ objectiveId, name }: { objectiveId: string; na
       {data && !data.card.analytics_ok && <p className="text-sm text-amber-900 dark:text-amber-100">The numbers could not be loaded right now.</p>}
       {data && !kpi && <p className="text-sm text-neutral-600 dark:text-neutral-400">No KPI yet. Add one on the objective&apos;s Goals tab.</p>}
       {kpi && (
-        <div className="grid gap-1">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
           <p className="text-sm text-neutral-600 dark:text-neutral-400"><MetricLabel metric={kpi.metric} label={kpi.label} /></p>
           <p className="text-3xl font-semibold tabular-nums">{kpi.error ? '—' : valueText(kpi.value)}</p>
           {kpi.error ? (
@@ -47,10 +47,10 @@ export default function Results({ objectiveId, name }: { objectiveId: string; na
         </div>
       )}
       {data && posted.length > 0 && (
-        <ul className="grid gap-2" aria-label="Latest posts">
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-2" aria-label="Latest posts">
           {posted.map((i) => (
-            <li key={i.item_id} className="grid gap-1 border-t border-neutral-200 pt-2 dark:border-neutral-800">
-              <p className="flex flex-wrap items-center gap-2 text-sm"><span className="font-medium">{KIND_LABEL[i.kind]}</span><span className="min-w-0 truncate text-neutral-600 dark:text-neutral-400">{i.caption || 'No caption'}</span><IdChip id={i.item_id} label="Post ID" /></p>
+            <li key={i.item_id} className="grid grid-cols-[minmax(0,1fr)] gap-1 border-t border-neutral-200 pt-2 dark:border-neutral-800">
+              <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm"><span className="font-medium">{KIND_LABEL[i.kind]}</span><span className="min-w-0 max-w-full truncate text-neutral-600 dark:text-neutral-400">{i.caption || 'No caption'}</span><IdChip id={i.item_id} label="Post ID" /></p>
               {i.n_objects === 0 ? (
                 <p className="text-sm text-neutral-500">Numbers appear about an hour after it goes live.</p>
               ) : (

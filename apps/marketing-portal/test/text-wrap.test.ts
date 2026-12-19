@@ -15,6 +15,19 @@ function sources(dir: string): string[] {
   });
 }
 
+describe('Today results', () => {
+  // A grid with no explicit column is as wide as its widest nowrap child (a truncate caption), so Today grew to 1400 px.
+  it('every grid in Results.tsx has a minmax(0,1fr) column and the caption can shrink', () => {
+    const src = readFileSync(join(root, 'components', 'today', 'Results.tsx'), 'utf8');
+    const grids = src.match(/className="[^"]*\bgrid\b[^"]*"/g) ?? [];
+    for (const g of grids) {
+      if (/\bgrid-cols-2\b/.test(g)) continue; // the number list: two equal columns
+      expect(g).toContain('grid-cols-[minmax(0,1fr)]');
+    }
+    expect(src).toMatch(/min-w-0 max-w-full truncate/);
+  });
+});
+
 describe('long text wraps', () => {
   it('globals.css makes .break-words overflow-wrap:anywhere, outside any @layer', () => {
     const m = css.match(/(^|\n)\.break-words\s*\{([^}]*)\}/);
