@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { readFileSync } from 'fs';
+import { readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
 import PageShell, { PAGE_SHELL, PAGE_SHELL_BASE } from '../components/PageShell';
 import { PAGE } from '../components/measure/parts';
@@ -31,6 +31,18 @@ describe('PageShell', () => {
     const src = readFileSync(join(__dirname, '..', 'components', 'objective', 'ItemView.tsx'), 'utf8');
     expect(src).not.toMatch(/max-w-(3xl|2xl|5xl|4xl)/);
     expect(src).toMatch(/<article className="grid grid-cols-\[minmax\(0,1fr\)\] gap-4">/);
+  });
+  it('has no max width on any page root', () => {
+    // Page roots are the <main> in app/**/page.tsx. Centered notice screens (Shell, SessionGate, error) and dialogs are not pages.
+    const walk = (d: string): string[] =>
+      readdirSync(d).flatMap((f) => {
+        const p = join(d, f);
+        return statSync(p).isDirectory() ? walk(p) : f === 'page.tsx' ? [p] : [];
+      });
+    const pages = walk(join(__dirname, '..', 'app'));
+    expect(pages.length).toBeGreaterThan(5);
+    const bad = pages.filter((p) => /<main[^>]*max-w-/.test(readFileSync(p, 'utf8')));
+    expect(bad).toEqual([]);
   });
   it('is used by every single-column page', () => {
     const files = ['ReelLibrary', 'ReelDetail', 'ReelBuilder', 'PostHistory', 'UploadSwitch', 'PageLoading'];
