@@ -13,6 +13,7 @@ import { dragPos, edgeScrollDelta, endLimit, freeRange, isFreeDrag, MIN_FREE_MS,
 import { clipKeys, gapPx } from '../../lib/timeline-fixes';
 import { useRulerScrub, type ScrubPhase } from './useRulerScrub';
 import { useClipReorder } from './useClipReorder';
+import SpeedLane from './SpeedLane';
 
 export type TimelinePhoto = { name: string; thumbUrl: string | null };
 
@@ -36,6 +37,12 @@ type Props = {
   playing?: boolean;
   /** Speed ramps of a video plan, drawn as a lane under the clips. */
   ramps?: LaneRamp[];
+  /** Turn on editing of the speed lane: tap an empty spot to add, drag the edges of the picked change to resize. */
+  onRampAdd?: (ms: number) => void;
+  onRampResize?: (id: string, edge: 'start' | 'end', ms: number, free: boolean) => void;
+  /** The picked speed change, when the parent owns it. */
+  selectedRamp?: string | null;
+  onSelectRamp?: (id: string | null) => void;
   /** Length of the Reel in ms. Drawn as a box from 0, so you see which part of the song the Reel uses. */
   windowMs?: number;
   /**
@@ -66,7 +73,7 @@ type Props = {
 const nudgeBtn = 'min-h-11 min-w-11 rounded-lg border border-neutral-300 px-3 text-sm font-medium disabled:opacity-40 dark:border-neutral-700';
 
 /** Lanes 1 to 5 of the beat timeline: ruler, sections, energy, waveform with beat grid, clips with cut handles. */
-export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked, playheadMs = null, playing = false, ramps, windowMs, onSeek, onScrub, selected, onSelect, selectedClip = null, onSelectClip, onMovedClip, initialZoom = null, onZoom }: Props) {
+export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, snap, ripple, onChange, onBlocked, playheadMs = null, playing = false, ramps, onRampAdd, onRampResize, selectedRamp, onSelectRamp, windowMs, onSeek, onScrub, selected, onSelect, selectedClip = null, onSelectClip, onMovedClip, initialZoom = null, onZoom }: Props) {
   const [pxPerSec, setPxPerSec] = useState(80);
   const centred = !!onSeek;
   const [viewW, setViewW] = useState(0);
@@ -653,17 +660,7 @@ export default function BeatTimeline({ grid, offsetMs, clips, photos, ghost, sna
               )
             )}
           </div>
-          {ramps && (
-            <div role="group" aria-label="Speed changes" className="relative border-t border-neutral-200 dark:border-neutral-800" style={{ height: 40 }}>
-              <span className="absolute left-1 top-0 z-10 text-xs font-medium text-neutral-600 dark:text-neutral-400">Speed</span>
-              {ramps.map((r) => (
-                <span key={r.id} title={r.text} className="absolute top-3 h-6 overflow-hidden whitespace-nowrap rounded border border-neutral-600 bg-amber-100 px-1 text-xs leading-6 dark:bg-amber-900" style={{ left: x(r.startMs), width: Math.max(2, x(r.endMs) - x(r.startMs)) }}>
-                  {r.text}
-                </span>
-              ))}
-              {!ramps.length && <span className="absolute left-12 top-3 text-xs text-neutral-600 dark:text-neutral-400">Normal speed all the way.</span>}
-            </div>
-          )}
+          {ramps && <SpeedLane ramps={ramps} x={x} pxPerSec={pxPerSec} onAdd={onRampAdd} onResize={onRampResize} selectedId={selectedRamp} onSelect={onSelectRamp} />}
           {ghost && ghost.length > 0 && (
             <div aria-hidden className="relative border-t border-dashed border-neutral-500" style={{ height: 34 }}>
               {clipTimes(ghost, beats, offsetMs).map((tt, i) => (
