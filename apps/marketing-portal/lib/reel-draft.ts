@@ -4,6 +4,7 @@
 import type { Asset, AudioTrack } from './api';
 import type { BeatClip } from './beat-grid';
 import type { Crop, Motion, Photo } from './reels';
+import type { FramesMove } from './reel-frames';
 
 export type Step = 'music' | 'media' | 'timing' | 'render';
 export const STEP_ORDER: Step[] = ['music', 'media', 'timing', 'render'];
@@ -120,9 +121,9 @@ export function parseStep(v: string | null | undefined): Step | null {
 }
 
 /** The timeline view kept in the address: `?clip=<photo id>&t=<playhead ms>&zoom=<px per second>`. Each part is null when absent or not usable. */
-export type TimelineView = { clip: string | null; t: number | null; zoom: number | null };
+export type TimelineView = { clip: string | null; t: number | null; zoom: number | null; panel: 'motion' | null };
 
-/** Reads `clip`, `t` and `zoom` from a search string. A hand-typed odd value gives null for that part, never a throw. */
+/** Reads `clip`, `t`, `zoom` and `panel` (only 'motion') from a search string. A hand-typed odd value gives null for that part, never a throw. */
 export function parseView(search: string): TimelineView {
   const p = new URLSearchParams(search);
   const clip = p.get('clip');
@@ -131,7 +132,7 @@ export function parseView(search: string): TimelineView {
     const n = raw && /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : NaN;
     return Number.isFinite(n) && n >= min && n <= max ? n : null;
   };
-  return { clip: clip && /^[\w-]{1,64}$/.test(clip) ? clip : null, t: num('t', 0, 600_000), zoom: num('zoom', 20, 3000) };
+  return { clip: clip && /^[\w-]{1,64}$/.test(clip) ? clip : null, t: num('t', 0, 600_000), zoom: num('zoom', 20, 3000), panel: p.get('panel') === 'motion' ? 'motion' : null };
 }
 
 /** What the maker has, to know which steps can be opened. */
@@ -160,6 +161,8 @@ export type ReelDraft = {
   motion: Motion;
   fadeMs: number;
   crops: Record<string, Crop>;
+  /** Per-photo zoom, pan and ease, by photo ID. Drafts saved before this have none. */
+  frames?: Record<string, FramesMove>;
   title: string;
   musicVol: number;
   origVol: number;

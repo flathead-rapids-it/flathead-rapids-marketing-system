@@ -490,7 +490,7 @@ export type BeatsAnswer = BeatGridData | { status: 'pending'; job_id?: string | 
 
 export type ReelSpec =
   | { kind: 'video'; spec: { asset_id: string; start_ms: number; end_ms: number; crop: { x: number; y: number; w: number; h: number } } }
-  | { kind: 'slideshow'; spec: { photos: { variant_id: string; ms: number }[]; motion: 'still' | 'zoom_in' | 'zoom_out' | 'pan'; fade_ms: number; crops?: Record<string, { x: number; y: number; w: number; h: number }> } };
+  | { kind: 'slideshow'; spec: { photos: { variant_id: string; ms: number }[]; motion: 'still' | 'zoom_in' | 'zoom_out' | 'pan'; fade_ms: number; crops?: Record<string, { x: number; y: number; w: number; h: number }>; frames?: Record<string, { from: { cx: number; cy: number; zoom: number }; to: { cx: number; cy: number; zoom: number }; ease: 'linear' | 'in' | 'out' | 'in_out' }> } };
 
 export type ReelViewUrl = { url: string; poster_url?: string | null; expires_in: number; duration_ms?: number };
 
