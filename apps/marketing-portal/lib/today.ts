@@ -117,7 +117,7 @@ export function bandOf(view: TodayView): Band | null {
 }
 
 /** What the band says under PRACTICE and LIVE. PRACTICE means a test run: it is never sent to Facebook or Instagram. */
-export const PRACTICE_MEANING = 'PRACTICE means a test run: it is never sent to Facebook or Instagram. To go LIVE, open the post and choose "Make this post LIVE", then type LIVE.';
+export const PRACTICE_MEANING = 'PRACTICE means a test run: it is never sent to Facebook or Instagram. To post for real, open the post, choose "Post for real instead", then type LIVE.';
 export const LIVE_MEANING = 'LIVE posts go out publicly at their time. Open a post to change it.';
 
 const clock = (ms: number) => new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
@@ -207,7 +207,7 @@ export function heldCheck(post: TodayPost, view: TodayView): HeldCheck {
 }
 
 /** Real posting stays on the post page, behind the typed LIVE step. */
-export const PRACTICE_NOTE = 'These buttons only make a PRACTICE run. Nothing is posted for real. To go LIVE, open the post and use "Make this post LIVE".';
+export const PRACTICE_NOTE = 'These buttons only make a PRACTICE run. Nothing is posted for real. To post for real, open the post and choose "Post for real instead".';
 
 /** The toast after Pause or Resume. */
 export function pauseToastText(name: string, to: 'paused' | 'active', liveCount: number): string {

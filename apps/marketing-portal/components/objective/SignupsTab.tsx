@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Wait from '../Wait';
-import { Alert, BusyButton, input } from '../ui';
+import { Alert, BusyButton, input, link } from '../ui';
 import { KIND_LABEL, objErrorText, todayISO, valueText, type Item, type Objective, type SignupsView } from '../../lib/objectives';
 import { signupProblem } from '../../lib/signups';
 import { useObjApi, useRoles } from './useObjApi';
@@ -109,7 +109,7 @@ export default function SignupsTab({ objective, onChanged }: { objective: Object
             {view.recent.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-neutral-200 p-3 text-sm dark:border-neutral-800">
                 <span><strong className="tabular-nums">{valueText(r.quantity)}</strong> on {r.occurred_on} · {r.source}</span>
-                {canWrite && r.source === 'manual' && <button type="button" disabled={busy} onClick={() => void remove(r.id)} className="min-h-11 px-3 font-medium underline" aria-label={`Remove ${r.quantity} signups on ${r.occurred_on}`}>Remove</button>}
+                {canWrite && r.source === 'manual' && <button type="button" disabled={busy} onClick={() => void remove(r.id)} className={link} aria-label={`Remove ${r.quantity} signups on ${r.occurred_on}`}>Remove</button>}
               </li>
             ))}
           </ul>

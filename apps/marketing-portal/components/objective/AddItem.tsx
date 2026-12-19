@@ -8,7 +8,7 @@ import ReelPicker from '../reel/ReelPicker';
 import PhotoPicker from './PhotoPicker';
 import { useQueryParam } from '../useQueryParam';
 import { useReveal } from '../useReveal';
-import { Alert, BusyButton, input, secondary } from '../ui';
+import { Alert, BusyButton, input, link, secondary } from '../ui';
 import { REVEAL_MARGIN } from '../../lib/scroll';
 import { CAPTION_MAX, CHANNEL_LABEL, FACEBOOK_FIRST_NOTE, KIND_LABEL, objErrorText, toggleChannel, type Channel, type ItemKind, type Objective } from '../../lib/objectives';
 import type { ReelRenderSummary } from '../../lib/api';
@@ -163,7 +163,7 @@ export default function AddItem({ objective, kind, onAdded, onCancel }: { object
             <p className="text-xs text-neutral-600 dark:text-neutral-400">{channels.map((c) => CHANNEL_LABEL[c]).join(', ') || 'No channel yet'}</p>
             {needs && <p role="status" className="rounded-md bg-amber-50 p-2 text-sm font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-100">{needs}</p>}
             <div className="grid gap-1">
-              <button type="button" disabled aria-describedby="send-reason" className="min-h-11 rounded-lg border border-neutral-300 px-4 font-medium opacity-50 dark:border-neutral-700">Send for approval</button>
+              <button type="button" disabled aria-describedby="send-reason" className={secondary}>Send for approval</button>
               <p id="send-reason" className="text-xs text-neutral-600 dark:text-neutral-400">{needs ? `Not yet. ${needs}.` : 'Add the post first. Then you can send it from the list.'}</p>
             </div>
           </aside>
@@ -176,7 +176,7 @@ export default function AddItem({ objective, kind, onAdded, onCancel }: { object
           <p className="break-words italic">{offer.caption.slice(0, 120) || offer.link}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={secondary} onClick={() => { setCaption(offer.caption); setLink(offer.link); setChannels(offer.channels as Channel[]); clearBackup(localStorage, backupId); setOffer(null); }}>Put it back</button>
-            <button type="button" className="min-h-11 px-3 font-medium underline" onClick={() => { clearBackup(localStorage, backupId); setOffer(null); }}>Discard it</button>
+            <button type="button" className={link} onClick={() => { clearBackup(localStorage, backupId); setOffer(null); }}>Discard it</button>
           </div>
         </div>
       )}

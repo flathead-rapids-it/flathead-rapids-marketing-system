@@ -8,7 +8,7 @@ import Wait from '../Wait';
 import { useQueryParam } from '../useQueryParam';
 import { useReveal } from '../useReveal';
 import { REVEAL_MARGIN } from '../../lib/scroll';
-import { Alert, BusyButton } from '../ui';
+import { Alert, BusyButton, link } from '../ui';
 import { setParams } from '../../lib/deeplink';
 import { loadErrorKind } from '../../lib/campaigns';
 import { exactTime, objErrorText, rangeText, statusActions, type Objective, type ObjectiveStatus } from '../../lib/objectives';
@@ -148,7 +148,7 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted, onStage }: {
               <p>{confirm === 'ended' ? 'End this objective? It cannot get new posts and every post that has not gone out is cancelled. Numbers keep being measured.' : 'Archive this objective? You can still read it.'}</p>
               <div className="flex gap-2">
                 <BusyButton busy={moving === confirm} busyLabel={confirm === 'ended' ? 'Ending…' : 'Archiving…'} onClick={() => void move(confirm)}>{confirm === 'ended' ? 'Yes, end it' : 'Yes, archive it'}</BusyButton>
-                <button type="button" onClick={() => setConfirm(null)} className="min-h-11 px-3 font-medium underline">Keep it</button>
+                <button type="button" onClick={() => setConfirm(null)} className={link}>Keep it</button>
               </div>
             </div>
           )}

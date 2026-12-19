@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Wait from '../Wait';
 import { useReveal } from '../useReveal';
 import { REVEAL_MARGIN } from '../../lib/scroll';
-import { Alert, BusyButton, input } from '../ui';
+import { Alert, BusyButton, input, link } from '../ui';
 import { newObjectiveProblem, objErrorText, parseTarget, todayISO, type Objective, type Template } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
 import { MetricLabel } from '../InfoIcon';
@@ -119,7 +119,7 @@ export default function NewObjective({ onCreated, onCancel }: { onCreated: (o: O
                   <span className="inline-flex items-center gap-1 break-words"><MetricLabel metric={r.metric} label={r.label} />{i === 0 ? ' (main KPI)' : ''}</span>
                   <input inputMode="decimal" value={r.target} onChange={(e) => setRows((l) => l.map((x, j) => (j === i ? { ...x, target: e.target.value } : x)))} placeholder="Target (optional)" className={`${input} w-full`} />
                 </label>
-                <button type="button" onClick={() => setRows((l) => l.filter((_, j) => j !== i))} className="min-h-11 px-3 font-medium underline" aria-label={`Remove ${r.label}`}>Remove</button>
+                <button type="button" onClick={() => setRows((l) => l.filter((_, j) => j !== i))} className={link} aria-label={`Remove ${r.label}`}>Remove</button>
                 <div className="col-span-2"><TargetHelp metric={r.metric} period={ongoing ? 'week' : 'objective'} templateKey={tpl?.key} plan={{ start_date: start, end_date: ongoing || !end ? null : end, items: [] }} onUse={(n) => setRows((l) => l.map((x, j) => (j === i ? { ...x, target: String(n) } : x)))} /></div>
               </div>
             ))}
@@ -131,7 +131,7 @@ export default function NewObjective({ onCreated, onCancel }: { onCreated: (o: O
       <div className="sticky bottom-[var(--tabbar-h)] z-10 -mx-4 flex gap-2 border-t border-neutral-200 bg-white/95 px-4 py-2 md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 dark:border-neutral-800 dark:bg-neutral-950/95 md:dark:bg-transparent">
         <BusyButton type="submit" busy={busy} busyLabel="Saving…" disabled={!tpl} aria-describedby={tpl ? undefined : 'new-obj-why'}>Save draft</BusyButton>
         {!tpl && <p id="new-obj-why" className="text-sm text-neutral-600 dark:text-neutral-400">Pick a template to save.</p>}
-        <button type="button" onClick={onCancel} className="min-h-11 px-3 font-medium underline">Cancel</button>
+        <button type="button" onClick={onCancel} className={link}>Cancel</button>
       </div>
     </form>
   );

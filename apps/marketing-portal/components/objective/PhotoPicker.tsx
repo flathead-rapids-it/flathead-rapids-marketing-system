@@ -184,7 +184,7 @@ export default function PhotoPicker({ channels, onPick, onCancel }: { channels: 
       {prepError && asset && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md bg-red-50 p-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">
           <span className="min-w-0 flex-1">{prepError}</span>
-          <button type="button" onClick={() => void prepare(asset)} className="min-h-11 rounded-lg border border-red-700 px-4 font-semibold">Try again</button>
+          <button type="button" onClick={() => void prepare(asset)} className={secondary}>Try again</button>
         </div>
       )}
       {chosenVariant && <p className="text-sm">Will use: <strong>{cropName(chosenVariant.preset)}</strong>{crop && crop === chosenVariant.id ? '' : ' (chosen for you)'}</p>}

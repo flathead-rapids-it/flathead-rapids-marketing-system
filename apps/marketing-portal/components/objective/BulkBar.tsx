@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { BusyButton, input, secondary } from '../ui';
+import { BusyButton, danger, input, link, secondary } from '../ui';
 import { pushToast } from '../../lib/toast';
 import { hideAllowed } from '../../lib/selection';
 import { isStale } from '../../lib/autosave';
@@ -119,7 +119,7 @@ export default function BulkBar({ objective, items, selected, onSelectPage, onCl
   const why = busy ? 'Working… the buttons come back when this is done.' : tooMany ? `Select ${MAX_BULK} posts or fewer.` : null;
   const off = busy || tooMany || !chosen.length;
   const s = (n: number) => (n === 1 ? '' : 's');
-  const cancel = <button type="button" onClick={() => setPanel(null)} className="min-h-11 px-3 font-medium underline">Cancel</button>;
+  const cancel = <button type="button" onClick={() => setPanel(null)} className={link}>Cancel</button>;
   const actionBtn = `${btn} w-full justify-center px-2 text-sm md:w-auto md:px-4`;
 
   // Phone: the count and Done sit on the first row, so the way out never scrolls off. Four actions sit in a 2-column grid.
@@ -189,7 +189,7 @@ export default function BulkBar({ objective, items, selected, onSelectPage, onCl
               <input value={typed} onChange={(e) => setTyped(e.target.value)} inputMode="numeric" autoComplete="off" className={`${input} w-28`} />
             </label>
             <div className="flex gap-2">
-              <button type="button" disabled={busy || !drafts.length || !hideAllowed(typed, drafts.length)} onClick={startDelete} className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-40">Delete {drafts.length}</button>
+              <button type="button" disabled={busy || !drafts.length || !hideAllowed(typed, drafts.length)} onClick={startDelete} className={danger}>Delete {drafts.length}</button>
               {cancel}
             </div>
           </div>

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Wait from '../Wait';
 import { useQueryParam } from '../useQueryParam';
 import { useReveal } from '../useReveal';
-import { BusyButton, input, primary } from '../ui';
+import { BusyButton, input, primary, secondary } from '../ui';
 import { REVEAL_MARGIN } from '../../lib/scroll';
 import { setParams } from '../../lib/deeplink';
 import { WAIT_NOTICE_MS } from '../../lib/pageError';
@@ -154,7 +154,7 @@ export default function Objectives() {
         <section ref={rightRef} aria-label={creating ? 'New objective' : 'Objective'} className={`${REVEAL_MARGIN} min-w-0 flex-1 p-4 focus:outline-none`}>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 empty:hidden lg:justify-end">
             <button type="button" onClick={open} className="min-h-11 font-medium underline lg:hidden">← All objectives</button>
-            {!creating && !duplicating && canWrite && source && <button type="button" onClick={() => setParams({ dup: '1' })} className="min-h-11 rounded-lg border border-neutral-300 px-4 text-sm font-medium dark:border-neutral-700">Duplicate objective</button>}
+            {!creating && !duplicating && canWrite && source && <button type="button" onClick={() => setParams({ dup: '1' })} className={secondary}>Duplicate objective</button>}
           </div>
           {creating ? (
             <NewObjective onCancel={open} onCreated={(o) => { setParams({ id: o.id, new: null, tab: 'posts' }, 'push'); void load(false); }} />
