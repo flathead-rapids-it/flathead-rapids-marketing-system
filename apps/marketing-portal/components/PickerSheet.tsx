@@ -38,7 +38,7 @@ export default function PickerSheet({ title, onClose, search, chips, bar, childr
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') return close.current();
       if (e.key !== 'Tab' || !box.current) return;
-      const f = Array.from(box.current.querySelectorAll<HTMLElement>(STOPS)).filter((n) => n.offsetParent !== null);
+      const f = Array.from(box.current.querySelectorAll<HTMLElement>(STOPS)).filter((n) => n.offsetParent !== null && n.tabIndex >= 0);
       if (!f.length) return;
       const first = f[0];
       const last = f[f.length - 1];
