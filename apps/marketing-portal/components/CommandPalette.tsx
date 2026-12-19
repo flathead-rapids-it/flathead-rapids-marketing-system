@@ -11,9 +11,8 @@ import { copyText } from '../lib/deeplink';
 import ShortcutsSheet from './ShortcutsSheet';
 import { useOverlayKeys } from './useOverlayKeys';
 import { useScrollLock } from './useScrollLock';
+import { OPEN_SHORTCUTS_EVENT } from './shortcutsEvent';
 
-/** Window event the desktop menu's "Keyboard shortcuts" button sends. */
-export const OPEN_SHORTCUTS_EVENT = 'frys:open-shortcuts';
 
 const isDesktop = () => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches;
 

@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MusicRow } from '../components/MusicPicker';
+import { MusicRow } from '../components/MusicRow';
 import { frameAt, type Plan } from '@frys/reel-plan';
 import { assetIdFromKey, parseReopen } from '../lib/reel-reopen';
 import { cropsToSend, fixedPlan, reelMeta, slideshowSpec, type Photo } from '../lib/reels';
