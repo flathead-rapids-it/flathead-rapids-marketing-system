@@ -12,3 +12,4 @@ export { frameAt, motionAt, pulseTau, VIDEO_LAYER, type PreviewFrame, type Previ
 export { easeAt, motionSafe, maxZoom } from './motion.js';
 export { PACING, cutBeats, holdMsFor, photoCountFor, sizingLengthMs, styleForTempo, DEFAULT_REEL_MS, MAX_REEL_PHOTOS, MIN_REEL_PHOTOS, type Pace, type PhotoCount } from './pacing.js';
 export { moodFor, styleForMood, snapForMood, workingBpm, octaveFactor, tempoView, type TempoView, MOODS as TRACK_MOODS, MOOD_RULE, MOOD_RULE_CHECKED, MOOD_LIMITS, type Mood as TrackMood, type MoodOrUnsure, type MoodInput } from './mood.js';
+export * from './overlays.js';

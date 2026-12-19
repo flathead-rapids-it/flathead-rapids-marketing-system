@@ -5,10 +5,12 @@ import { check, PlanInputError, type Plan } from '@frys/reel-plan';
 import { FPS, MAX_REEL_MS, MIN_REEL_MS, checkCrops, checkReelRequest, type BeatInfo, type ReelSpec } from './reel-args.js';
 import { slideshowFromPlan } from './reel-timeline.js';
 import { videoFromPlan } from './reel-ramp.js';
+import { checkOverlays } from './reel-overlays-check.js';
+import type { Overlay } from '@frys/reel-plan';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type BeatChecked = { ok: true; value: ReelSpec; durationMs: number } | { ok: false; status: number; code: string; message: string };
+export type BeatChecked = { ok: true; value: ReelSpec; durationMs: number; overlays?: Overlay[] } | { ok: false; status: number; code: string; message: string };
 const fail = (status: number, code: string, message: string): BeatChecked => ({ ok: false, status, code, message });
 
 export function checkBeatRequest(body: any): BeatChecked {
@@ -52,7 +54,10 @@ export function checkBeatRequest(body: any): BeatChecked {
 
 /** A request with `beat` carries a beat plan (cuts on beats, speed ramps); without it the plain reel-spec/1 is used. */
 export function checkAnyReelRequest(body: any): BeatChecked {
-  if (body?.beat !== undefined) return checkBeatRequest(body);
-  const c = checkReelRequest(body);
-  return c.ok ? c : fail(400, 'BAD_REQUEST', c.message);
+  const c = body?.beat !== undefined ? checkBeatRequest(body) : (() => { const r = checkReelRequest(body); return r.ok ? r : fail(400, 'BAD_REQUEST', r.message); })();
+  if (!c.ok) return c;
+  // Overlays ride beside the spec, outside the plan. Shape and limits are checked here; the route still checks that each logo is an active Library image (checkLogosActive).
+  const o = checkOverlays(body.overlays, c.durationMs);
+  if (!o.ok) return fail(400, 'BAD_OVERLAYS', o.message);
+  return o.value.length ? { ...c, overlays: o.value } : c;
 }
