@@ -7,12 +7,19 @@ const tab = src('components/objective/ItemsTab.tsx');
 
 describe('bulk bar on a phone (F2)', () => {
   it('shows the count and Done selecting in the first row, so the way out is never clipped', () => {
-    expect(bar).toContain('Done selecting');
-    expect(bar.indexOf('Done selecting')).toBeLessThan(bar.indexOf('Send for approval</button>'));
+    expect(bar).toContain('Done<span className="max-md:sr-only"> selecting</span>');
+    expect(bar).toContain('order-4 min-h-11');
   });
-  it('wraps the actions in a grid instead of a sideways scroll', () => {
-    expect(bar).toContain('grid grid-cols-2 gap-2 md:flex md:flex-wrap');
+  it('is one compact row: rare actions sit under More on a phone and join the row on desktop', () => {
+    expect(bar).toContain('aria-expanded={more}');
+    expect(bar).toContain('md:contents');
+    expect(bar).toContain('max-md:mb-px');
+    expect(bar).not.toContain('grid-cols-2');
     expect(bar).not.toContain('overflow-x-auto');
+  });
+  it('gives each select checkbox a 44 px tap target and keeps the 24 px look', () => {
+    expect(tab).toContain('<label className="flex size-11 shrink-0 items-center justify-center"><input type="checkbox"');
+    expect(tab).toContain('className="size-6" /></label>');
   });
   it('rests on the tab bar, is capped in height and keeps the safe-area inset on desktop', () => {
     expect(bar).toContain('bottom-[var(--bar-bottom,var(--tabbar-h))]');
