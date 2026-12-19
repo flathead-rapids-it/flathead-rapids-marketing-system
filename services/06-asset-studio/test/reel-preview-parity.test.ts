@@ -14,7 +14,7 @@ function fadePlan(): Plan {
     { type: 'zoom_in', from: 1, to: 1.2, anchor: { x: 0.3, y: 0.6 } },
     { type: 'pan', scale: 1.3, from: { x: 0.35, y: 0.4 }, to: { x: 0.7, y: 0.55 } },
     { type: 'still' },
-    { type: 'zoom_in', from: 1.1, to: 1.3, anchor: { x: 0.5, y: 0.5 } },
+    { type: 'frames', from: { cx: 0.5, cy: 0.5, zoom: 1.3 }, to: { cx: 0.3, cy: 0.45, zoom: 1.05 }, ease: 'in_out' },
   ];
   const cuts = [0, 30, 60, 90];
   const fadeMs = [0, 200, 0, 166.6667];
@@ -65,6 +65,19 @@ describe('parity with the Studio render', () => {
       expect(checked).toBeGreaterThanOrEqual(p.total_frames);
     });
   }
+  it('every ease matches the preview at every frame', () => {
+    for (const ease of ['linear', 'in', 'out', 'in_out'] as const) {
+      const m: Motion = { type: 'frames', from: { cx: 0.6, cy: 0.5, zoom: 1.1 }, to: { cx: 0.35, cy: 0.55, zoom: 1.4 }, ease };
+      const e = clipMotion(m, 45, '');
+      for (let on = 0; on < 45; on++) {
+        const want = motionAt(m, on, 45, 0);
+        const z = evalExpr(e.z, { on });
+        expect(want.zoom).toBeCloseTo(z, 9);
+        expect(want.originX).toBeCloseTo(evalExpr(e.x, { on, iw: 1, ih: 1, zoom: z }), 9);
+        expect(want.originY).toBeCloseTo(evalExpr(e.y, { on, iw: 1, ih: 1, zoom: z }), 9);
+      }
+    }
+  });
   it('pulse term equals Studio pulseValue', () => {
     const tau = pulseTau(15);
     expect(tau).toBe(tauFrames(15));
