@@ -23,6 +23,12 @@ describe('checkOverlays', () => {
     expect(msg([text({ text: '   ' })])).toMatch(/some text/);
     expect(msg([text({ text: 'a\nb' })])).toMatch(/cannot be drawn/);
   });
+  it('refuses invisible text and characters the fonts do not have, accepts accents', () => {
+    expect(msg([text({ text: '\u200b' })])).toMatch(/cannot be drawn/);
+    expect(msg([text({ text: 'GO \u{1F3C6}' })])).toMatch(/cannot be drawn/);
+    expect(msg([text({ text: '日本' })])).toMatch(/cannot be drawn/);
+    expect(msg([text({ text: 'Café “Final” – 5€' })])).toBe('ok');
+  });
   it('refuses positions outside 0 to 1, NaN and zero width', () => {
     expect(msg([stamp(1, { x: 1.01 })])).toMatch(/inside the picture/);
     expect(msg([stamp(1, { y: -0.1 })])).toMatch(/inside the picture/);

@@ -20,7 +20,7 @@ export function OverlayNotes({ ed }: { ed: OverlayEditorState }) {
       {ed.removed && (
         <div role="status" className="flex flex-wrap items-center gap-2 rounded-md bg-neutral-100 p-2 text-sm dark:bg-neutral-900">
           <span className="min-w-0 flex-1">Removed {ed.removed.name}.</span>
-          <button type="button" className={btn} onClick={ed.undoRemove}>Undo</button>
+          <button type="button" className={btn} aria-label={`Undo removing ${ed.removed.name}`} onClick={ed.undoRemove}>Undo</button>
         </div>
       )}
       {ed.late > 0 && totalMsOk(ed) && <p role="status" className="rounded-md bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{ed.late} overlay{ed.late === 1 ? ' starts' : 's start'} after the end of the Reel, so {ed.late === 1 ? 'it is' : 'they are'} left out when you make it. Move {ed.late === 1 ? 'it' : 'them'} earlier, or make the Reel longer.</p>}

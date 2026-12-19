@@ -152,12 +152,13 @@ export default function ReelBuilder() {
   /** Open a step. 'push' adds a history entry, so the browser's Back (and the Android back gesture) goes to the step before. */
   const goTo = useCallback((s: Step, mode: 'push' | 'replace' = 'push', want?: Pane | null) => {
     lastMove.current = Date.now();
-    if (mode === 'push' && s !== stepRef.current) pushed.current += 1;
+    const changed = s !== stepRef.current;
+    if (mode === 'push' && changed) pushed.current += 1;
     const p = s === 'media' ? reachablePane(want ?? defaultPane(picksRef.current), picksRef.current) : null;
     if (p) setPane(p);
     setStep(s);
     setStepAt((n) => n + 1);
-    setParams({ step: s, pick: p }, mode);
+    setParams({ step: s, pick: p, ...(changed ? { panel: null, overlay: null } : {}) }, mode);
   }, []);
   /** Open another screen of the photo step. Going forward pushes a history entry (Back returns); changing course replaces it. */
   const goPane = useCallback((p: Pane, mode: 'push' | 'replace' = 'push') => {
@@ -464,7 +465,7 @@ export default function ReelBuilder() {
         setKind('slideshow');
         setPickedPhotos(assets);
         setPhotos(out);
-        setInitial({ clips: re.clips, photoMs: re.photoMs, motion: re.motion, fadeMs: re.fadeMs, crops: re.crops, frames: re.frames });
+        setInitial({ clips: re.clips, photoMs: re.photoMs, motion: re.motion, fadeMs: re.fadeMs, crops: re.crops, frames: re.frames, overlays: re.overlays });
         setTrack(song);
         if (re.audioId && !song) setError('The song of this Reel could not be found, so the cuts are set by seconds per photo.');
         goTo('timing', 'replace');

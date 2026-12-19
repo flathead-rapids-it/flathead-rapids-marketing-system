@@ -24,7 +24,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 export function textSvg(text: string, style: NonNullable<Overlay['style']>): string {
   const { family, weight } = FONT_FAMILY[style.font];
   const size = 120;
-  const w = Math.ceil([...text].length * size * 0.85) + 120;
+  const w = Math.ceil([...text].length * size * 1.1) + 120;
   const h = size * 2;
   const fill = COLOR_HEX[style.color];
   const line = style.color === 'black' ? '#ffffff' : '#111111';

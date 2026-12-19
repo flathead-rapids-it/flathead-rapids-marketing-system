@@ -1,6 +1,6 @@
 // Server check for Reel overlays (design 3.4 item 4). The list comes from the browser, so every field is checked here.
 // Pure: no I/O. The logo lookup in the Library is `checkLogosActive`, which takes the query as an argument.
-import { FRAME_NAMES, MAX_OVERLAYS, MAX_OVERLAY_TEXT, OVERLAY_KINDS, OVERLAY_MOTIONS, STAMP_NAMES, TEXT_COLORS, TEXT_FONTS, type Overlay } from '@frys/reel-plan';
+import { FRAME_NAMES, isDrawableText, MAX_OVERLAYS, MAX_OVERLAY_TEXT, OVERLAY_KINDS, OVERLAY_MOTIONS, STAMP_NAMES, TEXT_COLORS, TEXT_FONTS, type Overlay } from '@frys/reel-plan';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONTROL = /[\u0000-\u001f\u007f]/;
@@ -44,7 +44,7 @@ export function checkOverlays(raw: unknown, durationMs: number): OverlaysChecked
     } else if (o.kind === 'text') {
       if (typeof o.text !== 'string' || !o.text.trim()) return no(`${at} needs some text`);
       if ([...o.text].length > MAX_OVERLAY_TEXT) return no(`${at} text can have at most ${MAX_OVERLAY_TEXT} characters`);
-      if (CONTROL.test(o.text)) return no(`${at} text has a character that cannot be drawn`);
+      if (CONTROL.test(o.text) || !isDrawableText(o.text)) return no(`${at} text has a character that cannot be drawn. Use letters, numbers and common punctuation`);
       const s = o.style;
       if (!isObj(s) || !oneOf(TEXT_FONTS, s.font) || !oneOf(TEXT_COLORS, s.color) || typeof s.outline !== 'boolean') return no(`${at} needs a font, a colour and an outline choice from the lists`);
       v.text = o.text;

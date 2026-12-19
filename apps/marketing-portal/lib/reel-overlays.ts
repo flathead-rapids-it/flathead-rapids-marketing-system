@@ -1,7 +1,7 @@
 // Stamps, text, logos and frames on a Reel (design 3.3). Pure functions: no React, no network.
 // An overlay is one object (see Overlay in @frys/reel-plan). x and y are its centre and width its width, as fractions of the 1080x1920 frame.
 // Times are Reel ms. The server checks every field again (services/06-asset-studio/src/reel-overlays-check.ts); this file keeps the editor inside those limits.
-import { FRAME_NAMES, MAX_OVERLAYS, MAX_OVERLAY_TEXT, STAMP_NAMES, TEXT_COLORS, TEXT_FONTS, type Overlay, type OverlayKind, type TextStyle } from '@frys/reel-plan';
+import { FRAME_NAMES, isDrawableText, MAX_OVERLAYS, MAX_OVERLAY_TEXT, STAMP_NAMES, TEXT_COLORS, TEXT_FONTS, type Overlay, type OverlayKind, type TextStyle } from '@frys/reel-plan';
 
 export type { Overlay, OverlayKind, TextStyle };
 export { MAX_OVERLAYS, MAX_OVERLAY_TEXT, TEXT_COLORS, TEXT_FONTS };
@@ -93,6 +93,9 @@ export function fitOverlay(o: Overlay, totalMs: number): Overlay {
   if (o.kind === 'text' && o.text !== undefined) out.text = cutText(o.text);
   return out;
 }
+
+/** A time at which the overlay can be seen: past its fade-in, so a just-added one is not at alpha 0. */
+export const viewMs = (o: Pick<Overlay, 'start_ms' | 'end_ms' | 'fade_ms'>): number => Math.min(o.end_ms - 1, o.start_ms + Math.max(o.fade_ms, 1));
 
 /** A new overlay at the playhead for 2 s, or null when the Reel already has the most it may. A logo stays 6 s from the start (or the whole Reel if shorter). */
 export function makeOverlay(pick: NewOverlay, headMs: number, totalMs: number, count: number, logo: LogoSpot = DEFAULT_LOGO_SPOT, rand?: () => number): Overlay | null {
@@ -268,6 +271,8 @@ export function overlayProblems(list: Overlay[]): string[] {
   const out: string[] = [];
   const empty = list.filter((o) => o.kind === 'text' && !(o.text ?? '').trim()).length;
   if (empty) out.push(`${empty === 1 ? 'A text overlay is' : `${empty} text overlays are`} empty. Type some text or delete ${empty === 1 ? 'it' : 'them'}.`);
+  const odd = list.filter((o) => o.kind === 'text' && !isDrawableText(o.text ?? '')).length;
+  if (odd) out.push(`${odd === 1 ? 'A text overlay has' : `${odd} text overlays have`} a character that cannot be drawn (such as an emoji). Use letters, numbers and common punctuation.`);
   if (list.length > MAX_OVERLAYS) out.push(`A Reel can have at most ${MAX_OVERLAYS} overlays.`);
   return out;
 }

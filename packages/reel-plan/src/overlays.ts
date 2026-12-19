@@ -8,6 +8,16 @@ export type OverlayKind = (typeof OVERLAY_KINDS)[number];
 export const MAX_OVERLAYS = 20;
 export const MAX_OVERLAY_TEXT = 40;
 
+/**
+ * Characters all three text fonts (Anton, Nunito, Pacifico) have: Latin letters, digits, common punctuation, accents, curly quotes, dashes, ellipsis, euro.
+ * Anything else (emoji, CJK, zero-width and other invisible characters) has no glyph in the render, which has no system fonts.
+ */
+const OVERLAY_TEXT_CHAR = /^[\u0020-\u007e\u00a1-\u00ac\u00ae-\u00ff\u0100-\u0131\u0134-\u017e\u2018\u2019\u201c\u201d\u2013\u2014\u2026\u20ac]$/;
+/** True when every character of `t` can be drawn in all three fonts. */
+export const isDrawableText = (t: string): boolean => [...t].every((c) => OVERLAY_TEXT_CHAR.test(c));
+/** `t` with the characters that cannot be drawn taken out. */
+export const drawableText = (t: string): string => [...t].filter((c) => OVERLAY_TEXT_CHAR.test(c)).join('');
+
 /** Fixed name lists. A stamp or frame name outside the list is refused. The art arrives in a later PR (O5) and extends these lists. */
 export const STAMP_NAMES = [
   'star', 'heart', 'fire', 'trophy', 'medal', 'ball', 'goal', 'whistle',
