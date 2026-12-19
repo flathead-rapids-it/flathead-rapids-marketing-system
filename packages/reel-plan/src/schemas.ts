@@ -126,6 +126,13 @@ const message = {
   properties: { code: str(60), message: str(300), clip_index: { type: ['integer', 'null'] } },
 };
 
+const framing = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['cx', 'cy', 'zoom'],
+  properties: { cx: num(0, 1), cy: num(0, 1), zoom: num(1, 3) },
+};
+
 const motion = {
   oneOf: [
     { type: 'object', additionalProperties: false, required: ['type'], properties: { type: { const: 'still' } } },
@@ -140,6 +147,12 @@ const motion = {
       additionalProperties: false,
       required: ['type', 'scale', 'from', 'to'],
       properties: { type: { const: 'pan' }, scale: num(1, 3), from: xy, to: xy },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['type', 'from', 'to', 'ease'],
+      properties: { type: { const: 'frames' }, from: framing, to: framing, ease: { enum: ['linear', 'in', 'out', 'in_out'] } },
     },
   ],
 };

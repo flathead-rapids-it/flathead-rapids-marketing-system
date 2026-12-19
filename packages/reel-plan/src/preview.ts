@@ -3,6 +3,7 @@
 // and reel-hits.ts (pulseExpr, flashExpr). Fades are centred on the cut: pre = ceil(f/2) frames before it.
 // Design: .review/reels-ux-redesign.md section D2.
 import { PULSE_ZOOM, MAX_FLASH } from './styles.js';
+import { easeAt } from './motion.js';
 import type { Motion, Plan } from './types.js';
 import { buildSteps, videoTimeAt, type Step } from './video-steps.js';
 
@@ -88,6 +89,15 @@ export function motionAt(m: Motion, on: number, length: number, pulse: number): 
       z = clamp(m.scale + pulse, 1, 10);
       const cx = m.from.x + ((m.to.x - m.from.x) * on) / last;
       const cy = m.from.y + ((m.to.y - m.from.y) * on) / last;
+      ox = clamp(cx - 1 / z / 2, 0, 1 - 1 / z);
+      oy = clamp(cy - 1 / z / 2, 0, 1 - 1 / z);
+      break;
+    }
+    case 'frames': {
+      const u = easeAt(m.ease, on / last);
+      z = clamp(m.from.zoom + (m.to.zoom - m.from.zoom) * u + pulse, 1, 10);
+      const cx = m.from.cx + (m.to.cx - m.from.cx) * u;
+      const cy = m.from.cy + (m.to.cy - m.from.cy) * u;
       ox = clamp(cx - 1 / z / 2, 0, 1 - 1 / z);
       oy = clamp(cy - 1 / z / 2, 0, 1 - 1 / z);
       break;
