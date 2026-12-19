@@ -62,7 +62,7 @@ describe('add form keeps typed text', () => {
 });
 
 describe('objective list pill', () => {
-  it('is labelled as the stage so it does not clash with the header status', () => {
-    expect(src('components/objective/Objectives.tsx')).toContain('Stage: {STAGE_LABEL[listStage(o)]}');
+  it('uses the same one status word as the header (no "Stage:" prefix, no second word)', () => {
+    expect(src('components/objective/Objectives.tsx')).toContain('<StatusChip status={o.status}');
   });
 });
