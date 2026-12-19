@@ -1,38 +1,27 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { BusyButton, danger, secondary } from '../ui';
 import RevealAlert from '../RevealAlert';
 import { useReveal } from '../useReveal';
 import { REVEAL_MARGIN } from '../../lib/scroll';
 import { DEFAULT_DRY_RUN, REAL_POST_WARNING } from '../../lib/campaigns';
 import { objErrorText, type Item } from '../../lib/objectives';
-import type { ScheduleRow } from '../../lib/schedule';
+import { postNowLine, type ScheduleRow } from '../../lib/schedule';
 import { useObjApi } from './useObjApi';
 import ModeChip, { ModeSwitch } from './ModeChip';
-import { ChannelRows, toRows, useFiringPoll } from './ItemSchedule';
+import { toRows } from './ItemSchedule';
 
 /** Post an approved item now. Practice run is on by default; a real post needs the LIVE switch and then a second confirmation. */
-export default function ItemPostNow({ item, onDone, disabledReason }: { item: Item; onDone: () => void; /** Set: nothing can be posted now, and this says why. The box stays in place. */ disabledReason?: string }) {
+export default function ItemPostNow({ item, rows, onRows, onDone, disabledReason }: { item: Item; /** The post's schedule rows. ItemView owns them; the rows are shown once, in Schedule. */ rows: ScheduleRow[]; onRows: (rows: ScheduleRow[]) => void; onDone: () => void; /** Set: nothing can be posted now, and this says why. The box stays in place. */ disabledReason?: string }) {
   const api = useObjApi();
   const [dryRun, setDryRun] = useState(DEFAULT_DRY_RUN);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ dry: boolean; at: number } | null>(null);
-  const [rows, setRows] = useState<ScheduleRow[]>([]);
   const doneRef = useRef<HTMLDivElement>(null);
   useReveal(doneRef, done);
-
-  // After a Reel post, Meta still makes the video. Ask again until no row is "firing".
-  const reload = useCallback(async () => {
-    try {
-      setRows(toRows((await api.schedule(item.objective_id, item.id)).data));
-    } catch {
-      /* the next poll tries again */
-    }
-  }, [api, item.objective_id, item.id]);
-  useFiringPoll(item, rows, () => void reload());
 
   async function run() {
     setConfirming(false);
@@ -40,7 +29,7 @@ export default function ItemPostNow({ item, onDone, disabledReason }: { item: It
     setError(null);
     try {
       const r = await api.postNow(item.objective_id, item.id, dryRun);
-      setRows(toRows(r.data));
+      onRows(toRows(r.data));
       setDone({ dry: dryRun, at: Date.now() });
       onDone();
     } catch (e) {
@@ -68,8 +57,7 @@ export default function ItemPostNow({ item, onDone, disabledReason }: { item: It
       {error && <RevealAlert>{error}</RevealAlert>}
       {done && (
         <div ref={doneRef} aria-live="polite" className={`grid gap-2 rounded-md bg-neutral-50 p-3 text-sm dark:bg-neutral-900 ${REVEAL_MARGIN}`}>
-          <p>{done.dry ? 'Practice run done. Nothing was posted.' : 'Sent. The result is below and in Post history.'}</p>
-          <ChannelRows item={item} rows={rows} onRows={setRows} onChanged={onDone} />
+          <p>{postNowLine(done.dry, rows)}</p>
         </div>
       )}
       {confirming && (

@@ -1,15 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { BusyButton, danger, input, primary, secondary } from '../ui';
 import RevealAlert from '../RevealAlert';
 import { useApi } from '../Shell';
 import { useReveal } from '../useReveal';
-import { DEFAULT_DRY_RUN, POST_POLL_MS, modeOf, REAL_POST_WARNING } from '../../lib/campaigns';
+import { DEFAULT_DRY_RUN, modeOf, REAL_POST_WARNING } from '../../lib/campaigns';
 import { REVEAL_MARGIN } from '../../lib/scroll';
 import {
   STATE_LABEL, TIME_ZONE, activeRows, alsoThatDay, busyTimes, calendarWindow, canCancel, canRetry, channelLabel, checkSchedule, defaultInput,
-  failureText, formatDenver, nextFreeSlot, partialLine, pickTime, rowLinks, sameReelRows, sameTimes, shouldPoll, toDenverInput, tomorrowNine,
+  failureText, formatDenver, nextFreeSlot, partialLine, pickTime, rowLinks, sameReelRows, sameTimes, toDenverInput, tomorrowNine,
   type CalendarRow, type ScheduleRow,
 } from '../../lib/schedule';
 import { FACEBOOK_FIRST_NOTE, objErrorText, type Channel, type Item } from '../../lib/objectives';
@@ -22,16 +22,6 @@ const OBJ = '/campaigns/v1/objectives';
 export const toRows = (data: unknown[]): ScheduleRow[] => (data as { objective_id: string }[]).map((r) => ({ ...r, campaign_id: r.objective_id }) as unknown as ScheduleRow);
 
 const Dots = () => <span aria-hidden className="size-4 shrink-0 rounded-full border-2 border-current border-t-transparent opacity-80 motion-safe:animate-spin" />;
-
-/** Keeps a Reel's rows fresh while Meta makes the video. Stops by itself once no row is "firing". */
-export function useFiringPoll(item: Item, rows: ScheduleRow[], load: () => void) {
-  const firing = shouldPoll(item.kind, rows);
-  useEffect(() => {
-    if (!firing) return;
-    const t = setInterval(load, POST_POLL_MS);
-    return () => clearInterval(t);
-  }, [firing, load]);
-}
 
 /**
  * One line per channel: time, state, mode, the result, a link to the live post, and Retry for a definite failure.
@@ -103,11 +93,10 @@ export function ChannelRows({ item, rows, onRows, onChanged }: { item: Item; row
 }
 
 /** Schedule an approved Post (or Reel): one time for both channels, or one each. Times are Denver time. Practice run is the default. */
-export default function ItemSchedule({ item, onChanged, disabledReason }: { item: Item; onChanged: () => void; /** Set: nothing can be scheduled now, and this says why. The box stays in place. */ disabledReason?: string }) {
+export default function ItemSchedule({ item, rows, onRows, reload, onChanged, disabledReason }: { item: Item; /** The post's schedule rows. ItemView owns, loads and polls them. */ rows: ScheduleRow[]; onRows: (rows: ScheduleRow[]) => void; reload: () => Promise<void>; onChanged: () => void; /** Set: nothing can be scheduled now, and this says why. The box stays in place. */ disabledReason?: string }) {
   const api = useObjApi();
   const raw = useApi();
   const channels: Channel[] = item.channels;
-  const [rows, setRows] = useState<ScheduleRow[]>([]);
   const [editing, setEditing] = useState(false);
   const [sameChoice, setSame] = useState(true);
   // Instagram waits for Facebook, so a post with Instagram has one time for both. "One each" is only for Facebook-only posts, which have one channel anyway.
@@ -124,16 +113,6 @@ export default function ItemSchedule({ item, onChanged, disabledReason }: { item
   const [savedAt, setSavedAt] = useState(0);
   const rowsRef = useRef<HTMLDivElement>(null);
   useReveal(rowsRef, savedAt);
-
-  const load = useCallback(async () => {
-    try {
-      setRows(toRows((await api.schedule(item.objective_id, item.id)).data));
-    } catch (e) {
-      setError(objErrorText(e, 'Could not load the schedule.'));
-    }
-  }, [api, item.objective_id, item.id]);
-  useEffect(() => void load(), [load]);
-  useFiringPoll(item, rows, () => void load());
 
   const shown = activeRows(rows);
 
@@ -210,7 +189,7 @@ export default function ItemSchedule({ item, onChanged, disabledReason }: { item
     setError(null);
     try {
       await api.setSchedule(item.objective_id, item.id, t, dryRun);
-      await load();
+      await reload();
       setEditing(false);
       setSavedAt((n) => n + 1);
       onChanged();
@@ -226,7 +205,7 @@ export default function ItemSchedule({ item, onChanged, disabledReason }: { item
     setError(null);
     try {
       await api.cancelSchedule(item.objective_id, item.id);
-      await load();
+      await reload();
       setSavedAt((n) => n + 1);
       onChanged();
     } catch (e) {
@@ -251,7 +230,7 @@ export default function ItemSchedule({ item, onChanged, disabledReason }: { item
     <section aria-label="Schedule" className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
       <h3 className="font-semibold">Schedule</h3>
       <div ref={rowsRef} className={`grid gap-3 ${REVEAL_MARGIN}`}>
-        <ChannelRows item={item} rows={rows} onRows={setRows} onChanged={onChanged} />
+        <ChannelRows item={item} rows={rows} onRows={onRows} onChanged={onChanged} />
       </div>
       {locked && <p id={reasonId} role="status" className="text-sm text-neutral-700 dark:text-neutral-300">{disabledReason}</p>}
       {!locked && !editing && !shown.length && <p className="text-sm text-neutral-600 dark:text-neutral-400">Practice run is the default. Nothing is posted unless you switch to LIVE.</p>}

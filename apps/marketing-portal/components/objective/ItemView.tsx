@@ -15,7 +15,8 @@ import { revealSection, REVEAL_MARGIN } from '../../lib/scroll';
 import { EDIT_APPROVED_LINE, POSTING_LOCKED, TONE_CLASS, canEditApproved, leftOf, leftChecklist, postLinkParams, postStage, primaryOf, type Target } from '../../lib/post-screen';
 import { loadErrorKind } from '../../lib/campaigns';
 import { setParams } from '../../lib/deeplink';
-import { publishReason } from '../../lib/reel-attach';
+import { publishReason, UNDO_MS } from '../../lib/reel-attach';
+import type { ScheduleRow } from '../../lib/schedule';
 import { useQueryParam } from '../useQueryParam';
 import { clearBackup, createAutosaver, isDirty, isStale, patchOf, readBackup, restorable, writeBackup, type Autosaver, type Backup, type Fields, type SaveState } from '../../lib/autosave';
 import { subscribeNetwork } from '../../lib/network';
@@ -24,7 +25,7 @@ import {
 } from '../../lib/objectives';
 import Thread from './Thread';
 import ItemPostNow from './ItemPostNow';
-import ItemSchedule from './ItemSchedule';
+import ItemSchedule, { toRows } from './ItemSchedule';
 import PhotoPicker from './PhotoPicker';
 import ReelAttach from './ReelAttach';
 import SaveChip from './SaveChip';
@@ -65,7 +66,14 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
   const [deleting, setDeleting] = useState(false);
   const [tick, setTick] = useState(0);
   // The post's schedule rows, to tell scheduled, posting and failed apart. Null: not read (the post's own state decides).
-  const [rows, setRows] = useState<{ state: string; dry_run?: boolean }[] | null>(null);
+  // ItemView is the only owner: Schedule and Post now get them as props, and this is the only poller.
+  const [rows, setRows] = useState<ScheduleRow[] | null>(null);
+  // Remove photo gives an 8 second Undo that puts the photo back.
+  const [photoUndo, setPhotoUndo] = useState<{ variant: string; at: number } | null>(null);
+  const photoNoteRef = useRef<HTMLDivElement>(null);
+  const photoTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(photoTimer.current), []);
+  useReveal(photoNoteRef, photoUndo?.at);
   // Counts the steps (send, approve...) that finished, so the header scrolls into view after each one.
   const [stepTick, setStepTick] = useState(0);
   const headRef = useRef<HTMLElement>(null);
@@ -108,7 +116,7 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
   const itemState = item?.state;
   const loadRows = useCallback(async () => {
     if (itemState !== 'approved' && itemState !== 'posted') return setRows(null);
-    try { setRows((await api.schedule(objective.id, itemId)).data); } catch { setRows(null); }
+    try { setRows(toRows((await api.schedule(objective.id, itemId)).data)); } catch { setRows(null); }
   }, [api, objective.id, itemId, itemState]);
   useEffect(() => void loadRows(), [loadRows, tick]);
   // A Reel stays "firing" while Meta makes the video: ask again until it settles, then read the post.
@@ -194,6 +202,12 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
     }
   }
 
+  const offerPhotoUndo = (variant: string) => {
+    clearTimeout(photoTimer.current);
+    setPhotoUndo({ variant, at: Date.now() });
+    photoTimer.current = setTimeout(() => setPhotoUndo(null), UNDO_MS);
+  };
+
   const who = { isAdmin, canWrite };
   const stage = postStage(item, rows, who);
   const primaryAct = primaryOf(item, stage, who);
@@ -232,7 +246,6 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-lg font-semibold">{KIND_LABEL[item.kind]}</h3>
           <span data-stage={stage.key} className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium ${TONE_CLASS[stage.tone]}`}>
-            {(stage.key === 'posting') && <span aria-hidden className="size-3 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin" />}
             {stage.label}
           </span>
           {!canWrite && <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium dark:bg-neutral-800">View only</span>}
@@ -295,9 +308,16 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
               {editable && !picking && (
                 <div className="flex flex-wrap gap-2">
                   <button type="button" disabled={busy} onClick={() => setPicking(true)} className={secondary}>{photo ? 'Change photo' : 'Choose a photo'}</button>
-                  {photo && <BusyButton variant="secondary" busy={doing === 'photo'} busyLabel="Removing…" disabled={busy} onClick={() => void run(() => api.removePhoto(objective.id, item.id, photo), undefined, 'photo')}>Remove photo</BusyButton>}
+                  {photo && <BusyButton variant="secondary" busy={doing === 'photo'} busyLabel="Removing…" disabled={busy} onClick={() => void run(() => api.removePhoto(objective.id, item.id, photo), () => offerPhotoUndo(photo), 'photo')}>Remove photo</BusyButton>}
                 </div>
               )}
+              <div ref={photoNoteRef} aria-live="polite" className={`grid gap-2 text-sm empty:hidden ${REVEAL_MARGIN}`}>
+                {photoUndo && (
+                  <p role="status" className="flex flex-wrap items-center gap-2">Photo removed.
+                    <BusyButton variant="secondary" busy={doing === 'photoundo'} busyLabel="Undoing…" disabled={busy} onClick={() => void run(() => api.addPhoto(objective.id, item.id, photoUndo.variant), () => { clearTimeout(photoTimer.current); setPhotoUndo(null); }, 'photoundo')}>Undo</BusyButton>
+                  </p>
+                )}
+              </div>
               {editable && picking && (
                 <PhotoPicker channels={item.channels} onCancel={() => setPicking(false)}
                   onPick={(v) => void run(async () => { if (photo && photo !== v) await api.removePhoto(objective.id, item.id, photo); await api.addPhoto(objective.id, item.id, v); }, () => setPicking(false))} />
@@ -390,8 +410,8 @@ export default function ItemView({ objective, itemId, onChanged, onClose }: { ob
 
       {canWrite && item.state !== 'removed' && (
         <div ref={publishRef} className={`grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 lg:items-start ${REVEAL_MARGIN}`}>
-          <ItemSchedule item={item} onChanged={refresh} disabledReason={publishNote} />
-          <ItemPostNow item={item} onDone={refresh} disabledReason={publishNote} />
+          <ItemSchedule item={item} rows={rows ?? []} onRows={setRows} reload={loadRows} onChanged={refresh} disabledReason={publishNote} />
+          <ItemPostNow item={item} rows={rows ?? []} onRows={setRows} onDone={refresh} disabledReason={publishNote} />
         </div>
       )}
       <Thread id={objective.id} itemId={item.id} refresh={`${item.state}-${tick}`} />
