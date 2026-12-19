@@ -7,12 +7,16 @@ import { displayName, hasAnyRole, rolesOf } from '@frys/web-auth';
 import { harnessReader } from '../lib/harnessRole';
 import { API_URL, useAuth } from './AuthProvider';
 import { ApiError, createApi, type Api } from '../lib/api';
-import CommandPalette, { OPEN_SHORTCUTS_EVENT } from './CommandPalette';
+import dynamic from 'next/dynamic';
+import { OPEN_SHORTCUTS_EVENT } from './shortcutsEvent';
 import MobileNav from './MobileNav';
 import NavBadge from './NavBadge';
 import { HOME_HREF, badgeLabel, isActive, navBadges, navFor } from '../lib/nav';
 import { objectivesApi } from '../lib/objectives';
 import { REDIRECT_FLAG, hasUnsavedInput, redirectMarkerActive, shouldAutoRedirect, startQuietRenewal } from '../lib/session';
+
+// Loaded after first paint: the palette is only used on a keystroke, so it stays out of the first load.
+const CommandPalette = dynamic(() => import('./CommandPalette'), { ssr: false });
 
 const ApiContext = createContext<Api | null>(null);
 

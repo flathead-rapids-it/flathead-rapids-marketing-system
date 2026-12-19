@@ -21,7 +21,7 @@ describe('fresh-eyes fixes', () => {
     expect(b).toContain('if (!went) {');
   });
   it('9 and 10: Use is a BusyButton and one song is busy at a time', () => {
-    const m = read('components/MusicPicker.tsx');
+    const m = read('components/MusicPickerBody.tsx') + read('components/MusicRow.tsx');
     expect(m).toContain('<BusyButton variant={picked');
     expect(m).toContain('disabled={disabled || !!busy}');
   });

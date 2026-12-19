@@ -77,7 +77,7 @@ function Splash() {
     <main aria-busy="true" className="flex min-h-dvh items-center justify-center p-6 text-center">
       {stage >= 1 && (
         <p role="status" className="flex items-center gap-3 text-neutral-600 dark:text-neutral-400">
-          {stage >= 2 && <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-neutral-300 border-t-brand" />}
+          {stage >= 2 && <span aria-hidden className="inline-block size-5 motion-safe:animate-spin rounded-full border-2 border-neutral-300 border-t-brand" />}
           Signing you in…
         </p>
       )}

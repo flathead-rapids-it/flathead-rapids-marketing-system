@@ -3,7 +3,7 @@ import { join } from 'path';
 import type { CatalogRow } from '../lib/api';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MusicRow } from '../components/MusicPicker';
+import { MusicRow } from '../components/MusicRow';
 import Wait from '../components/Wait';
 import { bpmLabel, filterActive, filterCatalog, filterView, moodLabel, trackInfo } from '../lib/music-filter';
 
@@ -101,7 +101,7 @@ describe('MusicFilters', () => {
     expect(src).toContain('aria-pressed');
   });
   it('the picker shows the unchecked note and asks Meta for a fresh link, never stores one', () => {
-    const p = readFileSync(join(__dirname, '..', 'components/MusicPicker.tsx'), 'utf8');
+    const p = ['MusicPickerBody.tsx', 'MusicRow.tsx'].map((f) => readFileSync(join(__dirname, '..', 'components', f), 'utf8')).join('\n');
     expect(p).toContain('MOOD_RULE_CHECKED');
     expect(p).toContain('api.audioTrack(');
   });
