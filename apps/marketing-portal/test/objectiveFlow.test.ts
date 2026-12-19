@@ -1,4 +1,5 @@
-import { checklistOf, defaultTab, listStage, missingOf, needsWorkLine, nextStep, stageOf } from '../lib/objectiveFlow';
+import { readParam } from '../lib/deeplink';
+import { LIST_FILTERS, checklistOf, defaultTab, hasMore, listCountText, listFilterOf, listStage, matchesQuery, mergePage, missingOf, needsWorkLine, nextStep, stageOf, stepParams } from '../lib/objectiveFlow';
 import type { Item, Objective } from '../lib/objectives';
 
 const TODAY = '2027-03-10';
@@ -38,7 +39,7 @@ describe('listStage', () => {
 
 describe('nextStep', () => {
   it('draft: add the first post', () => {
-    expect(nextStep('draft', [])).toEqual({ text: 'Add your first post.', button: { label: 'Add post', tab: 'posts', add: true } });
+    expect(nextStep('draft', [])).toEqual({ text: 'Add your first post.', button: { label: 'Add post', tab: 'posts', add: 'image' } });
   });
   it('planning: names what is missing, then asks to send', () => {
     const lacking = [item('a', 'draft', { assets: [] }), item('b', 'draft', { assets: [] }), item('c', 'draft', { assets: [] }), item('d', 'draft')];
@@ -113,5 +114,56 @@ describe('list helpers', () => {
     expect(defaultTab(null)).toBe('goals');
     expect(defaultTab('draft')).toBe('goals');
     expect(defaultTab('planning')).toBe('posts');
+  });
+});
+
+describe('first post button', () => {
+  it('opens the photo form, which ?add=image does and ?add=1 did not', () => {
+    const b = nextStep('draft', []).button!;
+    expect(stepParams(b)).toEqual({ tab: 'posts', item: null, add: 'image' });
+  });
+  it('other buttons clear add', () => {
+    expect(stepParams(nextStep('done', []).button!)).toEqual({ tab: 'results', item: null, add: null });
+  });
+});
+
+describe('objective list: filter, search, paging', () => {
+  const o = { id: 'abc-123', name: 'Spring Signups', goal_statement: 'Fill the U12 teams', primary_kpi: 'Signups' };
+  it('has a Paused filter and ignores unknown statuses', () => {
+    expect(LIST_FILTERS.map((f) => f.value)).toContain('paused');
+    expect(listFilterOf('paused')).toBe('paused');
+    expect(listFilterOf('nope')).toBe('');
+    expect(listFilterOf(null)).toBe('');
+  });
+  it('search matches name, goal, KPI and ID, ignoring case and spaces', () => {
+    expect(matchesQuery(o, '')).toBe(true);
+    expect(matchesQuery(o, '  spring ')).toBe(true);
+    expect(matchesQuery(o, 'u12')).toBe(true);
+    expect(matchesQuery(o, 'SIGNUPS')).toBe(true);
+    expect(matchesQuery(o, 'C-12')).toBe(true);
+    expect(matchesQuery(o, 'fall')).toBe(false);
+    expect(matchesQuery({ ...o, primary_kpi: null }, 'x')).toBe(false);
+  });
+  it('Show more appends a page and never doubles a row', () => {
+    const a = [{ id: '1', n: 'old' }, { id: '2', n: 'b' }];
+    expect(mergePage(a, [{ id: '2', n: 'new' }, { id: '3', n: 'c' }]).map((x) => x.id)).toEqual(['1', '2', '3']);
+    expect(hasMore(50, 61)).toBe(true);
+    expect(hasMore(61, 61)).toBe(false);
+    expect(hasMore(0, 0)).toBe(false);
+  });
+  it('count line tells how much is loaded', () => {
+    expect(listCountText(0, 0, 0, '')).toBe('No objectives yet.');
+    expect(listCountText(1, 1, 1, '')).toBe('1 objective');
+    expect(listCountText(50, 50, 60, '')).toBe('50 of 60 objectives');
+    expect(listCountText(2, 50, 60, 'x')).toBe('2 of 50 loaded match (60 in all)');
+  });
+});
+
+describe('list params are separate from the Reel picker params', () => {
+  it('?rq, ?rf and ?pick do not touch the objective list search or filter', () => {
+    const search = '?id=x&rq=beach&rf=posted&pick=reel';
+    expect(readParam(search, 'q')).toBeNull();
+    expect(readParam(search, 'status')).toBeNull();
+    expect(listFilterOf(readParam(search, 'rf'))).toBe('');
   });
 });

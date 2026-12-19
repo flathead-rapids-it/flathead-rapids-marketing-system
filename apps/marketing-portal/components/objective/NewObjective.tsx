@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Wait from '../Wait';
+import { useReveal } from '../useReveal';
+import { REVEAL_MARGIN } from '../../lib/scroll';
 import { Alert, BusyButton, input } from '../ui';
 import { newObjectiveProblem, objErrorText, parseTarget, todayISO, type Objective, type Template } from '../../lib/objectives';
 import { useObjApi } from './useObjApi';
@@ -23,6 +25,8 @@ export default function NewObjective({ onCreated, onCancel }: { onCreated: (o: O
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  useReveal(errorRef, error);
 
   useEffect(() => {
     let live = true;
@@ -59,7 +63,7 @@ export default function NewObjective({ onCreated, onCancel }: { onCreated: (o: O
   }
 
   return (
-    <form onSubmit={save} aria-label="New objective" className="grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-4">
+    <form onSubmit={save} aria-label="New objective" className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <h2 className="text-lg font-semibold">New objective</h2>
       <fieldset className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <legend className="mb-1 text-sm">What do you want to do?</legend>
@@ -123,7 +127,7 @@ export default function NewObjective({ onCreated, onCancel }: { onCreated: (o: O
         </>
       )}
 
-      {error && <Alert>{error}</Alert>}
+      {error && <div ref={errorRef} className={REVEAL_MARGIN}><Alert>{error}</Alert></div>}
       <div className="sticky bottom-[var(--tabbar-h)] z-10 -mx-4 flex gap-2 border-t border-neutral-200 bg-white/95 px-4 py-2 md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 dark:border-neutral-800 dark:bg-neutral-950/95 md:dark:bg-transparent">
         <BusyButton type="submit" busy={busy} busyLabel="Saving…" disabled={!tpl} aria-describedby={tpl ? undefined : 'new-obj-why'}>Save draft</BusyButton>
         {!tpl && <p id="new-obj-why" className="text-sm text-neutral-600 dark:text-neutral-400">Pick a template to save.</p>}

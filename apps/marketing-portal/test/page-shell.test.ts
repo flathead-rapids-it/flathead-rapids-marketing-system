@@ -22,6 +22,11 @@ describe('PageShell', () => {
   it('is the Measure page box too', () => {
     expect(PAGE).toBe(PAGE_SHELL);
   });
+  it('has no max width on the objective detail and new-objective pages', () => {
+    for (const f of ['ObjectiveDetail', 'NewObjective']) {
+      expect(readFileSync(join(__dirname, '..', 'components', 'objective', `${f}.tsx`), 'utf8')).not.toMatch(/max-w-/);
+    }
+  });
   it('is used by every single-column page', () => {
     const files = ['ReelLibrary', 'ReelDetail', 'ReelBuilder', 'PostHistory', 'UploadSwitch', 'PageLoading'];
     for (const f of files) {

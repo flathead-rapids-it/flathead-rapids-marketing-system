@@ -64,7 +64,7 @@ export const missingOf = (p: Parameters<typeof checklistOf>[0]): string[] => che
 export interface NextStep {
   text: string;
   /** What the button does. `copy` copies the page link. Otherwise it opens a tab, optionally one post. */
-  button: { label: string; tab?: 'goals' | 'posts' | 'results'; item?: string; add?: boolean; copy?: boolean } | null;
+  button: { label: string; tab?: 'goals' | 'posts' | 'results'; item?: string; add?: 'image' | 'reel'; copy?: boolean } | null;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -78,7 +78,7 @@ export function nextStep(
   const rows = opts.schedules;
   switch (stage) {
     case 'draft':
-      return { text: 'Add your first post.', button: { label: 'Add post', tab: 'posts', add: true } };
+      return { text: 'Add your first post.', button: { label: 'Add post', tab: 'posts', add: 'image' } };
     case 'planning': {
       const rejected = items.filter((i) => i.state === 'rejected');
       const drafts = items.filter((i) => i.state === 'draft');
@@ -134,3 +134,36 @@ export function needsWorkLine(o: { pending_count?: number; incomplete_count?: nu
 
 /** Tab to open when the address has none: Goals only for a Draft, else Posts. */
 export const defaultTab = (stage: Stage | null): 'goals' | 'posts' => (stage && stage !== 'draft' ? 'posts' : 'goals');
+
+/** The address changes a Next step button makes. Add opens the photo form (?add=image), the one the Posts tab knows. */
+export function stepParams(b: NonNullable<NextStep['button']>): Record<string, string | null> {
+  return { tab: b.tab ?? null, item: b.item ?? null, add: b.add ?? null };
+}
+
+/** The objective list: status filters, paging and search. Search runs on the loaded rows (the API has no text search). */
+export const LIST_PAGE = 50;
+export const LIST_FILTERS: { value: string; label: string }[] = [
+  { value: '', label: 'All' }, { value: 'active', label: 'Active' }, { value: 'draft', label: 'Drafts' }, { value: 'paused', label: 'Paused' }, { value: 'ended', label: 'Ended' },
+];
+/** A status from the address, or '' (All) when it is missing or unknown. */
+export const listFilterOf = (raw: string | null): string => (LIST_FILTERS.some((f) => f.value === raw) ? (raw as string) : '');
+
+export function matchesQuery(o: Pick<Objective, 'id' | 'name' | 'goal_statement'> & { primary_kpi?: string | null }, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [o.name, o.goal_statement, o.primary_kpi ?? '', o.id].some((v) => (v ?? '').toLowerCase().includes(q));
+}
+
+/** Add a page to the list. A row that is already there is replaced, not doubled. */
+export function mergePage<T extends { id: string }>(have: T[], page: T[]): T[] {
+  const ids = new Set(page.map((p) => p.id));
+  return [...have.filter((h) => !ids.has(h.id)), ...page];
+}
+export const hasMore = (loaded: number, total: number) => loaded < total;
+
+/** One line above the list. */
+export function listCountText(shown: number, loaded: number, total: number, query: string): string {
+  if (query.trim()) return `${shown} of ${loaded} loaded match${total > loaded ? ` (${total} in all)` : ''}`;
+  if (total === 0) return 'No objectives yet.';
+  return total > loaded ? `${loaded} of ${total} objectives` : `${total} objective${total === 1 ? '' : 's'}`;
+}

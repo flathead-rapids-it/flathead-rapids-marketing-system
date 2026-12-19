@@ -1,12 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import CopyLink from '../CopyLink';
 import IdChip from '../IdChip';
 import NotFound from '../NotFound';
 import Wait from '../Wait';
 import { useQueryParam } from '../useQueryParam';
-import { Alert, BusyButton, primary, secondary } from '../ui';
+import { useReveal } from '../useReveal';
+import { REVEAL_MARGIN } from '../../lib/scroll';
+import { Alert, BusyButton } from '../ui';
 import { setParams } from '../../lib/deeplink';
 import { loadErrorKind } from '../../lib/campaigns';
 import { objErrorText, statusActions, type Objective, type ObjectiveStatus } from '../../lib/objectives';
@@ -44,6 +46,11 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
   const [rev, setRev] = useState(0);
   const tab: TabKey = (TABS.find((t) => t.key === tabParam)?.key ?? defaultTab(stage)) as TabKey;
   const [key, setKey] = useState(0);
+  const [moving, setMoving] = useState<ObjectiveStatus | 'delete' | null>(null);
+  const confirmRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  useReveal(confirmRef, confirm);
+  useReveal(errorRef, actionError);
 
   const load = useCallback(async () => {
     try {
@@ -67,6 +74,7 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
 
   async function move(to: ObjectiveStatus) {
     setBusy(true);
+    setMoving(to);
     setActionError(null);
     try {
       setO(await api.update(id, { status: to }));
@@ -76,26 +84,31 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
       setActionError(objErrorText(e));
     } finally {
       setBusy(false);
+      setMoving(null);
     }
   }
 
   async function remove() {
     setBusy(true);
+    setMoving('delete');
+    setActionError(null);
     try {
       await api.remove(id);
       onDeleted();
     } catch (e) {
       setActionError(objErrorText(e));
       setBusy(false);
+      setMoving(null);
     }
   }
 
   return (
-    <article className="grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-4">
+    <article className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <header className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="min-w-0 break-words text-lg font-semibold">{o.name}</h2>
           <StatusPill status={o.status} />
+          {!canWrite && <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium dark:bg-neutral-800">View only</span>}
         </div>
         <p className="break-words text-sm">{o.goal_statement}</p>
         <p className="text-sm text-neutral-600 dark:text-neutral-400">{o.start_date} to {o.end_date ?? 'no end date'}</p>
@@ -120,21 +133,21 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
           {canWrite && (
             <div className="flex flex-wrap gap-2">
               {statusActions(o.status).map((a) => (
-                <button key={a.to} type="button" disabled={busy} onClick={() => (a.to === 'ended' || a.to === 'archived' ? setConfirm(a.to) : void move(a.to))} className={a.to === 'active' ? primary : secondary}>{a.label}</button>
+                <BusyButton key={a.to} variant={a.to === 'active' ? 'primary' : 'secondary'} busy={moving === a.to && !confirm} busyLabel="Saving…" disabled={busy} onClick={() => (a.to === 'ended' || a.to === 'archived' ? setConfirm(a.to) : void move(a.to))}>{a.label}</BusyButton>
               ))}
             </div>
           )}
           {confirm && (
-            <div role="alertdialog" aria-label={`Confirm: ${confirm}`} className="grid gap-2 rounded-md border border-amber-300 p-3 text-sm dark:border-amber-700">
+            <div ref={confirmRef} role="alertdialog" aria-label={`Confirm: ${confirm}`} className={`${REVEAL_MARGIN} grid gap-2 rounded-md border border-amber-300 p-3 text-sm dark:border-amber-700`}>
               <p>{confirm === 'ended' ? 'End this objective? It cannot get new posts and every post that has not gone out is cancelled. Numbers keep being measured.' : 'Archive this objective? You can still read it.'}</p>
               <div className="flex gap-2">
-                <BusyButton busy={busy} busyLabel={confirm === 'ended' ? 'Ending…' : 'Archiving…'} onClick={() => void move(confirm)}>{confirm === 'ended' ? 'Yes, end it' : 'Yes, archive it'}</BusyButton>
+                <BusyButton busy={moving === confirm} busyLabel={confirm === 'ended' ? 'Ending…' : 'Archiving…'} onClick={() => void move(confirm)}>{confirm === 'ended' ? 'Yes, end it' : 'Yes, archive it'}</BusyButton>
                 <button type="button" onClick={() => setConfirm(null)} className="min-h-11 px-3 font-medium underline">Keep it</button>
               </div>
             </div>
           )}
           {canWrite && o.status === 'draft' && (
-            <button type="button" disabled={busy} onClick={() => void remove()} className="min-h-11 self-start px-1 font-medium text-red-700 underline dark:text-red-400">Delete this draft</button>
+            <BusyButton variant="secondary" busy={moving === 'delete'} busyLabel="Deleting…" disabled={busy} onClick={() => void remove()} className="self-start text-red-700 dark:text-red-400">Delete this draft</BusyButton>
           )}
         </div>
       )}
@@ -142,7 +155,7 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted }: { id: stri
       {tab === 'results' && <ResultsTab objective={o} />}
       {tab === 'signups' && <SignupsTab objective={o} />}
       {tab === 'history' && <HistoryList id={o.id} refresh={o.status} />}
-      {actionError && <Alert>{actionError}</Alert>}
+      {actionError && <div ref={errorRef} className={REVEAL_MARGIN}><Alert>{actionError}</Alert></div>}
     </article>
   );
 }
