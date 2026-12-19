@@ -9,6 +9,22 @@
   color-scheme: light dark;
 }
 
+/* Long text must wrap at 320 px and up. Tailwind's break-words is overflow-wrap:break-word, which leaves the
+   min-content width at the longest word, so a grid or flex parent still grows to fit a URL or a row of hashtags
+   (the page then scrolls sideways). anywhere also lowers min-content, so the parent can shrink. Unlayered on
+   purpose: it wins over the utilities layer. Guarded by test/text-wrap.test.ts. */
+.break-words {
+  overflow-wrap: anywhere;
+}
+
+/* A select is as wide as its longest option, so one long objective name made the page wider than the phone.
+   It shrinks to its box instead (the closed select shows an ellipsis; the open list still shows full names). */
+select,
+label:has(> select) {
+  min-width: 0;
+  max-width: 100%;
+}
+
 /* Keep room for the scrollbar so the page does not change width when it appears or goes. */
 html {
   scrollbar-gutter: stable;
