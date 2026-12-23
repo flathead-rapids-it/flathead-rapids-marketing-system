@@ -135,7 +135,7 @@ describe('people lookup (the narrow read)', () => {
 
   it('?merged_into= lists the people merged into one person', async () => {
     const a = await mkPerson(FAMILY.joey);
-    const b = await mkPerson({ ...FAMILY.joey, first_name: 'Joe' });
+    const b = await mkPerson({ ...FAMILY.joey });
     await db.store().query("UPDATE people SET status = 'merged', merged_into_id = $1 WHERE id = $2", [a.id, b.id]);
     const r = await api().get(`/people/lookup?merged_into=${a.id}`).set(manager());
     expect(r.body.data.map((x: any) => x.id)).toEqual([b.id]);
