@@ -143,6 +143,19 @@ describe('people lookup (the narrow read)', () => {
     expect((await api().get('/people/lookup?merged_into=nope').set(manager())).status).toBe(400);
   });
 
+  it('?merged_into= pages with limit and offset, in a stable order, so a full page is never taken for the whole list', async () => {
+    const a = await mkPerson(FAMILY.joey);
+    const kids = [];
+    for (let i = 0; i < 5; i++) kids.push((await mkPerson({ ...FAMILY.joey })).id);
+    for (const k of kids) await db.store().query("UPDATE people SET status = 'merged', merged_into_id = $1 WHERE id = $2", [a.id, k]);
+    const p1 = await api().get(`/people/lookup?merged_into=${a.id}&limit=2`).set(manager());
+    const p2 = await api().get(`/people/lookup?merged_into=${a.id}&limit=2&offset=2`).set(manager());
+    const p3 = await api().get(`/people/lookup?merged_into=${a.id}&limit=2&offset=4`).set(manager());
+    expect([p1, p2, p3].map((r) => r.body.data.length)).toEqual([2, 2, 1]);
+    expect([...p1.body.data, ...p2.body.data, ...p3.body.data].map((x: any) => x.id)).toEqual([...kids].sort());
+    expect(p1.body).toMatchObject({ limit: 2, offset: 0 });
+  });
+
   it('refuses no ids, a bad id, more than 50, and a caller who is not staff', async () => {
     expect((await api().get('/people/lookup').set(manager())).status).toBe(400);
     expect((await api().get('/people/lookup?ids=nope').set(manager())).status).toBe(400);

@@ -49,7 +49,7 @@ describe('the Faces calls', () => {
       ['GET', `/studio/v1/face-people/${P}/erase-preview?also=x%2Cy`, undefined],
       ['POST', `/studio/v1/face-people/${P}/erase`, { confirm_groups: 2, also: [] }],
       ['GET', `/mail/v1/people/lookup?ids=${P}`, undefined],
-      ['GET', `/mail/v1/people/lookup?merged_into=${P}`, undefined],
+      ["GET", `/mail/v1/people/lookup?merged_into=${P}&limit=200`, undefined],
     ]);
   });
 
@@ -170,6 +170,17 @@ describe('every id a person was known by (review B1)', () => {
   it('refuses to delete part of a person when there are too many records', async () => {
     const tree: Record<string, string[]> = { root: Array.from({ length: MAX_PERSON_IDS + 5 }, (_, i) => `p${i}`) };
     await expect(allIdsOf(merged(tree), 'root')).rejects.toThrow('too many records');
+  });
+
+  it('a full page of 200 is not taken for the whole list; a Mail failure half way stops the screen (nothing is guessed)', async () => {
+    const { MERGED_PAGE } = require('../lib/faces-api');
+    const kids = Array.from({ length: MERGED_PAGE + 1 }, (_, i) => `k${i}`);
+    const asked: number[] = [];
+    const api = { mergedInto: async (id: string, offset = 0) => (id === 'root' ? (asked.push(offset), { data: kids.slice(offset, offset + MERGED_PAGE).map((x) => ({ id: x })) }) : { data: [] }) } as never;
+    expect((await allIdsOf(api, 'root')).length).toBe(MERGED_PAGE + 2);
+    expect(asked).toEqual([0, 200]);
+    const broken = { mergedInto: async (id: string) => { if (id === 'b') throw new Error('Mail is down'); return { data: id === 'root' ? [{ id: 'b' }] : [] }; } } as never;
+    await expect(allIdsOf(broken, 'root')).rejects.toThrow('Mail is down');
   });
 
   it('erase and the change poll use the new calls', async () => {

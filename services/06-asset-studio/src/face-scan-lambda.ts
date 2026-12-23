@@ -27,7 +27,8 @@ export async function handleScanMessages(d: FaceDeps, event: SqsEvent): Promise<
       if (typeof body?.erase_op === 'string' && UUID.test(body.erase_op)) {
         await finishErase(d as any, body.erase_op);
         const { rows } = await d.db.query("SELECT status FROM face_ops WHERE id = $1", [body.erase_op]);
-        if (rows[0]?.status === 'applying') throw new Error('erase not finished yet');
+        // Still applying (a scan holds a photo): the nightly sweep finishes it. Not an error, so the dead-letter alarm stays quiet (review m-F).
+        if (rows[0]?.status === 'applying') console.log('studio face-scan: erase waits for a running scan, the sweep finishes it');
         continue;
       }
       const id = body?.asset_id;

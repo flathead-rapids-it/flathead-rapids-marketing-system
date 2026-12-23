@@ -16,6 +16,11 @@ export const WORST_CASE_PHOTO_LIMIT_USD = 0.06;
 
 /** A scan that holds the lease longer than this is taken to be dead. The queue Lambda times out at 300 s. */
 export const LEASE_MINUTES = 10;
+/**
+ * A video scan can run until its Lambda is killed (15 min), so its lease must be longer than that: 20 min (review M-A). With 10 min a second
+ * claimer (the sweep, the event) took over a live scan and deleted what it was adding.
+ */
+export const VIDEO_LEASE_MINUTES = 20;
 /** Claims per photo, failures included. After this a failed photo is left alone (staff can reset it). */
 export const MAX_ATTEMPTS = 3;
 /** Monthly cap for ALL face scans (live, sweep, backfill), USD. Override with FACE_MONTHLY_CAP_USD. */
@@ -48,5 +53,9 @@ export const KEEP_VECTORS_PER_GROUP = 3;
 export const WORST_CASE_VIDEO_CALLS = MAX_FRAMES_PER_VIDEO * (1 + MAX_FACES_PER_FRAME);
 export const WORST_CASE_VIDEO_USD = WORST_CASE_VIDEO_CALLS * COST_PER_CALL_USD;
 export const WORST_CASE_VIDEO_LIMIT_USD = 1.2;
-/** The video Lambda times out at 900 s; stop starting frames after this many ms and leave the video queued. */
-export const VIDEO_DEADLINE_MS = 780_000;
+/** The video Lambda times out at 900 s; stop starting frames after this many ms (10 min, so there is time to clean up) and leave the video queued. */
+export const VIDEO_DEADLINE_MS = 600_000;
+/** The ffmpeg frame step gets its own, shorter limit, so a slow decode cannot eat the whole scan (review m-A). */
+export const FRAME_FFMPEG_MS = 480_000;
+/** Faces skip a video bigger than this (the playback copy limit is 1.5 GB): decoding it would not fit the time. */
+export const MAX_FACE_VIDEO_BYTES = 1_000_000_000;

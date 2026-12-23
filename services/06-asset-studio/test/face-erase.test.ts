@@ -323,6 +323,84 @@ describe('video detections', () => {
   });
 });
 
+describe('the server follows People merges itself (review M-C)', () => {
+  const [A, B, C] = [randomUUID(), randomUUID(), randomUUID()];
+  const idOf = (n: number) => `7a2b8c1e-5d4a-4e9b-9c7a-${String(n).padStart(12, '0')}`;
+  const mail = (tree: Record<string, string[]>, calls: string[] = []) => async (url: string) => {
+    calls.push(url);
+    const u = new URL(url);
+    const all = tree[u.searchParams.get('merged_into')!] ?? [];
+    const off = Number(u.searchParams.get('offset'));
+    const lim = Number(u.searchParams.get('limit'));
+    return { ok: true, status: 200, json: async () => ({ data: all.slice(off, off + lim).map((id) => ({ id })) }) };
+  };
+  const appWith = (fetchImpl: any) => {
+    const a = express();
+    a.use(express.json());
+    a.use(createFaceGroupsRouter({ db, s3, rekognition, bucket: 'library', fetchImpl, sign: async () => 'x', auth: { tenantId: 't', clientId: 'c' } } as any));
+    return a;
+  };
+  beforeEach(() => {
+    process.env.MAIL_API_URL = 'https://api.test/mail/v1';
+    process.env.REKOGNITION_FACE_COLLECTION = 'faces-test';
+  });
+  afterEach(() => {
+    delete process.env.MAIL_API_URL;
+    delete process.env.REKOGNITION_FACE_COLLECTION;
+  });
+
+  it('a caller that sends NO `also` still erases the whole chain: A into B into C', async () => {
+    const [ga, gb, gc] = [await group(1), await group(1), await group(1)];
+    await attachPerson(deps(), ga, A, WHO);
+    await attachPerson(deps(), gb, B, WHO);
+    await attachPerson(deps(), gc, C, WHO);
+    const calls: string[] = [];
+    const a = appWith(mail({ [C]: [B], [B]: [A] }, calls));
+    expect((await request(a).get(`/face-people/${C}/erase-preview`).set(MGR)).body.data.groups).toBe(3);
+    expect((await request(a).post(`/face-people/${C}/erase`).send({ confirm_groups: 2 }).set(MGR)).status).toBe(409); // the number the screen would show without the chain
+    const done = await request(a).post(`/face-people/${C}/erase`).send({ confirm_groups: 3 }).set(MGR);
+    expect(done.status).toBe(200);
+    expect(await count('faces')).toBe(0);
+    expect(await count('face_group_person')).toBe(0);
+    expect(calls.some((u) => u.includes(`merged_into=${A}`))).toBe(true); // it followed B to A
+  });
+
+  it('a full page of 200 is never taken for the whole list: the next page is asked for', async () => {
+    const kids = Array.from({ length: 201 }, (_, i) => idOf(1000 + i));
+    const g = await group(1);
+    await attachPerson(deps(), g, kids[200], WHO); // the 201st record, on page 2
+    const calls: string[] = [];
+    const a = appWith(mail({ [C]: kids }, calls));
+    expect((await request(a).get(`/face-people/${C}/erase-preview`).set(MGR)).body.data.groups).toBe(1);
+    expect(calls.filter((u) => u.includes(`merged_into=${C}`)).map((u) => new URL(u).searchParams.get('offset'))).toEqual(['0', '200']);
+  });
+
+  it('when People cannot be asked nothing is deleted; more than 500 merged ids is refused, not cut', async () => {
+    const g = await group(1);
+    await attachPerson(deps(), g, C, WHO);
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const down = appWith(async () => ({ ok: false, status: 500, json: async () => ({}) }));
+    expect((await request(down).post(`/face-people/${C}/erase`).send({ confirm_groups: 1 }).set(MGR)).status).toBe(502);
+    expect((await request(down).get(`/face-people/${C}/erase-preview`).set(MGR)).status).toBe(502);
+    expect(await count('face_detections')).toBe(1);
+    const many = Array.from({ length: 501 }, (_, i) => idOf(2000 + i));
+    const big = appWith(mail({ [C]: many }));
+    const r = await request(big).get(`/face-people/${C}/erase-preview`).set(MGR);
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('TOO_BIG');
+  });
+
+  it('without MAIL_API_URL it uses what the screen sent (the check is off, as for attach)', async () => {
+    delete process.env.MAIL_API_URL;
+    const [gb, gc] = [await group(1), await group(1)];
+    await attachPerson(deps(), gb, B, WHO);
+    await attachPerson(deps(), gc, C, WHO);
+    const a = appWith(async () => { throw new Error('must not call People'); });
+    expect((await request(a).get(`/face-people/${C}/erase-preview?also=${B}`).set(MGR)).body.data.groups).toBe(2);
+    expect((await request(a).get(`/face-people/${C}/erase-preview`).set(MGR)).body.data.groups).toBe(1);
+  });
+});
+
 describe('erase routes', () => {
   it('preview, wrong count, then the delete; the log carries counts only', async () => {
     const a = await group(2);

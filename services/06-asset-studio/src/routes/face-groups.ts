@@ -5,6 +5,7 @@ import { attachPerson, confirmPending, detachPerson, isOpFailure, splitGroup, un
 import { finishErase, previewErase, startErase } from '../face-erase.js';
 import { requestErase } from '../face-queue.js';
 import { checkPerson } from '../people-check.js';
+import { TooManyMerged, mergedIdsOf } from '../people-merges.js';
 import { FACE_LINK_SECONDS } from './faces.js';
 import type { Deps } from './variants.js';
 
@@ -208,23 +209,47 @@ export function createFaceGroupsRouter(d: Deps): Router {
     res.json({ data: rows.map((r) => ({ person_id: r.person_id, groups: Number(r.groups), photos: Number(r.photos), videos: Number(r.videos) })) });
   }));
 
-  /** The path id plus any merged-away ids the screen knows of (Mail lookup merged_into). At most 200, all ids. */
+  /** The path id plus any merged-away ids the screen knows of (Mail lookup merged_into). At most 500, all ids. */
   const people = (req: Request): string[] | null => {
     const extra = typeof req.query.also === 'string' ? req.query.also.split(',').filter(Boolean) : Array.isArray((req.body as any)?.also) ? (req.body as any).also : [];
     const all = [req.params.pid, ...extra];
-    return all.length <= 200 && all.every((x) => typeof x === 'string' && UUID.test(x)) ? [...new Set(all as string[])] : null;
+    return all.length <= 500 && all.every((x) => typeof x === 'string' && UUID.test(x)) ? [...new Set(all as string[])] : null;
+  };
+
+  /**
+   * The ids to erase: the path id, what the screen sent, and every id the SERVER finds by following People merges to the end
+   * (review M-C: the browser's list is never the only source). Answers the request itself and returns null when it cannot go on.
+   */
+  const idsFor = async (req: Request, res: Response): Promise<string[] | null> => {
+    const sent = people(req);
+    if (!sent) {
+      bad(res, 400, 'BAD_REQUEST', 'Say which person.');
+      return null;
+    }
+    try {
+      const found = await mergedIdsOf(req.params.pid, req.headers.authorization, process.env, (d as any).fetchImpl);
+      return [...new Set([...sent, ...(found ?? [])])];
+    } catch (err) {
+      if (err instanceof TooManyMerged) bad(res, 409, 'TOO_BIG', err.message);
+      else {
+        console.error('studio faces: people merge lookup failed', { err: (err as Error)?.name });
+        bad(res, 502, 'PEOPLE_UNAVAILABLE', 'Could not check People for merged records. Nothing was deleted. Try again in a minute.');
+      }
+      return null;
+    }
   };
 
   router.get('/face-people/:pid/erase-preview', team, wrap(async (req, res) => {
-    const ids = people(req);
-    if (!ids) return bad(res, 400, 'BAD_REQUEST', 'Say which person.');
+    const ids = await idsFor(req, res);
+    if (!ids) return;
     res.json({ data: await previewErase(d.db, ids) });
   }));
 
   router.post('/face-people/:pid/erase', team, wrap(async (req: any, res) => {
-    const ids = people(req);
     const n = req.body?.confirm_groups;
-    if (!ids || !Number.isInteger(n)) return bad(res, 400, 'BAD_REQUEST', 'Type the number of face groups to confirm.');
+    if (!Number.isInteger(n)) return bad(res, 400, 'BAD_REQUEST', 'Type the number of face groups to confirm.');
+    const ids = await idsFor(req, res);
+    if (!ids) return;
     const deps = { ...ops, rekognition: d.rekognition, collection: (d as any).collection };
     const started = await startErase(deps, ids, n, who(req));
     if (isOpFailure(started)) return res.status(started.error === 'NOT_FOUND' ? 404 : 409).json({ code: started.error, message: started.message, preview: (started as any).preview });

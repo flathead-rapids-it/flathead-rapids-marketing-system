@@ -1,7 +1,7 @@
 // The nightly sweep: finds photos that should have a face scan and have none (a lost event, a dead lease, a failed
 // try with attempts left, a photo the cap paused, a copy that is no longer hidden), and queues them. It also finishes
 // face ops a crash left half done and ends expired undo windows. It never calls Rekognition itself.
-import { LEASE_MINUTES, MAX_ATTEMPTS, SWEEP_LIMIT, SWEEP_WINDOW_DAYS, WORST_CASE_PHOTO_USD, monthlyCapUsd } from './face-config.js';
+import { LEASE_MINUTES, MAX_ATTEMPTS, SWEEP_LIMIT, VIDEO_LEASE_MINUTES, SWEEP_WINDOW_DAYS, WORST_CASE_PHOTO_USD, monthlyCapUsd } from './face-config.js';
 import { finishErase } from './face-erase.js';
 import { recoverOps, retireExpired } from './face-ops.js';
 import { monthOf, monthSpend, scanEnabled, videoEnabled } from './face-spend.js';
@@ -19,13 +19,14 @@ export async function findScanCandidates(db: FaceDeps['db'], limit = SWEEP_LIMIT
         AND ($4 = 'photo' OR EXISTS (SELECT 1 FROM asset_playback p WHERE p.asset_id = m.id) OR m.created_at < NOW() - INTERVAL '1 hour')
         AND NOT EXISTS (SELECT 1 FROM asset_dup_links dl WHERE dl.asset_id = m.id AND dl.state = 'hidden')
         AND ( (s.asset_id IS NULL AND m.created_at > NOW() - ($5::int * INTERVAL '1 day'))
-           OR s.status IN ('queued', 'budget_paused')
+           OR s.status = 'budget_paused'
+           OR (s.status = 'queued' AND (s.reason IS DISTINCT FROM 'deadline' OR COALESCE(s.attempts, 0) < $2))
            OR (s.status = 'failed' AND COALESCE(s.attempts, 0) < $2)
            OR (s.status = 'scanning' AND (s.claimed_at IS NULL OR s.claimed_at < NOW() - ($3::int * INTERVAL '1 minute')))
            OR (s.status = 'skipped' AND s.reason = 'hidden_duplicate') )
       ORDER BY m.sort_at DESC NULLS LAST, m.id
       LIMIT $1`,
-    [limit, MAX_ATTEMPTS, LEASE_MINUTES, media, SWEEP_WINDOW_DAYS]
+    [limit, MAX_ATTEMPTS, media === 'video' ? VIDEO_LEASE_MINUTES : LEASE_MINUTES, media, SWEEP_WINDOW_DAYS]
   );
   return rows;
 }

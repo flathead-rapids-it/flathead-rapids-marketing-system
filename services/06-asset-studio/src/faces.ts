@@ -158,7 +158,7 @@ export type Claim = { ok: true } | { ok: false; reason: string };
  * cannot both win. A live lease, a finished scan and a photo that failed too often are left alone. A dead lease
  * (older than LEASE_MINUTES) and a failed, queued or budget-paused photo are taken over.
  */
-export async function claimScan(d: FaceDeps, assetId: string): Promise<Claim> {
+export async function claimScan(d: FaceDeps, assetId: string, leaseMinutes: number = LEASE_MINUTES): Promise<Claim> {
   return tx(d, async (q) => {
     const { rows: a } = await q.query('SELECT status FROM media_assets WHERE id = $1', [assetId]);
     if (!a[0] || a[0].status !== 'active') return { ok: false, reason: 'not_active' };
@@ -167,7 +167,7 @@ export async function claimScan(d: FaceDeps, assetId: string): Promise<Claim> {
     const { rows } = await q.query(
       `SELECT status, reason, COALESCE(attempts, 0) AS attempts, (claimed_at IS NULL OR claimed_at < NOW() - ($2::int * INTERVAL '1 minute')) AS stale
          FROM face_scans WHERE asset_id = $1`,
-      [assetId, LEASE_MINUTES]
+      [assetId, leaseMinutes]
     );
     const s = rows[0];
     if (dup[0]) {
@@ -195,8 +195,15 @@ export async function claimScan(d: FaceDeps, assetId: string): Promise<Claim> {
     } else if (status === 'failed') {
       if (attempts >= MAX_ATTEMPTS) return { ok: false, reason: 'too_many_attempts' };
       next = attempts + 1;
+    } else if (status === 'queued' && s.reason === 'deadline') {
+      // A run that hit its deadline used a try: after MAX_ATTEMPTS the item is marked too long, not retried every night (review M-B).
+      if (attempts >= MAX_ATTEMPTS) {
+        await q.query("UPDATE face_scans SET status = 'failed', reason = 'too_long', claimed_at = NULL WHERE asset_id = $1", [assetId]);
+        return { ok: false, reason: 'too_long' };
+      }
+      next = attempts + 1;
     } else {
-      next = Math.max(attempts, 1); // queued or budget_paused: no try was used up
+      next = Math.max(attempts, 1); // queued (not by a deadline) or budget_paused: no try was used up
     }
     await q.query("UPDATE face_scans SET status = 'scanning', attempts = $2, claimed_at = NOW(), reason = NULL WHERE asset_id = $1", [assetId, next]);
     return { ok: true };
