@@ -22,7 +22,7 @@ import sharp from 'sharp';
 import {
   FRAME_EVERY_S, KEEP_VECTORS_PER_GROUP, MAX_FACES_PER_FRAME, MAX_FRAMES_PER_VIDEO, VIDEO_DEADLINE_MS, WORST_CASE_VIDEO_CALLS, WORST_CASE_VIDEO_USD,
 } from './face-config.js';
-import { monthOf, reserve, scanEnabled, settle } from './face-spend.js';
+import { monthOf, reserve, scanEnabled, settle, videoEnabled } from './face-spend.js';
 import { DeadlineError, claimScan, collectionOf, deleteVectors, errName, placeFace, removeAssetFaces, type FaceDeps, type ScanOpts, type ScanResult } from './faces.js';
 import { MAX_SOURCE_BYTES, parseProbe, runFfmpeg, type Ffmpeg } from './playback.js';
 import type { Bbox } from './face-crop.js';
@@ -94,6 +94,8 @@ export async function scanVideo(d: VideoDeps, asset: { id: string; storage_key: 
   const none = (status: ScanResult['status'], reason: string): ScanResult => ({ status, faces: 0, created: 0, calls: 0, reason });
   collectionOf(d);
   if (!(await scanEnabled(d.db))) return none('skipped', 'disabled');
+  // Off until the owner turns videos on (the AWS opt-out comes first). No row is written, so the sweep finds the video later.
+  if (!(await videoEnabled(d.db))) return none('skipped', 'video_off');
   const claim = await claimScan(d, asset.id);
   if (!claim.ok) return none('skipped', claim.reason);
   await d.db.query("UPDATE face_scans SET media_type = 'video' WHERE asset_id = $1", [asset.id]);

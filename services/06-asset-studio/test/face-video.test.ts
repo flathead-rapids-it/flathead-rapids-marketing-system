@@ -118,6 +118,8 @@ beforeEach(async () => {
   allSharp = [];
   delete process.env.FACE_MONTHLY_CAP_USD;
   delete process.env.FACE_SCAN_ENABLED;
+  delete process.env.FACE_VIDEO_ENABLED;
+  await q("INSERT INTO face_flags (key, value) VALUES ('video_enabled', 'true')"); // videos are off by default; most tests need them on
 });
 
 describe('the frame plan', () => {
@@ -239,6 +241,23 @@ describe('scanVideo', () => {
     await q("INSERT INTO face_flags (key, value) VALUES ('scan_enabled', 'false')");
     expect(await scanVideo(deps(), v)).toMatchObject({ reason: 'disabled' });
     await q("UPDATE face_flags SET value = 'true'");
+    expect(await scanVideo(deps(), v)).toMatchObject({ status: 'scanned' });
+  });
+});
+
+describe('videos are off until the owner turns them on', () => {
+  it('a video is left alone (no row, no call, no spend) while the flag is off, and the sweep queues none; the env switch also turns it on', async () => {
+    await q("UPDATE face_flags SET value = 'false' WHERE key = 'video_enabled'");
+    const v = await video();
+    await q("INSERT INTO asset_playback (asset_id, playback_key, action) VALUES ($1, 'p.mp4', 'remux')", [v.id]);
+    expect(await scanVideo(deps(), v)).toMatchObject({ status: 'skipped', reason: 'video_off' });
+    expect(rekCalls).toEqual([]);
+    expect(await scanRow(v.id)).toBeUndefined();
+    const sent: string[][] = [];
+    expect((await runSweep(deps(), async () => {}, 200, async (x) => void sent.push(x))).queued).toBe(0);
+    expect(sent).toEqual([]);
+    process.env.FACE_VIDEO_ENABLED = 'true';
+    script = () => ['ann'];
     expect(await scanVideo(deps(), v)).toMatchObject({ status: 'scanned' });
   });
 });
