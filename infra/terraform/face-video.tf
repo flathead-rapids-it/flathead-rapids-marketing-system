@@ -9,6 +9,11 @@ locals {
   face_video_name = "${local.name}-face-video"
 }
 
+# The ffmpeg layer made in playback.tf, found by name (the newest version): this file then needs no layer zip on the machine that plans it.
+data "aws_lambda_layer_version" "ffmpeg" {
+  layer_name = "${local.name}-ffmpeg"
+}
+
 resource "aws_cloudwatch_log_group" "face_video" {
   name              = "/aws/lambda/${local.face_video_name}"
   retention_in_days = var.log_retention_days
@@ -142,7 +147,7 @@ resource "aws_lambda_function" "face_video" {
   architectures = ["arm64"]
   timeout       = 900
   memory_size   = 3008 # this account caps Lambda memory at 3008 MB (see reels.tf); more memory is more CPU for ffmpeg and sharp
-  layers        = [aws_lambda_layer_version.ffmpeg.arn]
+  layers        = [data.aws_lambda_layer_version.ffmpeg.arn]
 
   # The video and its frames sit in /tmp while ffmpeg runs.
   ephemeral_storage {
