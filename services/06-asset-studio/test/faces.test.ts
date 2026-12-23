@@ -41,7 +41,7 @@ describe('faces routes', () => {
     db: {
       query: async (sql: string, p: any[] = []) => {
         if (sql.includes('FROM face_detections x') && sql.includes('JOIN faces f')) return { rows: rows.photoFaces };
-        if (sql.includes('FROM face_ops')) return { rows: [] };
+        if (sql.includes('FROM face_ops') || sql.includes('FROM face_group_person') || sql.includes('FROM face_group_suggestion')) return { rows: [] };
         if (sql.includes('FROM face_scans')) return { rows: rows.scan };
         if (sql.includes('GROUP BY f.face_id')) return { rows: rows.list };
         if (sql.includes('created_at, merged_into FROM faces')) return { rows: rows.face };
@@ -88,7 +88,7 @@ describe('faces routes', () => {
 
   it('shows one face and its photos, and 404 for a bad or unknown id', async () => {
     const res = await request(app()).get(`/faces/${F}`).set(MGR);
-    expect(res.body.data.photos).toEqual([{ asset_id: A1, name: 'a.jpg', bbox: {}, thumb_url: 'https://signed/thumbs/a.jpg' }]);
+    expect(res.body.data.photos).toEqual([{ detection_id: undefined, review_state: 'confirmed', asset_id: A1, name: 'a.jpg', bbox: {}, thumb_url: 'https://signed/thumbs/a.jpg' }]);
     expect((await request(app()).get('/faces/not-a-uuid').set(MGR)).status).toBe(404);
     rows.face = [];
     expect((await request(app()).get(`/faces/${F}`).set(MGR)).status).toBe(404);

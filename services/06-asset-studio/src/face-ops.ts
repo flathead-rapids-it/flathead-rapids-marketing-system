@@ -314,7 +314,7 @@ async function laterOpTouching(tx: TxQuery, opId: string, faceIds: string[]): Pr
     `SELECT o.id FROM face_op_groups g JOIN face_ops o ON o.id = g.op_id
       WHERE g.face_id IN (${ph(faceIds.length, 2)}) AND o.id <> $1
         AND o.created_at > (SELECT created_at FROM face_ops WHERE id = $1)
-        AND o.status IN ('applying', 'applied') AND (o.kind <> 'undo' OR o.status = 'applying') LIMIT 1`,
+        AND o.kind <> 'confirm' AND o.status IN ('applying', 'applied') AND (o.kind <> 'undo' OR o.status = 'applying') LIMIT 1`,
     [opId, ...faceIds]
   );
   return !!rows[0];
@@ -396,6 +396,41 @@ async function continueUndo(d: OpDeps, undoId: string): Promise<{ op_id: string;
   return { op_id: undoId, moved, skipped };
 }
 
+// ------------------------------------------------------------------------------------------------ confirm
+
+/** A person looked at the faces that joined a named group and says they are right: pending becomes confirmed. Logged; not undoable, and it never blocks the undo of another change. */
+export async function confirmPending(d: OpDeps, faceId: string, who: Who): Promise<{ op_id: string | null; confirmed: number } | OpFailure> {
+  const started = await guarded(() =>
+    runInTransaction(d.db, async (tx) => {
+      await bump(tx, [faceId]);
+      const { rows } = await tx.query("SELECT id FROM face_detections WHERE face_id = $1 AND review_state = 'pending' ORDER BY id LIMIT $2", [faceId, MAX_OP_DETECTIONS + 1]);
+      if (rows.length > MAX_OP_DETECTIONS) refuse('TOO_BIG', 'Too many to confirm at once.');
+      if (!rows.length) return null; // nothing waits: no op row
+      return insertOp(tx, { kind: 'confirm', status: 'applying', who, detectionIds: rows.map((r) => r.id), groups: [{ face_id: faceId, role: 'group' }] });
+    })
+  );
+  if (isOpFailure(started)) return started;
+  if (!started) return { op_id: null, confirmed: 0 };
+  return continueConfirm(d, started);
+}
+
+async function continueConfirm(d: OpDeps, opId: string): Promise<{ op_id: string; confirmed: number }> {
+  const op = (await loadOp(d.db, opId))!;
+  if (op.status === 'applied') return { op_id: opId, confirmed: op.detection_ids.length };
+  let confirmed = 0;
+  for (const part of chunks(op.detection_ids)) {
+    confirmed += await runInTransaction(d.db, async (tx) => {
+      const r = await tx.query(
+        `UPDATE face_detections SET review_state = 'confirmed', assigned_at = NOW() WHERE review_state = 'pending' AND id IN (${ph(part.length)})`,
+        part
+      );
+      return r.rowCount ?? 0;
+    });
+  }
+  await d.db.query("UPDATE face_ops SET status = 'applied', done_at = NOW() WHERE id = $1 AND status = 'applying'", [opId]);
+  return { op_id: opId, confirmed };
+}
+
 // ------------------------------------------------------------------------------------------------ recovery and retention
 
 /** Finishes ops that a crash left 'applying' (merge, split, undo). Returns how many it finished. Safe to run often. */
@@ -405,6 +440,7 @@ export async function recoverOps(d: OpDeps, olderThanMinutes = 10): Promise<numb
     if (r.kind === 'merge') await continueMerge(d, r.id);
     else if (r.kind === 'split') await continueSplit(d, r.id);
     else if (r.kind === 'undo') await continueUndo(d, r.id);
+    else if (r.kind === 'confirm') await continueConfirm(d, r.id);
   }
   return rows.length;
 }
