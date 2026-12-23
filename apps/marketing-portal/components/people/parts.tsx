@@ -125,10 +125,10 @@ export function Labeled({ label, children, className = '' }: { label: string; ch
 }
 
 /** Tabs kept in the address (?tab=). Radio-less links styled as tabs: a button each, 44 px high, scrolls sideways on a phone. */
-export function Tabs({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
+export function Tabs({ tab, onTab, hide = [] }: { tab: Tab; onTab: (t: Tab) => void; hide?: Tab[] }) {
   return (
     <div role="tablist" aria-label="Sections" className="flex gap-1 overflow-x-auto border-b border-neutral-300 dark:border-neutral-700">
-      {TABS.map((t) => (
+      {TABS.filter((t) => !hide.includes(t)).map((t) => (
         <button
           key={t} type="button" role="tab" aria-selected={tab === t} id={`tab-${t}`} aria-controls="tab-panel" onClick={() => onTab(t)}
           className={`min-h-11 shrink-0 whitespace-nowrap rounded-t-md px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-brand ${tab === t ? 'border-b-2 border-brand text-brand dark:text-sky-400' : muted}`}

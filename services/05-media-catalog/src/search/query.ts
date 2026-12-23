@@ -8,6 +8,8 @@ import { hasHiddenCopies, isHiddenDuplicate, notHiddenDuplicate } from '../dupli
 export const MAX_LIMIT = 100;
 export const MAX_Q = 100;
 const MAX_FILTER_TAGS = 20;
+/** Person ids in one filter. A person can be known by several ids (People merges), and the portal sends them all. */
+const MAX_PEOPLE = 100;
 
 export interface Filters {
   q?: string;
@@ -44,10 +46,10 @@ const exact = (v: unknown): string | undefined => (typeof v === 'string' ? v.tri
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** ?person=<id>,<id> (or repeated). null = something is not an id, or there are more than 20. */
+/** ?person=<id>,<id> (or repeated). null = something is not an id, or there are more than 100. */
 const personIds = (raw: unknown): string[] | null => {
   const list = (Array.isArray(raw) ? raw : [raw]).flatMap((v) => (typeof v === 'string' ? v.split(',') : [])).map((x) => x.trim()).filter(Boolean);
-  if (list.length > 20 || !list.every((x) => UUID.test(x))) return null;
+  if (list.length > MAX_PEOPLE || !list.every((x) => UUID.test(x))) return null;
   return [...new Set(list.map((x) => x.toLowerCase()))];
 };
 
@@ -100,7 +102,7 @@ export function parseSearch(query: Record<string, unknown>): Parsed {
   const no_tags = one(query.no_tags) === '1';
   if (no_tags && tags.length) return bad('no_tags cannot be combined with tags');
   const people = personIds(query.person);
-  if (people === null) return bad('person must be person ids, at most 20');
+  if (people === null) return bad('person must be person ids, at most 100');
   const limit = Math.min(Math.max(parseInt(String(query.limit ?? ''), 10) || 50, 1), MAX_LIMIT);
   return {
     ok: true,

@@ -10,6 +10,7 @@ import { FACE_LINK_SECONDS } from './faces.js';
 import type { Deps } from './variants.js';
 
 export const GROUP_PAGE = 60;
+export const PEOPLE_PHOTO_PAGE = 60;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const bad = (res: Response, status: number, code: string, message: string) => res.status(status).json({ code, message });
 const failed = (res: Response, f: OpFailure) => bad(res, f.error === 'NOT_FOUND' ? 404 : 409, f.error, f.message);
@@ -27,6 +28,8 @@ const ph = (n: number, from = 1) => Array.from({ length: n }, (_, i) => `$${i + 
  *   GET  /face-ops               recent changes, newest first, 60 a page
  *   POST /face-ops/:id/undo      undo a change (refused when something newer touched the same faces)
  *   GET  /face-people            people who have a group attached, with counts (for the Library filter)
+ *   GET  /face-people/:pid/photos   one person's photos and videos, 60 a page (named, confirmed faces only; follows People merges)
+ *   GET  /face-people/:pid/ids      the stored person ids behind a person (themself and merged-in people with a live link), for the Library filter
  *   GET  /face-people/:pid/erase-preview   what "delete this person's face data" would remove (counts), ?also=<id>,<id> for merged-away ids
  *   POST /face-people/:pid/erase           {confirm_groups, also?}  the one real delete: Rekognition, crops, rows, links. Cannot be undone.
  */
@@ -37,7 +40,7 @@ export function createFaceGroupsRouter(d: Deps): Router {
   const ops = { db: d.db, s3: d.s3, bucket: d.bucket };
   const who = (req: any) => ({ oid: req.user.oid as string, name: req.user.name as string | undefined });
 
-  router.options(['/face-groups', '/faces/:id/attach', '/faces/:id/detach', '/faces/:id/confirm', '/faces/:id/suggestions/:sid/reject', '/faces/:id/split-out', '/face-ops', '/face-ops/:id', '/face-ops/:id/undo', '/face-people', '/face-people/:pid/erase-preview', '/face-people/:pid/erase'], (_req, res) => res.sendStatus(204));
+  router.options(['/face-groups', '/faces/:id/attach', '/faces/:id/detach', '/faces/:id/confirm', '/faces/:id/suggestions/:sid/reject', '/faces/:id/split-out', '/face-ops', '/face-ops/:id', '/face-ops/:id/undo', '/face-people', '/face-people/:pid/ids', '/face-people/:pid/photos', '/face-people/:pid/erase-preview', '/face-people/:pid/erase'], (_req, res) => res.sendStatus(204));
 
   const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) =>
     fn(req, res).catch((err) => {
@@ -207,6 +210,74 @@ export function createFaceGroupsRouter(d: Deps): Router {
         GROUP BY l.person_id ORDER BY COUNT(DISTINCT x.asset_id) DESC LIMIT 500`
     );
     res.json({ data: rows.map((r) => ({ person_id: r.person_id, groups: Number(r.groups), photos: Number(r.photos), videos: Number(r.videos) })) });
+  }));
+
+  /**
+   * The person and every id merged into them (People merge chains, followed by the server with the caller's own sign-in). Answers the
+   * request itself and returns null when it cannot go on. Fails closed: a half list would show half a person.
+   */
+  const personIds = async (req: Request, res: Response): Promise<string[] | null> => {
+    if (!UUID.test(req.params.pid)) {
+      bad(res, 404, 'NOT_FOUND', 'Person not found');
+      return null;
+    }
+    try {
+      const found = await mergedIdsOf(req.params.pid, req.headers.authorization, process.env, (d as any).fetchImpl);
+      return [req.params.pid.toLowerCase(), ...(found ?? [])];
+    } catch (err) {
+      if (err instanceof TooManyMerged) bad(res, 409, 'TOO_BIG', err.message);
+      else {
+        console.error('studio faces: people merge lookup failed', { err: (err as Error)?.name });
+        bad(res, 502, 'PEOPLE_UNAVAILABLE', 'Could not check People for merged records. Try again in a minute.');
+      }
+      return null;
+    }
+  };
+
+  /** Ids that carry a live link, out of `ids` (the Library only needs those). */
+  router.get('/face-people/:pid/ids', team, wrap(async (req, res) => {
+    const ids = await personIds(req, res);
+    if (!ids) return;
+    const { rows } = await d.db.query(`SELECT DISTINCT person_id FROM face_group_person WHERE valid_to IS NULL AND person_id IN (${ph(ids.length)})`, ids);
+    res.json({ data: { ids: rows.map((r) => String(r.person_id)) } });
+  }));
+
+  /**
+   * Photos and videos of one person, 60 a page, newest first, one tile per photo. Only faces a person NAMED and confirmed
+   * (an open link on a live group, review_state confirmed or empty); people merged into this one are included. Nothing is guessed.
+   */
+  router.get('/face-people/:pid/photos', team, wrap(async (req, res) => {
+    const ids = await personIds(req, res);
+    if (!ids) return;
+    const offset = Math.min(1_000_000, Math.max(0, Math.floor(Number(req.query.offset)) || 0));
+    const from = `FROM face_group_person l
+        JOIN faces f ON f.face_id = l.face_id AND f.merged_into IS NULL
+        JOIN face_detections x ON x.face_id = f.face_id AND (x.review_state IS NULL OR x.review_state = 'confirmed')
+        JOIN media_assets a ON a.id = x.asset_id AND a.status = 'active'
+       WHERE l.valid_to IS NULL AND l.person_id IN (${ph(ids.length)})`;
+    const { rows: tot } = await d.db.query(
+      `SELECT COUNT(DISTINCT x.asset_id) AS n, COUNT(DISTINCT f.face_id) AS groups, COUNT(DISTINCT CASE WHEN a.media_type = 'video' THEN x.asset_id END) AS videos ${from}`,
+      ids
+    );
+    const { rows } = await d.db.query(
+      `SELECT a.id AS asset_id, a.media_type, a.title, a.original_name, a.storage_key, a.sort_at, t.storage_key AS thumb_key, pb.poster_key,
+              MIN(x.frame_ms) AS frame_ms, MIN(x.first_ms) AS first_ms, MAX(x.last_ms) AS last_ms
+         ${from.replace('WHERE', 'LEFT JOIN asset_thumbs t ON t.asset_id = a.id LEFT JOIN asset_playback pb ON pb.asset_id = a.id WHERE')}
+        GROUP BY a.id, a.media_type, a.title, a.original_name, a.storage_key, a.sort_at, t.storage_key, pb.poster_key
+        ORDER BY a.sort_at DESC, a.id LIMIT ${PEOPLE_PHOTO_PAGE} OFFSET ${offset}`,
+      ids
+    );
+    const photos = await Promise.all(
+      rows.map(async (r) => {
+        const video = r.media_type === 'video';
+        return {
+          asset_id: r.asset_id, name: r.title ?? r.original_name, media_type: video ? 'video' : 'photo',
+          video: video ? { frame_ms: r.frame_ms ?? null, first_ms: r.first_ms ?? null, last_ms: r.last_ms ?? null } : null,
+          thumb_url: await link(video ? (r.thumb_key ?? r.poster_key) : (r.thumb_key ?? r.storage_key)),
+        };
+      })
+    );
+    res.json({ data: { photos, total: Number(tot[0].n), videos: Number(tot[0].videos), groups: Number(tot[0].groups), offset, limit: PEOPLE_PHOTO_PAGE } });
   }));
 
   /** The path id plus any merged-away ids the screen knows of (Mail lookup merged_into). At most 500, all ids. */

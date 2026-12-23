@@ -60,6 +60,12 @@ describe('GET /library/search', () => {
   it('answers a browser preflight with 204 before any sign-in check', async () => {
     expect((await request(app).options('/library/search')).status).toBe(204);
     expect((await request(app).options('/library/facets')).status).toBe(204);
+    const pre = await request(app).options('/library/search?person=7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e61').set('Origin', 'https://x').set('Access-Control-Request-Method', 'GET');
+    expect(pre.status).toBe(204);
+  });
+
+  it('the person filter is closed to people outside the marketing team', async () => {
+    expect((await request(app).get('/library/search?person=7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e61').set('x-test-roles', 'volunteer')).status).toBe(403);
   });
 
   it('sorts by added, newest first, with id as the tie-breaker', async () => {
@@ -260,9 +266,9 @@ describe('Uploaded by picker', () => {
     expect(searchParams().slice(0, 2)).toEqual([A, B]);
   });
 
-  it('refuses a person that is not an id, and more than 20', async () => {
+  it('refuses a person that is not an id, and more than 100', async () => {
     expect((await request(app).get('/library/search?person=nope').set(mgr)).status).toBe(400);
-    const many = Array.from({ length: 21 }, (_, i) => `7a2b8c1e-5d4a-4e9b-9c7a-${String(i).padStart(12, '0')}`).join(',');
+    const many = Array.from({ length: 101 }, (_, i) => `7a2b8c1e-5d4a-4e9b-9c7a-${String(i).padStart(12, '0')}`).join(',');
     expect((await request(app).get(`/library/search?person=${many}`).set(mgr)).status).toBe(400);
   });
 

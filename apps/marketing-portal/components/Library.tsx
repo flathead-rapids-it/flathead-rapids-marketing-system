@@ -24,7 +24,8 @@ import { useScrollLock } from './useScrollLock';
 import { useHeldAssets } from './useHeldAssets';
 import { SHORTCUT_HELP, type ShortcutHandlers } from '../lib/shortcuts';
 import { ApiError, type Asset, type LibraryFacets } from '../lib/api';
-import { NO_FILTERS, filterChips, filtersFromSearch, filtersToParams, withoutFilter, appendUnique, canHidePhoto, canManageHidden, toQuery, toSearchQuery, type LibraryFilters } from '../lib/library';
+import { useLibraryPeople } from './faces/useLibraryPeople';
+import { NO_FILTERS, filtersFromSearch, filtersToParams, appendUnique, canHidePhoto, canManageHidden, toQuery, toSearchQuery, type LibraryFilters } from '../lib/library';
 
 /** The Library page: it owns the filters, the list, paging and the address bar. The parts live in Library*.tsx. */
 export default function Library() {
@@ -42,6 +43,7 @@ function LibraryPage() {
   const admin = canManageHidden(account);
   const [draft, setDraft] = useState<LibraryFilters>(NO_FILTERS);
   const [filters, setFilters] = useState<LibraryFilters>(NO_FILTERS);
+  const { withPeople, chipsFor } = useLibraryPeople(api, filters);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,15 +75,15 @@ function LibraryPage() {
     async (cursor?: string | null) => {
       if (!legacy) {
         try {
-          return await api.librarySearch(toSearchQuery(filters, cursor));
+          return await api.librarySearch(toSearchQuery(await withPeople(filters), cursor));
         } catch (e) {
           if (!(e instanceof ApiError && e.status === 404)) throw e;
           setLegacy(true);
         }
       }
-      return api.assets(toQuery(filters, cursor));
+      return api.assets(toQuery(await withPeople(filters), cursor));
     },
-    [api, filters, legacy]
+    [api, filters, legacy, withPeople]
   );
 
   /** First page for the current filters. Replaces the list and starts the cursor over. */
@@ -128,14 +130,11 @@ function LibraryPage() {
     const wide = typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 768px)').matches;
     if (!sheet && !wide) return;
     let live = true;
-    api
-      .libraryFacets(toSearchQuery(filters))
-      .then((f) => live && setFacets(f))
-      .catch(() => undefined);
+    withPeople(filters).then((f2) => api.libraryFacets(toSearchQuery(f2))).then((f) => live && setFacets(f)).catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [api, filters, sheet, urlReady, legacy, version]);
+  }, [api, filters, sheet, urlReady, legacy, version, withPeople]);
 
   // Keeps the panel in step with ?asset=: looks in the loaded list first, then asks the API (a link to an older photo).
   useEffect(() => {
@@ -265,7 +264,7 @@ function LibraryPage() {
   }, [open, shown, setAssetId]);
   useShortcuts(handlers);
 
-  const chips = filterChips(filters);
+  const chips = chipsFor(apply);
   const viewQuery = useMemo(() => new URLSearchParams(Object.entries(filtersToParams(filters)).filter(([, v]) => v) as [string, string][]).toString(), [filters]);
 
   return (
@@ -294,7 +293,7 @@ function LibraryPage() {
           <ul aria-label="Active filters" className="mb-3 flex flex-wrap gap-2">
             {chips.map((c) => (
               <li key={c.key}>
-                <button type="button" onClick={() => apply(withoutFilter(filters, c.key))} aria-label={`Remove filter ${c.label}`} className="min-h-11 max-w-full truncate rounded-full bg-neutral-100 px-4 text-sm dark:bg-neutral-900">
+                <button type="button" onClick={c.remove} aria-label={`Remove filter ${c.label}`} className="min-h-11 max-w-full truncate rounded-full bg-neutral-100 px-4 text-sm dark:bg-neutral-900">
                   {c.label} <span aria-hidden="true">×</span>
                 </button>
               </li>
