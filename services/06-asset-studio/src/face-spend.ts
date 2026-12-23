@@ -33,8 +33,7 @@ export async function scanEnabled(db: Pick<Db, 'query'>, env: Record<string, str
 }
 
 /**
- * Video scans are OFF until the owner turns them on (face_flags video_enabled = 'true', or FACE_VIDEO_ENABLED=true): the AWS opt-out of
- * content use for service improvement has to be done first, and a video costs up to 11 times a photo. Photos are not affected.
+ * Video scans are OFF until the owner turns them on (face_flags video_enabled = 'true', or FACE_VIDEO_ENABLED=true): the owner's recorded decision on AWS using face images (see docs/faces-backfill.md) comes first, and a video costs up to 11 times a photo. Photos are not affected.
  */
 export async function videoEnabled(db: Pick<Db, 'query'>, env: Record<string, string | undefined> = process.env): Promise<boolean> {
   if (env.FACE_VIDEO_ENABLED === 'true') return true;
