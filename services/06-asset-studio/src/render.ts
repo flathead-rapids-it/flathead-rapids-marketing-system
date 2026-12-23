@@ -38,6 +38,7 @@ export async function renderVariant(src: Source, crop: Box, width: number, heigh
     .toBuffer();
 }
 
-export async function putJpeg(s3: S3Client, bucket: string, key: string, body: Buffer): Promise<void> {
-  await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: 'image/jpeg' }));
+/** `cacheControl`: face crops pass 'private, no-store' so the edge does not keep a picture of a child after it is deleted. */
+export async function putJpeg(s3: S3Client, bucket: string, key: string, body: Buffer, cacheControl?: string): Promise<void> {
+  await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: 'image/jpeg', ...(cacheControl ? { CacheControl: cacheControl } : {}) }));
 }

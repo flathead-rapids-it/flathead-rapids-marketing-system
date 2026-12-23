@@ -7,6 +7,7 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { SQSClient, SendMessageBatchCommand } from '@aws-sdk/client-sqs';
 import { createDb } from '@frys/db';
 import { scanPhoto, type FaceDeps } from './faces.js';
+import { finishErase } from './face-erase.js';
 import { runSweep } from './face-sweep.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,7 +21,16 @@ export async function handleScanMessages(d: FaceDeps, event: SqsEvent): Promise<
   const batchItemFailures: { itemIdentifier: string }[] = [];
   for (const r of event.Records ?? []) {
     try {
-      const id = JSON.parse(r.body)?.asset_id;
+      const body = JSON.parse(r.body);
+      // "Delete this person's face data" started in the API Lambda: finish it here (300 s). Still applying afterwards (a scan is running
+      // on one of the photos): hand the message back so SQS tries again; the nightly sweep is the backstop.
+      if (typeof body?.erase_op === 'string' && UUID.test(body.erase_op)) {
+        await finishErase(d as any, body.erase_op);
+        const { rows } = await d.db.query("SELECT status FROM face_ops WHERE id = $1", [body.erase_op]);
+        if (rows[0]?.status === 'applying') throw new Error('erase not finished yet');
+        continue;
+      }
+      const id = body?.asset_id;
       if (typeof id !== 'string' || !UUID.test(id)) {
         console.error('studio face-scan: bad message', { messageId: r.messageId });
         continue; // a bad message can never succeed: drop it

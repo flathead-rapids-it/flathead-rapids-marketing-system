@@ -12,7 +12,7 @@ import { useTableState } from '../useTableState';
 import { Alert, BusyButton, msg, secondary } from '../ui';
 import { ApiError } from '../../lib/api';
 import { setParams } from '../../lib/deeplink';
-import { displayName, facesApi, livePersonId, type ErasePreview, type GroupRow, type PersonCount } from '../../lib/faces-api';
+import { allIdsOf, displayName, facesApi, livePersonId, type ErasePreview, type GroupRow, type PersonCount } from '../../lib/faces-api';
 import { personHref } from '../../lib/people-api';
 import { field, muted } from '../people/parts';
 import { usePeopleNames } from './usePeopleNames';
@@ -149,7 +149,7 @@ function ErasePanel({ api, personId, onDone }: { api: ReturnType<typeof facesApi
     setError(null);
     try {
       // Every id this person was known by in People (merged-away records), so no group is left behind.
-      const merged = (await api.mergedInto(personId)).data.map((p) => p.id);
+      const merged = (await allIdsOf(api, personId)).filter((x) => x !== personId);
       setAlso(merged);
       setPreview((await api.erasePreview(personId, merged)).data);
       setOpen(true);
@@ -165,12 +165,19 @@ function ErasePanel({ api, personId, onDone }: { api: ReturnType<typeof facesApi
     setError(null);
     try {
       const r = await api.erase(personId, Number(typed), also);
-      setDone(`Deleted. ${r.data.groups} face group${r.data.groups === 1 ? '' : 's'} and ${r.data.rek_faces} stored face record${r.data.rek_faces === 1 ? '' : 's'} are gone. The photos stay in the Library.`);
+      // The server may hand a big delete to a background worker (202). Wait for it here, and say so.
+      let status = r.data.status;
+      for (let i = 0; i < 200 && status === 'applying'; i++) {
+        await new Promise((res) => setTimeout(res, 3000));
+        status = (await api.op(r.data.op_id)).data.status as typeof status;
+      }
+      if (status !== 'applied') throw new Error('still running');
+      setDone('Deleted. The face groups and stored face records of this person are gone. The photos stay in the Library.');
       setOpen(false);
       setPreview(null);
       onDone();
     } catch (e) {
-      setError(msg(e, 'Could not delete.'));
+      setError(e instanceof ApiError && e.status >= 400 && e.status < 500 ? msg(e, 'Could not delete.') : 'The delete may still be running. Look under Recent changes in a minute; it finishes by itself.');
     } finally {
       setBusy(false);
     }
@@ -186,7 +193,7 @@ function ErasePanel({ api, personId, onDone }: { api: ReturnType<typeof facesApi
           <div role="alertdialog" aria-label="Delete this person's face data" className="grid gap-2 rounded-lg border border-red-700 p-3 dark:border-red-300">
             <p>
               This deletes <b>{preview.groups}</b> face group{preview.groups === 1 ? '' : 's'}, <b>{preview.photos}</b> photo{preview.photos === 1 ? '' : 's'} worth of faces and <b>{preview.rek_faces}</b> stored face record{preview.rek_faces === 1 ? '' : 's'}.
-              The photos stay in the Library. It cannot be undone. Backups made earlier may keep a copy until they expire.
+              The photos stay in the Library. It cannot be undone. Backups made earlier may keep a copy until they expire, and old copies of the small face pictures can stay in storage for up to 30 days.
             </p>
             {preview.mixed_groups > 0 && <Alert>{preview.mixed_groups} of these groups were also attached to another person at some time. Split those faces out first.</Alert>}
             <label className="grid gap-1 text-sm font-medium">
@@ -194,7 +201,7 @@ function ErasePanel({ api, personId, onDone }: { api: ReturnType<typeof facesApi
               <input className={field} inputMode="numeric" value={typed} onChange={(e) => setTyped(e.target.value.trim())} autoComplete="off" />
             </label>
             <div className="flex flex-wrap gap-2">
-              <BusyButton variant="danger" busy={busy} busyLabel="Deleting…" disabled={typed !== String(preview.groups) || preview.mixed_groups > 0 || preview.groups === 0} onClick={() => void erase()}>Delete for good</BusyButton>
+              <BusyButton variant="danger" busy={busy} busyLabel="Deleting, this can take a few minutes…" disabled={typed !== String(preview.groups) || preview.mixed_groups > 0 || preview.groups === 0} onClick={() => void erase()}>Delete for good</BusyButton>
               <button type="button" disabled={busy} onClick={() => { setOpen(false); setTyped(''); }} className={secondary}>Cancel</button>
             </div>
           </div>

@@ -98,7 +98,7 @@ router.get('/people/lookup', staff(), h(async (req, res) => {
   // ?merged_into=<id>: the people that were merged into this one, so a screen can find every id a person was known by.
   if (typeof req.query.merged_into === 'string') {
     const into = uuid(req.query.merged_into, 'merged_into');
-    const { rows } = await getStore().query('SELECT id, first_name, last_name, status, merged_into_id FROM people WHERE merged_into_id = $1 LIMIT 50', [into]);
+    const { rows } = await getStore().query('SELECT id, first_name, last_name, status, merged_into_id FROM people WHERE merged_into_id = $1 LIMIT 200', [into]);
     return void res.json({ data: rows });
   }
   const raw = typeof req.query.ids === 'string' ? req.query.ids.split(',').map((x) => x.trim()).filter(Boolean) : [];

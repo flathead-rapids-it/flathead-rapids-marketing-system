@@ -25,8 +25,17 @@ data "aws_iam_policy_document" "studio_faces" {
   }
   # Face pictures (128 px crops) live under faces/ in the library bucket. Reads are covered by the role's library read.
   statement {
-    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    actions   = ["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"] # versions: the bucket is versioned, a plain delete leaves the old picture for 30 days
     resources = ["${aws_s3_bucket.this["library"].arn}/faces/*"]
+  }
+  statement {
+    actions   = ["s3:ListBucketVersions"]
+    resources = [aws_s3_bucket.this["library"].arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["faces/*"]
+    }
   }
 }
 
