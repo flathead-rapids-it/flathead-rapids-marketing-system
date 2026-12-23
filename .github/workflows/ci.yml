@@ -80,6 +80,7 @@ jobs:
           node scripts/package-lambda.mjs 05-media-catalog build/catalog.zip
           node scripts/package-lambda.mjs 06-asset-studio build/playback.zip playback-lambda
           node scripts/package-lambda.mjs 06-asset-studio build/face-scan.zip face-scan-lambda
+          node scripts/package-lambda.mjs 06-asset-studio build/face-video.zip face-video-lambda
           # Reel Lambdas (infra/terraform/reels.tf), once their entry files exist.
           if [ -f services/06-asset-studio/src/reel-lambda.ts ]; then node scripts/package-lambda.mjs 06-asset-studio build/reel-render.zip reel-lambda; fi
           if [ -f services/08-channel-publisher/src/reel-poller-lambda.ts ]; then node scripts/package-lambda.mjs 08-channel-publisher build/reel-poller.zip reel-poller-lambda; fi

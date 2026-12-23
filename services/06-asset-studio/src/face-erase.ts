@@ -15,7 +15,7 @@
 import { deleteCropEverywhere, faceThumbKey } from './face-crop.js';
 import { LEASE_MINUTES } from './face-config.js';
 import type { OpDeps, OpFailure, Who } from './face-ops.js';
-import { deleteVectors, type FaceDeps } from './faces.js';
+import { deleteVectors, vectorsOf, type FaceDeps } from './faces.js';
 
 const CHUNK = 2500;
 /** One erase handles at most this many groups (the op row lists them in a 1 MiB JSON column). Bigger people are deleted in steps. */
@@ -59,11 +59,9 @@ export async function previewErase(db: Db, personIds: string[]): Promise<ErasePr
   const assets = new Set<string>();
   let mixed = 0;
   for (const part of chunks(groups, 500)) {
-    const { rows } = await db.query(`SELECT asset_id, rek_face_id FROM face_detections WHERE face_id IN (${ph(part.length)})`, part);
-    for (const r of rows) {
-      assets.add(r.asset_id);
-      if (r.rek_face_id) rek++;
-    }
+    const { rows } = await db.query(`SELECT asset_id, rek_face_id, rek_extra FROM face_detections WHERE face_id IN (${ph(part.length)})`, part);
+    for (const r of rows) assets.add(r.asset_id);
+    rek += vectorsOf(rows).length;
     const { rows: m } = await db.query(
       `SELECT COUNT(DISTINCT face_id) AS n FROM face_group_person WHERE face_id IN (${ph(part.length)}) AND person_id NOT IN (${ph(personIds.length, part.length + 1)})`,
       [...part, ...personIds]
@@ -139,9 +137,9 @@ async function erasePass(d: FaceDeps & OpDeps, faceIds: string[], first: boolean
   const vectors = new Set<string>();
   for (const part of chunks(faceIds, 500)) {
     for (;;) {
-      const { rows } = await d.db.query(`SELECT id, rek_face_id FROM face_detections WHERE face_id IN (${ph(part.length)}) LIMIT ${CHUNK}`, part);
+      const { rows } = await d.db.query(`SELECT id, rek_face_id, rek_extra FROM face_detections WHERE face_id IN (${ph(part.length)}) LIMIT ${CHUNK}`, part);
       if (!rows.length) break;
-      const vecs = rows.map((r) => r.rek_face_id as string).filter(Boolean);
+      const vecs = vectorsOf(rows);
       await deleteVectors(d, vecs); // throws when Rekognition says a vector could not be deleted: no row is forgotten, the op stays applying
       vecs.forEach((v) => vectors.add(v));
       for (const batch of chunks(vecs, 500)) await d.db.query(`UPDATE face_vectors SET state = 'deleted', deleted_at = NOW() WHERE rek_face_id IN (${ph(batch.length)})`, batch);

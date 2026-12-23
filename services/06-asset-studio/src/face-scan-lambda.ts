@@ -60,9 +60,11 @@ export async function handler(event: SqsEvent & { source?: string }) {
   if (event.Records) return handleScanMessages(d, event);
   const url = process.env.FACE_SCAN_QUEUE_URL;
   if (!url) throw new Error('FACE_SCAN_QUEUE_URL is not set');
-  const result = await runSweep(d, async (ids) => {
-    await d.sqs.send(new SendMessageBatchCommand({ QueueUrl: url, Entries: ids.map((id, i) => ({ Id: String(i), MessageBody: JSON.stringify({ asset_id: id }) })) }));
-  });
+  const send = (queue: string) => async (ids: string[]) => {
+    await d.sqs.send(new SendMessageBatchCommand({ QueueUrl: queue, Entries: ids.map((id, i) => ({ Id: String(i), MessageBody: JSON.stringify({ asset_id: id }) })) }));
+  };
+  const videoUrl = process.env.FACE_VIDEO_QUEUE_URL;
+  const result = await runSweep(d, send(url), undefined, videoUrl ? send(videoUrl) : undefined);
   console.log('studio face-scan: sweep', result);
   return result;
 }
