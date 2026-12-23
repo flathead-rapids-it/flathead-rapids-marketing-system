@@ -5,8 +5,8 @@
 // Modes (nothing is scanned unless --apply is given with a real-run mode):
 //   (none)                       DRY RUN: counts, cost sheet, gates. Calls nothing, writes nothing.
 //   --status                     how far the Library is and what this month cost (add --tag <tag> for one run)
-//   --apply --budget <USD>       REAL RUN. Refused unless the AWS AI opt-out is recorded (see --record-optout).
-//   --record-optout --by <name>  the owner records that the AWS console step is done (writes face_flags ai_optout_confirmed)
+//   --apply --budget <USD>       REAL RUN. Refused unless the owner decision 'accept' is recorded (see --record-decision).
+//   --record-decision accept|optout --by <name>  the owner records the decision (face_flags owner_decision, with name and date). Only 'accept' opens a real run.
 //   --undo-since <ISO time>      list the photos scanned since then; with --apply take their faces out (refuses named groups)
 // Options: --media photos|videos|both (default photos), --max N, --rate N (assets a second, default 1), --tag <name>,
 //          --include-named (undo only).
@@ -18,12 +18,12 @@ import { createDb } from '../packages/db/dist/index.js';
 import { removeAssetFaces, scanPhoto } from '../services/06-asset-studio/dist/faces.js';
 import { scanVideo } from '../services/06-asset-studio/dist/face-video.js';
 import { monthlyCapUsd } from '../services/06-asset-studio/dist/face-config.js';
-import { backfill, dryRun, recordOptout, status, undoSince, DEFAULT_RATE } from './lib/backfill-faces.mjs';
+import { backfill, dryRun, recordDecision, status, undoSince, DEFAULT_RATE } from './lib/backfill-faces.mjs';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((pairs, a, i, all) => (a.startsWith('--') ? [...pairs, [a.slice(2), all[i + 1]?.startsWith('--') || all[i + 1] === undefined ? true : all[i + 1]]] : pairs), [])
 );
-const USAGE = 'Usage: node scripts/backfill-faces.mjs --dsql <endpoint> --library <bucket> --collection <id> [--status | --apply --budget <USD> | --record-optout --by <name> | --undo-since <time> [--apply]] [--media photos|videos|both] [--max N] [--rate N] [--tag name]';
+const USAGE = 'Usage: node scripts/backfill-faces.mjs --dsql <endpoint> --library <bucket> --collection <id> [--status | --apply --budget <USD> | --record-decision accept|optout --by <name> | --undo-since <time> [--apply]] [--media photos|videos|both] [--max N] [--rate N] [--tag name]';
 if (!args.dsql || !args.library || !args.collection) {
   console.error(USAGE);
   process.exit(1);
@@ -42,10 +42,10 @@ const monthlyCap = monthlyCapUsd();
 const tag = typeof args.tag === 'string' ? args.tag : `backfill-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}`;
 
 try {
-  if (args['record-optout']) {
-    if (typeof args.by !== 'string') throw new Error('--record-optout needs --by "<your name>". Only do this after the AWS console step is done.');
-    await recordOptout(db, args.by);
-    console.log(`Recorded: AWS AI opt-out done, by ${args.by}. A real run is now allowed (it still needs --apply and --budget).`);
+  if (args['record-decision'] !== undefined) {
+    if (typeof args.by !== 'string') throw new Error('--record-decision needs --by "<your name>".');
+    await recordDecision(db, args['record-decision'], args.by);
+    console.log(`Recorded: owner decision "${args['record-decision']}", by ${args.by}. ${args['record-decision'] === 'accept' ? 'A real run is now allowed (it still needs --apply and --budget).' : 'A real run stays refused.'}`);
   } else if (args.status) {
     await status({ db, monthlyCap, tag: typeof args.tag === 'string' ? args.tag : undefined, log: console.log });
   } else if (args['undo-since']) {

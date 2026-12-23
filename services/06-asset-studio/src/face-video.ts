@@ -94,7 +94,7 @@ export async function scanVideo(d: VideoDeps, asset: { id: string; storage_key: 
   const none = (status: ScanResult['status'], reason: string): ScanResult => ({ status, faces: 0, created: 0, calls: 0, reason });
   collectionOf(d);
   if (!(await scanEnabled(d.db))) return none('skipped', 'disabled');
-  // Off until the owner turns videos on (the AWS opt-out comes first). No row is written, so the sweep finds the video later.
+  // Off until the owner turns videos on (the owner's decision comes first). No row is written, so the sweep finds the video later.
   if (!(await videoEnabled(d.db))) return none('skipped', 'video_off');
   const claim = await claimScan(d, asset.id, VIDEO_LEASE_MINUTES);
   if (!claim.ok) return none('skipped', claim.reason);

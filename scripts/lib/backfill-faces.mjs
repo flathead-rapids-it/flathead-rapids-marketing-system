@@ -3,7 +3,7 @@
 //
 // Rules (design v2, section 7; owner decisions of round 4):
 //  - Dry run is the default. It counts and prices; it calls nothing and writes nothing.
-//  - A real run (apply) is refused unless the owner recorded the AWS AI opt-out in face_flags (ai_optout_confirmed = 'true').
+//  - A real run (apply) is refused unless the owner recorded the decision 'accept' in face_flags (owner_decision).
 //  - A real run needs --budget (USD, this run only). It also stops at the monthly cap, which every scan checks itself (one ledger for all).
 //  - Resumable: a photo with a face_scans row is never scanned again, so running again continues where the last run stopped.
 //  - Skips hidden duplicates and anything not active. Rate limited (assets a second). Stops after a few failures in a row.
@@ -21,25 +21,28 @@ export const FACES_PER_PHOTO = [2, 4.5, 8];
 export const VIDEO_TYPICAL_CALLS = 11 * (1 + 2);
 export const DEFAULT_RATE = 1;
 export const MAX_FAILURES_IN_ROW = 5;
-export const OPTOUT_FLAG = 'ai_optout_confirmed';
+export const DECISION_FLAG = 'owner_decision';
+export const DECISIONS = ['accept', 'optout'];
 
 const NIL = '00000000-0000-0000-0000-000000000000';
 const monthOf = (d = new Date()) => d.toISOString().slice(0, 7);
 const usd = (n) => `$${n.toFixed(2)}`;
 
-/** The owner's record that the AWS AI services opt-out is done: { ok, by, at }. */
-export async function optoutStatus(db) {
-  const { rows } = await db.query("SELECT value, updated_by, updated_at FROM face_flags WHERE key = $1", [OPTOUT_FLAG]);
+/** The owner's recorded decision on AWS using face images to improve Rekognition: { ok, decision, by, at }. Only 'accept' opens the gate. */
+export async function decisionStatus(db) {
+  const { rows } = await db.query("SELECT value, updated_by, updated_at FROM face_flags WHERE key = $1", [DECISION_FLAG]);
   const r = rows[0];
-  return { ok: r?.value === 'true', by: r?.updated_by ?? null, at: r?.updated_at ?? null };
+  return { ok: r?.value === 'accept', decision: r?.value ?? null, by: r?.updated_by ?? null, at: r?.updated_at ?? null };
 }
 
-/** The owner records the opt-out (after doing it in the console). Writes one flag row. */
-export async function recordOptout(db, by) {
+/** The owner records the decision ('accept' = chose not to opt out; 'optout' = will opt out, gate stays closed). Writes one flag row with the name and the date. */
+export async function recordDecision(db, decision, by) {
+  if (!DECISIONS.includes(decision)) throw new Error(`The decision must be one of: ${DECISIONS.join(', ')}.`);
+  if (typeof by !== 'string' || !by.trim()) throw new Error('A decision needs the name of the person who made it.');
   await db.query(
-    `INSERT INTO face_flags (key, value, updated_at, updated_by) VALUES ($1, 'true', NOW(), $2)
-     ON CONFLICT (key) DO UPDATE SET value = 'true', updated_at = NOW(), updated_by = $2`,
-    [OPTOUT_FLAG, by]
+    `INSERT INTO face_flags (key, value, updated_at, updated_by) VALUES ($1, $2, NOW(), $3)
+     ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = NOW(), updated_by = $3`,
+    [DECISION_FLAG, decision, by.trim()]
   );
 }
 
@@ -79,7 +82,7 @@ export async function monthPosition(db, cap, month = monthOf()) {
  */
 export async function dryRun({ db, media = 'photos', monthlyCap = 20, log }) {
   const c = await counts(db);
-  const gate = await optoutStatus(db);
+  const gate = await decisionStatus(db);
   const pos = await monthPosition(db, monthlyCap);
   const photos = media === 'videos' ? 0 : c.photo.todo;
   const videos = media === 'photos' ? 0 : c.video.todo;
@@ -95,7 +98,7 @@ export async function dryRun({ db, media = 'photos', monthlyCap = 20, log }) {
   if (media !== 'videos') L.push(`  worst case per photo ${usd(PHOTO_WORST_USD)} (50 faces)`);
   if (media !== 'photos') L.push(`  ${videos} videos: about ${usd(videoTypical)} for 30 s clips, at most ${usd(videoWorst)} (100 frames, 10 faces each)`);
   L.push(`This month so far ${usd(pos.spent)} of the ${usd(pos.cap)} monthly cap (${usd(pos.headroom)} left). Every scan checks the cap itself, so a run stops there whatever --budget says.`);
-  L.push(`Gates: AWS AI opt-out recorded: ${gate.ok ? `yes (${gate.by ?? 'unknown'}, ${gate.at ? new Date(gate.at).toISOString().slice(0, 10) : 'no date'})` : 'NO (a real run is refused)'}; scanning switch: ${sheet.scanSwitch ? 'on' : 'OFF'}; video switch: ${sheet.videoSwitch ? 'on' : 'off'}.`);
+  L.push(`Gates: owner decision recorded: ${gate.ok ? `accept (${gate.by ?? 'unknown'}, ${gate.at ? new Date(gate.at).toISOString().slice(0, 10) : 'no date'})` : (gate.decision ? `NO, recorded \"${gate.decision}\" (a real run is refused)` : 'NO (a real run is refused)')}; scanning switch: ${sheet.scanSwitch ? 'on' : 'OFF'}; video switch: ${sheet.videoSwitch ? 'on' : 'off'}.`);
   L.push('Planning numbers (faces per photo, clip length) are guesses. Run a pilot (--max 20, then the same for videos) and compare before the full run.');
   (log ?? (() => {}))(L.join('\n'));
   return sheet;
@@ -140,8 +143,8 @@ export async function backfill({ db, scan, scanVideo, media = 'photos', max = In
   if (!(budget > 0)) throw new Error('A real run needs --budget <USD> (the most this run may spend).');
   if (!(max >= 1)) throw new Error('--max must be 1 or more.');
   if (!(rate > 0)) throw new Error('--rate must be above 0 (assets a second).');
-  const gate = await optoutStatus(db);
-  if (!gate.ok) throw new Error('Refused: the AWS AI services opt-out is not recorded. Do the console step, then record it (see the runbook). Nothing was scanned.');
+  const gate = await decisionStatus(db);
+  if (!gate.ok) throw new Error('Refused: the owner has not recorded the decision \'accept\'. Record it with --record-decision accept --by NAME (see docs/faces-backfill.md). Nothing was scanned.');
   if ((await flag(db, 'scan_enabled')) === 'false') throw new Error('Refused: face scanning is switched off (face_flags scan_enabled).');
   if (media !== 'photos' && (await flag(db, 'video_enabled')) !== 'true') throw new Error('Refused: videos are switched off (face_flags video_enabled). Turn them on, or run with --media photos.');
   const pos = await monthPosition(db, monthlyCap);

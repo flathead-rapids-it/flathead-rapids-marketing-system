@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
-import { backfill, counts, dryRun, optoutStatus, recordOptout, status, undoSince, PHOTO_WORST_USD, VIDEO_WORST_USD, MAX_FAILURES_IN_ROW } from '../lib/backfill-faces.mjs';
+import { backfill, counts, dryRun, decisionStatus, recordDecision, status, undoSince, PHOTO_WORST_USD, VIDEO_WORST_USD, MAX_FAILURES_IN_ROW } from '../lib/backfill-faces.mjs';
 
 const MIG = join(import.meta.dirname, '../../services/06-asset-studio/src/db/migrations');
 let pg;
@@ -29,7 +29,7 @@ const asset = async (kind = 'photo', o = {}) => {
   await q('INSERT INTO media_assets (id, media_type, status) VALUES ($1, $2, $3)', [id, kind, o.status ?? 'active']);
   return id;
 };
-const openGate = () => recordOptout(db, 'Test Owner');
+const openGate = () => recordDecision(db, 'accept', 'Test Owner');
 const flag = (k, v) => q('INSERT INTO face_flags (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2', [k, v]);
 /** A fake scan: writes a scanned row and the spend like the real one (reserve, then settle to the real calls). */
 const fakeScan = (calls = 3, log = []) => async (a, { tag }) => {
@@ -42,7 +42,7 @@ const fakeScan = (calls = 3, log = []) => async (a, { tag }) => {
 const never = async () => { throw new Error('must not scan'); };
 const run = (o = {}) => backfill({ db, scan: fakeScan(), scanVideo: fakeScan(), budget: 1, rate: 1000, wait: async () => {}, ...o });
 
-test('dry run counts, prices photos and videos, calls and writes nothing, and works without the opt-out', async () => {
+test('dry run counts, prices photos and videos, calls and writes nothing, and works without a recorded decision', async () => {
   for (let i = 0; i < 4; i++) await asset('photo');
   const dup = await asset('photo');
   await q("INSERT INTO asset_dup_links (asset_id, keeper_id, cluster_id, kind, state, reason) VALUES ($1, $2, $3, 'near', 'hidden', 'x')", [dup, randomUUID(), randomUUID()]);
@@ -66,14 +66,19 @@ test('dry run counts, prices photos and videos, calls and writes nothing, and wo
   assert.equal((await q('SELECT COUNT(*) AS n FROM face_spend')).rows[0].n, 0);
 });
 
-test('a real run is refused, before anything is scanned, when the opt-out is not recorded', async () => {
+test('a real run is refused, before anything is scanned, unless the owner recorded accept', async () => {
   await asset();
-  await assert.rejects(() => run({ scan: never }), /opt-out is not recorded/);
-  await flag('ai_optout_confirmed', 'false');
-  await assert.rejects(() => run({ scan: never }), /opt-out is not recorded/);
-  assert.equal((await optoutStatus(db)).ok, false);
+  await assert.rejects(() => run({ scan: never }), /not recorded the decision/);
+  await recordDecision(db, 'optout', 'Test Owner');
+  await assert.rejects(() => run({ scan: never }), /not recorded the decision/);
+  assert.equal((await decisionStatus(db)).ok, false);
+  assert.equal((await decisionStatus(db)).decision, 'optout');
+  await assert.rejects(() => recordDecision(db, 'maybe', 'X'), /must be one of/);
+  await assert.rejects(() => recordDecision(db, 'accept', ' '), /name/);
   await openGate();
-  assert.deepEqual(await optoutStatus(db), { ok: true, by: 'Test Owner', at: (await optoutStatus(db)).at });
+  const g = await decisionStatus(db);
+  assert.deepEqual(g, { ok: true, decision: 'accept', by: 'Test Owner', at: g.at });
+  assert.ok(g.at);
 });
 
 test('a real run needs a budget, refuses when scanning or videos are off, or the monthly cap has no room', async () => {
