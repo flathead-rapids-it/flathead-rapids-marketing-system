@@ -1,5 +1,6 @@
 const mockQuery = jest.fn();
 const mockEnd = jest.fn();
+const mockConnect = jest.fn();
 const mockOn = jest.fn();
 const mockPoolCtor = jest.fn();
 
@@ -9,13 +10,14 @@ jest.mock('pg', () => ({
       mockPoolCtor(config);
     }
     query = (...a: unknown[]) => mockQuery(...a);
+    connect = () => mockConnect();
     end = () => mockEnd();
     on = (...a: unknown[]) => mockOn(...a);
   },
 }));
 jest.mock('@aws-sdk/dsql-signer', () => ({ DsqlSigner: class {} }));
 
-import { createDb, isConflict, poolConfig, regionFromEndpoint, withRetry, type SignerFactory } from '../src/index';
+import { createDb, runInTransaction, isConflict, poolConfig, regionFromEndpoint, withRetry, type SignerFactory } from '../src/index';
 
 const ENDPOINT = 'abc123xyz.dsql.us-west-2.on.aws';
 
@@ -184,6 +186,54 @@ describe('withRetry', () => {
     const fn = jest.fn().mockRejectedValue(conflict());
     await withRetry(fn, { ...noSleep, attempts: 2 }).catch(() => {});
     expect(fn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('transaction', () => {
+  const client = () => {
+    const log: string[] = [];
+    return { log, query: jest.fn(async (sql: string) => (log.push(sql), { rows: [] })), release: jest.fn() };
+  };
+
+  it('runs BEGIN, the body, COMMIT on one connection and releases it', async () => {
+    const c = client();
+    mockConnect.mockResolvedValue(c);
+    const db = createDb({ DATABASE_URL: 'postgresql://u:p@localhost/db' });
+    const out = await runInTransaction(db, async (tx) => (await tx.query('UPDATE t SET x = 1'), 'ok'), noSleep);
+    expect(out).toBe('ok');
+    expect(c.log).toEqual(['BEGIN', 'UPDATE t SET x = 1', 'COMMIT']);
+    expect(c.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs the whole body again after a 40001 conflict at commit', async () => {
+    const first = client();
+    first.query.mockImplementation(async (sql: string) => {
+      first.log.push(sql);
+      if (sql === 'COMMIT') throw conflict();
+      return { rows: [] };
+    });
+    const second = client();
+    mockConnect.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    const db = createDb({ DATABASE_URL: 'postgresql://u:p@localhost/db' });
+    const body = jest.fn(async (tx: { query: (s: string) => Promise<unknown> }) => void (await tx.query('UPDATE t SET x = 1')));
+    await runInTransaction(db, body as any, noSleep);
+    expect(body).toHaveBeenCalledTimes(2);
+    expect(first.log).toContain('ROLLBACK');
+    expect(second.log).toEqual(['BEGIN', 'UPDATE t SET x = 1', 'COMMIT']);
+    expect(first.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('rolls back and rethrows any other error without retrying', async () => {
+    const c = client();
+    mockConnect.mockResolvedValue(c);
+    const db = createDb({ DATABASE_URL: 'postgresql://u:p@localhost/db' });
+    await expect(runInTransaction(db, async () => { throw new Error('boom'); }, noSleep)).rejects.toThrow('boom');
+    expect(c.log).toEqual(['BEGIN', 'ROLLBACK']);
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('says plainly when a handle has no transaction support', () => {
+    expect(() => runInTransaction({ query: jest.fn(), end: jest.fn() } as any, async () => 1)).toThrow(/no transaction support/);
   });
 });
 
