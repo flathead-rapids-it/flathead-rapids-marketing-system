@@ -62,11 +62,11 @@ export default function ChangesTab({ api, onOpen }: { api: ReturnType<typeof fac
       {
         id: 'what', header: 'What', enableSorting: false,
         cell: ({ row: { original: o } }) => (
-          <span className="grid gap-1">
+          <span className="grid min-w-44 gap-1">
             <span className="font-medium">{opLabel(o.kind)}{o.person_id ? `: ${displayName(o.person_id, names)}` : ''}</span>
             <span className="flex flex-wrap gap-1">
               {o.faces.slice(0, 3).map((f) => (
-                <button key={f.face_id} type="button" onClick={() => onOpen(f.face_id)} className="min-h-11 rounded-md border border-neutral-300 px-2 text-sm underline dark:border-neutral-700">
+                <button key={f.face_id} type="button" onClick={() => onOpen(f.face_id)} className="min-h-11 whitespace-nowrap rounded-md border border-neutral-300 px-2 text-sm underline dark:border-neutral-700">
                   Open face {f.face_id.slice(0, 8)}
                 </button>
               ))}
@@ -74,7 +74,7 @@ export default function ChangesTab({ api, onOpen }: { api: ReturnType<typeof fac
           </span>
         ),
       },
-      { id: 'who', header: 'By', enableSorting: false, cell: ({ row: { original: o } }) => <span>{o.by ?? 'Unknown'}</span> },
+      { id: 'who', header: 'By', enableSorting: false, cell: ({ row: { original: o } }) => <span className="whitespace-nowrap">{o.by ?? 'Unknown'}</span> },
       { id: 'count', header: 'Photos', enableSorting: false, cell: ({ row: { original: o } }) => <span>{o.count || ''}</span> },
       {
         id: 'undo', header: 'Undo', enableSorting: false,
@@ -83,7 +83,7 @@ export default function ChangesTab({ api, onOpen }: { api: ReturnType<typeof fac
           : o.can_undo ? <BusyButton variant="secondary" busy={working === o.id} busyLabel="Undoing…" onClick={() => void undo(o)}>Undo</BusyButton>
           : <span className={`text-sm ${muted}`}>{o.kind === 'person_erase' ? 'Cannot be undone' : o.kind === 'confirm' ? '' : 'Newer change in the way, or too old'}</span>,
       },
-      { id: 'id', header: 'Change ID', enableSorting: false, cell: ({ row: { original: o } }) => <IdChip id={o.id} label="Change ID" /> },
+      { id: 'id', header: 'Change ID', enableSorting: false, cell: ({ row: { original: o } }) => <span className="inline-block whitespace-nowrap"><IdChip id={o.id} label="Change ID" /></span> },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [names, working, onOpen]
