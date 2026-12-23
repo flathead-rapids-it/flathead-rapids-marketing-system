@@ -179,3 +179,13 @@ describe('every id a person was known by (review B1)', () => {
     expect(calls).toEqual([['GET', '/studio/v1/face-ops/abc']]);
   });
 });
+
+describe('a face with many photos (review M1)', () => {
+  it('asks for the next page with the offset, and not for the first', async () => {
+    const calls: string[] = [];
+    const api = facesApi({ request: (async (_m: string, p: string) => (calls.push(p), { data: {} })) as never });
+    await api.group(F);
+    await api.group(F, 60);
+    expect(calls).toEqual([`/studio/v1/faces/${F}`, `/studio/v1/faces/${F}?offset=60`]);
+  });
+});

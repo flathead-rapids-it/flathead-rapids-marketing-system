@@ -8,6 +8,8 @@ import type { Deps } from './variants.js';
 export const FACE_LINK_SECONDS = 900;
 /** Most faces one list call returns. shortcut: no paging; at club size (hundreds of faces) one page is enough. Add a cursor past ~500. */
 export const FACE_LIST_LIMIT = 500;
+/** Photos of one face a page. A group can hold thousands; the answer must stay small (review M1). */
+export const PHOTO_PAGE = 60;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const bad = (res: Response, status: number, code: string, message: string) => res.status(status).json({ code, message });
@@ -60,13 +62,20 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
     if (!face[0]) return bad(res, 404, 'NOT_FOUND', 'Face not found');
     // An ID that was merged away still opens: the page follows it to the face it became.
     if (face[0].merged_into) return res.json({ data: { face_id: id, merged_into: face[0].merged_into } });
+    const offset = Math.min(1_000_000, Math.max(0, Math.floor(Number(req.query.offset)) || 0));
     const { rows } = await d.db.query(
       `SELECT x.id AS detection_id, x.review_state, x.asset_id, x.bbox, a.title, a.original_name, a.storage_key, a.sort_at, t.storage_key AS thumb_key
          FROM face_detections x
          JOIN media_assets a ON a.id = x.asset_id AND a.status = 'active'
          LEFT JOIN asset_thumbs t ON t.asset_id = x.asset_id
         WHERE x.face_id = $1
-        ORDER BY a.sort_at DESC`,
+        ORDER BY (COALESCE(x.review_state, '') = 'pending') DESC, a.sort_at DESC, x.id
+        LIMIT ${PHOTO_PAGE} OFFSET ${offset}`,
+      [id]
+    );
+    const { rows: tot } = await d.db.query(
+      `SELECT COUNT(*) AS n, SUM(CASE WHEN x.review_state = 'pending' THEN 1 ELSE 0 END) AS pending
+         FROM face_detections x JOIN media_assets a ON a.id = x.asset_id AND a.status = 'active' WHERE x.face_id = $1`,
       [id]
     );
     const photos = await Promise.all(
@@ -81,7 +90,10 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
         face_id: face[0].face_id, created_at: face[0].created_at, thumb_url: await link(face[0].thumb_key), photos, last_merge: undo,
         person: lk[0] ? { person_id: lk[0].person_id, linked_at: lk[0].valid_from, linked_by_name: lk[0].linked_by_name ?? null } : null,
         suggestions: sg.map((x) => ({ id: x.id, person_id: x.person_id, score: Number(x.score) })),
-        pending_count: photos.filter((p) => p.review_state === 'pending').length,
+        photo_total: Number(tot[0].n),
+        photos_offset: offset,
+        photos_limit: PHOTO_PAGE,
+        pending_count: Number(tot[0].pending ?? 0),
       },
     });
   }));

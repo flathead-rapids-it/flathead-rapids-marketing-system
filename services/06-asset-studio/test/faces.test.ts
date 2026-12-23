@@ -45,6 +45,7 @@ describe('faces routes', () => {
         if (sql.includes('FROM face_scans')) return { rows: rows.scan };
         if (sql.includes('GROUP BY f.face_id')) return { rows: rows.list };
         if (sql.includes('created_at, merged_into FROM faces')) return { rows: rows.face };
+        if (sql.includes('COUNT(*) AS n')) return { rows: [{ n: String(rows.photos.length), pending: null }] };
         if (sql.includes('FROM face_detections x')) return { rows: rows.photos };
         throw new Error(`unexpected sql: ${sql}`);
       },

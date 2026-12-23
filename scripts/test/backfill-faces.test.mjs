@@ -37,3 +37,12 @@ test('stops before the next photo when the budget is reached, and never allows m
   assert.equal(r.scanned, 2);
   assert.match(r.stopped, new RegExp(`\\$${HARD_BUDGET_USD}`));
 });
+
+test('stops at once when a scan says the monthly cap is reached or scanning is off (no walk through the whole Library)', async () => {
+  const seen = [];
+  const r = await backfill({ db: mkDb(), scan: async (a) => (seen.push(a.id), seen.length === 2 ? { status: 'budget_paused', faces: 0, created: 0, calls: 0, reason: 'monthly_cap' } : ok()()), apply: true });
+  assert.equal(seen.length, 2);
+  assert.match(r.stopped, /monthly cap/);
+  const off = await backfill({ db: mkDb(), scan: async () => ({ status: 'skipped', faces: 0, created: 0, calls: 0, reason: 'disabled' }), apply: true });
+  assert.match(off.stopped, /switched off/);
+});

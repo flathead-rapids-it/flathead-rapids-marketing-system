@@ -25,6 +25,8 @@ export default function FaceGroupView({ id, onBack, onGo }: { id: string; onBack
   const shared = useApi();
   const api = useMemo(() => facesApi(shared), [shared]);
   const [detail, setDetail] = useState<GroupDetail | null>(null);
+  const [more, setMore] = useState<GroupDetail['photos']>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<{ status: number; text: string } | null>(null);
   const [tries, setTries] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
@@ -40,6 +42,7 @@ export default function FaceGroupView({ id, onBack, onGo }: { id: string; onBack
     let live = true;
     setError(null);
     setDetail(null);
+    setMore([]);
     setTicked([]);
     api
       .group(id)
@@ -83,10 +86,24 @@ export default function FaceGroupView({ id, onBack, onGo }: { id: string; onBack
   if (!detail) return <PageLoading message="Loading this face" />;
 
   const named = detail.person;
-  const pending = detail.photos.filter((p) => p.review_state === 'pending');
-  const sure = detail.photos.filter((p) => p.review_state !== 'pending');
+  const all = [...detail.photos, ...more];
+  const pending = all.filter((p) => p.review_state === 'pending');
+  const sure = all.filter((p) => p.review_state !== 'pending');
+  const total = detail.photo_total;
+  async function showMore() {
+    setLoadingMore(true);
+    try {
+      const r = await api.group(id, all.length);
+      const have = new Set(all.map((p) => p.detection_id));
+      setMore((m) => [...m, ...r.data.photos.filter((p) => !have.has(p.detection_id))]);
+    } catch (e) {
+      setError({ status: e instanceof ApiError ? e.status : 0, text: msg(e, 'Could not load more photos.') });
+    } finally {
+      setLoadingMore(false);
+    }
+  }
   const toggle = (d: string) => setTicked((t) => (t.includes(d) ? t.filter((x) => x !== d) : [...t, d]));
-  const canSplit = ticked.length > 0 && ticked.length < detail.photos.length;
+  const canSplit = ticked.length > 0 && ticked.length < total;
 
   const tile = (p: GroupDetail['photos'][number], extra?: React.ReactNode) => (
     <li key={p.detection_id} className={`rounded-md ${ticked.includes(p.detection_id) ? 'ring-2 ring-brand' : ''}`}>
@@ -163,7 +180,7 @@ export default function FaceGroupView({ id, onBack, onGo }: { id: string; onBack
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3">
             {pending.map((p) =>
               tile(p, (
-                <button type="button" disabled={working || detail.photos.length < 2} onClick={() => void act(async () => { const r = await api.splitOut(id, [p.detection_id]); return `Moved to a new face ${shortId(r.data.face_id)}.`; }, 'Could not move this photo.')} className="min-h-11 text-sm font-medium underline">
+                <button type="button" disabled={working || total < 2} onClick={() => void act(async () => { const r = await api.splitOut(id, [p.detection_id]); return `Moved to a new face ${shortId(r.data.face_id)}.`; }, 'Could not move this photo.')} className="min-h-11 text-sm font-medium underline">
                   Not this person
                 </button>
               ))
@@ -172,7 +189,7 @@ export default function FaceGroupView({ id, onBack, onGo }: { id: string; onBack
         </section>
       )}
 
-      <FaceMerge api={shared} id={id} photoCount={detail.photos.length} onMerged={(n) => (setNotice(`Merged. ${n} photo${n === 1 ? '' : 's'} moved to this face.`), setTries((t) => t + 1))} />
+      <FaceMerge api={shared} id={id} photoCount={total} onMerged={(n) => (setNotice(`Merged. ${n} photo${n === 1 ? '' : 's'} moved to this face.`), setTries((t) => t + 1))} />
       {detail.last_merge && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-neutral-300 p-3 text-sm dark:border-neutral-700">
           <span>
@@ -182,9 +199,9 @@ export default function FaceGroupView({ id, onBack, onGo }: { id: string; onBack
         </div>
       )}
 
-      <h2 className="text-lg font-semibold">{sure.length} photo{sure.length === 1 ? '' : 's'}</h2>
-      {detail.photos.length === 0 && <p>No visible photos have this face.</p>}
-      {detail.photos.length > 1 && (
+      <h2 className="text-lg font-semibold">{total - detail.pending_count} photo{total - detail.pending_count === 1 ? '' : 's'}</h2>
+      {total === 0 && <p>No visible photos have this face.</p>}
+      {total > 1 && (
         <div className="flex flex-wrap items-center gap-2">
           <span className={`text-sm ${muted}`}>{ticked.length} selected</span>
           <BusyButton busy={working} busyLabel="Splitting…" disabled={!canSplit} onClick={() => void act(async () => { const r = await api.splitOut(id, ticked); return `Moved ${r.data.moved} photo${r.data.moved === 1 ? '' : 's'} to a new face ${shortId(r.data.face_id)}.`; }, 'Could not split these photos off.')}>Split out selected</BusyButton>
@@ -192,6 +209,11 @@ export default function FaceGroupView({ id, onBack, onGo }: { id: string; onBack
         </div>
       )}
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3">{sure.map((p) => tile(p))}</ul>
+      {all.length < total && (
+        <BusyButton variant="secondary" busy={loadingMore} busyLabel="Loading…" className="justify-self-start" onClick={() => void showMore()}>
+          Show more photos ({total - all.length} left)
+        </BusyButton>
+      )}
 
       <div className="mt-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         {confirming === 'delete' ? (
@@ -214,7 +236,7 @@ export default function FaceGroupView({ id, onBack, onGo }: { id: string; onBack
         <NameSheet
           api={api}
           faceId={id}
-          photos={sure.length + pending.length}
+          photos={total}
           suggestion={detail.suggestions[0] ?? null}
           names={names}
           onPicked={put}
