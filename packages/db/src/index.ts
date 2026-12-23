@@ -13,9 +13,26 @@ export { jsonList, InvalidListError, type ListRules } from './json.js';
 
 export type Env = Record<string, string | undefined>;
 
+/** What a transaction body runs its statements on: one connection, held until COMMIT or ROLLBACK. */
+export interface TxQuery {
+  query<R extends QueryResultRow = any>(text: string, params?: unknown[]): Promise<QueryResult<R>>;
+}
+
 export interface Db {
   query<R extends QueryResultRow = any>(text: string, params?: unknown[]): Promise<QueryResult<R>>;
+  /**
+   * Runs `fn` in one transaction (BEGIN ... COMMIT). On a 40001 conflict the WHOLE function runs again, so it may
+   * run more than once: keep side effects outside the database out of it. Keep it under 3,000 row writes (DSQL limit).
+   * Optional so small test fakes need not have it; use runInTransaction() to call it.
+   */
+  transaction?<T>(fn: (tx: TxQuery) => Promise<T>, opts?: RetryOptions): Promise<T>;
   end(): Promise<void>;
+}
+
+/** Calls db.transaction, or says plainly that this Db cannot. */
+export function runInTransaction<T>(db: Db, fn: (tx: TxQuery) => Promise<T>, opts?: RetryOptions): Promise<T> {
+  if (!db.transaction) throw new Error('This database handle has no transaction support');
+  return db.transaction(fn, opts);
 }
 
 /** Makes the IAM sign-in token source. Replaceable so tests need no AWS. */
@@ -107,6 +124,21 @@ export function createDb(env: Env = process.env, makeSigner?: SignerFactory): Db
 
   return {
     query: (text, params) => withRetry(() => pool.query(text, params as any[])),
+    transaction: (fn, opts) =>
+      withRetry(async () => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const out = await fn({ query: (text, params) => client.query(text, params as any[]) });
+          await client.query('COMMIT');
+          return out;
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => {});
+          throw err;
+        } finally {
+          client.release();
+        }
+      }, { attempts: 5, ...opts }),
     end: () => pool.end(),
   };
 }
