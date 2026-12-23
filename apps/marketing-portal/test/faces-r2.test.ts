@@ -156,3 +156,26 @@ describe('Library filter by person', () => {
     expect(personChoices(all, names, '', ['id-0']).some((p: { person_id: string }) => p.person_id === 'id-0')).toBe(false);
   });
 });
+
+describe('every id a person was known by (review B1)', () => {
+  const { allIdsOf, MAX_PERSON_IDS } = require('../lib/faces-api');
+  const merged = (tree: Record<string, string[]>) => ({ mergedInto: async (id: string) => ({ data: (tree[id] ?? []).map((x) => ({ id: x, first_name: 'x', last_name: 'y', status: 'merged', merged_into_id: id })) }) });
+
+  it('follows a chain A into B into C to its end, once each, even with a loop', async () => {
+    expect((await allIdsOf(merged({ C: ['B'], B: ['A'] }), 'C')).sort()).toEqual(['A', 'B', 'C']);
+    expect((await allIdsOf(merged({ C: ['B'], B: ['A', 'C'] }), 'C')).sort()).toEqual(['A', 'B', 'C']);
+    expect(await allIdsOf(merged({}), 'C')).toEqual(['C']);
+  });
+
+  it('refuses to delete part of a person when there are too many records', async () => {
+    const tree: Record<string, string[]> = { root: Array.from({ length: MAX_PERSON_IDS + 5 }, (_, i) => `p${i}`) };
+    await expect(allIdsOf(merged(tree), 'root')).rejects.toThrow('too many records');
+  });
+
+  it('erase and the change poll use the new calls', async () => {
+    const calls: [string, string][] = [];
+    const api = facesApi({ request: (async (m: string, p: string) => (calls.push([m, p]), { data: {} })) as never });
+    await api.op('abc');
+    expect(calls).toEqual([['GET', '/studio/v1/face-ops/abc']]);
+  });
+});

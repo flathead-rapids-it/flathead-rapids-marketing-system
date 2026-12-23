@@ -56,8 +56,17 @@ data "aws_iam_policy_document" "face_scan" {
     resources = ["${aws_s3_bucket.this["library"].arn}/*"]
   }
   statement {
-    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    actions   = ["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"] # versions: see faces.tf
     resources = ["${aws_s3_bucket.this["library"].arn}/faces/*"]
+  }
+  statement {
+    actions   = ["s3:ListBucketVersions"]
+    resources = [aws_s3_bucket.this["library"].arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["faces/*"]
+    }
   }
   statement {
     actions   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes", "sqs:SendMessage"]

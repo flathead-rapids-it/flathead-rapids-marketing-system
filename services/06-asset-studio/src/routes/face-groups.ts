@@ -2,7 +2,8 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { requireAuth } from '@frys/auth-middleware';
 import { attachPerson, confirmPending, detachPerson, isOpFailure, splitGroup, undoOp, type OpFailure } from '../face-ops.js';
-import { erasePerson, previewErase } from '../face-erase.js';
+import { finishErase, previewErase, startErase } from '../face-erase.js';
+import { requestErase } from '../face-queue.js';
 import { FACE_LINK_SECONDS } from './faces.js';
 import type { Deps } from './variants.js';
 
@@ -34,7 +35,7 @@ export function createFaceGroupsRouter(d: Deps): Router {
   const ops = { db: d.db, s3: d.s3, bucket: d.bucket };
   const who = (req: any) => ({ oid: req.user.oid as string, name: req.user.name as string | undefined });
 
-  router.options(['/face-groups', '/faces/:id/attach', '/faces/:id/detach', '/faces/:id/confirm', '/faces/:id/suggestions/:sid/reject', '/faces/:id/split-out', '/face-ops', '/face-ops/:id/undo', '/face-people', '/face-people/:pid/erase-preview', '/face-people/:pid/erase'], (_req, res) => res.sendStatus(204));
+  router.options(['/face-groups', '/faces/:id/attach', '/faces/:id/detach', '/faces/:id/confirm', '/faces/:id/suggestions/:sid/reject', '/faces/:id/split-out', '/face-ops', '/face-ops/:id', '/face-ops/:id/undo', '/face-people', '/face-people/:pid/erase-preview', '/face-people/:pid/erase'], (_req, res) => res.sendStatus(204));
 
   const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) =>
     fn(req, res).catch((err) => {
@@ -193,11 +194,11 @@ export function createFaceGroupsRouter(d: Deps): Router {
     res.json({ data: rows.map((r) => ({ person_id: r.person_id, groups: Number(r.groups), photos: Number(r.photos) })) });
   }));
 
-  /** The path id plus any merged-away ids the screen knows of (Mail lookup merged_into). At most 20, all ids. */
+  /** The path id plus any merged-away ids the screen knows of (Mail lookup merged_into). At most 200, all ids. */
   const people = (req: Request): string[] | null => {
     const extra = typeof req.query.also === 'string' ? req.query.also.split(',').filter(Boolean) : Array.isArray((req.body as any)?.also) ? (req.body as any).also : [];
     const all = [req.params.pid, ...extra];
-    return all.length <= 20 && all.every((x) => typeof x === 'string' && UUID.test(x)) ? [...new Set(all as string[])] : null;
+    return all.length <= 200 && all.every((x) => typeof x === 'string' && UUID.test(x)) ? [...new Set(all as string[])] : null;
   };
 
   router.get('/face-people/:pid/erase-preview', team, wrap(async (req, res) => {
@@ -210,11 +211,22 @@ export function createFaceGroupsRouter(d: Deps): Router {
     const ids = people(req);
     const n = req.body?.confirm_groups;
     if (!ids || !Number.isInteger(n)) return bad(res, 400, 'BAD_REQUEST', 'Type the number of face groups to confirm.');
-    const r = await erasePerson({ ...ops, rekognition: d.rekognition, collection: (d as any).collection }, ids, n, who(req));
-    if (isOpFailure(r)) return res.status(r.error === 'NOT_FOUND' ? 404 : 409).json({ code: r.error, message: r.message, preview: (r as any).preview });
+    const deps = { ...ops, rekognition: d.rekognition, collection: (d as any).collection };
+    const started = await startErase(deps, ids, n, who(req));
+    if (isOpFailure(started)) return res.status(started.error === 'NOT_FOUND' ? 404 : 409).json({ code: started.error, message: started.message, preview: (started as any).preview });
+    // The queue Lambda has 300 s; the API Lambda has 29. Queued: answer 202 and the screen polls GET /face-ops/:id.
+    if ((await requestErase({ sqs: (d as any).sqs }, started.op_id)) === 'queued') return res.status(202).json({ data: { op_id: started.op_id, status: 'applying', groups: started.groups } });
+    const r = await finishErase(deps, started.op_id);
     // Counts only: never the person, a name or a face in the log.
     console.log('studio faces: person data erased', { groups: r.groups, detections: r.detections, rek_faces: r.rek_faces, by: req.user.oid });
-    res.json({ data: r });
+    res.json({ data: { op_id: started.op_id, status: r.groups ? 'applied' : 'applying', ...r } });
+  }));
+
+  router.get('/face-ops/:id', team, wrap(async (req, res) => {
+    if (!UUID.test(req.params.id)) return bad(res, 404, 'NOT_FOUND', 'Change not found');
+    const { rows } = await d.db.query('SELECT id, kind, status, created_at, done_at FROM face_ops WHERE id = $1', [req.params.id]);
+    if (!rows[0]) return bad(res, 404, 'NOT_FOUND', 'Change not found');
+    res.json({ data: { id: rows[0].id, kind: rows[0].kind, status: rows[0].status, at: rows[0].created_at, done_at: rows[0].done_at } });
   }));
 
   return router;

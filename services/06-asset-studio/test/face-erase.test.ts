@@ -4,7 +4,7 @@ import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { createFaceGroupsRouter } from '../src/routes/face-groups';
 import { attachPerson, mergeGroups, splitGroup } from '../src/face-ops';
-import { erasePerson, finishErase, previewErase } from '../src/face-erase';
+import { erasePerson, finishErase, previewErase, startErase } from '../src/face-erase';
 import { scanPhoto, faceThumbKey } from '../src/faces';
 import { newFaceTestDb, type FaceTestDb } from './helpers/face-db';
 
@@ -26,14 +26,27 @@ let db: FaceTestDb;
 let rekDeleted: string[];
 let s3Deleted: string[];
 let failRek = false;
+let unsuccessful: { FaceId: string; Reasons: string[] }[] = [];
+let onDelete: (() => Promise<void>) | null = null;
 const rekognition = {
   send: async (cmd: any) => {
     if (failRek) throw new Error('rek down');
-    if (cmd.constructor.name === 'DeleteFacesCommand') rekDeleted.push(...cmd.input.FaceIds);
+    if (cmd.constructor.name === 'DeleteFacesCommand') {
+      if (onDelete) {
+        const f = onDelete;
+        onDelete = null;
+        await f();
+      }
+      const bad = unsuccessful.filter((u) => cmd.input.FaceIds.includes(u.FaceId));
+      rekDeleted.push(...cmd.input.FaceIds.filter((id: string) => !bad.some((u) => u.FaceId === id)));
+      return { UnsuccessfulFaceDeletions: bad };
+    }
     return {};
   },
 } as any;
-const s3 = { send: async (cmd: any) => (cmd.constructor.name === 'DeleteObjectCommand' ? void s3Deleted.push(cmd.input.Key) ?? {} : cmd.constructor.name === 'GetObjectCommand' ? { Body: { transformToByteArray: async () => new Uint8Array(await png()) } } : {}) } as any;
+let s3Versions: { Key: string; VersionId: string }[] = [];
+let s3VersionDenied = false;
+const s3 = { send: async (cmd: any) => (cmd.constructor.name === 'ListObjectVersionsCommand' ? (s3VersionDenied ? Promise.reject(Object.assign(new Error('no'), { name: 'AccessDenied' })) : { Versions: s3Versions.filter((v) => v.Key === cmd.input.Prefix) }) : cmd.constructor.name === 'DeleteObjectCommand' ? (cmd.input.VersionId ? void s3Deleted.push(`${cmd.input.Key}@${cmd.input.VersionId}`) : void s3Deleted.push(cmd.input.Key)) ?? {} : cmd.constructor.name === 'GetObjectCommand' ? { Body: { transformToByteArray: async () => new Uint8Array(await png()) } } : {}) } as any;
 let pngBuf: Buffer | undefined;
 const png = async () => (pngBuf ??= await (await import('sharp')).default({ create: { width: 400, height: 300, channels: 3, background: '#2a7' } }).jpeg().toBuffer());
 const deps = () => ({ db, s3, rekognition, bucket: 'library', collection: 'faces-test' });
@@ -65,6 +78,9 @@ beforeEach(async () => {
   rekDeleted = [];
   s3Deleted = [];
   failRek = false;
+  unsuccessful = [];
+  onDelete = null;
+  s3Versions = [];
 });
 
 describe('erase one person', () => {
@@ -173,6 +189,117 @@ describe('erase one person', () => {
   });
 });
 
+describe('what the review found (B1, M6, M7)', () => {
+  it('a person two merges deep: with every id they were known by all groups go; with one hop the far group is left (so the screen follows the chain)', async () => {
+    const [A, B, C] = [randomUUID(), randomUUID(), randomUUID()]; // A merged into B, B merged into C
+    const [ga, gb, gc] = [await group(1), await group(1), await group(1)];
+    await attachPerson(deps(), ga, A, WHO);
+    await attachPerson(deps(), gb, B, WHO);
+    await attachPerson(deps(), gc, C, WHO);
+    expect((await previewErase(db, [C, B])).groups).toBe(2); // one hop misses A's group
+    expect((await previewErase(db, [C, B, A])).groups).toBe(3);
+    expect(await erasePerson(deps() as any, [C, B, A], 3, WHO)).toMatchObject({ groups: 3 });
+    expect(await count('faces')).toBe(0);
+    expect(await count('face_group_person')).toBe(0);
+  });
+
+  it('DeleteFaces that reports an unsuccessful deletion stops the erase: rows and ledger stay, the op stays applying, and a retry finishes', async () => {
+    const g = await group(2);
+    await attachPerson(deps(), g, P1, WHO);
+    const vec = (await q('SELECT rek_face_id FROM face_detections WHERE face_id = $1 ORDER BY rek_face_id', [g])).rows.map((r) => r.rek_face_id);
+    for (const v of vec) await q('INSERT INTO face_vectors (rek_face_id, asset_id) VALUES ($1, gen_random_uuid())', [v]);
+    unsuccessful = [{ FaceId: vec[0], Reasons: ['PROVISIONED_THROUGHPUT_EXCEEDED'] }];
+    await expect(erasePerson(deps() as any, [P1], 1, WHO)).rejects.toThrow('could not delete');
+    expect(await count('face_detections')).toBe(2); // nothing forgotten
+    expect((await q("SELECT COUNT(*) AS n FROM face_vectors WHERE state = 'deleted'")).rows[0].n).toBe(0);
+    const op = (await q("SELECT id, status FROM face_ops WHERE kind = 'person_erase'")).rows[0];
+    expect(op.status).toBe('applying');
+    unsuccessful = [{ FaceId: vec[0], Reasons: ['NOT_FOUND'] }]; // already gone is fine
+    expect(await finishErase(deps() as any, op.id)).toMatchObject({ groups: 1, detections: 2 });
+    expect(await count('face_detections')).toBe(0);
+    expect((await q('SELECT status FROM face_ops WHERE id = $1', [op.id])).rows[0].status).toBe('applied');
+  });
+
+  it('is refused while a scan holds the lease on a photo in the groups, and an op that is already started waits', async () => {
+    const g = await group(1);
+    await attachPerson(deps(), g, P1, WHO);
+    const asset = (await q('SELECT asset_id FROM face_detections WHERE face_id = $1', [g])).rows[0].asset_id;
+    await q("UPDATE face_scans SET status = 'scanning', claimed_at = NOW() WHERE asset_id = $1", [asset]);
+    expect(await erasePerson(deps() as any, [P1], 1, WHO)).toMatchObject({ error: 'BUSY' });
+    expect(await count("face_ops WHERE kind = 'person_erase'")).toBe(0);
+    await q("UPDATE face_scans SET status = 'scanned' WHERE asset_id = $1", [asset]);
+    const s = await startErase(deps() as any, [P1], 1, WHO);
+    await q("UPDATE face_scans SET status = 'scanning', claimed_at = NOW() WHERE asset_id = $1", [asset]);
+    expect(await finishErase(deps() as any, (s as any).op_id)).toEqual({ groups: 0, detections: 0, rek_faces: 0 });
+    expect(await count('face_detections')).toBe(1);
+    await q("UPDATE face_scans SET status = 'scanned' WHERE asset_id = $1", [asset]);
+    expect(await finishErase(deps() as any, (s as any).op_id)).toMatchObject({ groups: 1 });
+  });
+
+  it('a face that a scan adds to a group while the erase runs is removed too (second pass)', async () => {
+    const g = await group(1);
+    await attachPerson(deps(), g, P1, WHO);
+    onDelete = async () => {
+      await q("INSERT INTO face_detections (face_id, asset_id, rek_face_id, bbox) VALUES ($1, gen_random_uuid(), 'late-vector', '{}')", [g]);
+    };
+    expect(await erasePerson(deps() as any, [P1], 1, WHO)).toMatchObject({ groups: 1 });
+    expect(await count('face_detections')).toBe(0);
+    expect(rekDeleted).toContain('late-vector');
+  });
+
+  it('a person with more than 3,000 pairs and log rows on their groups is erased (statements stay under the row limit)', async () => {
+    const g = await group(1);
+    await attachPerson(deps(), g, P1, WHO);
+    for (let i = 0; i < 2; i++) {
+      await q("INSERT INTO face_not_same (face_a, face_b) SELECT $1, gen_random_uuid() FROM generate_series(1, 1600)", [g]);
+      await q("WITH o AS (INSERT INTO face_ops (kind, status, actor_oid) SELECT 'attach', 'applied', 'x' FROM generate_series(1, 1500) RETURNING id) INSERT INTO face_op_groups (op_id, face_id, role) SELECT id, $1, 'group' FROM o", [g]);
+    }
+    expect(await count('face_not_same')).toBe(3200);
+    expect(await erasePerson(deps() as any, [P1], 1, WHO)).toMatchObject({ groups: 1 });
+    expect(await count('face_not_same')).toBe(0);
+    expect((await q("SELECT COUNT(*) AS n FROM face_ops WHERE before <> '{}'::jsonb OR person_id IS NOT NULL")).rows[0].n).toBe(0);
+  });
+
+  it('removes every stored version of a crop, and carries on when the role may not list versions yet', async () => {
+    const g = await group(1);
+    await attachPerson(deps(), g, P1, WHO);
+    s3Versions = [{ Key: faceThumbKey(g), VersionId: 'v1' }, { Key: faceThumbKey(g), VersionId: 'v2' }];
+    await erasePerson(deps() as any, [P1], 1, WHO);
+    expect(s3Deleted).toEqual(expect.arrayContaining([faceThumbKey(g), `${faceThumbKey(g)}@v1`, `${faceThumbKey(g)}@v2`]));
+    s3Deleted = [];
+    s3VersionDenied = true;
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const h = await group(1);
+    await attachPerson(deps(), h, P1, WHO);
+    expect(await erasePerson(deps() as any, [P1], 1, WHO)).toMatchObject({ groups: 1 });
+    expect(s3Deleted).toContain(faceThumbKey(h));
+    s3VersionDenied = false;
+  });
+
+  it('a big erase is queued: 202 with the op id, the screen polls, and the queue worker finishes it', async () => {
+    process.env.REKOGNITION_FACE_COLLECTION = 'faces-test';
+    process.env.FACE_SCAN_QUEUE_URL = 'https://sqs/q';
+    const g = await group(2);
+    await attachPerson(deps(), g, P1, WHO);
+    const sent: any[] = [];
+    const a = express();
+    a.use(express.json());
+    a.use(createFaceGroupsRouter({ db, s3, rekognition, bucket: 'library', sqs: { send: async (c: any) => void sent.push(JSON.parse(c.input.MessageBody)) }, sign: async () => 'x', auth: { tenantId: 't', clientId: 'c' } } as any));
+    const r = await request(a).post(`/face-people/${P1}/erase`).send({ confirm_groups: 1 }).set(MGR);
+    expect(r.status).toBe(202);
+    expect(r.body.data).toMatchObject({ status: 'applying', groups: 1 });
+    expect(await count('face_detections')).toBe(2); // nothing deleted in the API request
+    expect((await request(a).get(`/face-ops/${r.body.data.op_id}`).set(MGR)).body.data.status).toBe('applying');
+    expect(sent).toEqual([{ erase_op: r.body.data.op_id }]);
+    const { handleScanMessages } = await import('../src/face-scan-lambda');
+    expect((await handleScanMessages(deps() as any, { Records: [{ messageId: 'm1', body: JSON.stringify(sent[0]) }] })).batchItemFailures).toEqual([]);
+    expect((await request(a).get(`/face-ops/${r.body.data.op_id}`).set(MGR)).body.data.status).toBe('applied');
+    expect(await count('face_detections')).toBe(0);
+    delete process.env.FACE_SCAN_QUEUE_URL;
+    delete process.env.REKOGNITION_FACE_COLLECTION;
+  });
+});
+
 describe('erase routes', () => {
   it('preview, wrong count, then the delete; the log carries counts only', async () => {
     const a = await group(2);
@@ -185,7 +312,7 @@ describe('erase routes', () => {
     expect((await request(app()).post(`/face-people/${P1}/erase`).send({}).set(MGR)).status).toBe(400);
     const done = await request(app()).post(`/face-people/${P1}/erase`).send({ confirm_groups: 1 }).set(MGR);
     expect(done.status).toBe(200);
-    expect(done.body.data).toEqual({ groups: 1, detections: 2, rek_faces: 2 });
+    expect(done.body.data).toMatchObject({ status: 'applied', groups: 1, detections: 2, rek_faces: 2 });
     const logged = JSON.stringify(log.mock.calls);
     expect(logged).not.toContain(P1);
     expect(logged).not.toContain(a);

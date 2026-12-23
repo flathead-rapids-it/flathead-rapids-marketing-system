@@ -196,9 +196,12 @@ export default function FaceGroupView({ id, onBack, onGo }: { id: string; onBack
       <div className="mt-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         {confirming === 'delete' ? (
           <div role="alertdialog" aria-label="Delete this face" className="grid gap-2 rounded-lg border border-red-700 p-3 dark:border-red-300">
-            <p>Delete this face for good? It is removed from the face index, the database and the picture store. The photos stay. This cannot be undone.</p>
+            <p>
+              Delete this face for good? It is removed from the face index, the database and the picture store. The photos stay. This cannot be undone.
+              {named && <> It is attached to <b>{displayName(named.person_id, names)}</b>: that link ends too.</>}
+            </p>
             <div className="flex flex-wrap gap-2">
-              <BusyButton variant="danger" busy={working} busyLabel="Deleting…" onClick={() => void act(async () => { await api.deleteGroup(id); onBack(); return 'Face deleted.'; }, 'Could not delete this face.')}>Yes, delete this face</BusyButton>
+              <BusyButton variant="danger" busy={working} busyLabel="Deleting…" onClick={() => void act(async () => { await api.deleteGroup(id); onBack(); return 'Face deleted.'; }, 'Could not delete this face.')}>{named ? 'Yes, delete this named face' : 'Yes, delete this face'}</BusyButton>
               <button type="button" disabled={working} onClick={() => setConfirming(null)} className={secondary}>Cancel</button>
             </div>
           </div>

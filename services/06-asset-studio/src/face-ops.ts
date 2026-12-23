@@ -10,10 +10,9 @@
 //    doing it at once both write the same row, so DSQL's write conflict makes the second one retry and see the first.
 //  - Undo is its own op row. It is refused (CHANGED_SINCE) while a later op that is not undone touches any of the same
 //    groups, so ops come back newest first. A merged-away group is kept 30 days (retire_after); after that, TOO_OLD.
-import { DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { randomUUID } from 'node:crypto';
 import type { S3Client } from '@aws-sdk/client-s3';
-import { faceThumbKey, renderFaceThumb, type Bbox } from './face-crop.js';
+import { CROP_CACHE_CONTROL, deleteCropEverywhere, faceThumbKey, renderFaceThumb, type Bbox } from './face-crop.js';
 import { loadSource, putJpeg } from './render.js';
 import type { Db, TxQuery } from './routes/variants.js';
 
@@ -299,7 +298,7 @@ async function continueSplit(d: OpDeps, opId: string): Promise<{ op_id: string; 
   const key = faceThumbKey(newId);
   // No source photo any more: stop here (the op stays applying, the group is NOT made without a picture; review m4).
   if (!src[0]) throw new Error('split: the source photo is gone');
-  await putJpeg(d.s3, d.bucket, key, await renderFaceThumb(await loadSource(d.s3, d.bucket, src[0].storage_key), src[0].bbox as Bbox));
+  await putJpeg(d.s3, d.bucket, key, await renderFaceThumb(await loadSource(d.s3, d.bucket, src[0].storage_key), src[0].bbox as Bbox), CROP_CACHE_CONTROL);
   await d.db.query('INSERT INTO faces (face_id, thumb_key) VALUES ($1, $2) ON CONFLICT (face_id) DO NOTHING', [newId, key]);
   await moveChunks(d.db, op.detection_ids, from, newId, 'split');
   await runInTransaction(d.db, async (tx) => {
@@ -500,7 +499,7 @@ export async function retireExpired(d: OpDeps, limit = 100): Promise<number> {
       `UPDATE face_ops SET final_at = NOW() WHERE final_at IS NULL AND kind IN ('merge', 'split') AND id IN (SELECT op_id FROM face_op_groups WHERE face_id = $1)`,
       [f.face_id]
     );
-    await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: faceThumbKey(f.face_id) }));
+    await deleteCropEverywhere(d.s3, d.bucket, faceThumbKey(f.face_id));
     await d.db.query('DELETE FROM face_group_suggestion WHERE face_id = $1', [f.face_id]);
     await d.db.query('DELETE FROM face_not_same WHERE face_a = $1 OR face_b = $1', [f.face_id]);
     await d.db.query('DELETE FROM faces WHERE face_id = $1', [f.face_id]);

@@ -24,3 +24,19 @@ export async function requestScan(d: FaceDeps & { sqs?: Sender }, asset: { id: s
   }
   return 'queued';
 }
+
+/**
+ * Hands a started erase (its op row exists, status applying) to the face-scan Lambda, which has 300 s instead of 29 s.
+ * No queue (not applied yet) or a failed send: 'inline', and the caller finishes it in this request.
+ */
+export async function requestErase(d: { sqs?: Sender }, opId: string, env: Record<string, string | undefined> = process.env): Promise<'queued' | 'inline'> {
+  const url = env.FACE_SCAN_QUEUE_URL;
+  if (!url) return 'inline';
+  try {
+    await (d.sqs ?? (sqs ??= new SQSClient({}))).send(new SendMessageCommand({ QueueUrl: url, MessageBody: JSON.stringify({ erase_op: opId }) }));
+    return 'queued';
+  } catch (err) {
+    console.error('studio faces: could not queue the erase, running it here', { err: (err as Error)?.name });
+    return 'inline';
+  }
+}

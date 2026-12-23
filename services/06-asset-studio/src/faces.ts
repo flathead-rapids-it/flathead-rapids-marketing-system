@@ -10,7 +10,7 @@ import { DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { DeleteFacesCommand, IndexFacesCommand, SearchFacesCommand } from '@aws-sdk/client-rekognition';
 import { randomUUID } from 'node:crypto';
 import { detectionCopy, loadSource, putJpeg } from './render.js';
-import { faceThumbKey, renderFaceThumb, type Bbox } from './face-crop.js';
+import { CROP_CACHE_CONTROL, deleteCropEverywhere, faceThumbKey, renderFaceThumb, type Bbox } from './face-crop.js';
 export { FACE_THUMB_SIZE, faceThumbKey, renderFaceThumb, thumbBox, type Bbox } from './face-crop.js';
 import { isOpFailure, lastMergeInto, mergeGroups, resolveLiveGroup, splitGroup, undoOp, type OpFailure, type Who } from './face-ops.js';
 import { LEASE_MINUTES, MATCH_THRESHOLD, SUGGEST_THRESHOLD, MAX_ATTEMPTS, MAX_FACES_PER_PHOTO, WORST_CASE_PHOTO_CALLS, WORST_CASE_PHOTO_USD } from './face-config.js';
@@ -33,11 +33,19 @@ export function collectionOf(d: { collection?: string }): string {
 
 const inList = (n: number, from = 1) => Array.from({ length: n }, (_, i) => `$${i + from}`).join(', ');
 
-async function deleteRekFaces(d: FaceDeps, ids: string[]): Promise<void> {
+/**
+ * Deletes vectors from the collection, 100 at a time, and READS the answer: DeleteFaces can succeed as a call and still list vectors it
+ * could not delete (review B1). A vector that is already gone (NOT_FOUND) is fine; anything else throws, so the caller stops before it
+ * forgets the vector (rows, ledger) and the op can be run again.
+ */
+export async function deleteVectors(d: Pick<FaceDeps, 'rekognition' | 'collection'>, ids: string[]): Promise<void> {
   for (let i = 0; i < ids.length; i += DELETE_CHUNK) {
-    await d.rekognition.send(new DeleteFacesCommand({ CollectionId: collectionOf(d), FaceIds: ids.slice(i, i + DELETE_CHUNK) }));
+    const out = await d.rekognition.send(new DeleteFacesCommand({ CollectionId: collectionOf(d), FaceIds: ids.slice(i, i + DELETE_CHUNK) }));
+    const bad = (out?.UnsuccessfulFaceDeletions ?? []).filter((u: { Reasons?: string[] }) => !(u.Reasons ?? []).every((r) => r === 'NOT_FOUND'));
+    if (bad.length) throw Object.assign(new Error('DeleteFaces could not delete some vectors'), { name: 'DeleteFacesIncomplete', code: String(bad.length) });
   }
 }
+const deleteRekFaces = deleteVectors;
 
 /**
  * Removes a group: its picture and row, and the picture and row of every group that was merged into it (kept only so the merge could
@@ -50,7 +58,7 @@ async function dropFace(d: FaceDeps, faceId: string, who?: Who): Promise<void> {
   const { rows: link } = await d.db.query('SELECT 1 FROM face_group_person WHERE face_id = $1 AND valid_to IS NULL LIMIT 1', [faceId]);
   const ids = [...kids.map((k) => k.face_id as string), faceId];
   for (const id of ids) {
-    await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: faceThumbKey(id) }));
+    await deleteCropEverywhere(d.s3, d.bucket, faceThumbKey(id));
     await d.db.query("UPDATE face_group_person SET valid_to = NOW(), ended_by = $2, end_reason = 'group_deleted' WHERE face_id = $1 AND valid_to IS NULL", [id, who?.oid ?? 'system']);
     await d.db.query('DELETE FROM face_group_suggestion WHERE face_id = $1', [id]);
     await d.db.query('DELETE FROM face_not_same WHERE face_a = $1 OR face_b = $1', [id]);
@@ -277,7 +285,7 @@ export async function scanPhoto(d: FaceDeps, asset: { id: string; storage_key: s
       if (!faceId) {
         faceId = randomUUID();
         const key = faceThumbKey(faceId);
-        await putJpeg(d.s3, d.bucket, key, await renderFaceThumb(src, bbox));
+        await putJpeg(d.s3, d.bucket, key, await renderFaceThumb(src, bbox), CROP_CACHE_CONTROL);
         await d.db.query('INSERT INTO faces (face_id, thumb_key) VALUES ($1, $2)', [faceId, key]);
         created++;
         await suggestFor(d, faceId, weak);
