@@ -1,6 +1,8 @@
 // Talks to the API. Every call needs a signed-in team member's token.
 
 import type { ScheduleRow } from './schedule';
+import { recordApiFailure } from './feedbackLog';
+import type { FeedbackDetail, FeedbackRow, FeedbackStatus } from './feedback';
 import type { Baselines } from './kpiHelp';
 import type { Audience, BestTimes, Breakdown, CampaignView, Curves, Freshness, ObjectView, Overview, ReachPerPost, Series, Top, Trend } from './measure';
 
@@ -569,6 +571,7 @@ export function createApi(
       }
       return r;
     };
+    const started = Date.now();
     let res = await send(token);
     // The API refused the token (for example it expired a moment ago). Renew once, quietly, and repeat the call once.
     // A 401 means the API did nothing, so repeating a write is safe.
@@ -576,6 +579,8 @@ export function createApi(
       const fresh = await getToken(true);
       if (fresh) res = await send(fresh);
     }
+    // For the Feedback box: method, path (no query), status and time of a failed call. Never a body or a header.
+    if (!res || !res.ok) recordApiFailure(method, path, res?.status ?? 0, Date.now() - started);
     if (!res) throw new ApiError('No connection, or the server was busy. Check your network and try again.', 0, 'NETWORK');
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -791,6 +796,13 @@ export function createApi(
       call<{ changed: boolean; data: RoleAssignment }>('PUT', '/identity/v1/roles/assignments', { principal_id: principalId, role, ...(from !== undefined ? { from } : {}), ...(confirmGuestAdmin ? { confirm_guest_admin: true } : {}) }),
     removeRole: (assignmentId: string, seen?: RoleName | null) =>
       call<{ changed: boolean }>('DELETE', `/identity/v1/roles/assignments/${encodeURIComponent(assignmentId)}${seen ? `?role=${seen}` : ''}`),
+
+    // Feedback box. Anyone signed in may send; the list and the actions are admin only (the API checks).
+    sendFeedback: (body: unknown) => call<{ id: string }>('POST', '/identity/v1/feedback', body),
+    feedbackList: (q: string) => call<{ data: FeedbackRow[] }>('GET', `/identity/v1/feedback${q ? `?${q}` : ''}`),
+    feedbackOne: (id: string) => call<{ data: FeedbackDetail }>('GET', `/identity/v1/feedback/${encodeURIComponent(id)}`),
+    feedbackAct: (id: string, body: { status: FeedbackStatus; action_taken?: string; link?: string }) =>
+      call<{ id: string }>('POST', `/identity/v1/feedback/${encodeURIComponent(id)}/actions`, body),
 
     // Channel Publisher
     posts: (query = '') => call<Page<PublishedPost>>('GET', `/publisher/v1/posts${query ? `?${query}` : ''}`),

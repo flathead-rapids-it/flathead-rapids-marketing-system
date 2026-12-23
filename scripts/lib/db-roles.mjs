@@ -17,7 +17,8 @@ export const MEAS_TABLES = [
 /** What each service may do. Anything not listed is refused by the database. */
 export const SERVICE_GRANTS = {
   // role_audit (migration 002) can only grow: no UPDATE, no DELETE. Roles themselves live in Microsoft Entra.
-  identity: { tables: { users: RW, role_audit: ['SELECT', 'INSERT'] } },
+  // feedback_entries and feedback_actions (migration 003) only grow too: no UPDATE, no DELETE.
+  identity: { tables: { users: RW, role_audit: ['SELECT', 'INSERT'], feedback_entries: ['SELECT', 'INSERT'], feedback_actions: ['SELECT', 'INSERT'] } },
   // Ingest also reads media_assets, moderation_results and asset_dup_links (SELECT only) to find a photo with the same SHA-256 when an upload is confirmed.
   ingest: { tables: { upload_sessions: RW, uploaded_files: RW, contact_verifications: RW, upload_settings: RW, upload_settings_audit: RW, media_assets: ['SELECT'], moderation_results: ['SELECT'], asset_dup_links: ['SELECT'] } },
   guard: { tables: { moderation_results: RW }, eventLambda: true },

@@ -10,6 +10,8 @@ import { ApiError, createApi, type Api } from '../lib/api';
 import dynamic from 'next/dynamic';
 import { OPEN_SHORTCUTS_EVENT } from './shortcutsEvent';
 import MobileNav from './MobileNav';
+import FeedbackHost from './FeedbackHost';
+import { openFeedback } from '../lib/feedback';
 import NavBadge from './NavBadge';
 import { HOME_HREF, badgeLabel, isActive, navBadges, navFor } from '../lib/nav';
 import { objectivesApi } from '../lib/objectives';
@@ -236,6 +238,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             <button type="button" onClick={() => window.dispatchEvent(new Event(OPEN_SHORTCUTS_EVENT))} className="min-h-11 text-left font-medium text-brand underline dark:text-sky-400">
               Keyboard shortcuts
             </button>
+            <button type="button" onClick={openFeedback} className="min-h-11 text-left font-medium text-brand underline dark:text-sky-400">
+              Send feedback
+            </button>
             <p className="truncate">{displayName(account)}</p>
             <button type="button" onClick={signOut} className="min-h-11 font-medium text-brand underline dark:text-sky-400">
               Sign out
@@ -264,6 +269,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </div>
 
 <CommandPalette nav={nav} path={path} />
+        <FeedbackHost path={path} />
         <MobileNav items={nav} path={path} name={displayName(account)} onSignOut={signOut} badges={badges} />
       </div>
       </WaitingContext.Provider>

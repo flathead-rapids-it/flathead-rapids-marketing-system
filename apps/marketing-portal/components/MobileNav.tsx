@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import NavBadge from './NavBadge';
+import { openFeedback } from '../lib/feedback';
 import { badgeLabel, isActive, moreCount, splitNav, type Badges, type NavItem } from '../lib/nav';
 
 const FOCUSABLE = 'a[href],button:not([disabled])';
@@ -74,6 +75,9 @@ export function MoreSheet(props: {
         </ul>
         <div className="flex items-center justify-between gap-3 border-t border-neutral-200 px-5 py-2 text-sm text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
           <span className="min-w-0 truncate">{name}</span>
+          <button type="button" onClick={() => { onClose(); openFeedback(); }} className="min-h-11 shrink-0 px-2 font-medium text-brand underline dark:text-sky-400">
+            Send feedback
+          </button>
           <button type="button" onClick={onSignOut} className="min-h-11 shrink-0 px-2 font-medium text-brand underline dark:text-sky-400">
             Sign out
           </button>

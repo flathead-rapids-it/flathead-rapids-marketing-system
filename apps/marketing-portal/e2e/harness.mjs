@@ -70,7 +70,7 @@ export function makeEntra(ctx, state) {
       }
       const nonce = decodeURIComponent((body.get('code') ?? '').split('.')[1] ?? '') || state.lastNonce;
       const now = Math.floor(Date.now() / 1000) + (state.offset ?? 0);
-      const idt = jwt({ aud: CLIENT, iss: `${LOGIN}/${TENANT}/v2.0`, iat: now, nbf: now, exp: now + 3600, nonce, oid: 'u1', sub: 's1', tid: TENANT, ver: '2.0', preferred_username: 'owner@example.test', name: 'Test Owner', roles: ['marketing_manager'] });
+      const idt = jwt({ aud: CLIENT, iss: `${LOGIN}/${TENANT}/v2.0`, iat: now, nbf: now, exp: now + 3600, nonce, oid: 'u1', sub: 's1', tid: TENANT, ver: '2.0', preferred_username: 'owner@example.test', name: 'Test Owner', roles: state.roles ?? ['marketing_manager'] });
       return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify({
         token_type: 'Bearer', scope: `api://${CLIENT}/access_as_user openid profile`, expires_in: state.expiresIn ?? 3600, ext_expires_in: 3600,
         access_token: jwt({ aud: `api://${CLIENT}`, exp: now + (state.expiresIn ?? 3600) }), refresh_token: 'rt-' + Math.random().toString(36).slice(2), id_token: idt,
