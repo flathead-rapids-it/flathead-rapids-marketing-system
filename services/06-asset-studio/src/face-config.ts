@@ -3,6 +3,8 @@
 
 /** How alike two faces must be (0-100) to count as one person. High on purpose: a wrong merge puts two children under one ID. */
 export const MATCH_THRESHOLD = 95;
+/** Matches from here up to MATCH_THRESHOLD are only suggestions (a person decides). SearchFaces asks for this, one call, no extra cost. */
+export const SUGGEST_THRESHOLD = 80;
 /** Rekognition price per IndexFaces or SearchFaces call, USD (Group 1, first million a month). https://aws.amazon.com/rekognition/pricing/ */
 export const COST_PER_CALL_USD = 0.001;
 /** IndexFaces MaxFaces for a photo. */

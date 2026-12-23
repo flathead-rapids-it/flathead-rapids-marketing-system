@@ -13,7 +13,7 @@ import { detectionCopy, loadSource, putJpeg } from './render.js';
 import { faceThumbKey, renderFaceThumb, type Bbox } from './face-crop.js';
 export { FACE_THUMB_SIZE, faceThumbKey, renderFaceThumb, thumbBox, type Bbox } from './face-crop.js';
 import { isOpFailure, lastMergeInto, mergeGroups, resolveLiveGroup, splitGroup, undoOp, type OpFailure, type Who } from './face-ops.js';
-import { LEASE_MINUTES, MATCH_THRESHOLD, MAX_ATTEMPTS, MAX_FACES_PER_PHOTO, WORST_CASE_PHOTO_CALLS, WORST_CASE_PHOTO_USD } from './face-config.js';
+import { LEASE_MINUTES, MATCH_THRESHOLD, SUGGEST_THRESHOLD, MAX_ATTEMPTS, MAX_FACES_PER_PHOTO, WORST_CASE_PHOTO_CALLS, WORST_CASE_PHOTO_USD } from './face-config.js';
 import { monthOf, reserve, scanEnabled, settle } from './face-spend.js';
 import type { Deps, TxQuery } from './routes/variants.js';
 
@@ -234,22 +234,27 @@ export async function scanPhoto(d: FaceDeps, asset: { id: string; storage_key: s
       const bbox: Bbox = { left: b.Left ?? 0, top: b.Top ?? 0, width: b.Width ?? 0, height: b.Height ?? 0 };
 
       calls++;
-      const found = await d.rekognition.send(new SearchFacesCommand({ CollectionId: collection, FaceId: rekId, MaxFaces: 10, FaceMatchThreshold: MATCH_THRESHOLD }));
+      const found = await d.rekognition.send(new SearchFacesCommand({ CollectionId: collection, FaceId: rekId, MaxFaces: 25, FaceMatchThreshold: SUGGEST_THRESHOLD }));
       // Two faces in one photo are two people, so matches from this same photo never count.
       const others = (found.FaceMatches ?? []).filter((m) => m.Face?.FaceId && m.Face.FaceId !== rekId && m.Face.ExternalImageId !== asset.id);
       let faceId: string | undefined;
       let similarity: number | null = null;
+      // Weaker matches (80 to under 95) never join a group. They may become a suggestion, for staff to accept or reject.
+      const weak: { group: string; similarity: number }[] = [];
       if (others.length) {
         const { rows } = await d.db.query(`SELECT rek_face_id, face_id FROM face_detections WHERE rek_face_id IN (${inList(others.length)})`, others.map((m) => m.Face!.FaceId));
         // Matches come best first: the closest face that we know decides the ID. A merge may have moved it: follow to the live group.
         for (const m of others) {
           const hit = rows.find((x) => x.rek_face_id === m.Face!.FaceId);
           const live = hit && (await resolveLiveGroup(d.db, hit.face_id));
-          if (live) {
+          if (!live) continue;
+          const sim = m.Similarity ?? MATCH_THRESHOLD;
+          if (sim >= MATCH_THRESHOLD) {
             faceId = live;
-            similarity = m.Similarity ?? null;
+            similarity = sim;
             break;
           }
+          weak.push({ group: live, similarity: sim });
         }
       }
       if (!faceId) {
@@ -258,6 +263,7 @@ export async function scanPhoto(d: FaceDeps, asset: { id: string; storage_key: s
         await putJpeg(d.s3, d.bucket, key, await renderFaceThumb(src, bbox));
         await d.db.query('INSERT INTO faces (face_id, thumb_key) VALUES ($1, $2)', [faceId, key]);
         created++;
+        await suggestFor(d, faceId, weak);
       }
       // Joining a group that a person is attached to waits for a person to confirm it (never auto-attach).
       const { rows: named } = await d.db.query('SELECT 1 FROM face_group_person WHERE face_id = $1 AND valid_to IS NULL LIMIT 1', [faceId]);
@@ -296,6 +302,20 @@ export async function scanPhoto(d: FaceDeps, asset: { id: string; storage_key: s
     }
     if (late) return { status: 'queued', faces: 0, created: 0, calls, reason: 'deadline' };
     throw err;
+  }
+}
+
+/**
+ * "Looks like <person>": the best weak match whose group has a person attached becomes one open suggestion for the new
+ * group. Computed once, when the group is made (a rejected suggestion stays rejected). Nothing is attached: a person confirms.
+ */
+async function suggestFor(d: FaceDeps, faceId: string, weak: { group: string; similarity: number }[]): Promise<void> {
+  for (const w of weak) {
+    const { rows } = await d.db.query('SELECT person_id FROM face_group_person WHERE face_id = $1 AND valid_to IS NULL LIMIT 1', [w.group]);
+    if (!rows[0]) continue;
+    const personId = rows[0].person_id as string;
+    await d.db.query('INSERT INTO face_group_suggestion (face_id, person_id, score) VALUES ($1, $2, $3)', [faceId, personId, w.similarity]);
+    return;
   }
 }
 

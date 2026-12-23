@@ -61,7 +61,7 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
     // An ID that was merged away still opens: the page follows it to the face it became.
     if (face[0].merged_into) return res.json({ data: { face_id: id, merged_into: face[0].merged_into } });
     const { rows } = await d.db.query(
-      `SELECT x.asset_id, x.bbox, a.title, a.original_name, a.storage_key, a.sort_at, t.storage_key AS thumb_key
+      `SELECT x.id AS detection_id, x.review_state, x.asset_id, x.bbox, a.title, a.original_name, a.storage_key, a.sort_at, t.storage_key AS thumb_key
          FROM face_detections x
          JOIN media_assets a ON a.id = x.asset_id AND a.status = 'active'
          LEFT JOIN asset_thumbs t ON t.asset_id = x.asset_id
@@ -70,11 +70,20 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
       [id]
     );
     const photos = await Promise.all(
-      rows.map(async (r) => ({ asset_id: r.asset_id, name: r.title ?? r.original_name, bbox: r.bbox, thumb_url: await link(r.thumb_key ?? r.storage_key) }))
+      rows.map(async (r) => ({ detection_id: r.detection_id, review_state: r.review_state ?? 'confirmed', asset_id: r.asset_id, name: r.title ?? r.original_name, bbox: r.bbox, thumb_url: await link(r.thumb_key ?? r.storage_key) }))
     );
     const m = await lastMerge(d, id);
     const undo = m ? { merge_id: m.id, merged_from: m.merged_from, merged_at: m.merged_at, merged_by_name: m.merged_by_name, moved: m.moved } : null;
-    res.json({ data: { face_id: face[0].face_id, created_at: face[0].created_at, thumb_url: await link(face[0].thumb_key), photos, last_merge: undo } });
+    const { rows: lk } = await d.db.query('SELECT person_id, valid_from, linked_by_name FROM face_group_person WHERE face_id = $1 AND valid_to IS NULL LIMIT 1', [id]);
+    const { rows: sg } = await d.db.query("SELECT id, person_id, score FROM face_group_suggestion WHERE face_id = $1 AND state = 'open' ORDER BY score DESC LIMIT 3", [id]);
+    res.json({
+      data: {
+        face_id: face[0].face_id, created_at: face[0].created_at, thumb_url: await link(face[0].thumb_key), photos, last_merge: undo,
+        person: lk[0] ? { person_id: lk[0].person_id, linked_at: lk[0].valid_from, linked_by_name: lk[0].linked_by_name ?? null } : null,
+        suggestions: sg.map((x) => ({ id: x.id, person_id: x.person_id, score: Number(x.score) })),
+        pending_count: photos.filter((p) => p.review_state === 'pending').length,
+      },
+    });
   }));
 
   router.get('/assets/:id/faces', team, wrap(async (req, res) => {

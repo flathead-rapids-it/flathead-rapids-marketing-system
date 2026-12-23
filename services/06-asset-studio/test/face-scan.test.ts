@@ -10,7 +10,7 @@ import { handleScanMessages } from '../src/face-scan-lambda';
 import { requestScan } from '../src/face-queue';
 import { handleCatalogCreated, handleCatalogPurged } from '../src/events';
 import { loadPool } from '../src/picker-data';
-import { WORST_CASE_PHOTO_USD, WORST_CASE_PHOTO_LIMIT_USD, COST_PER_CALL_USD } from '../src/face-config';
+import { SUGGEST_THRESHOLD, WORST_CASE_PHOTO_USD, WORST_CASE_PHOTO_LIMIT_USD, COST_PER_CALL_USD } from '../src/face-config';
 import { newFaceTestDb, type FaceTestDb } from './helpers/face-db';
 
 jest.setTimeout(60_000);
@@ -43,9 +43,9 @@ const rekognition = {
     }
     if (name === 'SearchFacesCommand') {
       if (failSearch) throw Object.assign(new Error('secret request body'), { name: 'ThrottlingException' });
-      expect(i.FaceMatchThreshold).toBe(MATCH_THRESHOLD);
+      expect(i.FaceMatchThreshold).toBe(SUGGEST_THRESHOLD);
       const me = collection.get(i.FaceId)!;
-      return { FaceMatches: [...collection].filter(([id, f]) => id !== i.FaceId && f.person === me.person).map(([id, f]) => ({ Similarity: 99, Face: { FaceId: id, ExternalImageId: f.asset } })) };
+      return { FaceMatches: [...collection].filter(([id, f]) => id !== i.FaceId && (f.person === me.person || f.person === `${me.person}~` || me.person === `${f.person}~`)).map(([id, f]) => ({ Similarity: f.person === me.person ? 99 : 88, Face: { FaceId: id, ExternalImageId: f.asset } })) };
     }
     if (name === 'DeleteFacesCommand') {
       for (const id of i.FaceIds) collection.delete(id);
@@ -206,6 +206,46 @@ describe('scanPhoto', () => {
     expect([r1, r2].find((r) => r.status === 'skipped')!.reason).toBe('in_progress');
     expect(callsOf('IndexFacesCommand')).toBe(1);
     expect(await detCount(a.id)).toBe(1);
+  });
+});
+
+describe('suggestions (80 to under 95)', () => {
+  const PERSON = '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
+  const suggestions = async () => (await q('SELECT face_id, person_id, score, state FROM face_group_suggestion')).rows;
+  async function named() {
+    people = ['ann'];
+    await scanPhoto(deps(), await photo());
+    const g = (await q('SELECT face_id FROM faces')).rows[0].face_id;
+    await attachPerson(deps(), g, PERSON, WHO);
+    return g as string;
+  }
+
+  it('a weaker match to a group with a person makes a new group and ONE open suggestion; nothing is attached', async () => {
+    const g = await named();
+    people = ['ann~'];
+    await scanPhoto(deps(), await photo());
+    expect(await groups()).toBe(2);
+    const s = await suggestions();
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ person_id: PERSON, score: 88, state: 'open' });
+    expect(s[0].face_id).not.toBe(g);
+    expect((await q('SELECT COUNT(*) AS n FROM face_group_person WHERE valid_to IS NULL')).rows[0].n).toBe(1);
+  });
+
+  it('a weaker match to a group nobody is attached to suggests nothing', async () => {
+    people = ['ann'];
+    await scanPhoto(deps(), await photo());
+    people = ['ann~'];
+    await scanPhoto(deps(), await photo());
+    expect(await suggestions()).toEqual([]);
+  });
+
+  it('a strong match still joins the group; a face that joins a named group is pending', async () => {
+    await named();
+    people = ['ann'];
+    await scanPhoto(deps(), await photo());
+    expect(await groups()).toBe(1);
+    expect(await suggestions()).toEqual([]);
   });
 });
 

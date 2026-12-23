@@ -10,6 +10,7 @@ import { createReelsRouter } from './routes/reels.js';
 import { createVariantsRouter } from './routes/variants.js';
 import { createPlanRouter } from './routes/plan.js';
 import { createFacesRouter } from './routes/faces.js';
+import { createFaceGroupsRouter } from './routes/face-groups.js';
 import { createPickerRouter } from './routes/picker.js';
 import { createReelDraftsRouter } from './routes/reel-drafts.js';
 
@@ -34,6 +35,7 @@ const auth = { tenantId: process.env.ENTRA_TENANT_ID!, clientId: process.env.ENT
 
 app.use(createVariantsRouter({ db, s3, rekognition, bucket, sign, auth }));
 app.use(createFacesRouter({ db, s3, rekognition, bucket, sign, auth }));
+app.use(createFaceGroupsRouter({ db, s3, rekognition, bucket, sign, auth }));
 app.use(createPickerRouter({ db, s3, rekognition, bucket, sign, auth }));
 app.use(createReelDraftsRouter({ db, bucket, sign, auth }));
 
