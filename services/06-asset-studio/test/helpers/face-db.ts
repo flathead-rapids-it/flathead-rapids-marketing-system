@@ -69,7 +69,7 @@ export async function newFaceTestDb(): Promise<FaceTestDb> {
     failNextCommits: (n) => void (failCommits = n),
     txStarts: () => starts,
     reset: async () => {
-      for (const t of ['faces', 'face_detections', 'face_scans', 'face_merges', 'face_group_person', 'face_not_same', 'face_ops', 'face_op_groups', 'face_vectors', 'face_spend', 'face_flags', 'face_group_suggestion', 'media_assets', 'asset_dup_links', 'asset_picker_features', 'asset_thumbs', 'asset_variants', 'asset_playback']) {
+      for (const t of ['faces', 'face_detections', 'face_scans', 'face_merges', 'face_group_person', 'face_not_same', 'face_ops', 'face_op_groups', 'face_vectors', 'face_spend', 'face_flags', 'face_group_suggestion', 'face_erasures', 'media_assets', 'asset_dup_links', 'asset_picker_features', 'asset_thumbs', 'asset_variants', 'asset_playback']) {
         await pg.exec(`DELETE FROM ${t}`);
       }
       failCommits = 0;

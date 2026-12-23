@@ -2,6 +2,7 @@
 // try with attempts left, a photo the cap paused, a copy that is no longer hidden), and queues them. It also finishes
 // face ops a crash left half done and ends expired undo windows. It never calls Rekognition itself.
 import { LEASE_MINUTES, MAX_ATTEMPTS, SWEEP_LIMIT, WORST_CASE_PHOTO_USD, monthlyCapUsd } from './face-config.js';
+import { finishErase } from './face-erase.js';
 import { recoverOps, retireExpired } from './face-ops.js';
 import { monthOf, monthSpend, scanEnabled } from './face-spend.js';
 import type { FaceDeps } from './faces.js';
@@ -34,7 +35,10 @@ export interface SweepResult {
 
 /** `enqueue` sends photo ids to the scan queue (10 at a time is fine). */
 export async function runSweep(d: FaceDeps, enqueue: (assetIds: string[]) => Promise<void>, limit = SWEEP_LIMIT): Promise<SweepResult> {
-  const recovered = await recoverOps(d);
+  // An erase that a crash left half done is finished first: the family asked for this data to be gone.
+  const { rows: erasing } = await d.db.query("SELECT id FROM face_ops WHERE kind = 'person_erase' AND status = 'applying' AND created_at < NOW() - INTERVAL '10 minutes' LIMIT 5");
+  for (const e of erasing) await finishErase(d, e.id);
+  const recovered = (await recoverOps(d)) + erasing.length;
   const retired = await retireExpired(d);
   if (!(await scanEnabled(d.db))) return { queued: 0, recovered, retired, held: 'disabled' };
   // Not even one more photo fits under the cap: queue nothing (the scans would only pause themselves).

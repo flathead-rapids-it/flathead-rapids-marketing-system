@@ -152,7 +152,7 @@ test('the mail API and its three worker Lambdas sign in as frys_mail (names matc
   assert.deepEqual(iamRolesFor('mail', opts), [`${p}mail-api`, `${p}mail-send-lambda`, `${p}mail-events-lambda`, `${p}mail-sweeper-lambda`]);
 });
 
-const FACE_TABLES = ['face_group_suggestion', 'face_group_person', 'face_not_same', 'face_ops', 'face_op_groups', 'face_vectors', 'face_spend', 'face_flags'];
+const FACE_TABLES = ['face_erasures', 'face_group_suggestion', 'face_group_person', 'face_not_same', 'face_ops', 'face_op_groups', 'face_vectors', 'face_spend', 'face_flags'];
 
 test('face tables belong to studio alone; the money ledger and op groups only grow', () => {
   for (const t of FACE_TABLES) {
@@ -162,13 +162,12 @@ test('face tables belong to studio alone; the money ledger and op groups only gr
   }
   assert.ok(sqls().includes('GRANT SELECT, INSERT ON face_spend TO frys_studio'));
   assert.ok(sqls().includes('GRANT SELECT, INSERT ON face_op_groups TO frys_studio'));
-  assert.ok(sqls().every((s) => !/face_group_person/.test(s) || !/DELETE/.test(s)));
 });
 
 test('every face table in the Studio migrations is granted to studio', () => {
   const dir = new URL('../../services/06-asset-studio/src/db/migrations/', import.meta.url);
   const made = new Set();
-  for (const f of ['006_faces.sql', '007_face_merges.sql', '012_face_ops.sql', '013_face_ledgers.sql', '014_face_suggestions.sql']) {
+  for (const f of ['006_faces.sql', '007_face_merges.sql', '012_face_ops.sql', '013_face_ledgers.sql', '014_face_suggestions.sql', '015_face_erasures.sql']) {
     for (const m of readFileSync(new URL(f, dir), 'utf8').matchAll(/CREATE TABLE IF NOT EXISTS (face\w*)/g)) made.add(m[1]);
   }
   assert.deepEqual([...made].sort(), Object.keys(SERVICE_GRANTS.studio.tables).filter((t) => t.startsWith('face')).sort());

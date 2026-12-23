@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { requireAuth } from '@frys/auth-middleware';
 import { attachPerson, confirmPending, detachPerson, isOpFailure, splitGroup, undoOp, type OpFailure } from '../face-ops.js';
+import { erasePerson, previewErase } from '../face-erase.js';
 import { FACE_LINK_SECONDS } from './faces.js';
 import type { Deps } from './variants.js';
 
@@ -23,6 +24,8 @@ const ph = (n: number, from = 1) => Array.from({ length: n }, (_, i) => `$${i + 
  *   GET  /face-ops               recent changes, newest first, 60 a page
  *   POST /face-ops/:id/undo      undo a change (refused when something newer touched the same faces)
  *   GET  /face-people            people who have a group attached, with counts (for the Library filter)
+ *   GET  /face-people/:pid/erase-preview   what "delete this person's face data" would remove (counts), ?also=<id>,<id> for merged-away ids
+ *   POST /face-people/:pid/erase           {confirm_groups, also?}  the one real delete: Rekognition, crops, rows, links. Cannot be undone.
  */
 export function createFaceGroupsRouter(d: Deps): Router {
   const router = Router();
@@ -31,7 +34,7 @@ export function createFaceGroupsRouter(d: Deps): Router {
   const ops = { db: d.db, s3: d.s3, bucket: d.bucket };
   const who = (req: any) => ({ oid: req.user.oid as string, name: req.user.name as string | undefined });
 
-  router.options(['/face-groups', '/faces/:id/attach', '/faces/:id/detach', '/faces/:id/confirm', '/faces/:id/suggestions/:sid/reject', '/faces/:id/split-out', '/face-ops', '/face-ops/:id/undo', '/face-people'], (_req, res) => res.sendStatus(204));
+  router.options(['/face-groups', '/faces/:id/attach', '/faces/:id/detach', '/faces/:id/confirm', '/faces/:id/suggestions/:sid/reject', '/faces/:id/split-out', '/face-ops', '/face-ops/:id/undo', '/face-people', '/face-people/:pid/erase-preview', '/face-people/:pid/erase'], (_req, res) => res.sendStatus(204));
 
   const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) =>
     fn(req, res).catch((err) => {
@@ -188,6 +191,30 @@ export function createFaceGroupsRouter(d: Deps): Router {
         GROUP BY l.person_id ORDER BY COUNT(DISTINCT x.asset_id) DESC LIMIT 500`
     );
     res.json({ data: rows.map((r) => ({ person_id: r.person_id, groups: Number(r.groups), photos: Number(r.photos) })) });
+  }));
+
+  /** The path id plus any merged-away ids the screen knows of (Mail lookup merged_into). At most 20, all ids. */
+  const people = (req: Request): string[] | null => {
+    const extra = typeof req.query.also === 'string' ? req.query.also.split(',').filter(Boolean) : Array.isArray((req.body as any)?.also) ? (req.body as any).also : [];
+    const all = [req.params.pid, ...extra];
+    return all.length <= 20 && all.every((x) => typeof x === 'string' && UUID.test(x)) ? [...new Set(all as string[])] : null;
+  };
+
+  router.get('/face-people/:pid/erase-preview', team, wrap(async (req, res) => {
+    const ids = people(req);
+    if (!ids) return bad(res, 400, 'BAD_REQUEST', 'Say which person.');
+    res.json({ data: await previewErase(d.db, ids) });
+  }));
+
+  router.post('/face-people/:pid/erase', team, wrap(async (req: any, res) => {
+    const ids = people(req);
+    const n = req.body?.confirm_groups;
+    if (!ids || !Number.isInteger(n)) return bad(res, 400, 'BAD_REQUEST', 'Type the number of face groups to confirm.');
+    const r = await erasePerson({ ...ops, rekognition: d.rekognition, collection: (d as any).collection }, ids, n, who(req));
+    if (isOpFailure(r)) return res.status(r.error === 'NOT_FOUND' ? 404 : 409).json({ code: r.error, message: r.message, preview: (r as any).preview });
+    // Counts only: never the person, a name or a face in the log.
+    console.log('studio faces: person data erased', { groups: r.groups, detections: r.detections, rek_faces: r.rek_faces, by: req.user.oid });
+    res.json({ data: r });
   }));
 
   return router;
