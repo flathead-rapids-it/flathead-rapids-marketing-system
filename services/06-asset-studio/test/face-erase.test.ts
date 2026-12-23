@@ -311,7 +311,7 @@ describe('video detections', () => {
       await q("UPDATE face_detections SET media_type = 'video', frame_ms = 3000, first_ms = 0, last_ms = 9000, frames_seen = 4, rek_extra = $2::jsonb WHERE face_id = $1", [g, JSON.stringify(['extra-1', 'extra-2'])]);
       await attachPerson(deps(), g, P1, WHO);
       if (mode === 'erase') {
-        expect((await previewErase(db, [P1])).rek_faces).toBe(3);
+        expect(await previewErase(db, [P1])).toMatchObject({ rek_faces: 3, videos: 1, photos: 0 });
         expect(await erasePerson(deps() as any, [P1], 1, WHO)).toMatchObject({ rek_faces: 3 });
       } else {
         const { deleteFace } = await import('../src/faces');

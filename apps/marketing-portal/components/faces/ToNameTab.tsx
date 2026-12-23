@@ -9,7 +9,7 @@ import { useRef } from 'react';
 import { Alert, BusyButton, msg, secondary } from '../ui';
 import { ApiError } from '../../lib/api';
 import { setParams } from '../../lib/deeplink';
-import { GROUP_PAGE, GROUP_SORTS, REFUSAL, displayName, facesApi, mergePlan, parseSort, type GroupList, type GroupRow, type PersonName } from '../../lib/faces-api';
+import { GROUP_PAGE, GROUP_SORTS, REFUSAL, countsLine, displayName, facesApi, mergePlan, parseSort, type GroupList, type GroupRow, type PersonName } from '../../lib/faces-api';
 import { field, muted } from '../people/parts';
 import NameSheet from './NameSheet';
 import { usePeopleNames } from './usePeopleNames';
@@ -123,7 +123,7 @@ export default function ToNameTab({ api, onOpen }: { api: ReturnType<typeof face
               {g.thumb_url ? <LoadingImage src={g.thumb_url} alt="A face" className="size-24 rounded-md" /> : <div aria-hidden className="size-24 rounded-md bg-neutral-200 dark:bg-neutral-800" />}
             </button>
             <IdChip id={g.face_id} label="Face ID" />
-            <span className={`text-sm ${muted}`}>{g.photo_count} photo{g.photo_count === 1 ? '' : 's'}</span>
+            <span className={`text-sm ${muted}`}>{countsLine(g.photo_count, g.video_count)}</span>
             {g.suggestion && (
               <div className="grid gap-1 rounded-md bg-neutral-100 p-1 text-sm dark:bg-neutral-800">
                 <span>Looks like {displayName(g.suggestion.person_id, names)} ({Math.round(g.suggestion.score)})</span>

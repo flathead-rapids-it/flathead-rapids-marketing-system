@@ -21,6 +21,7 @@ export default function Media({
   thumb = false,
   poster,
   playbackReady,
+  startAt,
 }: {
   url: string | null;
   mime: string | null | undefined;
@@ -31,6 +32,8 @@ export default function Media({
   poster?: string | null;
   /** Videos: true when `url` is the playback copy. */
   playbackReady?: boolean;
+  /** Videos: start playing at this many seconds (a link from the Faces page: "here is when this person is in it"). */
+  startAt?: number;
 }) {
   if (!url) {
     return (
@@ -62,7 +65,7 @@ export default function Media({
         ▶
       </div>
     ) : (
-      <video src={url} controls preload={videoPreload(playbackReady)} poster={poster ?? undefined} className={className} aria-label={alt} />
+      <video src={startAt && startAt > 0 ? `${url}#t=${Math.floor(startAt)}` : url} controls preload={videoPreload(playbackReady)} poster={poster ?? undefined} className={className} aria-label={alt} />
     );
   }
   // Grid tiles have a fixed box (an aspect ratio), so they get a spinner and a Retry while they load.

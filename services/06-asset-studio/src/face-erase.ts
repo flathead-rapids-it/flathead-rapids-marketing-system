@@ -57,10 +57,17 @@ export async function previewErase(db: Db, personIds: string[]): Promise<ErasePr
   let photos = 0;
   let rek = 0;
   const assets = new Set<string>();
+  const videoAssets = new Set<string>();
   let mixed = 0;
   for (const part of chunks(groups, 500)) {
-    const { rows } = await db.query(`SELECT asset_id, rek_face_id, rek_extra FROM face_detections WHERE face_id IN (${ph(part.length)})`, part);
-    for (const r of rows) assets.add(r.asset_id);
+    const { rows } = await db.query(
+      `SELECT x.asset_id, x.rek_face_id, x.rek_extra, a.media_type FROM face_detections x LEFT JOIN media_assets a ON a.id = x.asset_id WHERE x.face_id IN (${ph(part.length)})`,
+      part
+    );
+    for (const r of rows) {
+      assets.add(r.asset_id);
+      if (r.media_type === 'video') videoAssets.add(r.asset_id);
+    }
     rek += vectorsOf(rows).length;
     const { rows: m } = await db.query(
       `SELECT COUNT(DISTINCT face_id) AS n FROM face_group_person WHERE face_id IN (${ph(part.length)}) AND person_id NOT IN (${ph(personIds.length, part.length + 1)})`,
@@ -68,8 +75,8 @@ export async function previewErase(db: Db, personIds: string[]): Promise<ErasePr
     );
     mixed += Number(m[0].n);
   }
-  photos = assets.size;
-  return { groups: groups.length, photos, videos: 0, rek_faces: rek, mixed_groups: mixed };
+  photos = assets.size - videoAssets.size;
+  return { groups: groups.length, photos, videos: videoAssets.size, rek_faces: rek, mixed_groups: mixed };
 }
 
 type Counts = { groups: number; detections: number; rek_faces: number };
