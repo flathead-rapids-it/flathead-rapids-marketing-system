@@ -158,7 +158,7 @@ export default function FaceGroupView({ id, onBack, onGo }: { id: string; onBack
       {pending.length > 0 && (
         <section aria-label="New faces to check" className="grid gap-2 rounded-lg border border-amber-500 p-3">
           <h2 className="text-lg font-semibold">{pending.length} new face{pending.length === 1 ? '' : 's'} to check</h2>
-          <p className={`text-sm ${muted}`}>These looked like {displayName(named?.person_id, names)}. They do not count under this person until you confirm them.</p>
+          <p className={`text-sm ${muted}`}>{named ? `These looked like ${displayName(named.person_id, names)}.` : 'These joined this face after it was named.'} They do not count under the person until you confirm them.</p>
           <BusyButton busy={working} busyLabel="Confirming…" className="justify-self-start" onClick={() => void act(async () => { const r = await api.confirm(id); return `Confirmed ${r.data.confirmed}.`; }, 'Could not confirm.')}>Confirm all</BusyButton>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3">
             {pending.map((p) =>

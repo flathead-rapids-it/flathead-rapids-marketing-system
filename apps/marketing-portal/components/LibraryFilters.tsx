@@ -4,6 +4,7 @@ import { groupTags } from '../lib/tagGroups';
 import { NO_FILTERS, parseTags, type DateBy, type LibraryFilters, type MediaType } from '../lib/library';
 import type { LibraryFacets } from '../lib/api';
 import UploaderPicker from './UploaderPicker';
+import PersonFilter from './faces/PersonFilter';
 
 const input = 'min-h-11 min-w-0 rounded-md border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900';
 
@@ -135,6 +136,7 @@ export default function LibraryFilterForm({
         onPick={(p) => set({ uploaderName: p.name, uploaderContact: p.contact, uploader: '' })}
         onText={(t) => set({ uploader: t })}
       />
+      <PersonFilter value={draft.people} onChange={(people) => set({ people })} />
       <fieldset className="grid gap-1 text-sm">
         <legend className="mb-1">Dates are</legend>
         {(['taken', 'added'] as DateBy[]).map((v) => (

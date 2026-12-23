@@ -52,7 +52,7 @@ function PeopleTable({ api }: { api: ReturnType<typeof facesApi> }) {
         <button type="button" onClick={() => setParams({ person: r.person_id }, 'push')} className="inline-flex min-h-11 items-center whitespace-nowrap font-medium underline underline-offset-2">{r.name}</button>) },
       { id: 'groups', header: 'Face groups', accessorFn: (r) => r.groups, cell: ({ row: { original: r } }) => <span>{r.groups}</span> },
       { id: 'photos', header: 'Photos', accessorFn: (r) => r.photos, cell: ({ row: { original: r } }) => <span>{r.photos}</span> },
-      { id: 'id', header: 'Person ID', enableSorting: false, cell: ({ row: { original: r } }) => <IdChip id={r.person_id} label="Person ID" /> },
+      { id: 'id', header: 'Person ID', enableSorting: false, cell: ({ row: { original: r } }) => <span className="inline-block whitespace-nowrap"><IdChip id={r.person_id} label="Person ID" /></span> },
     ],
     []
   );

@@ -118,3 +118,41 @@ describe('the screens before data arrives', () => {
     expect(sheet).not.toContain('Name them'); // nothing attaches until a person is picked and confirmed
   });
 });
+
+describe('Library filter by person', () => {
+  const { NO_FILTERS, filterChips, filtersFromSearch, filtersToParams, toSearchQuery, withoutFilter, peopleFromParam } = require('../lib/library');
+  const { personChoices } = require('../components/faces/PersonFilter');
+  const A = '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e61';
+  const B = '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e62';
+
+  it('goes to the search as ?person=, to the address as ?person=, and back', () => {
+    const f = { ...NO_FILTERS, people: [A, B] };
+    expect(new URLSearchParams(toSearchQuery(f)).get('person')).toBe(`${A},${B}`);
+    expect(filtersToParams(f).person).toBe(`${A},${B}`);
+    expect(filtersFromSearch(`?person=${A},${B}`).people).toEqual([A, B]);
+    expect(filtersToParams(NO_FILTERS).person).toBeNull();
+    expect(new URLSearchParams(toSearchQuery(NO_FILTERS)).has('person')).toBe(false);
+  });
+
+  it('drops anything in the address that is not a person id, repeats, and more than 20', () => {
+    expect(peopleFromParam(`nope,${A},${A.toUpperCase()}`)).toEqual([A]);
+    expect(peopleFromParam(null)).toEqual([]);
+    const many = Array.from({ length: 25 }, (_, i) => `7a2b8c1e-5d4a-4e9b-9c7a-${String(i).padStart(12, '0')}`).join(',');
+    expect(peopleFromParam(many)).toHaveLength(20);
+  });
+
+  it('has a chip that clears the people', () => {
+    const f = { ...NO_FILTERS, people: [A] };
+    expect(filterChips(f).map((c: { key: string }) => c.key)).toEqual(['people']);
+    expect(withoutFilter(f, 'people').people).toEqual([]);
+  });
+
+  it('offers people by name or id start, most photos first, minus the ones already picked, at most 8', () => {
+    const all = Array.from({ length: 12 }, (_, i) => ({ person_id: `id-${i}`, groups: 1, photos: 12 - i }));
+    const names = new Map(all.map((p) => [p.person_id, { first_name: p.person_id === 'id-3' ? 'Sam' : 'Pat', last_name: 'Testcase' }]));
+    expect(personChoices(all, names, '', []).map((p: { person_id: string }) => p.person_id)).toEqual(['id-0', 'id-1', 'id-2', 'id-3', 'id-4', 'id-5', 'id-6', 'id-7']);
+    expect(personChoices(all, names, 'sam', []).map((p: { person_id: string }) => p.person_id)).toEqual(['id-3']);
+    expect(personChoices(all, names, 'id-1', ['id-10']).map((p: { person_id: string }) => p.person_id)).toEqual(['id-1', 'id-11']);
+    expect(personChoices(all, names, '', ['id-0']).some((p: { person_id: string }) => p.person_id === 'id-0')).toBe(false);
+  });
+});

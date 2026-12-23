@@ -14,7 +14,6 @@ export function usePeopleNames(api: ReturnType<typeof facesApi>, ids: (string | 
   useEffect(() => {
     if (!key) return;
     let want = key.split(',').filter((id) => !asked.current.has(id));
-    let live = true;
     (async () => {
       // Follow merges: a row that says "merged into X" makes X wanted too (a few hops at most).
       for (let hop = 0; hop < 3 && want.length; hop++) {
@@ -25,7 +24,6 @@ export function usePeopleNames(api: ReturnType<typeof facesApi>, ids: (string | 
         } catch {
           return;
         }
-        if (!live) return;
         setNames((prev) => {
           const m = new Map(prev);
           rows.forEach((r) => m.set(r.id, r));
@@ -34,9 +32,7 @@ export function usePeopleNames(api: ReturnType<typeof facesApi>, ids: (string | 
         want = rows.map((r) => r.merged_into_id).filter((x): x is string => !!x && !asked.current.has(x));
       }
     })();
-    return () => {
-      live = false;
-    };
+    // No cancel on cleanup: a request that is already out still fills the cache (React runs effects twice in development).
   }, [api, key]);
   const put = useCallback((p: PersonName) => setNames((prev) => new Map(prev).set(p.id, p)), []);
   return { names, put };

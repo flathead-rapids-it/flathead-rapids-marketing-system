@@ -45,6 +45,8 @@ export type LibraryFilters = {
   collection: string;
   /** has = photos that have hidden copies. hidden = the hidden copies themselves. '' = hidden copies are left out. */
   duplicates: '' | 'has' | 'hidden';
+  /** Mail person ids: photos with a confirmed face of any of them (Faces page). Staff only. */
+  people: string[];
 };
 
 export const SORT_CHOICES = ['', 'taken', 'added', 'edited', 'name', 'size', 'rating'] as const;
@@ -72,6 +74,7 @@ export const NO_FILTERS: LibraryFilters = {
   flag: '',
   collection: '',
   duplicates: '',
+  people: [],
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -116,6 +119,7 @@ export function toSearchQuery(f: LibraryFilters, cursor?: string | null): string
   if (f.uploaderName !== null) q.set('uploader_name', f.uploaderName);
   if (f.uploaderContact !== null) q.set('uploader_contact', f.uploaderContact);
   if (UUID.test(f.collection)) q.set('collection', f.collection);
+  if (f.people.length) q.set('person', f.people.join(','));
   if (f.duplicates && !f.hidden) q.set('duplicates', f.duplicates);
   if (isDay(f.from)) q.set('date_from', f.from);
   if (isDay(f.to)) q.set('date_to', nextDay(f.to));
@@ -258,7 +262,7 @@ export function uploaderRows(all: UploaderOption[], typed: string): UploaderRow[
 // ---- Filters in the address bar (/library/?type=photo&tags=goal&asset=<id>) ----
 
 /** Param names, shared with the other pages' pattern. `asset` is the open item and is not a filter. */
-export const FILTER_PARAMS = ['type', 'tags', 'by', 'by_name', 'by_contact', 'from', 'to', 'hidden', 'dates', 'q', 'sort', 'dir', 'tagmode', 'not', 'notags', 'rating', 'flag', 'collection', 'dupes'] as const;
+export const FILTER_PARAMS = ['type', 'tags', 'by', 'by_name', 'by_contact', 'from', 'to', 'hidden', 'dates', 'q', 'sort', 'dir', 'tagmode', 'not', 'notags', 'rating', 'flag', 'collection', 'dupes', 'person'] as const;
 
 /** Filters as query params. Defaults are left out, so a clean Library has a clean URL. */
 export function filtersToParams(f: LibraryFilters): Record<(typeof FILTER_PARAMS)[number], string | null> {
@@ -282,8 +286,12 @@ export function filtersToParams(f: LibraryFilters): Record<(typeof FILTER_PARAMS
     flag: f.flag || null,
     collection: UUID.test(f.collection) ? f.collection : null,
     dupes: f.duplicates || null,
+    person: f.people.length ? f.people.join(',') : null,
   };
 }
+
+/** ?person=<id>,<id>: only ids, at most 20, no repeats. Anything else is dropped. */
+export const peopleFromParam = (v: string | null): string[] => [...new Set((v ?? '').split(',').map((x) => x.trim().toLowerCase()).filter((x) => UUID.test(x)))].slice(0, 20);
 
 /** The reverse. Unknown or malformed values fall back to the default. `hidden` needs an admin, so it is dropped otherwise. */
 export function filtersFromSearch(search: string, admin = true): LibraryFilters {
@@ -313,6 +321,7 @@ export function filtersFromSearch(search: string, admin = true): LibraryFilters 
     flag: flag === 'pick' || flag === 'reject' || flag === 'none' ? flag : '',
     collection: UUID.test(q.get('collection') ?? '') ? (q.get('collection') as string) : '',
     duplicates: q.get('dupes') === 'has' || q.get('dupes') === 'hidden' ? (q.get('dupes') as 'has' | 'hidden') : '',
+    people: peopleFromParam(q.get('person')),
   };
 }
 
@@ -334,6 +343,7 @@ export function filterChips(f: LibraryFilters): FilterChip[] {
   if (f.ratingMin > 0) chips.push({ key: 'ratingMin', label: `${f.ratingMin}+ stars` });
   if (f.flag) chips.push({ key: 'flag', label: { pick: 'Picked', reject: 'Rejected', none: 'Not flagged' }[f.flag] });
   if (f.collection) chips.push({ key: 'collection', label: 'In a collection' });
+  if (f.people.length) chips.push({ key: 'people', label: f.people.length === 1 ? 'Photos of a person' : `Photos of ${f.people.length} people` });
   if (f.duplicates) chips.push({ key: 'duplicates', label: f.duplicates === 'has' ? 'Has duplicates' : 'Hidden duplicates' });
   return chips;
 }

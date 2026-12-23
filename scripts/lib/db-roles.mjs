@@ -35,7 +35,9 @@ export const SERVICE_GRANTS = {
   // Catalog reads media_items and objectives only to refuse deleting a photo that a waiting or approved post uses.
   // It owns collections, collection_assets and saved_views (a collection or view can be deleted).
   // It owns tags and asset_tags (a tag link is removed with DELETE), and asset_activity, which can only be added to (like consent_audit_log).
-  catalog: { tables: { media_assets: RW, usage_records: RW, events: RW, tags: RW, asset_tags: RWD, asset_activity: ['SELECT', 'INSERT'], collections: RWD, collection_assets: RWD, saved_views: RWD, asset_dup_links: RW, media_items: ['SELECT'], media_item_assets: ['SELECT'], objectives: ['SELECT'], asset_variants: ['SELECT'], asset_thumbs: ['SELECT'], asset_playback: ['SELECT'] }, eventLambda: true },
+  catalog: { tables: { media_assets: RW, usage_records: RW, events: RW, tags: RW, asset_tags: RWD, asset_activity: ['SELECT', 'INSERT'], collections: RWD, collection_assets: RWD, saved_views: RWD, asset_dup_links: RW, media_items: ['SELECT'], media_item_assets: ['SELECT'], objectives: ['SELECT'], asset_variants: ['SELECT'], asset_thumbs: ['SELECT'], asset_playback: ['SELECT'], face_detections: ['SELECT'], face_group_person: ['SELECT'] }, eventLambda: true },
+  // Catalog may also READ face_detections and face_group_person (SELECT only, no other face table): the Library filter "photos of <person>"
+  // (services/05-media-catalog/src/search/query.ts). It never reads people or face crops. Studio owns them.
   // Studio owns asset_thumbs (library grid thumbnails); catalog only reads it to sign thumb_url.
   // Studio reads media_assets (read-only) to find the original and check it is approved.
   // Studio reads media_item_reels, media_items and objectives to refuse deleting a Reel that a post uses, and published_posts (SELECT only) for a Reel's post summary and usage.
