@@ -64,3 +64,12 @@ export async function settle(db: Pick<Db, 'query'>, assetId: string, reserved: {
   const delta = Math.round((actualCalls * COST_PER_CALL_USD - reserved.usd) * 1e6) / 1e6;
   await db.query("INSERT INTO face_spend (month, asset_id, kind, usd, calls, tag) VALUES ($1, $2, 'settle', $3, $4, $5)", [o.month ?? monthOf(), assetId, delta, actualCalls - reserved.calls, o.tag ?? null]);
 }
+
+/**
+ * The owner's recorded decision on AWS using face images (face_flags owner_decision). Only 'accept' opens the gate.
+ * Same row the backfill tool reads (scripts/lib/backfill-faces.mjs decisionStatus); a missing row means closed.
+ */
+export async function ownerDecisionAccepted(db: Pick<Db, 'query'>): Promise<boolean> {
+  const { rows } = await db.query("SELECT value FROM face_flags WHERE key = 'owner_decision'");
+  return rows[0]?.value === 'accept';
+}

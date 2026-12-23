@@ -29,6 +29,21 @@ describe('face API calls', () => {
   });
 });
 
+describe('scan this photo', () => {
+  it('POSTs to the queue route with the rescan flags', async () => {
+    const f = jest.fn().mockResolvedValue(ok({ data: { status: 'queued', rescan: true } }));
+    const api = createApi('https://a', async () => 't', f);
+    await api.scanAssetFaces('a b', { rescan: true, confirm_named: true });
+    expect(f.mock.calls[0][0]).toBe('https://a/studio/v1/assets/a%20b/faces/scan');
+    expect(f.mock.calls[0][1]).toMatchObject({ method: 'POST', body: JSON.stringify({ rescan: true, confirm_named: true }) });
+  });
+  it('turns a refusal into its message and code', async () => {
+    const f = jest.fn().mockResolvedValue({ ok: false, status: 409, json: async () => ({ code: 'HAS_NAMED', message: '1 face has a person attached.' }) } as Response);
+    const api = createApi('https://a', async () => 't', f);
+    await expect(api.scanAssetFaces(F)).rejects.toMatchObject({ status: 409, code: 'HAS_NAMED' });
+  });
+});
+
 describe('FaceChips', () => {
   it('shows a heading and a waiting line before the faces arrive', () => {
     const html = renderToStaticMarkup(createElement(FaceChips, { assetId: F, api: {} as never }));

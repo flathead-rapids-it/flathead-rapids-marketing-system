@@ -97,7 +97,7 @@ describe('faces routes', () => {
 
   it('shows the faces of one photo and whether it was scanned', async () => {
     const res = await request(app()).get(`/assets/${A1}/faces`).set(MGR);
-    expect(res.body).toEqual({ data: [{ face_id: F, bbox: { left: 0.1 }, thumb_url: `https://signed/faces/${F}.jpg` }], scanned: true });
+    expect(res.body).toEqual({ data: [{ face_id: F, bbox: { left: 0.1 }, thumb_url: `https://signed/faces/${F}.jpg` }], scanned: true, scan_status: 'scanned', scan_reason: null });
   });
 
   it('opening an ID that was merged away answers with the face it became', async () => {

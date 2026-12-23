@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { requireAuth } from '@frys/auth-middleware';
 import { deleteFace, lastMerge, mergeFaces, splitFace, undoMerge, type Failure, type FaceDeps } from '../faces.js';
+import { requestManualScan } from '../face-scan-request.js';
 import type { Deps } from './variants.js';
 
 /** Seconds a face picture link works. Short: these are photos of children. */
@@ -20,7 +21,8 @@ const failed = (res: Response, f: Failure) => bad(res, f.error === 'NOT_FOUND' ?
  * Face IDs. Only the marketing team (and admins) may see or delete them.
  *   GET    /faces              every face, with its photo count and a picture link
  *   GET    /faces/:id          one face and the photos it is in
- *   GET    /assets/:id/faces   the faces in one photo
+ *   GET    /assets/:id/faces   the faces in one photo, and the scan status
+ *   POST   /assets/:id/faces/scan  queue one scan of this photo ({rescan, confirm_named})
  *   DELETE /faces/:id          remove the face everywhere (Rekognition, rows, picture)
  *   POST   /faces/:id/merge    fold another face ({from}) into this one; keeps an audit row
  *   POST   /faces/:id/merge/undo  undo the last merge, when it was into this face
@@ -33,7 +35,7 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
   const link = (key: string | null | undefined) => (key ? d.sign(d.bucket, key, FACE_LINK_SECONDS) : Promise.resolve(null));
 
   // A browser preflight carries no sign-in: answer it before any auth, so it can never be a 401.
-  router.options(['/faces', '/faces/:id', '/faces/:id/merge', '/faces/:id/merge/undo', '/faces/:id/split', '/assets/:id/faces'], (_req, res) => res.sendStatus(204));
+  router.options(['/faces', '/faces/:id', '/faces/:id/merge', '/faces/:id/merge/undo', '/faces/:id/split', '/assets/:id/faces', '/assets/:id/faces/scan'], (_req, res) => res.sendStatus(204));
 
   const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) =>
     fn(req, res).catch((err) => {
@@ -119,9 +121,20 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
         ORDER BY (x.bbox->>'left')::float`,
       [id]
     );
-    const { rows: scan } = await d.db.query('SELECT 1 FROM face_scans WHERE asset_id = $1', [id]);
+    const { rows: scan } = await d.db.query('SELECT status, reason FROM face_scans WHERE asset_id = $1', [id]);
     const data = await Promise.all(rows.map(async (r) => ({ face_id: r.face_id, bbox: r.bbox, thumb_url: await link(r.thumb_key) })));
-    res.json({ data, scanned: !!scan[0] });
+    // scan_status: what the scan is doing (queued, scanning, scanned, failed, budget_paused, skipped); a row from before the status column counts as scanned.
+    res.json({ data, scanned: !!scan[0], scan_status: scan[0] ? (scan[0].status ?? 'scanned') : null, scan_reason: scan[0]?.reason ?? null });
+  }));
+
+  // "Scan this photo": checks, then queues ONE scan (never inline). 202 = queued; the page polls GET /assets/:id/faces.
+  router.post('/assets/:id/faces/scan', team, wrap(async (req, res) => {
+    const id = req.params.id;
+    if (!UUID.test(id)) return bad(res, 404, 'NOT_FOUND', 'Photo not found');
+    const r = await requestManualScan(d as any, id, { rescan: req.body?.rescan === true, confirmNamed: req.body?.confirm_named === true });
+    if (r.ok) return res.status(202).json({ data: { status: 'queued', rescan: r.rescan } });
+    const status = r.code === 'NOT_FOUND' ? 404 : r.code === 'QUEUE_DOWN' || r.code === 'NO_QUEUE' ? 503 : 409;
+    res.status(status).json({ code: r.code, message: r.message, ...(r.named === undefined ? {} : { named: r.named }) });
   }));
 
   router.delete('/faces/:id', team, wrap(async (req: any, res) => {
