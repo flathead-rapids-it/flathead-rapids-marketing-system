@@ -127,16 +127,17 @@ export function createDb(env: Env = process.env, makeSigner?: SignerFactory): Db
     transaction: (fn, opts) =>
       withRetry(async () => {
         const client = await pool.connect();
+        let broken: Error | undefined; // a connection whose ROLLBACK failed is destroyed, not handed back to the pool
         try {
           await client.query('BEGIN');
           const out = await fn({ query: (text, params) => client.query(text, params as any[]) });
           await client.query('COMMIT');
           return out;
         } catch (err) {
-          await client.query('ROLLBACK').catch(() => {});
+          await client.query('ROLLBACK').catch((e) => { broken = e instanceof Error ? e : new Error(String(e)); });
           throw err;
         } finally {
-          client.release();
+          client.release(broken);
         }
       }, { attempts: 5, ...opts }),
     end: () => pool.end(),

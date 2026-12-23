@@ -4,6 +4,7 @@ import { requireAuth } from '@frys/auth-middleware';
 import { attachPerson, confirmPending, detachPerson, isOpFailure, splitGroup, undoOp, type OpFailure } from '../face-ops.js';
 import { finishErase, previewErase, startErase } from '../face-erase.js';
 import { requestErase } from '../face-queue.js';
+import { checkPerson } from '../people-check.js';
 import { FACE_LINK_SECONDS } from './faces.js';
 import type { Deps } from './variants.js';
 
@@ -46,7 +47,7 @@ export function createFaceGroupsRouter(d: Deps): Router {
   router.get('/face-groups', team, wrap(async (req, res) => {
     const state = ['unnamed', 'named', 'pending', 'all'].includes(String(req.query.state)) ? String(req.query.state) : 'unnamed';
     const sort = ['photos', 'newest', 'suggested'].includes(String(req.query.sort)) ? String(req.query.sort) : 'photos';
-    const offset = Math.max(0, Math.floor(Number(req.query.offset) || 0));
+    const offset = Math.min(1_000_000, Math.max(0, Math.floor(Number(req.query.offset)) || 0));
     const where = ['f.merged_into IS NULL'];
     const params: unknown[] = [];
     if (state === 'unnamed') where.push('l.person_id IS NULL');
@@ -110,6 +111,16 @@ export function createFaceGroupsRouter(d: Deps): Router {
     if (!UUID.test(req.params.id) || typeof person !== 'string' || !UUID.test(person) || (sid !== undefined && !(typeof sid === 'string' && UUID.test(sid)))) {
       return bad(res, 400, 'BAD_REQUEST', 'Say which person to attach.');
     }
+    // The person must exist in People and be usable (review M5). Studio asks Mail's narrow lookup with the caller's own sign-in.
+    let check;
+    try {
+      check = await checkPerson(person, req.headers.authorization, process.env, (d as any).fetchImpl);
+    } catch (err) {
+      console.error('studio faces: people check failed', { err: (err as Error)?.name });
+      return bad(res, 502, 'PEOPLE_UNAVAILABLE', 'Could not check this person with People. Try again in a minute.');
+    }
+    if (check === 'missing') return bad(res, 404, 'PERSON_NOT_FOUND', 'That person is not in People.');
+    if (check === 'unusable') return bad(res, 409, 'PERSON_NOT_USABLE', 'That record was merged into another one, or is marked deceased. Pick the current record.');
     const r = await attachPerson(ops, req.params.id, person, who(req));
     if (isOpFailure(r)) return failed(res, r);
     // The person looked at this group: faces that joined it earlier and wait for a check are confirmed with it.
@@ -153,7 +164,7 @@ export function createFaceGroupsRouter(d: Deps): Router {
   }));
 
   router.get('/face-ops', team, wrap(async (req, res) => {
-    const offset = Math.max(0, Math.floor(Number(req.query.offset) || 0));
+    const offset = Math.min(1_000_000, Math.max(0, Math.floor(Number(req.query.offset)) || 0));
     const { rows: total } = await d.db.query("SELECT COUNT(*) AS n FROM face_ops WHERE kind <> 'undo'");
     const { rows } = await d.db.query(
       `SELECT o.id, o.kind, o.status, o.person_id, o.actor_name, o.created_at, o.final_at, jsonb_array_length(o.detection_ids) AS n,

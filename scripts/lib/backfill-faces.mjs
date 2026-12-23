@@ -47,6 +47,11 @@ export async function backfill({ db, scan, batchSize = 10, max = Infinity, budge
       try {
         const r = await scan({ id: row.id, storage_key: row.storage_key });
         out.calls += r.calls;
+        // The monthly cap (or the kill switch) says stop: do not walk the rest of the Library writing a paused row for each photo.
+        if (r.status === 'budget_paused' || r.reason === 'disabled') {
+          out.stopped = r.status === 'budget_paused' ? 'the monthly cap is reached' : 'face scanning is switched off';
+          return out;
+        }
         out.spent = out.calls * COST_PER_CALL;
         if (r.status === 'scanned') {
           out.scanned += 1;

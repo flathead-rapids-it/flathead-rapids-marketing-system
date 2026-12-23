@@ -49,6 +49,10 @@ export interface GroupDetail {
   person: { person_id: string; linked_at: string; linked_by_name: string | null } | null;
   suggestions: Suggestion[];
   pending_count: number;
+  /** All photos of this face (the `photos` list is one page of them). */
+  photo_total: number;
+  photos_offset: number;
+  photos_limit: number;
 }
 
 export interface OpRow {
@@ -76,7 +80,8 @@ export function facesApi(api: R) {
   const r = api.request;
   return {
     groups: (f: { state?: string; sort?: string; q?: string; person?: string; offset?: number }) => r<GroupList>('GET', `${S}/face-groups${qs(f)}`),
-    group: (id: string) => r<{ data: GroupDetail }>('GET', `${S}/faces/${enc(id)}`),
+    /** One face with a page of its photos (60). Ask again with offset = how many you already have. */
+    group: (id: string, offset = 0) => r<{ data: GroupDetail }>('GET', `${S}/faces/${enc(id)}${qs({ offset: offset || undefined })}`),
     attach: (id: string, personId: string, suggestionId?: string) =>
       r<{ data: { op_id: string; confirmed: number } }>('POST', `${S}/faces/${enc(id)}/attach`, { person_id: personId, ...(suggestionId ? { suggestion_id: suggestionId } : {}) }),
     detach: (id: string) => r<{ data: { op_id: string } }>('POST', `${S}/faces/${enc(id)}/detach`, {}),

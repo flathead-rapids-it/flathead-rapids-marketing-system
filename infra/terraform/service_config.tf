@@ -44,6 +44,7 @@ locals {
       AWS_S3_ASSETS_BUCKET        = aws_s3_bucket.this["library"].bucket
       REKOGNITION_FACE_COLLECTION = aws_rekognition_collection.faces.collection_id # faces.tf
       FACE_SCAN_QUEUE_URL         = aws_sqs_queue.face_scan.url                    # face-scan.tf
+      MAIL_API_URL                = "${aws_apigatewayv2_api.main.api_endpoint}/mail/v1" # people check on attach (people-check.ts)
     }
     planner = {
       # The planner calls these with the caller's own token.

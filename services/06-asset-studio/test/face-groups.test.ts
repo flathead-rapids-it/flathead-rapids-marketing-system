@@ -187,3 +187,66 @@ describe('GET /face-people', () => {
     expect(r.body.data).toEqual([{ person_id: PERSON, groups: 2, photos: 4 }]);
   });
 });
+
+describe('one face with many photos (review M1)', () => {
+  it('opens with the first 60 photos and the total, pending ones first; the next page comes with ?offset=', async () => {
+    const g = await group(130, { pending: 2 });
+    const first = await request(app()).get(`/faces/${g.id}`).set(MGR);
+    expect(first.status).toBe(200);
+    expect(first.body.data.photos).toHaveLength(60);
+    expect(first.body.data).toMatchObject({ photo_total: 130, photos_offset: 0, photos_limit: 60, pending_count: 2 });
+    expect(first.body.data.photos.slice(0, 2).map((p: any) => p.review_state)).toEqual(['pending', 'pending']);
+    const second = await request(app()).get(`/faces/${g.id}?offset=60`).set(MGR);
+    expect(second.body.data.photos).toHaveLength(60);
+    const third = await request(app()).get(`/faces/${g.id}?offset=120`).set(MGR);
+    expect(third.body.data.photos).toHaveLength(10);
+    const ids = [first, second, third].flatMap((r) => r.body.data.photos.map((p: any) => p.detection_id));
+    expect(new Set(ids).size).toBe(130); // no photo twice, none missing
+  });
+
+  it('a silly offset is clamped, not an error', async () => {
+    const g = await group(2);
+    expect((await request(app()).get(`/faces/${g.id}?offset=1e999`).set(MGR)).status).toBe(200);
+    expect((await request(app()).get('/face-groups?offset=1e999').set(MGR)).status).toBe(200);
+    expect((await request(app()).get('/face-ops?offset=-5').set(MGR)).status).toBe(200);
+  });
+});
+
+describe('attach checks the person with People (review M5)', () => {
+  const PERSON3 = '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e71';
+  const withMail = (answer: (url: string, init: any) => Promise<any>) => {
+    const a = express();
+    a.use(express.json());
+    a.use(createFaceGroupsRouter({ db, s3, rekognition: {} as any, bucket: 'library', fetchImpl: answer, sign: async () => 'x', auth: { tenantId: 't', clientId: 'c' } } as any));
+    return a;
+  };
+  const row = (status: string) => ({ ok: true, status: 200, json: async () => ({ data: [{ id: PERSON3, first_name: 'Sam', last_name: 'Testcase', status, merged_into_id: null }] }) });
+  beforeEach(() => void (process.env.MAIL_API_URL = 'https://api.test/mail/v1'));
+  afterEach(() => void delete process.env.MAIL_API_URL);
+
+  it('attaches an active person, passing the caller\'s own sign-in to People', async () => {
+    const g = await group(1);
+    const seen: any[] = [];
+    const r = await request(withMail(async (url, init) => (seen.push([url, init.headers.Authorization]), row('active')))).post(`/faces/${g.id}/attach`).send({ person_id: PERSON3 }).set({ ...MGR, authorization: 'Bearer abc' });
+    expect(r.status).toBe(201);
+    expect(seen).toEqual([[`https://api.test/mail/v1/people/lookup?ids=${PERSON3}`, 'Bearer abc']]);
+  });
+
+  it('refuses a person People does not know, a merged or deceased one, and fails closed when People cannot be asked', async () => {
+    const g = await group(1);
+    const attach = (a: express.Express) => request(a).post(`/faces/${g.id}/attach`).send({ person_id: PERSON3 }).set(MGR);
+    expect((await attach(withMail(async () => ({ ok: true, status: 200, json: async () => ({ data: [] }) })))).body.code).toBe('PERSON_NOT_FOUND');
+    expect((await attach(withMail(async () => row('merged')))).body.code).toBe('PERSON_NOT_USABLE');
+    expect((await attach(withMail(async () => row('deceased')))).status).toBe(409);
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await attach(withMail(async () => ({ ok: false, status: 500, json: async () => ({}) })))).status).toBe(502);
+    expect((await attach(withMail(async () => { throw new Error('network'); }))).status).toBe(502);
+    expect((await q('SELECT COUNT(*) AS n FROM face_group_person')).rows[0].n).toBe(0); // nothing was attached on a guess
+  });
+
+  it('without MAIL_API_URL the check is off (not enforced until Terraform sets it)', async () => {
+    delete process.env.MAIL_API_URL;
+    const g = await group(1);
+    expect((await request(app()).post(`/faces/${g.id}/attach`).send({ person_id: PERSON3 }).set(MGR)).status).toBe(201);
+  });
+});
