@@ -133,6 +133,16 @@ describe('people lookup (the narrow read)', () => {
     expect(r.body.data).toEqual([{ id: joey.id, first_name: 'Joey', last_name: 'Doe', status: 'active', merged_into_id: null }]);
   });
 
+  it('?merged_into= lists the people merged into one person', async () => {
+    const a = await mkPerson(FAMILY.joey);
+    const b = await mkPerson({ ...FAMILY.joey, first_name: 'Joe' });
+    await db.store().query("UPDATE people SET status = 'merged', merged_into_id = $1 WHERE id = $2", [a.id, b.id]);
+    const r = await api().get(`/people/lookup?merged_into=${a.id}`).set(manager());
+    expect(r.body.data.map((x: any) => x.id)).toEqual([b.id]);
+    expect((await api().get(`/people/lookup?merged_into=${b.id}`).set(manager())).body.data).toEqual([]);
+    expect((await api().get('/people/lookup?merged_into=nope').set(manager())).status).toBe(400);
+  });
+
   it('refuses no ids, a bad id, more than 50, and a caller who is not staff', async () => {
     expect((await api().get('/people/lookup').set(manager())).status).toBe(400);
     expect((await api().get('/people/lookup?ids=nope').set(manager())).status).toBe(400);
