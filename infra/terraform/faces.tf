@@ -4,6 +4,12 @@
 
 resource "aws_rekognition_collection" "faces" {
   collection_id = "${local.name}-library-faces"
+
+  # A plan that replaces or destroys this would delete every face vector of the Library's children. Remove this block
+  # only on purpose, together with the data it holds.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 data "aws_iam_policy_document" "studio_faces" {
@@ -11,6 +17,11 @@ data "aws_iam_policy_document" "studio_faces" {
   statement {
     actions   = ["rekognition:IndexFaces", "rekognition:SearchFaces", "rekognition:DeleteFaces"]
     resources = [aws_rekognition_collection.faces.arn]
+  }
+  # Studio queues a scan for each new photo (face-scan.tf).
+  statement {
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.face_scan.arn]
   }
   # Face pictures (128 px crops) live under faces/ in the library bucket. Reads are covered by the role's library read.
   statement {

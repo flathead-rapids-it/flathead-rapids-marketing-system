@@ -28,11 +28,10 @@ export async function newFaceTestDb(): Promise<FaceTestDb> {
   // The Library's own table, only the columns Studio reads. Catalog owns the real one.
   await pg.exec(`CREATE TABLE media_assets (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), media_type TEXT NOT NULL DEFAULT 'photo', status TEXT NOT NULL DEFAULT 'active',
-    storage_key TEXT NOT NULL DEFAULT 'k', title TEXT, original_name TEXT, sort_at TIMESTAMPTZ, metadata JSONB NOT NULL DEFAULT '{}'::jsonb)`);
-  await pg.exec('CREATE TABLE asset_dup_links (hidden_asset_id UUID, kept_asset_id UUID)');
-  await pg.exec('CREATE TABLE asset_thumbs (asset_id UUID PRIMARY KEY, storage_key TEXT)');
-  // Only the face migrations (006, 007, 011 to 013): the others make tables these tests do not touch.
-  for (const f of fs.readdirSync(MIGRATIONS).filter((x) => /face/.test(x) && x.endsWith('.sql')).sort()) {
+    storage_key TEXT NOT NULL DEFAULT 'k', title TEXT, original_name TEXT, sort_at TIMESTAMPTZ DEFAULT NOW(), metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    tags JSONB NOT NULL DEFAULT '[]'::jsonb, captured_at TIMESTAMPTZ, rating INTEGER, flag TEXT)`);
+  // Every Studio migration, in order (they only create Studio's own tables).
+  for (const f of fs.readdirSync(MIGRATIONS).filter((x) => x.endsWith('.sql') && x.endsWith('.sql')).sort()) {
     await pg.exec(fs.readFileSync(path.join(MIGRATIONS, f), 'utf8').replace(/INDEX\s+ASYNC/gi, 'INDEX'));
   }
 
@@ -70,7 +69,7 @@ export async function newFaceTestDb(): Promise<FaceTestDb> {
     failNextCommits: (n) => void (failCommits = n),
     txStarts: () => starts,
     reset: async () => {
-      for (const t of ['faces', 'face_detections', 'face_scans', 'face_merges', 'face_group_person', 'face_not_same', 'face_ops', 'face_op_groups', 'face_vectors', 'face_spend', 'face_flags', 'media_assets', 'asset_dup_links', 'asset_thumbs']) {
+      for (const t of ['faces', 'face_detections', 'face_scans', 'face_merges', 'face_group_person', 'face_not_same', 'face_ops', 'face_op_groups', 'face_vectors', 'face_spend', 'face_flags', 'media_assets', 'asset_dup_links', 'asset_picker_features', 'asset_thumbs', 'asset_variants', 'asset_playback']) {
         await pg.exec(`DELETE FROM ${t}`);
       }
       failCommits = 0;

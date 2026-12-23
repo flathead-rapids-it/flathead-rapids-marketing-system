@@ -43,6 +43,7 @@ locals {
     studio = {
       AWS_S3_ASSETS_BUCKET        = aws_s3_bucket.this["library"].bucket
       REKOGNITION_FACE_COLLECTION = aws_rekognition_collection.faces.collection_id # faces.tf
+      FACE_SCAN_QUEUE_URL         = aws_sqs_queue.face_scan.url                    # face-scan.tf
     }
     planner = {
       # The planner calls these with the caller's own token.

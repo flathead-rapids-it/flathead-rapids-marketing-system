@@ -1,0 +1,29 @@
+// Every number that decides how much a face scan can cost, in one place (review N3). A test fails if the worst case
+// for one photo goes above WORST_CASE_PHOTO_LIMIT_USD.
+
+/** How alike two faces must be (0-100) to count as one person. High on purpose: a wrong merge puts two children under one ID. */
+export const MATCH_THRESHOLD = 95;
+/** Rekognition price per IndexFaces or SearchFaces call, USD (Group 1, first million a month). https://aws.amazon.com/rekognition/pricing/ */
+export const COST_PER_CALL_USD = 0.001;
+/** IndexFaces MaxFaces for a photo. */
+export const MAX_FACES_PER_PHOTO = 50;
+/** One IndexFaces plus one SearchFaces per face. This is what one photo reserves before any call. */
+export const WORST_CASE_PHOTO_CALLS = 1 + MAX_FACES_PER_PHOTO;
+export const WORST_CASE_PHOTO_USD = WORST_CASE_PHOTO_CALLS * COST_PER_CALL_USD;
+export const WORST_CASE_PHOTO_LIMIT_USD = 0.06;
+
+/** A scan that holds the lease longer than this is taken to be dead. The queue Lambda times out at 300 s. */
+export const LEASE_MINUTES = 10;
+/** Claims per photo, failures included. After this a failed photo is left alone (staff can reset it). */
+export const MAX_ATTEMPTS = 3;
+/** Monthly cap for ALL face scans (live, sweep, backfill), USD. Override with FACE_MONTHLY_CAP_USD. */
+export const DEFAULT_MONTHLY_CAP_USD = 20;
+/** The API Lambda is cut at 29 s. An inline scan stops starting new work after this many ms. */
+export const INLINE_DEADLINE_MS = 20_000;
+/** Photos the sweep queues per run. */
+export const SWEEP_LIMIT = 200;
+
+export const monthlyCapUsd = (env: Record<string, string | undefined> = process.env): number => {
+  const n = Number(env.FACE_MONTHLY_CAP_USD);
+  return Number.isFinite(n) && n >= 0 && env.FACE_MONTHLY_CAP_USD !== undefined && env.FACE_MONTHLY_CAP_USD !== '' ? n : DEFAULT_MONTHLY_CAP_USD;
+};

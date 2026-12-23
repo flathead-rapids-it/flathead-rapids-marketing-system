@@ -5,7 +5,8 @@ import { autoCrop } from './auto.js';
 import { thumbKey } from './thumbs.js';
 import { playbackKey, posterKey } from './playback.js';
 import { purgeReelsFor } from './reel-render.js';
-import { removeAssetFaces, tryScanPhoto } from './faces.js';
+import { removeAssetFaces } from './faces.js';
+import { requestScan, type Sender } from './face-queue.js';
 import { tryFeaturePhoto } from './picker-features.js';
 import { tryDedupePhoto } from './dup.js';
 import type { Deps } from './routes/variants.js';
@@ -21,7 +22,7 @@ export interface CatalogEvent {
  * Never throws for a bad or skipped event. A throw means "retry" (EventBridge retries, then the DLQ),
  * so it is kept for real failures only. This runs after the catalog step, so it cannot undo it.
  */
-export async function handleCatalogCreated(d: Pick<Deps, 'db' | 's3' | 'rekognition' | 'bucket'>, event: CatalogEvent): Promise<'made' | 'skipped'> {
+export async function handleCatalogCreated(d: Pick<Deps, 'db' | 's3' | 'rekognition' | 'bucket'> & { sqs?: Sender }, event: CatalogEvent): Promise<'made' | 'skipped'> {
   const assetId = event.detail?.asset_id;
   if (event['detail-type'] !== 'catalog.asset.created' || !assetId) {
     console.error('studio auto-crop: unexpected event', { type: event['detail-type'] });
@@ -33,12 +34,12 @@ export async function handleCatalogCreated(d: Pick<Deps, 'db' | 's3' | 'rekognit
   const asset = rows[0];
   if (!asset || asset.media_type !== 'photo') return 'skipped';
 
-  // Face IDs. Own try/catch inside: a face failure never stops the post images below. Once per photo (face_scans).
-  await tryScanPhoto(d, asset);
   // Picker features (size, sharpness, light, colour, hash). Same rule: never throws, never stops the post images below.
   await tryFeaturePhoto(d, asset);
   // Same picture at another size or quality? Hides the worse copy (never deletes). Same rule: never throws.
   await tryDedupePhoto(d, asset.id);
+  // Face IDs, AFTER the dedupe so a hidden copy is not scanned. Queued (or a capped inline scan): never stops the post images below.
+  await requestScan(d, asset);
 
   // A repeat of the same event finds every post image already there and does nothing.
   const { rows: have } = await d.db.query('SELECT preset FROM asset_variants WHERE asset_id = $1', [assetId]);
@@ -91,6 +92,7 @@ export async function handleCatalogPurged(d: Pick<Deps, 'db' | 's3' | 'rekogniti
   // Faces: out of Rekognition, then rows and the crop of any face left in no photo. Kids' faces must not outlive their photo.
   await removeAssetFaces(d, assetId);
   await d.db.query('DELETE FROM face_scans WHERE asset_id = $1', [assetId]);
+  await d.db.query('DELETE FROM face_vectors WHERE asset_id = $1', [assetId]);
   await d.db.query('DELETE FROM asset_picker_features WHERE asset_id = $1', [assetId]);
   return 'purged';
 }
