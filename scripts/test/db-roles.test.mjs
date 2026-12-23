@@ -183,3 +183,7 @@ test('catalog can only SELECT face_detections and face_group_person (the Library
   const faceGrants = sqls().filter((s) => s.endsWith('TO frys_catalog') && /face/.test(s)).sort();
   assert.deepEqual(faceGrants, ['GRANT SELECT ON face_detections TO frys_catalog', 'GRANT SELECT ON face_group_person TO frys_catalog']);
 });
+
+test('the face-video Lambda signs in as the studio role (infra/terraform/face-video.tf)', () => {
+  assert.ok(iamRolesFor('studio', opts).includes('arn:aws:iam::123456789012:role/frys-staging-face-video-lambda'));
+});

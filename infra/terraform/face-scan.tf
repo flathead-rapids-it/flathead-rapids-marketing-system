@@ -104,6 +104,7 @@ resource "aws_lambda_function" "face_scan" {
         DB_POOL_MAX                 = "2"
         REKOGNITION_FACE_COLLECTION = aws_rekognition_collection.faces.collection_id
         FACE_SCAN_QUEUE_URL         = aws_sqs_queue.face_scan.url
+        FACE_VIDEO_QUEUE_URL        = aws_sqs_queue.face_video.url # the nightly sweep queues videos here (face-video.tf)
         # The monthly cap for ALL face scans (live, sweep, backfill), USD. Raising it is a deploy-time choice by the owner.
         FACE_MONTHLY_CAP_USD = "20"
       },

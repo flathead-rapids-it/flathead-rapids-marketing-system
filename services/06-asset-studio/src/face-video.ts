@@ -16,14 +16,14 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { DeleteFacesCommand, IndexFacesCommand } from '@aws-sdk/client-rekognition';
+import { IndexFacesCommand } from '@aws-sdk/client-rekognition';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import sharp from 'sharp';
 import {
   FRAME_EVERY_S, KEEP_VECTORS_PER_GROUP, MAX_FACES_PER_FRAME, MAX_FRAMES_PER_VIDEO, VIDEO_DEADLINE_MS, WORST_CASE_VIDEO_CALLS, WORST_CASE_VIDEO_USD,
 } from './face-config.js';
 import { monthOf, reserve, scanEnabled, settle } from './face-spend.js';
-import { DeadlineError, claimScan, collectionOf, errName, placeFace, removeAssetFaces, type FaceDeps, type ScanOpts, type ScanResult } from './faces.js';
+import { DeadlineError, claimScan, collectionOf, deleteVectors, errName, placeFace, removeAssetFaces, type FaceDeps, type ScanOpts, type ScanResult } from './faces.js';
 import { MAX_SOURCE_BYTES, parseProbe, runFfmpeg, type Ffmpeg } from './playback.js';
 import type { Bbox } from './face-crop.js';
 
@@ -79,9 +79,7 @@ export async function consolidateVideo(d: FaceDeps, assetId: string): Promise<nu
     // Extra rows that are kept as vectors only (not as rows) go too: the row is one per person.
     const rowsToDelete = [...kept, ...drop];
     const vectorsToDelete = drop.map((r) => r.rek_face_id);
-    for (let i = 0; i < vectorsToDelete.length; i += 100) {
-      await d.rekognition.send(new DeleteFacesCommand({ CollectionId: collectionOf(d), FaceIds: vectorsToDelete.slice(i, i + 100) }));
-    }
+    await deleteVectors(d, vectorsToDelete); // reads the answer: an unsuccessful deletion stops the scan (and the next claim cleans)
     if (vectorsToDelete.length) await d.db.query(`UPDATE face_vectors SET state = 'deleted', deleted_at = NOW() WHERE rek_face_id IN (${vectorsToDelete.map((_, i) => `$${i + 1}`).join(', ')})`, vectorsToDelete);
     if (rowsToDelete.length) await d.db.query(`DELETE FROM face_detections WHERE id IN (${rowsToDelete.map((_, i) => `$${i + 1}`).join(', ')})`, rowsToDelete.map((r) => r.id));
   }
@@ -113,7 +111,7 @@ export async function scanVideo(d: VideoDeps, asset: { id: string; storage_key: 
     return none('skipped', reason);
   };
   try {
-    await removeAssetFaces(d, asset.id); // what a dead earlier run left
+    await removeAssetFaces(d, asset.id, { keepNamed: true }); // what a dead earlier run left
     dir = await mkdtemp(join(tmpdir(), 'face-video-'));
     // The browser copy (H.264, small) when there is one, else the original.
     const { rows: pb } = await d.db.query('SELECT playback_key FROM asset_playback WHERE asset_id = $1', [asset.id]);
@@ -171,7 +169,7 @@ export async function scanVideo(d: VideoDeps, asset: { id: string; storage_key: 
   } catch (err) {
     const late = err instanceof DeadlineError;
     try {
-      await removeAssetFaces(d, asset.id);
+      await removeAssetFaces(d, asset.id, { keepNamed: true });
     } catch (undoErr) {
       console.error('studio faces: video cleanup failed, the next claim cleans from the vector ledger', { assetId: asset.id, err: errName(undoErr) });
     }
