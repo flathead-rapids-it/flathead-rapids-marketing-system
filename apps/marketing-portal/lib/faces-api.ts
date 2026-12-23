@@ -31,6 +31,7 @@ export interface GroupRow {
   thumb_url: string | null;
   created_at: string;
   photo_count: number;
+  video_count: number;
   pending_count: number;
   person_id: string | null;
   linked_at: string | null;
@@ -38,7 +39,7 @@ export interface GroupRow {
 }
 export interface GroupList { data: GroupRow[]; total: number; limit: number; offset: number }
 
-export interface GroupPhoto { detection_id: string; review_state: 'confirmed' | 'pending'; asset_id: string; name: string; bbox: { left: number; top: number; width: number; height: number } | null; thumb_url: string | null }
+export interface GroupPhoto { detection_id: string; review_state: 'confirmed' | 'pending'; media_type: 'photo' | 'video'; video: { frame_ms: number | null; first_ms: number | null; last_ms: number | null; frames_seen: number | null } | null; asset_id: string; name: string; bbox: { left: number; top: number; width: number; height: number } | null; thumb_url: string | null }
 export interface GroupDetail {
   face_id: string;
   merged_into?: string;
@@ -67,7 +68,7 @@ export interface OpRow {
   faces: { face_id: string; role: string }[];
 }
 export interface OpList { data: OpRow[]; total: number; limit: number; offset: number }
-export interface PersonCount { person_id: string; groups: number; photos: number }
+export interface PersonCount { person_id: string; groups: number; photos: number; videos: number }
 export interface ErasePreview { groups: number; photos: number; videos: number; rek_faces: number; mixed_groups: number }
 export interface PersonName { id: string; first_name: string; last_name: string; status: string; merged_into_id: string | null }
 
@@ -173,4 +174,34 @@ export async function allIdsOf(api: Pick<ReturnType<typeof facesApi>, 'mergedInt
     frontier = next;
   }
   return [...seen];
+}
+
+/** 12000 -> "0:12", 3723000 -> "1:02:03". Time in a video, for people. */
+export function clock(ms: number): string {
+  const t = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = String(t % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+/** What to say under a video tile: when the person is in it. Videos are sampled, so it says "seen", never "all of it". */
+export function videoNote(v: NonNullable<GroupPhoto['video']>): string {
+  const at = v.frame_ms ?? v.first_ms;
+  const first = v.first_ms !== null ? `, first ${clock(v.first_ms)}` : '';
+  const span = v.first_ms !== null && v.last_ms !== null && v.last_ms > v.first_ms ? `, last ${clock(v.last_ms)}` : '';
+  return at === null ? 'Seen in this video' : `Seen at ${clock(at)}${first && v.first_ms !== at ? first : ''}${span}`;
+}
+
+/** "11 photos, 2 videos" (a part that is 0 is left out; both 0 is "no photos"). */
+export function countsLine(photos: number, videos: number): string {
+  const p = `${photos} photo${photos === 1 ? '' : 's'}`;
+  const v = `${videos} video${videos === 1 ? '' : 's'}`;
+  return videos === 0 ? p : photos === 0 ? v : `${p}, ${v}`;
+}
+
+/** ?t=<seconds> in the address: a whole number of seconds, 0 to 6 hours, else nothing. */
+export function secondsParam(v: string | null): number | undefined {
+  const n = v === null ? NaN : Number(v);
+  return Number.isFinite(n) && n > 0 && n <= 21600 ? Math.floor(n) : undefined;
 }

@@ -12,12 +12,12 @@ import { useTableState } from '../useTableState';
 import { Alert, BusyButton, msg, secondary } from '../ui';
 import { ApiError } from '../../lib/api';
 import { setParams } from '../../lib/deeplink';
-import { allIdsOf, displayName, facesApi, livePersonId, type ErasePreview, type GroupRow, type PersonCount } from '../../lib/faces-api';
+import { allIdsOf, countsLine, displayName, facesApi, livePersonId, type ErasePreview, type GroupRow, type PersonCount } from '../../lib/faces-api';
 import { personHref } from '../../lib/people-api';
 import { field, muted } from '../people/parts';
 import { usePeopleNames } from './usePeopleNames';
 
-const COLUMNS = ['name', 'groups', 'photos', 'id'] as const;
+const COLUMNS = ['name', 'groups', 'photos', 'videos', 'id'] as const;
 const DEFAULT_SORT = { id: 'photos', desc: true };
 type Row = PersonCount & { name: string };
 
@@ -28,7 +28,7 @@ export default function NamedTab({ api, onOpen }: { api: ReturnType<typeof faces
 }
 
 function PeopleTable({ api }: { api: ReturnType<typeof facesApi> }) {
-  const table = useTableState({ sorts: ['name', 'groups', 'photos'], columns: COLUMNS, dflt: DEFAULT_SORT });
+  const table = useTableState({ sorts: ['name', 'groups', 'photos', 'videos'], columns: COLUMNS, dflt: DEFAULT_SORT });
   const [people, setPeople] = useState<PersonCount[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
@@ -52,6 +52,7 @@ function PeopleTable({ api }: { api: ReturnType<typeof facesApi> }) {
         <button type="button" onClick={() => setParams({ person: r.person_id }, 'push')} className="inline-flex min-h-11 items-center whitespace-nowrap font-medium underline underline-offset-2">{r.name}</button>) },
       { id: 'groups', header: 'Face groups', accessorFn: (r) => r.groups, cell: ({ row: { original: r } }) => <span>{r.groups}</span> },
       { id: 'photos', header: 'Photos', accessorFn: (r) => r.photos, cell: ({ row: { original: r } }) => <span>{r.photos}</span> },
+      { id: 'videos', header: 'Videos', accessorFn: (r) => r.videos, cell: ({ row: { original: r } }) => <span>{r.videos}</span> },
       { id: 'id', header: 'Person ID', enableSorting: false, cell: ({ row: { original: r } }) => <span className="inline-block whitespace-nowrap"><IdChip id={r.person_id} label="Person ID" /></span> },
     ],
     []
@@ -125,7 +126,7 @@ function PersonFaces({ api, personId, onOpen }: { api: ReturnType<typeof facesAp
               {g.thumb_url ? <LoadingImage src={g.thumb_url} alt="A face" className="size-24 rounded-md" /> : <div aria-hidden className="size-24 rounded-md bg-neutral-200 dark:bg-neutral-800" />}
             </button>
             <IdChip id={g.face_id} label="Face ID" />
-            <span className={`text-sm ${muted}`}>{g.photo_count} photo{g.photo_count === 1 ? '' : 's'}{g.pending_count ? `, ${g.pending_count} to check` : ''}</span>
+            <span className={`text-sm ${muted}`}>{countsLine(g.photo_count, g.video_count)}{g.pending_count ? `, ${g.pending_count} to check` : ''}</span>
           </li>
         ))}
       </ul>
@@ -192,7 +193,7 @@ function ErasePanel({ api, personId, onDone }: { api: ReturnType<typeof facesApi
         preview && (
           <div role="alertdialog" aria-label="Delete this person's face data" className="grid gap-2 rounded-lg border border-red-700 p-3 dark:border-red-300">
             <p>
-              This deletes <b>{preview.groups}</b> face group{preview.groups === 1 ? '' : 's'}, <b>{preview.photos}</b> photo{preview.photos === 1 ? '' : 's'} worth of faces and <b>{preview.rek_faces}</b> stored face record{preview.rek_faces === 1 ? '' : 's'}.
+              This deletes <b>{preview.groups}</b> face group{preview.groups === 1 ? '' : 's'}, <b>{preview.photos}</b> photo{preview.photos === 1 ? '' : 's'} and <b>{preview.videos}</b> video{preview.videos === 1 ? '' : 's'} worth of faces and <b>{preview.rek_faces}</b> stored face record{preview.rek_faces === 1 ? '' : 's'}.
               The photos stay in the Library. It cannot be undone. Backups made earlier may keep a copy until they expire, and old copies of the small face pictures can stay in storage for up to 30 days.
             </p>
             {preview.mixed_groups > 0 && <Alert>{preview.mixed_groups} of these groups were also attached to another person at some time. Split those faces out first.</Alert>}

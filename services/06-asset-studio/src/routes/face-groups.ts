@@ -77,7 +77,8 @@ export function createFaceGroupsRouter(d: Deps): Router {
     const { rows: total } = await d.db.query(`SELECT COUNT(*) AS n FROM (SELECT f.face_id ${from} ${group} ${having}) t`, params);
     const { rows } = await d.db.query(
       `SELECT f.face_id, f.thumb_key, f.created_at, l.person_id, l.valid_from AS linked_at,
-              COUNT(DISTINCT x.asset_id) AS photo_count,
+              COUNT(DISTINCT CASE WHEN a.media_type <> 'video' THEN x.asset_id END) AS photo_count,
+              COUNT(DISTINCT CASE WHEN a.media_type = 'video' THEN x.asset_id END) AS video_count,
               COUNT(DISTINCT CASE WHEN x.review_state = 'pending' THEN x.id END) AS pending_count
          ${from} ${group} ${having} ${order} LIMIT ${GROUP_PAGE} OFFSET ${offset}`,
       params
@@ -96,6 +97,7 @@ export function createFaceGroupsRouter(d: Deps): Router {
         thumb_url: await link(r.thumb_key),
         created_at: r.created_at,
         photo_count: Number(r.photo_count),
+        video_count: Number(r.video_count),
         pending_count: Number(r.pending_count),
         person_id: r.person_id ?? null,
         linked_at: r.linked_at ?? null,
@@ -194,7 +196,8 @@ export function createFaceGroupsRouter(d: Deps): Router {
 
   router.get('/face-people', team, wrap(async (_req, res) => {
     const { rows } = await d.db.query(
-      `SELECT l.person_id, COUNT(DISTINCT f.face_id) AS groups, COUNT(DISTINCT x.asset_id) AS photos
+      `SELECT l.person_id, COUNT(DISTINCT f.face_id) AS groups, COUNT(DISTINCT CASE WHEN a.media_type <> 'video' THEN x.asset_id END) AS photos,
+              COUNT(DISTINCT CASE WHEN a.media_type = 'video' THEN x.asset_id END) AS videos
          FROM face_group_person l
          JOIN faces f ON f.face_id = l.face_id AND f.merged_into IS NULL
          JOIN face_detections x ON x.face_id = f.face_id AND (x.review_state IS NULL OR x.review_state = 'confirmed')
@@ -202,7 +205,7 @@ export function createFaceGroupsRouter(d: Deps): Router {
         WHERE l.valid_to IS NULL
         GROUP BY l.person_id ORDER BY COUNT(DISTINCT x.asset_id) DESC LIMIT 500`
     );
-    res.json({ data: rows.map((r) => ({ person_id: r.person_id, groups: Number(r.groups), photos: Number(r.photos) })) });
+    res.json({ data: rows.map((r) => ({ person_id: r.person_id, groups: Number(r.groups), photos: Number(r.photos), videos: Number(r.videos) })) });
   }));
 
   /** The path id plus any merged-away ids the screen knows of (Mail lookup merged_into). At most 200, all ids. */

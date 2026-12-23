@@ -89,7 +89,7 @@ describe('faces routes', () => {
 
   it('shows one face and its photos, and 404 for a bad or unknown id', async () => {
     const res = await request(app()).get(`/faces/${F}`).set(MGR);
-    expect(res.body.data.photos).toEqual([{ detection_id: undefined, review_state: 'confirmed', asset_id: A1, name: 'a.jpg', bbox: {}, thumb_url: 'https://signed/thumbs/a.jpg' }]);
+    expect(res.body.data.photos).toEqual([{ detection_id: undefined, review_state: 'confirmed', media_type: 'photo', video: null, asset_id: A1, name: 'a.jpg', bbox: {}, thumb_url: 'https://signed/thumbs/a.jpg' }]);
     expect((await request(app()).get('/faces/not-a-uuid').set(MGR)).status).toBe(404);
     rows.face = [];
     expect((await request(app()).get(`/faces/${F}`).set(MGR)).status).toBe(404);

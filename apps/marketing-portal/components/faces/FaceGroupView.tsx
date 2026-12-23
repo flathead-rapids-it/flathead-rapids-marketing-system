@@ -14,7 +14,7 @@ import { useReveal } from '../useReveal';
 import { Alert, BusyButton, msg, secondary } from '../ui';
 import { ApiError } from '../../lib/api';
 import { shortId } from '../../lib/deeplink';
-import { REFUSAL, displayName, facesApi, type GroupDetail } from '../../lib/faces-api';
+import { REFUSAL, displayName, facesApi, videoNote, type GroupDetail } from '../../lib/faces-api';
 import { personHref } from '../../lib/people-api';
 import { muted } from '../people/parts';
 import NameSheet from './NameSheet';
@@ -107,9 +107,10 @@ export default function FaceGroupView({ id, onBack, onGo }: { id: string; onBack
 
   const tile = (p: GroupDetail['photos'][number], extra?: React.ReactNode) => (
     <li key={p.detection_id} className={`rounded-md ${ticked.includes(p.detection_id) ? 'ring-2 ring-brand' : ''}`}>
-      <Link href={`/library/?asset=${encodeURIComponent(p.asset_id)}`} className="grid gap-1">
+      <Link href={`/library/?asset=${encodeURIComponent(p.asset_id)}${p.video && (p.video.frame_ms ?? p.video.first_ms) !== null ? `&t=${Math.floor((p.video.frame_ms ?? p.video.first_ms ?? 0) / 1000)}` : ''}`} className="grid gap-1">
         {p.thumb_url ? <LoadingImage src={p.thumb_url} alt={p.name} className="aspect-square w-full rounded-md" /> : <div aria-hidden className="aspect-square w-full rounded-md bg-neutral-200 dark:bg-neutral-800" />}
-        <span className="truncate text-sm">{p.name}</span>
+        <span className="truncate text-sm">{p.video && <b className="mr-1 rounded bg-neutral-200 px-1 text-xs dark:bg-neutral-800">Video</b>}{p.name}</span>
+        {p.video && <span className={`text-sm ${muted}`}>{videoNote(p.video)}</span>}
       </Link>
       <label className="inline-flex min-h-11 items-center gap-2 text-sm">
         <input type="checkbox" className="size-5" checked={ticked.includes(p.detection_id)} onChange={() => toggle(p.detection_id)} />
@@ -199,7 +200,7 @@ export default function FaceGroupView({ id, onBack, onGo }: { id: string; onBack
         </div>
       )}
 
-      <h2 className="text-lg font-semibold">{total - detail.pending_count} photo{total - detail.pending_count === 1 ? '' : 's'}</h2>
+      <h2 className="text-lg font-semibold">{total - detail.pending_count} photo{total - detail.pending_count === 1 ? '' : 's'} and videos</h2>
       {total === 0 && <p>No visible photos have this face.</p>}
       {total > 1 && (
         <div className="flex flex-wrap items-center gap-2">

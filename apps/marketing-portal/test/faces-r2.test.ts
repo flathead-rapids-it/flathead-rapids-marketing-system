@@ -189,3 +189,35 @@ describe('a face with many photos (review M1)', () => {
     expect(calls).toEqual([`/studio/v1/faces/${F}`, `/studio/v1/faces/${F}?offset=60`]);
   });
 });
+
+describe('videos on the Faces screens (round 3)', () => {
+  const { clock, videoNote, countsLine, secondsParam } = require('../lib/faces-api');
+  it('shows time in a video the way people say it', () => {
+    expect(clock(12000)).toBe('0:12');
+    expect(clock(72000)).toBe('1:12');
+    expect(clock(3723000)).toBe('1:02:03');
+    expect(clock(-5)).toBe('0:00');
+  });
+  it('says when the person is seen, never that it is complete', () => {
+    expect(videoNote({ frame_ms: 12000, first_ms: 3000, last_ms: 27000, frames_seen: 6 })).toBe('Seen at 0:12, first 0:03, last 0:27');
+    expect(videoNote({ frame_ms: 3000, first_ms: 3000, last_ms: 3000, frames_seen: 1 })).toBe('Seen at 0:03');
+    expect(videoNote({ frame_ms: null, first_ms: null, last_ms: null, frames_seen: null })).toBe('Seen in this video');
+  });
+  it('counts photos and videos', () => {
+    expect(countsLine(11, 2)).toBe('11 photos, 2 videos');
+    expect(countsLine(1, 0)).toBe('1 photo');
+    expect(countsLine(0, 1)).toBe('1 video');
+  });
+  it('reads ?t= as whole seconds, up to six hours, else nothing', () => {
+    expect(secondsParam('12')).toBe(12);
+    expect(secondsParam('12.9')).toBe(12);
+    for (const bad of [null, '', '0', '-3', 'abc', '999999']) expect(secondsParam(bad)).toBeUndefined();
+  });
+  it('the Library video player starts at that second, a photo ignores it', () => {
+    const Media = require('../components/Media').default;
+    const v = renderToStaticMarkup(createElement(Media, { url: 'https://v/x.mp4', mime: 'video/mp4', alt: 'clip', startAt: 12 }));
+    expect(v).toContain('src="https://v/x.mp4#t=12"');
+    expect(renderToStaticMarkup(createElement(Media, { url: 'https://v/x.mp4', mime: 'video/mp4', alt: 'clip' }))).toContain('src="https://v/x.mp4"');
+    expect(renderToStaticMarkup(createElement(Media, { url: 'https://v/x.jpg', mime: 'image/jpeg', alt: 'p', startAt: 12 }))).not.toContain('#t=');
+  });
+});

@@ -3,6 +3,8 @@
 import { BusyButton } from './ui';
 import Link from 'next/link';
 import { useState } from 'react';
+import { useQueryParam } from './useQueryParam';
+import { secondsParam } from '../lib/faces-api';
 import Media from './Media';
 import PostImages from './PostImages';
 import TagEditor from './TagEditor';
@@ -51,6 +53,8 @@ export default function LibraryDetail({
   /** Opens another photo in this panel (a link from the Duplicates card). */
   onOpenAsset: (id: string) => void;
 }) {
+  const [tQ] = useQueryParam('t');
+  const startAt = asset.media_type === 'video' ? secondsParam(tQ) : undefined;
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
@@ -90,7 +94,7 @@ export default function LibraryDetail({
           <IdChip id={asset.id} label="Asset ID" showLabel />
           <CopyLink params={{ asset: asset.id, ...(hiddenView ? { hidden: '1' } : {}) }} />
         </div>
-        <Media url={asset.view_url} poster={asset.poster_url} playbackReady={asset.playback_ready} mime={asset.mime_type} alt={name} className="max-h-[60dvh] w-full rounded-lg bg-neutral-100 object-contain dark:bg-neutral-900" />
+        <Media startAt={startAt} url={asset.view_url} poster={asset.poster_url} playbackReady={asset.playback_ready} mime={asset.mime_type} alt={name} className="max-h-[60dvh] w-full rounded-lg bg-neutral-100 object-contain dark:bg-neutral-900" />
         <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
           <dt className="text-neutral-500">Taken</dt>
           <dd>{formatWhen(asset.captured_at, 'Not in the file')}</dd>

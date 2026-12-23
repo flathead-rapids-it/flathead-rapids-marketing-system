@@ -64,10 +64,12 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
     if (face[0].merged_into) return res.json({ data: { face_id: id, merged_into: face[0].merged_into } });
     const offset = Math.min(1_000_000, Math.max(0, Math.floor(Number(req.query.offset)) || 0));
     const { rows } = await d.db.query(
-      `SELECT x.id AS detection_id, x.review_state, x.asset_id, x.bbox, a.title, a.original_name, a.storage_key, a.sort_at, t.storage_key AS thumb_key
+      `SELECT x.id AS detection_id, x.review_state, x.asset_id, x.bbox, x.frame_ms, x.first_ms, x.last_ms, x.frames_seen, a.media_type, a.title, a.original_name, a.storage_key, a.sort_at,
+              t.storage_key AS thumb_key, pb.poster_key
          FROM face_detections x
          JOIN media_assets a ON a.id = x.asset_id AND a.status = 'active'
          LEFT JOIN asset_thumbs t ON t.asset_id = x.asset_id
+         LEFT JOIN asset_playback pb ON pb.asset_id = x.asset_id
         WHERE x.face_id = $1
         ORDER BY (COALESCE(x.review_state, '') = 'pending') DESC, a.sort_at DESC, x.id
         LIMIT ${PHOTO_PAGE} OFFSET ${offset}`,
@@ -79,7 +81,16 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
       [id]
     );
     const photos = await Promise.all(
-      rows.map(async (r) => ({ detection_id: r.detection_id, review_state: r.review_state ?? 'confirmed', asset_id: r.asset_id, name: r.title ?? r.original_name, bbox: r.bbox, thumb_url: await link(r.thumb_key ?? r.storage_key) }))
+      rows.map(async (r) => {
+        const video = r.media_type === 'video';
+        return {
+          detection_id: r.detection_id, review_state: r.review_state ?? 'confirmed', asset_id: r.asset_id, name: r.title ?? r.original_name, bbox: r.bbox,
+          // A video is shown by its poster (never by the video file itself) and carries when this person is in it.
+          media_type: video ? 'video' : 'photo',
+          video: video ? { frame_ms: r.frame_ms ?? null, first_ms: r.first_ms ?? null, last_ms: r.last_ms ?? null, frames_seen: r.frames_seen ?? null } : null,
+          thumb_url: await link(video ? (r.thumb_key ?? r.poster_key) : (r.thumb_key ?? r.storage_key)),
+        };
+      })
     );
     const m = await lastMerge(d, id);
     const undo = m ? { merge_id: m.id, merged_from: m.merged_from, merged_at: m.merged_at, merged_by_name: m.merged_by_name, moved: m.moved } : null;

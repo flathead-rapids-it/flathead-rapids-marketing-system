@@ -184,7 +184,7 @@ describe('GET /face-people', () => {
     const [a, b] = [await group(3, { pending: 1 }), await group(2)];
     await q('INSERT INTO face_group_person (face_id, person_id, linked_by) VALUES ($1, $2, $3), ($4, $2, $3)', [a.id, PERSON, 'u1', b.id]);
     const r = await request(app()).get('/face-people').set(MGR);
-    expect(r.body.data).toEqual([{ person_id: PERSON, groups: 2, photos: 4 }]);
+    expect(r.body.data).toEqual([{ person_id: PERSON, groups: 2, photos: 4, videos: 0 }]);
   });
 });
 
@@ -248,5 +248,25 @@ describe('attach checks the person with People (review M5)', () => {
     delete process.env.MAIL_API_URL;
     const g = await group(1);
     expect((await request(app()).post(`/faces/${g.id}/attach`).send({ person_id: PERSON3 }).set(MGR)).status).toBe(201);
+  });
+});
+
+describe('videos on the screens', () => {
+  it('a video shows by its poster with when the person is in it; counts split photos and videos', async () => {
+    const g = await group(2);
+    const vid = randomUUID();
+    await q("INSERT INTO media_assets (id, media_type, storage_key, original_name) VALUES ($1, 'video', 'orig/game.mov', 'game.mov')", [vid]);
+    await q("INSERT INTO asset_playback (asset_id, playback_key, poster_key, action) VALUES ($1, 'playback/x.mp4', 'posters/x.jpg', 'remux')", [vid]);
+    await q(`INSERT INTO face_detections (face_id, asset_id, rek_face_id, bbox, media_type, frame_ms, first_ms, last_ms, frames_seen) VALUES ($1, $2, 'v1', '{}', 'video', 12000, 3000, 27000, 6)`, [g.id, vid]);
+    const detail = (await request(app()).get(`/faces/${g.id}`).set(MGR)).body.data;
+    const v = detail.photos.find((p: any) => p.media_type === 'video');
+    expect(v.video).toEqual({ frame_ms: 12000, first_ms: 3000, last_ms: 27000, frames_seen: 6 });
+    expect(v.thumb_url).toBe('https://signed/posters/x.jpg'); // never the video file itself
+    expect(detail.photo_total).toBe(3);
+    expect(detail.photos.filter((p: any) => p.media_type === 'photo').every((p: any) => p.video === null)).toBe(true);
+    const list = (await request(app()).get('/face-groups').set(MGR)).body.data[0];
+    expect(list).toMatchObject({ photo_count: 2, video_count: 1 });
+    await q('INSERT INTO face_group_person (face_id, person_id, linked_by) VALUES ($1, $2, $3)', [g.id, PERSON, 'u1']);
+    expect((await request(app()).get('/face-people').set(MGR)).body.data).toEqual([{ person_id: PERSON, groups: 1, photos: 2, videos: 1 }]);
   });
 });
