@@ -101,10 +101,10 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
     res.json({ data, scanned: !!scan[0] });
   }));
 
-  router.delete('/faces/:id', team, wrap(async (req, res) => {
+  router.delete('/faces/:id', team, wrap(async (req: any, res) => {
     const id = req.params.id;
     if (!UUID.test(id)) return bad(res, 404, 'NOT_FOUND', 'Face not found');
-    if (!(await deleteFace(d, id))) return bad(res, 404, 'NOT_FOUND', 'Face not found');
+    if (!(await deleteFace(d, id, { oid: req.user.oid, name: req.user.name }))) return bad(res, 404, 'NOT_FOUND', 'Face not found');
     res.status(204).end();
   }));
 

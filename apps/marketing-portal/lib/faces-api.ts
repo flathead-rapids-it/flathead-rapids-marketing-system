@@ -127,12 +127,13 @@ export function livePersonId(id: string, names: ReadonlyMap<string, PersonName>)
 }
 
 export const OP_LABEL: Record<string, string> = {
-  merge: 'Merged two faces', split: 'Split photos out', attach: 'Named a face', detach: 'Took the name off', confirm: 'Confirmed new photos', person_erase: 'Deleted a person\'s face data', undo: 'Undid a change',
+  merge: 'Merged two faces', split: 'Split photos out', attach: 'Named a face', detach: 'Took the name off', confirm: 'Confirmed new photos', person_erase: 'Deleted a person\'s face data', group_delete: 'Deleted a face', undo: 'Undid a change',
 };
 export const opLabel = (k: string) => OP_LABEL[k] ?? k;
 
 /** Plain words for what the server refused. */
 export const REFUSAL: Record<string, string> = {
+  BUSY: 'Another change on this face is still running. Try again in a minute.',
   ALREADY_LINKED: 'This face is already attached to a person. Take the name off first.',
   CHANGED_SINCE: 'Something changed after this. Undo the newer change first.',
   TOO_OLD: 'Too old to undo.',

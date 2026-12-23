@@ -31,7 +31,7 @@ export type Who = { oid: string; name?: string };
 export type OpFailure = {
   error:
     | 'NOT_FOUND' | 'SAME_FACE' | 'SAME_PHOTO' | 'ONLY_PHOTO' | 'NOT_SAME' | 'DIFFERENT_PEOPLE' | 'ALREADY_LINKED' | 'NOT_LINKED'
-    | 'TOO_BIG' | 'NOTHING_TO_UNDO' | 'NOT_UNDOABLE' | 'CHANGED_SINCE' | 'TOO_OLD';
+    | 'TOO_BIG' | 'BUSY' | 'NOTHING_TO_UNDO' | 'NOT_UNDOABLE' | 'CHANGED_SINCE' | 'TOO_OLD';
   message: string;
 };
 export type OpDeps = { db: Db; s3: S3Client; bucket: string };
@@ -70,6 +70,19 @@ async function bump(tx: TxQuery, ids: string[], liveOnly = true): Promise<void> 
     );
     if (!rows[0]) refuse('NOT_FOUND', 'One of the faces is not there any more.');
   }
+}
+
+/**
+ * Another merge, split, undo or erase that is still running on one of these groups. Its first transaction has committed, so the
+ * link_version lock no longer protects it: a second op could move the same rows somewhere else (review B2). Refuse instead.
+ */
+async function refuseIfBusy(tx: TxQuery, faceIds: string[], exceptOp?: string): Promise<void> {
+  const { rows } = await tx.query(
+    `SELECT o.id FROM face_op_groups g JOIN face_ops o ON o.id = g.op_id
+      WHERE g.face_id IN (${ph(faceIds.length, 2)}) AND o.status = 'applying' AND o.kind IN ('merge', 'split', 'undo', 'person_erase') AND o.id <> $1 LIMIT 1`,
+    [exceptOp ?? '00000000-0000-0000-0000-000000000000', ...faceIds]
+  );
+  if (rows[0]) refuse('BUSY', 'Another change on this face is still running. Try again in a minute.');
 }
 
 interface NewOp {
@@ -178,6 +191,7 @@ export async function mergeGroups(d: OpDeps, keptId: string, fromId: string, who
       if (fromLink && keptLink && fromLink.person_id !== keptLink.person_id) refuse('DIFFERENT_PEOPLE', 'These two are attached to different people. Detach one first.');
       const { rows: dets } = await tx.query('SELECT id FROM face_detections WHERE face_id = $1 ORDER BY id LIMIT $2', [fromId, MAX_OP_DETECTIONS + 1]);
       if (dets.length > MAX_OP_DETECTIONS) refuse('TOO_BIG', `This face has more than ${MAX_OP_DETECTIONS} photos. Split it first.`);
+      await refuseIfBusy(tx, [keptId, fromId]);
       await bump(tx, [keptId, fromId]);
       const opId = await insertOp(tx, {
         kind: 'merge', status: 'applying', who, detectionIds: dets.map((r) => r.id),
@@ -197,9 +211,30 @@ async function continueMerge(d: OpDeps, opId: string): Promise<{ op_id: string; 
   const { from, into } = op.groups;
   if (op.status === 'applied') return { op_id: opId, moved: op.detection_ids.length };
   await moveChunks(d.db, op.detection_ids, from, into, 'merge');
-  await runInTransaction(d.db, async (tx) => {
+  // Rows that reached the source group after the op row listed its ids (a scan that matched it): move them too and list them on the
+  // op, so Undo gives them back. The group is hidden only when it is empty (review M4).
+  let hidden = false;
+  for (let round = 0; round < 5 && !hidden; round++) {
+    const { rows: left } = await d.db.query('SELECT id FROM face_detections WHERE face_id = $1 ORDER BY id LIMIT $2', [from, CHUNK]);
+    if (left.length) {
+      const ids = left.map((r) => r.id as string);
+      await d.db.query('UPDATE face_ops SET detection_ids = detection_ids || $2::jsonb WHERE id = $1', [opId, JSON.stringify(ids)]);
+      op.detection_ids.push(...ids);
+      await moveChunks(d.db, ids, from, into, 'merge');
+    }
+    hidden = await finishMerge(d, opId, op, from, into);
+  }
+  if (!hidden) throw new Error('merge: rows keep arriving in the source group, the op stays applying for the recovery sweep');
+  return { op_id: opId, moved: op.detection_ids.length };
+}
+
+/** The last transaction of a merge. False (nothing written) when rows are still in the source group. */
+async function finishMerge(d: OpDeps, opId: string, op: OpRow, from: string, into: string): Promise<boolean> {
+  return runInTransaction(d.db, async (tx) => {
     const fresh = await loadOp(tx, opId);
-    if (!fresh || fresh.status !== 'applying') return;
+    if (!fresh || fresh.status !== 'applying') return true;
+    const { rows: left } = await tx.query('SELECT 1 FROM face_detections WHERE face_id = $1 LIMIT 1', [from]);
+    if (left[0]) return false;
     await tx.query(`UPDATE faces SET merged_into = $2, retire_after = NOW() + INTERVAL '${UNDO_WINDOW_DAYS} days', link_version = COALESCE(link_version, 0) + 1 WHERE face_id = $1`, [from, into]);
     await tx.query('UPDATE faces SET link_version = COALESCE(link_version, 0) + 1 WHERE face_id = $1', [into]);
     const fromLink = await openLink(tx, from);
@@ -211,8 +246,8 @@ async function continueMerge(d: OpDeps, opId: string): Promise<{ op_id: string; 
     }
     const before = { ...op.before, from_link_id: fromLink?.id ?? null, kept_link_id: keptLink?.id ?? null, opened_link_id: opened };
     await tx.query("UPDATE face_ops SET status = 'applied', done_at = NOW(), before = $2::jsonb WHERE id = $1", [opId, JSON.stringify(before)]);
+    return true;
   });
-  return { op_id: opId, moved: op.detection_ids.length };
 }
 
 // ------------------------------------------------------------------------------------------------ split
@@ -240,6 +275,7 @@ export async function splitGroup(d: OpDeps, faceId: string, detectionIds: string
         [faceId, ...ids.slice(0, CHUNK)]
       );
       if (!crop[0]) refuse('NOT_FOUND', 'That photo is not in the Library.');
+      await refuseIfBusy(tx, [faceId]);
       await bump(tx, [faceId]);
       return insertOp(tx, {
         kind: 'split', status: 'applying', who, detectionIds: ids, before: { crop_detection_id: crop[0].id },
@@ -261,7 +297,9 @@ async function continueSplit(d: OpDeps, opId: string): Promise<{ op_id: string; 
     [op.before.crop_detection_id]
   );
   const key = faceThumbKey(newId);
-  if (src[0]) await putJpeg(d.s3, d.bucket, key, await renderFaceThumb(await loadSource(d.s3, d.bucket, src[0].storage_key), src[0].bbox as Bbox));
+  // No source photo any more: stop here (the op stays applying, the group is NOT made without a picture; review m4).
+  if (!src[0]) throw new Error('split: the source photo is gone');
+  await putJpeg(d.s3, d.bucket, key, await renderFaceThumb(await loadSource(d.s3, d.bucket, src[0].storage_key), src[0].bbox as Bbox));
   await d.db.query('INSERT INTO faces (face_id, thumb_key) VALUES ($1, $2) ON CONFLICT (face_id) DO NOTHING', [newId, key]);
   await moveChunks(d.db, op.detection_ids, from, newId, 'split');
   await runInTransaction(d.db, async (tx) => {
@@ -339,6 +377,7 @@ export async function undoOp(d: OpDeps, opId: string, who: Who): Promise<{ op_id
           if (!live[0]) refuse('TOO_OLD', 'Too old to undo.');
         }
       }
+      await refuseIfBusy(tx, touched, opId);
       if (await laterOpTouching(tx, opId, touched)) refuse('CHANGED_SINCE', 'Something changed after this. Undo the newer change first.');
       await bump(tx, touched, false);
       if (op.kind === 'attach' || op.kind === 'detach') {
@@ -421,8 +460,8 @@ async function continueConfirm(d: OpDeps, opId: string): Promise<{ op_id: string
   for (const part of chunks(op.detection_ids)) {
     confirmed += await runInTransaction(d.db, async (tx) => {
       const r = await tx.query(
-        `UPDATE face_detections SET review_state = 'confirmed', assigned_at = NOW() WHERE review_state = 'pending' AND id IN (${ph(part.length)})`,
-        part
+        `UPDATE face_detections SET review_state = 'confirmed', assigned_at = NOW() WHERE review_state = 'pending' AND face_id = $1 AND id IN (${ph(part.length, 2)})`,
+        [op.groups.group, ...part]
       );
       return r.rowCount ?? 0;
     });
@@ -450,13 +489,20 @@ export async function recoverOps(d: OpDeps, olderThanMinutes = 10): Promise<numb
  * then the row. Nothing is deleted while an op that is still undoable points at it. Returns how many groups it removed.
  */
 export async function retireExpired(d: OpDeps, limit = 100): Promise<number> {
-  const { rows } = await d.db.query('SELECT face_id FROM faces WHERE merged_into IS NOT NULL AND retire_after IS NOT NULL AND retire_after < NOW() ORDER BY retire_after LIMIT $1', [limit]);
+  // A group that still has a detection is not deleted (a scan or the race of review B2 put one there): it is left for a person to look at.
+  const { rows } = await d.db.query(
+    `SELECT f.face_id FROM faces f WHERE f.merged_into IS NOT NULL AND f.retire_after IS NOT NULL AND f.retire_after < NOW()
+        AND NOT EXISTS (SELECT 1 FROM face_detections x WHERE x.face_id = f.face_id) ORDER BY f.retire_after LIMIT $1`,
+    [limit]
+  );
   for (const f of rows) {
     await d.db.query(
       `UPDATE face_ops SET final_at = NOW() WHERE final_at IS NULL AND kind IN ('merge', 'split') AND id IN (SELECT op_id FROM face_op_groups WHERE face_id = $1)`,
       [f.face_id]
     );
     await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: faceThumbKey(f.face_id) }));
+    await d.db.query('DELETE FROM face_group_suggestion WHERE face_id = $1', [f.face_id]);
+    await d.db.query('DELETE FROM face_not_same WHERE face_a = $1 OR face_b = $1', [f.face_id]);
     await d.db.query('DELETE FROM faces WHERE face_id = $1', [f.face_id]);
   }
   return rows.length;
