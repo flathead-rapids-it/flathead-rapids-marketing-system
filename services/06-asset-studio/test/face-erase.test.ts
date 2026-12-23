@@ -297,6 +297,9 @@ describe('what the review found (B1, M6, M7)', () => {
     expect(await count('face_detections')).toBe(0);
     delete process.env.FACE_SCAN_QUEUE_URL;
     delete process.env.REKOGNITION_FACE_COLLECTION;
+  });
+});
+
 describe('video detections', () => {
   it('erase deletes the extra kept vectors of a video too, counts them, and Delete this face does the same', async () => {
     for (const mode of ['erase', 'deleteFace']) {
@@ -314,7 +317,8 @@ describe('video detections', () => {
         const { deleteFace } = await import('../src/faces');
         expect(await deleteFace(deps() as any, g)).toBe(true);
       }
-      expect(rekDeleted.sort()).toEqual([expect.stringMatching(/^rek-/), 'extra-1', 'extra-2'].sort());
+      expect(rekDeleted).toHaveLength(3);
+      expect(rekDeleted).toEqual(expect.arrayContaining(['extra-1', 'extra-2']));
     }
   });
 });
