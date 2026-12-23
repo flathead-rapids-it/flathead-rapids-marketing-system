@@ -95,6 +95,12 @@ router.post('/people', staff(), h(async (req, res) => {
 // (the Faces page): name and status, nothing else. No contact details, no birth data, no notes. Unknown ids are left out.
 // Merged people are returned with merged_into_id so the caller can follow it.
 router.get('/people/lookup', staff(), h(async (req, res) => {
+  // ?merged_into=<id>: the people that were merged into this one, so a screen can find every id a person was known by.
+  if (typeof req.query.merged_into === 'string') {
+    const into = uuid(req.query.merged_into, 'merged_into');
+    const { rows } = await getStore().query('SELECT id, first_name, last_name, status, merged_into_id FROM people WHERE merged_into_id = $1 LIMIT 50', [into]);
+    return void res.json({ data: rows });
+  }
   const raw = typeof req.query.ids === 'string' ? req.query.ids.split(',').map((x) => x.trim()).filter(Boolean) : [];
   if (!raw.length) throw badRequest('Say which people: ids=<id>,<id>');
   if (raw.length > 50) throw badRequest('At most 50 ids per call');
