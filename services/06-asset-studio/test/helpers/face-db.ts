@@ -28,7 +28,7 @@ export async function newFaceTestDb(): Promise<FaceTestDb> {
   // The Library's own table, only the columns Studio reads. Catalog owns the real one.
   await pg.exec(`CREATE TABLE media_assets (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), media_type TEXT NOT NULL DEFAULT 'photo', status TEXT NOT NULL DEFAULT 'active',
-    storage_key TEXT NOT NULL DEFAULT 'k', title TEXT, original_name TEXT, sort_at TIMESTAMPTZ DEFAULT NOW(), metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    storage_key TEXT NOT NULL DEFAULT 'k', title TEXT, original_name TEXT, sort_at TIMESTAMPTZ DEFAULT NOW(), metadata JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     tags JSONB NOT NULL DEFAULT '[]'::jsonb, captured_at TIMESTAMPTZ, rating INTEGER, flag TEXT)`);
   // Every Studio migration, in order (they only create Studio's own tables).
   for (const f of fs.readdirSync(MIGRATIONS).filter((x) => x.endsWith('.sql') && x.endsWith('.sql')).sort()) {

@@ -9,7 +9,7 @@
 import { DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { DeleteFacesCommand, IndexFacesCommand, SearchFacesCommand } from '@aws-sdk/client-rekognition';
 import { randomUUID } from 'node:crypto';
-import { detectionCopy, loadSource, putJpeg } from './render.js';
+import { detectionCopy, loadSource, putJpeg, type Source } from './render.js';
 import { CROP_CACHE_CONTROL, deleteCropEverywhere, faceThumbKey, renderFaceThumb, type Bbox } from './face-crop.js';
 export { FACE_THUMB_SIZE, faceThumbKey, renderFaceThumb, thumbBox, type Bbox } from './face-crop.js';
 import { isOpFailure, lastMergeInto, mergeGroups, resolveLiveGroup, splitGroup, undoOp, type OpFailure, type Who } from './face-ops.js';
@@ -30,6 +30,9 @@ export function collectionOf(d: { collection?: string }): string {
   if (!c) throw new Error('REKOGNITION_FACE_COLLECTION is not set');
   return c;
 }
+
+/** The Rekognition vectors behind detection rows: the row's own and, for a video, the other kept ones (rek_extra). */
+export const vectorsOf = (rows: { rek_face_id?: unknown; rek_extra?: unknown }[]): string[] => [...new Set(rows.flatMap((r) => [r.rek_face_id, ...(Array.isArray(r.rek_extra) ? r.rek_extra : [])]).filter((x): x is string => typeof x === 'string' && x !== ''))];
 
 const inList = (n: number, from = 1) => Array.from({ length: n }, (_, i) => `$${i + from}`).join(', ');
 
@@ -78,10 +81,10 @@ async function dropFace(d: FaceDeps, faceId: string, who?: Who): Promise<void> {
  * Safe to repeat (Rekognition files and rows go before the rows that say what is left). Returns how many faces it removed.
  */
 export async function removeAssetFaces(d: FaceDeps, assetId: string, opts: { keepNamed?: boolean } = {}): Promise<number> {
-  const { rows } = await d.db.query('SELECT face_id, rek_face_id FROM face_detections WHERE asset_id = $1', [assetId]);
+  const { rows } = await d.db.query('SELECT face_id, rek_face_id, rek_extra FROM face_detections WHERE asset_id = $1', [assetId]);
   // The vector ledger knows vectors that never got a detection row (a scan that died between IndexFaces and the insert).
   const { rows: ledger } = await d.db.query("SELECT rek_face_id FROM face_vectors WHERE asset_id = $1 AND state = 'indexed'", [assetId]);
-  const rek = [...new Set([...rows, ...ledger].map((r) => r.rek_face_id).filter((x): x is string => typeof x === 'string'))];
+  const rek = vectorsOf([...rows, ...ledger]);
   if (rek.length) await deleteRekFaces(d, rek);
   await d.db.query("UPDATE face_vectors SET state = 'deleted', deleted_at = NOW() WHERE asset_id = $1 AND state = 'indexed'", [assetId]);
   await d.db.query('DELETE FROM face_detections WHERE asset_id = $1', [assetId]);
@@ -104,9 +107,9 @@ export async function removeAssetFaces(d: FaceDeps, assetId: string, opts: { kee
  */
 export async function deleteFace(d: FaceDeps, faceId: string, who?: Who): Promise<boolean> {
   const { rows: face } = await d.db.query('SELECT face_id FROM faces WHERE face_id = $1', [faceId]);
-  const { rows } = await d.db.query('SELECT rek_face_id FROM face_detections WHERE face_id = $1', [faceId]);
+  const { rows } = await d.db.query('SELECT rek_face_id, rek_extra FROM face_detections WHERE face_id = $1', [faceId]);
   if (!face[0] && !rows[0]) return false;
-  const rek = rows.map((r) => r.rek_face_id).filter((x): x is string => typeof x === 'string');
+  const rek = vectorsOf(rows);
   if (rek.length) await deleteRekFaces(d, rek);
   // DSQL changes at most 3,000 rows per transaction: delete in slices.
   for (;;) {
@@ -136,9 +139,9 @@ export interface ScanOpts {
   now?: () => number;
 }
 
-class DeadlineError extends Error {}
+export class DeadlineError extends Error {}
 /** An error's name and code only. A Rekognition or SDK message can carry request data, so it is never logged or stored. */
-const errName = (e: unknown): string => {
+export const errName = (e: unknown): string => {
   const x = e as { name?: string; code?: string } | null;
   return `${x?.name ?? 'Error'}${x?.code ? `:${x.code}` : ''}`.slice(0, 80);
 };
@@ -148,14 +151,14 @@ const tx = <T>(d: FaceDeps, fn: (q: TxQuery) => Promise<T>) => {
   return d.db.transaction(fn);
 };
 
-type Claim = { ok: true } | { ok: false; reason: string };
+export type Claim = { ok: true } | { ok: false; reason: string };
 
 /**
  * Takes the lease on one photo, in one transaction. Every claimer writes the same face_scans row, so two at once
  * cannot both win. A live lease, a finished scan and a photo that failed too often are left alone. A dead lease
  * (older than LEASE_MINUTES) and a failed, queued or budget-paused photo are taken over.
  */
-async function claimScan(d: FaceDeps, assetId: string): Promise<Claim> {
+export async function claimScan(d: FaceDeps, assetId: string): Promise<Claim> {
   return tx(d, async (q) => {
     const { rows: a } = await q.query('SELECT status FROM media_assets WHERE id = $1', [assetId]);
     if (!a[0] || a[0].status !== 'active') return { ok: false, reason: 'not_active' };
@@ -258,45 +261,7 @@ export async function scanPhoto(d: FaceDeps, asset: { id: string; storage_key: s
       const b = r.Face!.BoundingBox!;
       const bbox: Bbox = { left: b.Left ?? 0, top: b.Top ?? 0, width: b.Width ?? 0, height: b.Height ?? 0 };
 
-      calls++;
-      const found = await d.rekognition.send(new SearchFacesCommand({ CollectionId: collection, FaceId: rekId, MaxFaces: 25, FaceMatchThreshold: SUGGEST_THRESHOLD }));
-      // Two faces in one photo are two people, so matches from this same photo never count.
-      const others = (found.FaceMatches ?? []).filter((m) => m.Face?.FaceId && m.Face.FaceId !== rekId && m.Face.ExternalImageId !== asset.id);
-      let faceId: string | undefined;
-      let similarity: number | null = null;
-      // Weaker matches (80 to under 95) never join a group. They may become a suggestion, for staff to accept or reject.
-      const weak: { group: string; similarity: number }[] = [];
-      if (others.length) {
-        const { rows } = await d.db.query(`SELECT rek_face_id, face_id FROM face_detections WHERE rek_face_id IN (${inList(others.length)})`, others.map((m) => m.Face!.FaceId));
-        // Matches come best first: the closest face that we know decides the ID. A merge may have moved it: follow to the live group.
-        for (const m of others) {
-          const hit = rows.find((x) => x.rek_face_id === m.Face!.FaceId);
-          const live = hit && (await resolveLiveGroup(d.db, hit.face_id));
-          if (!live) continue;
-          const sim = m.Similarity ?? MATCH_THRESHOLD;
-          if (sim >= MATCH_THRESHOLD) {
-            faceId = live;
-            similarity = sim;
-            break;
-          }
-          weak.push({ group: live, similarity: sim });
-        }
-      }
-      if (!faceId) {
-        faceId = randomUUID();
-        const key = faceThumbKey(faceId);
-        await putJpeg(d.s3, d.bucket, key, await renderFaceThumb(src, bbox), CROP_CACHE_CONTROL);
-        await d.db.query('INSERT INTO faces (face_id, thumb_key) VALUES ($1, $2)', [faceId, key]);
-        created++;
-        await suggestFor(d, faceId, weak);
-      }
-      // Joining a group that a person is attached to waits for a person to confirm it (never auto-attach).
-      const { rows: named } = await d.db.query('SELECT 1 FROM face_group_person WHERE face_id = $1 AND valid_to IS NULL LIMIT 1', [faceId]);
-      await d.db.query(
-        `INSERT INTO face_detections (face_id, asset_id, rek_face_id, bbox, review_state, match_similarity, assigned_by, assigned_at)
-         VALUES ($1, $2, $3, $4, $5, $6, 'scan', NOW())`,
-        [faceId, asset.id, rekId, JSON.stringify(bbox), named[0] ? 'pending' : null, similarity]
-      );
+      if ((await placeFace(d, { assetId: asset.id, rekId, bbox, src, sameFrameId: asset.id }, () => void calls++)).created) created++;
     }
     await d.db.query("UPDATE face_scans SET face_count = $2, status = 'scanned', calls = COALESCE(calls, 0) + $3, scanned_at = NOW(), claimed_at = NULL, last_error = NULL, reason = NULL WHERE asset_id = $1", [asset.id, records.length, calls]);
     spendOpen = false;
@@ -328,6 +293,67 @@ export async function scanPhoto(d: FaceDeps, asset: { id: string; storage_key: s
     if (late) return { status: 'queued', faces: 0, created: 0, calls, reason: 'deadline' };
     throw err;
   }
+}
+
+export interface PlaceInput {
+  assetId: string;
+  /** The Rekognition vector of this face. */
+  rekId: string;
+  bbox: Bbox;
+  /** The image the face is in (the photo, or one video frame): the new group's crop is cut from it. */
+  src: Source;
+  /** ExternalImageId of this image in the collection. Matches that carry it are the same image, so two faces there are two people. */
+  sameFrameId: string;
+  /** Video only: when in the video (ms) and how sharp the face is. */
+  video?: { frame_ms: number; sharpness: number | null };
+}
+
+/**
+ * Finds or makes the face group for one indexed face, and writes its detection row (the same rules for a photo and a video frame):
+ * 95 and up joins the closest known group (a merge is followed to the live group); weaker matches may become one suggestion on a
+ * NEW group; a face that joins a group with a person attached is pending until a person confirms it.
+ * `onCall` runs BEFORE the Rekognition call, so a call that fails is still counted.
+ */
+export async function placeFace(d: FaceDeps, p: PlaceInput, onCall: () => void): Promise<{ created: boolean }> {
+  onCall();
+  const found = await d.rekognition.send(new SearchFacesCommand({ CollectionId: collectionOf(d), FaceId: p.rekId, MaxFaces: 25, FaceMatchThreshold: SUGGEST_THRESHOLD }));
+  const others = (found.FaceMatches ?? []).filter((m) => m.Face?.FaceId && m.Face.FaceId !== p.rekId && m.Face.ExternalImageId !== p.sameFrameId);
+  let faceId: string | undefined;
+  let similarity: number | null = null;
+  // Weaker matches (80 to under 95) never join a group. They may become a suggestion, for staff to accept or reject.
+  const weak: { group: string; similarity: number }[] = [];
+  if (others.length) {
+    const { rows } = await d.db.query(`SELECT rek_face_id, face_id FROM face_detections WHERE rek_face_id IN (${inList(others.length)})`, others.map((m) => m.Face!.FaceId));
+    // Matches come best first: the closest face that we know decides the ID.
+    for (const m of others) {
+      const hit = rows.find((x) => x.rek_face_id === m.Face!.FaceId);
+      const live = hit && (await resolveLiveGroup(d.db, hit.face_id));
+      if (!live) continue;
+      const sim = m.Similarity ?? MATCH_THRESHOLD;
+      if (sim >= MATCH_THRESHOLD) {
+        faceId = live;
+        similarity = sim;
+        break;
+      }
+      weak.push({ group: live, similarity: sim });
+    }
+  }
+  let created = false;
+  if (!faceId) {
+    faceId = randomUUID();
+    const key = faceThumbKey(faceId);
+    await putJpeg(d.s3, d.bucket, key, await renderFaceThumb(p.src, p.bbox), CROP_CACHE_CONTROL);
+    await d.db.query('INSERT INTO faces (face_id, thumb_key) VALUES ($1, $2)', [faceId, key]);
+    created = true;
+    await suggestFor(d, faceId, weak);
+  }
+  const { rows: named } = await d.db.query('SELECT 1 FROM face_group_person WHERE face_id = $1 AND valid_to IS NULL LIMIT 1', [faceId]);
+  await d.db.query(
+    `INSERT INTO face_detections (face_id, asset_id, rek_face_id, bbox, review_state, match_similarity, assigned_by, assigned_at, media_type, frame_ms, sharpness)
+     VALUES ($1, $2, $3, $4, $5, $6, 'scan', NOW(), $7, $8, $9)`,
+    [faceId, p.assetId, p.rekId, JSON.stringify(p.bbox), named[0] ? 'pending' : null, similarity, p.video ? 'video' : null, p.video?.frame_ms ?? null, p.video?.sharpness ?? null]
+  );
+  return { created };
 }
 
 /**

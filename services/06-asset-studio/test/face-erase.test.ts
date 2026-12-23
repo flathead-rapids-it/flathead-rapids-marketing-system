@@ -297,6 +297,25 @@ describe('what the review found (B1, M6, M7)', () => {
     expect(await count('face_detections')).toBe(0);
     delete process.env.FACE_SCAN_QUEUE_URL;
     delete process.env.REKOGNITION_FACE_COLLECTION;
+describe('video detections', () => {
+  it('erase deletes the extra kept vectors of a video too, counts them, and Delete this face does the same', async () => {
+    for (const mode of ['erase', 'deleteFace']) {
+      await db.reset();
+      rekDeleted = [];
+      const g = await group(1);
+      const asset = (await q('SELECT asset_id FROM face_detections WHERE face_id = $1', [g])).rows[0].asset_id;
+      await q("UPDATE media_assets SET media_type = 'video' WHERE id = $1", [asset]);
+      await q("UPDATE face_detections SET media_type = 'video', frame_ms = 3000, first_ms = 0, last_ms = 9000, frames_seen = 4, rek_extra = $2::jsonb WHERE face_id = $1", [g, JSON.stringify(['extra-1', 'extra-2'])]);
+      await attachPerson(deps(), g, P1, WHO);
+      if (mode === 'erase') {
+        expect((await previewErase(db, [P1])).rek_faces).toBe(3);
+        expect(await erasePerson(deps() as any, [P1], 1, WHO)).toMatchObject({ rek_faces: 3 });
+      } else {
+        const { deleteFace } = await import('../src/faces');
+        expect(await deleteFace(deps() as any, g)).toBe(true);
+      }
+      expect(rekDeleted.sort()).toEqual([expect.stringMatching(/^rek-/), 'extra-1', 'extra-2'].sort());
+    }
   });
 });
 

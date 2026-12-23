@@ -29,3 +29,19 @@ export const monthlyCapUsd = (env: Record<string, string | undefined> = process.
   const n = Number(env.FACE_MONTHLY_CAP_USD);
   return Number.isFinite(n) && n >= 0 && env.FACE_MONTHLY_CAP_USD !== undefined && env.FACE_MONTHLY_CAP_USD !== '' ? n : DEFAULT_MONTHLY_CAP_USD;
 };
+
+// ---- Video (round 3) ----
+/** One still frame every this many seconds. */
+export const FRAME_EVERY_S = 3;
+/** At most this many frames per video. A longer video gets a longer gap (duration / 100): it is sampled, never complete. */
+export const MAX_FRAMES_PER_VIDEO = 100;
+/** IndexFaces MaxFaces for a frame (largest faces first). Sidelines of a crowd are not the aim. */
+export const MAX_FACES_PER_FRAME = 10;
+/** Vectors kept for one person in one video: the best three frames. The rest are deleted from Rekognition. */
+export const KEEP_VECTORS_PER_GROUP = 3;
+/** One IndexFaces per frame plus one SearchFaces per face. This is what one video reserves before any call. */
+export const WORST_CASE_VIDEO_CALLS = MAX_FRAMES_PER_VIDEO * (1 + MAX_FACES_PER_FRAME);
+export const WORST_CASE_VIDEO_USD = WORST_CASE_VIDEO_CALLS * COST_PER_CALL_USD;
+export const WORST_CASE_VIDEO_LIMIT_USD = 1.2;
+/** The video Lambda times out at 900 s; stop starting frames after this many ms and leave the video queued. */
+export const VIDEO_DEADLINE_MS = 780_000;

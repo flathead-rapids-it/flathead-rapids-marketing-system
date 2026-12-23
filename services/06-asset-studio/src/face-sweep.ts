@@ -7,11 +7,16 @@ import { recoverOps, retireExpired } from './face-ops.js';
 import { monthOf, monthSpend, scanEnabled } from './face-spend.js';
 import type { FaceDeps } from './faces.js';
 
-export async function findScanCandidates(db: FaceDeps['db'], limit = SWEEP_LIMIT): Promise<{ id: string; storage_key: string }[]> {
+/**
+ * Photos (or videos) that should have a face scan and have none. A video also needs its playback copy, or to be an hour old
+ * (a video that cannot be converted still gets scanned from the original).
+ */
+export async function findScanCandidates(db: FaceDeps['db'], limit = SWEEP_LIMIT, media: 'photo' | 'video' = 'photo'): Promise<{ id: string; storage_key: string }[]> {
   const { rows } = await db.query(
     `SELECT m.id, m.storage_key
        FROM media_assets m LEFT JOIN face_scans s ON s.asset_id = m.id
-      WHERE m.media_type = 'photo' AND m.status = 'active'
+      WHERE m.media_type = $4 AND m.status = 'active'
+        AND ($4 = 'photo' OR EXISTS (SELECT 1 FROM asset_playback p WHERE p.asset_id = m.id) OR m.created_at < NOW() - INTERVAL '1 hour')
         AND NOT EXISTS (SELECT 1 FROM asset_dup_links dl WHERE dl.asset_id = m.id AND dl.state = 'hidden')
         AND ( s.asset_id IS NULL
            OR s.status IN ('queued', 'budget_paused')
@@ -20,7 +25,7 @@ export async function findScanCandidates(db: FaceDeps['db'], limit = SWEEP_LIMIT
            OR (s.status = 'skipped' AND s.reason = 'hidden_duplicate') )
       ORDER BY m.sort_at DESC NULLS LAST, m.id
       LIMIT $1`,
-    [limit, MAX_ATTEMPTS, LEASE_MINUTES]
+    [limit, MAX_ATTEMPTS, LEASE_MINUTES, media]
   );
   return rows;
 }
@@ -34,7 +39,7 @@ export interface SweepResult {
 }
 
 /** `enqueue` sends photo ids to the scan queue (10 at a time is fine). */
-export async function runSweep(d: FaceDeps, enqueue: (assetIds: string[]) => Promise<void>, limit = SWEEP_LIMIT): Promise<SweepResult> {
+export async function runSweep(d: FaceDeps, enqueue: (assetIds: string[]) => Promise<void>, limit = SWEEP_LIMIT, enqueueVideo?: (assetIds: string[]) => Promise<void>): Promise<SweepResult> {
   // An erase that a crash left half done is finished first: the family asked for this data to be gone.
   const { rows: erasing } = await d.db.query("SELECT id FROM face_ops WHERE kind = 'person_erase' AND status = 'applying' AND created_at < NOW() - INTERVAL '10 minutes' LIMIT 5");
   for (const e of erasing) await finishErase(d, e.id);
@@ -45,5 +50,11 @@ export async function runSweep(d: FaceDeps, enqueue: (assetIds: string[]) => Pro
   if ((await monthSpend(d.db, monthOf())) + WORST_CASE_PHOTO_USD > monthlyCapUsd()) return { queued: 0, recovered, retired, held: 'monthly_cap' };
   const found = await findScanCandidates(d.db, limit);
   for (let i = 0; i < found.length; i += 10) await enqueue(found.slice(i, i + 10).map((r) => r.id));
-  return { queued: found.length, recovered, retired };
+  let queued = found.length;
+  if (enqueueVideo) {
+    const videos = await findScanCandidates(d.db, Math.max(10, Math.floor(limit / 10)), 'video'); // videos cost up to 11x a photo: fewer per night
+    for (let i = 0; i < videos.length; i += 10) await enqueueVideo(videos.slice(i, i + 10).map((r) => r.id));
+    queued += videos.length;
+  }
+  return { queued, recovered, retired };
 }
