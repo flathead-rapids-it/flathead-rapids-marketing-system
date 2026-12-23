@@ -96,7 +96,7 @@ describe('GET /face-groups', () => {
 
   it('answers a preflight with 204 and no sign-in, on every new route', async () => {
     const id = randomUUID();
-    for (const path of ['/face-groups', `/faces/${id}/attach`, `/faces/${id}/detach`, `/faces/${id}/confirm`, `/faces/${id}/suggestions/${id}/reject`, `/faces/${id}/split-out`, '/face-ops', `/face-ops/${id}/undo`, '/face-people']) {
+    for (const path of ['/face-groups', `/faces/${id}/attach`, `/faces/${id}/detach`, `/faces/${id}/confirm`, `/faces/${id}/suggestions/${id}/reject`, `/faces/${id}/split-out`, '/face-ops', `/face-ops/${id}/undo`, '/face-people', `/face-people/${id}/photos`, `/face-people/${id}/ids`]) {
       expect((await request(app()).options(path).set('Origin', 'https://x').set('Access-Control-Request-Method', 'POST')).status).toBe(204);
     }
   });
@@ -268,5 +268,69 @@ describe('videos on the screens', () => {
     expect(list).toMatchObject({ photo_count: 2, video_count: 1 });
     await q('INSERT INTO face_group_person (face_id, person_id, linked_by) VALUES ($1, $2, $3)', [g.id, PERSON, 'u1']);
     expect((await request(app()).get('/face-people').set(MGR)).body.data).toEqual([{ person_id: PERSON, groups: 1, photos: 2, videos: 1 }]);
+  });
+});
+
+describe('one person\'s photos (People page)', () => {
+  const OLD = '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e80'; // merged into PERSON in People
+  const OTHER = '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e81';
+  const link = (face: string, person: string) => q('INSERT INTO face_group_person (face_id, person_id, linked_by) VALUES ($1, $2, $3)', [face, person, 'u1']);
+  const mail = (merged: Record<string, string[]>) => {
+    const a = express();
+    a.use(express.json());
+    const fetchImpl = async (url: string) => {
+      const id = new URL(url).searchParams.get('merged_into') as string;
+      return { ok: true, status: 200, json: async () => ({ data: (merged[id] ?? []).map((m) => ({ id: m })) }) };
+    };
+    a.use(createFaceGroupsRouter({ db, s3, rekognition: {} as any, bucket: 'library', fetchImpl, sign: async (_b: string, k: string) => `https://signed/${k}`, auth: { tenantId: 't', clientId: 'c' } } as any));
+    return a;
+  };
+  beforeEach(() => void (process.env.MAIL_API_URL = 'https://api.test/mail/v1'));
+  afterEach(() => void delete process.env.MAIL_API_URL);
+
+  it('lists named, confirmed photos 60 a page with a total, including people merged in; never other people, pending or hidden photos', async () => {
+    const [mine, merged, other, pend] = [await group(70), await group(5), await group(4), await group(2, { pending: 2 })];
+    await link(mine.id, PERSON); await link(merged.id, OLD); await link(other.id, OTHER); await link(pend.id, PERSON);
+    await q("UPDATE media_assets SET status = 'deleted' WHERE id = (SELECT asset_id FROM face_detections WHERE id = $1)", [mine.dets[0]]);
+    const app2 = mail({ [PERSON]: [OLD] });
+    const first = await request(app2).get(`/face-people/${PERSON}/photos`).set(MGR);
+    expect(first.status).toBe(200);
+    expect(first.body.data).toMatchObject({ total: 74, groups: 2, videos: 0, offset: 0, limit: 60 });
+    expect(first.body.data.photos).toHaveLength(60);
+    const second = await request(app2).get(`/face-people/${PERSON}/photos?offset=60`).set(MGR);
+    expect(second.body.data.photos).toHaveLength(14);
+    const ids = [...first.body.data.photos, ...second.body.data.photos].map((p: any) => p.asset_id);
+    expect(new Set(ids).size).toBe(74);
+    expect(first.body.data.photos[0].thumb_url).toBe('https://signed/k');
+    expect(first.body.data.photos[0].video).toBeNull();
+  });
+
+  it('without the merge lookup a merged-in person is not included; a video carries its time and shows by its poster', async () => {
+    const g = await group(1); const m = await group(1);
+    await link(g.id, PERSON); await link(m.id, OLD);
+    const vid = randomUUID();
+    await q("INSERT INTO media_assets (id, media_type, storage_key, original_name) VALUES ($1, 'video', 'orig/a.mov', 'a.mov')", [vid]);
+    await q("INSERT INTO asset_playback (asset_id, playback_key, poster_key, action) VALUES ($1, 'p.mp4', 'posters/a.jpg', 'remux')", [vid]);
+    await q(`INSERT INTO face_detections (face_id, asset_id, rek_face_id, bbox, media_type, frame_ms, first_ms, last_ms) VALUES ($1, $2, 'v', '{}', 'video', 5000, 2000, 9000)`, [g.id, vid]);
+    const r = await request(mail({})).get(`/face-people/${PERSON}/photos`).set(MGR);
+    expect(r.body.data).toMatchObject({ total: 2, videos: 1 });
+    const v = r.body.data.photos.find((p: any) => p.media_type === 'video');
+    expect(v).toMatchObject({ video: { frame_ms: 5000, first_ms: 2000, last_ms: 9000 }, thumb_url: 'https://signed/posters/a.jpg' });
+  });
+
+  it('an empty person answers an empty page; a bad id is 404; People down is 502 (never half a list); staff only', async () => {
+    const r = await request(mail({})).get(`/face-people/${PERSON}/photos`).set(MGR);
+    expect(r.body.data).toMatchObject({ photos: [], total: 0 });
+    expect((await request(mail({})).get('/face-people/nope/photos').set(MGR)).status).toBe(404);
+    const down = express(); down.use(createFaceGroupsRouter({ db, s3, bucket: 'l', fetchImpl: async () => ({ ok: false, status: 500, json: async () => ({}) }), sign: async () => 'x', auth: { tenantId: 't', clientId: 'c' } } as any));
+    expect((await request(down).get(`/face-people/${PERSON}/photos`).set(MGR)).status).toBe(502);
+    expect((await request(mail({})).get(`/face-people/${PERSON}/photos`).set({ 'x-test-roles': 'viewer' })).status).toBe(403);
+  });
+
+  it('ids: the person and the merged-in people that carry a live link, nothing else', async () => {
+    const [a, b] = [await group(1), await group(1)];
+    await link(a.id, OLD); await link(b.id, OTHER);
+    const r = await request(mail({ [PERSON]: [OLD, '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e82'] })).get(`/face-people/${PERSON}/ids`).set(MGR);
+    expect(r.body.data.ids).toEqual([OLD]);
   });
 });

@@ -70,6 +70,8 @@ export interface OpRow {
 export interface OpList { data: OpRow[]; total: number; limit: number; offset: number }
 export interface PersonCount { person_id: string; groups: number; photos: number; videos: number }
 export interface ErasePreview { groups: number; photos: number; videos: number; rek_faces: number; mixed_groups: number }
+export interface PersonPhoto { asset_id: string; name: string; media_type: 'photo' | 'video'; video: { frame_ms: number | null; first_ms: number | null; last_ms: number | null } | null; thumb_url: string | null }
+export interface PersonPhotos { photos: PersonPhoto[]; total: number; videos: number; groups: number; offset: number; limit: number }
 export interface PersonName { id: string; first_name: string; last_name: string; status: string; merged_into_id: string | null }
 
 export function qs(p: Record<string, string | number | null | undefined>): string {
@@ -98,6 +100,10 @@ export function facesApi(api: R) {
       r<{ data: { op_id: string; status: 'applying' | 'applied'; groups?: number; detections?: number; rek_faces?: number } }>('POST', `${S}/face-people/${enc(personId)}/erase`, { confirm_groups: confirmGroups, also }),
     op: (id: string) => r<{ data: { id: string; kind: string; status: string } }>('GET', `${S}/face-ops/${enc(id)}`),
     deleteGroup: (id: string) => r<unknown>('DELETE', `${S}/faces/${enc(id)}`),
+    /** One person's photos and videos, 60 a page (named, confirmed faces; the server follows People merges). */
+    personPhotos: (personId: string, offset = 0) => r<{ data: PersonPhotos }>('GET', `${S}/face-people/${enc(personId)}/photos${qs({ offset: offset || undefined })}`),
+    /** The stored person ids behind one person (themself and merged-in people that carry a link), for the Library filter. */
+    personIds: (personId: string) => r<{ data: { ids: string[] } }>('GET', `${S}/face-people/${enc(personId)}/ids`),
     /** Names for person ids (Mail's narrow lookup, 50 per call). */
     names: (ids: string[]) => r<{ data: PersonName[] }>('GET', `${M}/people/lookup${qs({ ids: ids.join(',') })}`),
     /** People merged into `id`, a page of 200 at a time (ask again with offset while a page comes back full). */
@@ -212,4 +218,43 @@ export function countsLine(photos: number, videos: number): string {
 export function secondsParam(v: string | null): number | undefined {
   const n = v === null ? NaN : Number(v);
   return Number.isFinite(n) && n > 0 && n <= 21600 ? Math.floor(n) : undefined;
+}
+
+/** Photos per page on the People page (the server's page size). */
+export const PERSON_PHOTO_PAGE = 60;
+
+/** ?page=<n> (0 based) in the address: a whole number, 0 or more. */
+export const pageParam = (v: string | null): number => Math.min(100000, Math.max(0, Number.parseInt(v ?? '0', 10) || 0));
+
+/** The Library link for one tile: a video opens at the time the person is in it. */
+export function libraryHref(p: Pick<PersonPhoto, 'asset_id' | 'video'>): string {
+  const t = p.video ? secondsParam(String((p.video.frame_ms ?? p.video.first_ms ?? 0) / 1000)) : undefined;
+  return `/library/?asset=${encodeURIComponent(p.asset_id)}${t ? `&t=${t}` : ''}`;
+}
+
+/** The Faces screen for one person (their face groups). */
+export const facesHref = (personId: string): string => `/faces/?tab=named&person=${encodeURIComponent(personId)}`;
+
+/** Most ids the Library filter sends (the catalog accepts 100). */
+export const MAX_LIBRARY_PEOPLE = 100;
+
+/**
+ * The person ids to put in the Library's ?person=: each picked person plus the people merged into them that carry a link
+ * (a face named before a People merge still points at the old id). The server follows the merge chain. Throws rather
+ * than send half a list.
+ */
+export async function expandPeople(api: Pick<ReturnType<typeof facesApi>, 'personIds'>, picked: string[], cache?: Map<string, string[]>): Promise<string[]> {
+  const out = new Set<string>();
+  await Promise.all(
+    picked.map(async (id) => {
+      let ids = cache?.get(id);
+      if (!ids) {
+        ids = (await api.personIds(id)).data.ids;
+        cache?.set(id, ids);
+      }
+      ids.forEach((x) => out.add(x));
+      out.add(id);
+    })
+  );
+  return [...out].slice(0, MAX_LIBRARY_PEOPLE);
 }
