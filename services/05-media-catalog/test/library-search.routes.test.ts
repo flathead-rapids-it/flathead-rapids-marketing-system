@@ -248,6 +248,29 @@ describe('Uploaded by picker', () => {
     expect(searchParams().slice(0, 2)).toEqual([P, E]);
   });
 
+  it('filters by person: confirmed faces of any of the people, as parameters', async () => {
+    const A = '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e61';
+    const B = '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e62';
+    const res = await request(app).get(`/library/search?person=${A},${B}&person=${A}`).set(mgr);
+    expect(res.status).toBe(200);
+    expect(searchSql()).toContain('FROM face_detections d JOIN face_group_person l');
+    expect(searchSql()).toContain("l.valid_to IS NULL");
+    expect(searchSql()).toContain("(d.review_state IS NULL OR d.review_state = 'confirmed')");
+    expect(searchSql()).toContain('l.person_id IN ($1, $2)');
+    expect(searchParams().slice(0, 2)).toEqual([A, B]);
+  });
+
+  it('refuses a person that is not an id, and more than 20', async () => {
+    expect((await request(app).get('/library/search?person=nope').set(mgr)).status).toBe(400);
+    const many = Array.from({ length: 21 }, (_, i) => `7a2b8c1e-5d4a-4e9b-9c7a-${String(i).padStart(12, '0')}`).join(',');
+    expect((await request(app).get(`/library/search?person=${many}`).set(mgr)).status).toBe(400);
+  });
+
+  it('is not a face filter when no person is given', async () => {
+    await request(app).get('/library/search').set(mgr);
+    expect(searchSql()).not.toContain('face_detections');
+  });
+
   it('with only the email, matches every name from that email', async () => {
     await request(app).get(`/library/search?uploader_contact=${encodeURIComponent(E)}`).set(mgr);
     expect(searchSql()).toContain('uploader_contact = $1');

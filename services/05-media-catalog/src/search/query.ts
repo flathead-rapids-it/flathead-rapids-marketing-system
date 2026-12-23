@@ -19,6 +19,8 @@ export interface Filters {
   rating_min?: number;
   flag?: 'pick' | 'reject' | 'none';
   uploader?: string;
+  /** Photos with a confirmed face of any of these people (Mail person ids). Staff only; set from ?person=<id>,<id>. */
+  people: string[];
   /** Exact match. undefined = not filtered, '' = the photo has none (before tracking). */
   uploader_name?: string;
   uploader_contact?: string;
@@ -40,6 +42,14 @@ const one = (v: unknown): string | undefined => (typeof v === 'string' && v.trim
 // Present but empty means "none" (a photo from before tracking), so it is kept as ''.
 const exact = (v: unknown): string | undefined => (typeof v === 'string' ? v.trim() : undefined);
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** ?person=<id>,<id> (or repeated). null = something is not an id, or there are more than 20. */
+const personIds = (raw: unknown): string[] | null => {
+  const list = (Array.isArray(raw) ? raw : [raw]).flatMap((v) => (typeof v === 'string' ? v.split(',') : [])).map((x) => x.trim()).filter(Boolean);
+  if (list.length > 20 || !list.every((x) => UUID.test(x))) return null;
+  return [...new Set(list.map((x) => x.toLowerCase()))];
+};
 
 // Tags are separated by commas only, so a tag such as "spring 2026" stays one tag.
 const tagNames = (raw: unknown): string[] => {
@@ -89,6 +99,8 @@ export function parseSearch(query: Record<string, unknown>): Parsed {
   if (duplicates !== undefined && duplicates !== 'has' && duplicates !== 'hidden') return bad('duplicates must be has or hidden');
   const no_tags = one(query.no_tags) === '1';
   if (no_tags && tags.length) return bad('no_tags cannot be combined with tags');
+  const people = personIds(query.person);
+  if (people === null) return bad('person must be person ids, at most 20');
   const limit = Math.min(Math.max(parseInt(String(query.limit ?? ''), 10) || 50, 1), MAX_LIMIT);
   return {
     ok: true,
@@ -102,6 +114,7 @@ export function parseSearch(query: Record<string, unknown>): Parsed {
       rating_min,
       flag,
       uploader: one(query.uploader),
+      people,
       uploader_name: exact(query.uploader_name),
       uploader_contact: exact(query.uploader_contact),
       collection,
@@ -154,6 +167,15 @@ export async function buildWhere(f: Filters, opts: { skipTags?: boolean } = {}):
   for (const [col, v] of [['uploader_name', f.uploader_name], ['uploader_contact', f.uploader_contact]] as const) {
     if (v === undefined) continue;
     conditions.push(v === '' ? `COALESCE(${col}, '') = ''` : `${col} = ${add(v)}`);
+  }
+  // People: a photo that has a CONFIRMED face of any of these people (a face waiting for a check does not count).
+  if (f.people.length) {
+    const first = params.length + 1;
+    params.push(...f.people);
+    conditions.push(
+      `id IN (SELECT d.asset_id FROM face_detections d JOIN face_group_person l ON l.face_id = d.face_id AND l.valid_to IS NULL` +
+        ` WHERE l.person_id IN (${marks(f.people.length, first)}) AND (d.review_state IS NULL OR d.review_state = 'confirmed'))`
+    );
   }
   if (f.collection) conditions.push(`id IN (SELECT asset_id FROM collection_assets WHERE collection_id = ${add(f.collection)})`);
   const dateCol = f.date_by === 'taken' ? 'captured_at' : 'created_at';

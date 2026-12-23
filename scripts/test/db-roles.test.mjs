@@ -157,8 +157,10 @@ const FACE_TABLES = ['face_erasures', 'face_group_suggestion', 'face_group_perso
 test('face tables belong to studio alone; the money ledger and op groups only grow', () => {
   for (const t of FACE_TABLES) {
     const grants = sqls().filter((s) => s.startsWith('GRANT') && new RegExp(` ON ${t} TO `).test(s));
-    assert.equal(grants.length, 1, t);
-    assert.ok(grants[0].endsWith('TO frys_studio'), t);
+    // The Library filter by person: Catalog may SELECT these two (and nothing else about faces).
+    const catalogRead = t === 'face_group_person' ? ['GRANT SELECT ON face_group_person TO frys_catalog'] : [];
+    assert.deepEqual(grants.filter((g) => !g.endsWith('TO frys_studio')), catalogRead, t);
+    assert.equal(grants.filter((g) => g.endsWith('TO frys_studio')).length, 1, t);
   }
   assert.ok(sqls().includes('GRANT SELECT, INSERT ON face_spend TO frys_studio'));
   assert.ok(sqls().includes('GRANT SELECT, INSERT ON face_op_groups TO frys_studio'));
@@ -175,4 +177,9 @@ test('every face table in the Studio migrations is granted to studio', () => {
 
 test('the face-scan Lambda signs in as the studio role (infra/terraform/face-scan.tf)', () => {
   assert.ok(iamRolesFor('studio', opts).includes('arn:aws:iam::123456789012:role/frys-staging-face-scan-lambda'));
+});
+
+test('catalog can only SELECT face_detections and face_group_person (the Library filter by person)', () => {
+  const faceGrants = sqls().filter((s) => s.endsWith('TO frys_catalog') && /face/.test(s)).sort();
+  assert.deepEqual(faceGrants, ['GRANT SELECT ON face_detections TO frys_catalog', 'GRANT SELECT ON face_group_person TO frys_catalog']);
 });
