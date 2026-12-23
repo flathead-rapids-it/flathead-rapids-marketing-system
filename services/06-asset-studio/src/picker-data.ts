@@ -43,7 +43,7 @@ export async function loadPool(d: Pick<Deps, 'db'>, opts: PoolOptions = {}): Pro
   const { rows } = await d.db.query(
     `SELECT a.id, a.tags, a.captured_at, a.rating, a.flag,
             f.width, f.height, f.sharpness, f.luma, f.contrast, f.hue_hist, f.phash,
-            (s.asset_id IS NOT NULL) AS scanned
+            (s.asset_id IS NOT NULL AND (s.status IS NULL OR s.status = 'scanned')) AS scanned
        FROM media_assets a
        LEFT JOIN asset_picker_features f ON f.asset_id = a.id
        LEFT JOIN face_scans s ON s.asset_id = a.id
@@ -57,7 +57,7 @@ export async function loadPool(d: Pick<Deps, 'db'>, opts: PoolOptions = {}): Pro
   const ids = withFeatures.filter((r) => r.scanned).map((r) => r.id as string);
   for (let i = 0; i < ids.length; i += 500) {
     const chunk = ids.slice(i, i + 500);
-    const { rows: det } = await d.db.query(`SELECT asset_id, face_id, bbox FROM face_detections WHERE asset_id IN (${ph(chunk.length)})`, chunk);
+    const { rows: det } = await d.db.query(`SELECT asset_id, face_id, bbox FROM face_detections WHERE (review_state IS NULL OR review_state = 'confirmed') AND asset_id IN (${ph(chunk.length)})`, chunk);
     for (const x of det) {
       const e = faces.get(x.asset_id) ?? { ids: [], maxW: 0 };
       e.ids.push(x.face_id);

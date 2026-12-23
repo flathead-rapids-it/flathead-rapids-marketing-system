@@ -173,3 +173,7 @@ test('every face table in the Studio migrations is granted to studio', () => {
   }
   assert.deepEqual([...made].sort(), Object.keys(SERVICE_GRANTS.studio.tables).filter((t) => t.startsWith('face')).sort());
 });
+
+test('the face-scan Lambda signs in as the studio role (infra/terraform/face-scan.tf)', () => {
+  assert.ok(iamRolesFor('studio', opts).includes('arn:aws:iam::123456789012:role/frys-staging-face-scan-lambda'));
+});
