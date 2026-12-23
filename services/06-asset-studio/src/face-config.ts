@@ -24,6 +24,11 @@ export const DEFAULT_MONTHLY_CAP_USD = 20;
 export const INLINE_DEADLINE_MS = 20_000;
 /** Photos the sweep queues per run. */
 export const SWEEP_LIMIT = 200;
+/**
+ * The sweep only picks up photos and videos ADDED in the last this many days that have no scan (a lost event). The older Library is
+ * never swept: scanning it is the owner-approved backfill (round 4), with a printed cost, not a side effect of the nightly job.
+ */
+export const SWEEP_WINDOW_DAYS = 3;
 
 export const monthlyCapUsd = (env: Record<string, string | undefined> = process.env): number => {
   const n = Number(env.FACE_MONTHLY_CAP_USD);

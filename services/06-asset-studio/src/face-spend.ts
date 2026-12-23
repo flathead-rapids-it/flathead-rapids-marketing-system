@@ -32,6 +32,16 @@ export async function scanEnabled(db: Pick<Db, 'query'>, env: Record<string, str
   return rows[0]?.value !== 'false';
 }
 
+/**
+ * Video scans are OFF until the owner turns them on (face_flags video_enabled = 'true', or FACE_VIDEO_ENABLED=true): the AWS opt-out of
+ * content use for service improvement has to be done first, and a video costs up to 11 times a photo. Photos are not affected.
+ */
+export async function videoEnabled(db: Pick<Db, 'query'>, env: Record<string, string | undefined> = process.env): Promise<boolean> {
+  if (env.FACE_VIDEO_ENABLED === 'true') return true;
+  const { rows } = await db.query("SELECT value FROM face_flags WHERE key = 'video_enabled'");
+  return rows[0]?.value === 'true';
+}
+
 /** Reserves `usd` for a scan of `assetId`. False when the month would go over the cap (nothing is written then). */
 export async function reserve(db: Db, assetId: string, usd: number, calls: number, o: SpendOpts = {}): Promise<boolean> {
   if (!db.transaction) throw new Error('This database handle has no transaction support');

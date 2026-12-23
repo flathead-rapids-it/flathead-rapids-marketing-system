@@ -395,6 +395,14 @@ describe('sweep and queue', () => {
     expect(found).toEqual([ids.none, ids.paused, ids.failed, ids.dead].sort());
   });
 
+  it('the sweep never reaches back into the old Library: only photos added in the last 3 days with no scan (the backfill is a separate, approved job)', async () => {
+    const [fresh, old, oldFailed] = [await photo(), await photo(), await photo()];
+    await q("UPDATE media_assets SET created_at = NOW() - INTERVAL '10 days' WHERE id IN ($1, $2)", [old.id, oldFailed.id]);
+    await q("INSERT INTO face_scans (asset_id, face_count, status, attempts) VALUES ($1, 0, 'failed', 1)", [oldFailed.id]);
+    expect((await findScanCandidates(db)).map((x) => x.id).sort()).toEqual([fresh.id, oldFailed.id].sort()); // a started scan is finished whatever its age
+    expect((await findScanCandidates(db)).map((x) => x.id)).not.toContain(old.id);
+  });
+
   it('the sweep queues them, ends old undo windows, and holds back when scanning is off or the cap is reached', async () => {
     const a = await photo();
     const sent: string[][] = [];
