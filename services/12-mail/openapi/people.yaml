@@ -36,7 +36,9 @@ paths:
       summary: Name and status of up to 50 people by id (the narrow read for the Faces page). No contact details.
       parameters:
         - { name: ids, in: query, schema: { type: string }, description: Comma-separated person ids (required unless merged_into is given) }
-        - { name: merged_into, in: query, schema: { type: string, format: uuid }, description: 'Instead of ids: the people that were merged into this person (up to 50)' }
+        - { name: merged_into, in: query, schema: { type: string, format: uuid }, description: 'Instead of ids: the people merged into this person, a page at a time' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200 }, description: Page size for merged_into (default 200) }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 }, description: Page start for merged_into }
       responses:
         '200': { description: The people found, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { type: object, properties: { id: { type: string, format: uuid }, first_name: { type: string }, last_name: { type: string }, status: { type: string }, merged_into_id: { type: string, nullable: true } } } } } } } } }
         '400': { $ref: '#/components/responses/Error' }

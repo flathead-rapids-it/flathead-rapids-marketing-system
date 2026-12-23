@@ -95,11 +95,15 @@ router.post('/people', staff(), h(async (req, res) => {
 // (the Faces page): name and status, nothing else. No contact details, no birth data, no notes. Unknown ids are left out.
 // Merged people are returned with merged_into_id so the caller can follow it.
 router.get('/people/lookup', staff(), h(async (req, res) => {
-  // ?merged_into=<id>: the people that were merged into this one, so a screen can find every id a person was known by.
+  // ?merged_into=<id>[&limit=<1..200>&offset=<n>]: the people that were merged into this one, so a caller can find every id a person was
+  // known by. Ordered by id, so pages are stable. `limit` is the page size (default and most: 200): a caller keeps asking with offset
+  // while a page comes back full (review M-C: a cut list must never look like the whole list).
   if (typeof req.query.merged_into === 'string') {
     const into = uuid(req.query.merged_into, 'merged_into');
-    const { rows } = await getStore().query('SELECT id, first_name, last_name, status, merged_into_id FROM people WHERE merged_into_id = $1 LIMIT 200', [into]);
-    return void res.json({ data: rows });
+    const limit = Math.min(200, Math.max(1, Math.floor(Number(req.query.limit)) || 200));
+    const offset = Math.min(100_000, Math.max(0, Math.floor(Number(req.query.offset)) || 0));
+    const { rows } = await getStore().query('SELECT id, first_name, last_name, status, merged_into_id FROM people WHERE merged_into_id = $1 ORDER BY id LIMIT $2 OFFSET $3', [into, limit, offset]);
+    return void res.json({ data: rows, limit, offset });
   }
   const raw = typeof req.query.ids === 'string' ? req.query.ids.split(',').map((x) => x.trim()).filter(Boolean) : [];
   if (!raw.length) throw badRequest('Say which people: ids=<id>,<id>');

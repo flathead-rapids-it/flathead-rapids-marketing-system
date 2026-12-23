@@ -100,7 +100,8 @@ export function facesApi(api: R) {
     deleteGroup: (id: string) => r<unknown>('DELETE', `${S}/faces/${enc(id)}`),
     /** Names for person ids (Mail's narrow lookup, 50 per call). */
     names: (ids: string[]) => r<{ data: PersonName[] }>('GET', `${M}/people/lookup${qs({ ids: ids.join(',') })}`),
-    mergedInto: (id: string) => r<{ data: PersonName[] }>('GET', `${M}/people/lookup${qs({ merged_into: id })}`),
+    /** People merged into `id`, a page of 200 at a time (ask again with offset while a page comes back full). */
+    mergedInto: (id: string, offset = 0) => r<{ data: PersonName[] }>('GET', `${M}/people/lookup${qs({ merged_into: id, limit: MERGED_PAGE, offset: offset || undefined })}`),
   };
 }
 
@@ -153,23 +154,30 @@ export const REFUSAL: Record<string, string> = {
 /** Faces to tick for a merge: the first is kept, the rest are folded into it. */
 export const mergePlan = (ticked: string[]): { keep: string; from: string[] } | null => (ticked.length >= 2 ? { keep: ticked[0], from: ticked.slice(1) } : null);
 
+/** Mail's page size for the merged-into lookup. */
+export const MERGED_PAGE = 200;
+
 /** The most person ids one erase may carry (the person and every id they were known by). */
-export const MAX_PERSON_IDS = 200;
+export const MAX_PERSON_IDS = 500;
 
 /**
  * Every id a person was known by: the person, the people merged into them, the people merged into those, and so on until nothing new
  * turns up (a chain A into B into C is common; review B1). Throws when it gets past MAX_PERSON_IDS rather than delete part of a person.
  */
-export async function allIdsOf(api: Pick<ReturnType<typeof facesApi>, 'mergedInto'>, personId: string): Promise<string[]> {
+export async function allIdsOf(api: Pick<ReturnType<typeof facesApi>, 'mergedInto'>, personId: string): Promise<string[]> {  // The server follows the chain itself too (review M-C); this list only makes the screen's own numbers right.
   const seen = new Set<string>([personId]);
   let frontier = [personId];
   while (frontier.length) {
     const next: string[] = [];
     for (const id of frontier) {
-      for (const p of (await api.mergedInto(id)).data) {
-        if (!seen.has(p.id)) (seen.add(p.id), next.push(p.id));
+      for (let offset = 0; ; offset += MERGED_PAGE) {
+        const page = (await api.mergedInto(id, offset)).data;
+        for (const p of page) {
+          if (!seen.has(p.id)) (seen.add(p.id), next.push(p.id));
+        }
+        if (seen.size > MAX_PERSON_IDS) throw new Error('This person was merged from too many records to delete in one go.');
+        if (page.length < MERGED_PAGE) break; // a full page is not the end of the list
       }
-      if (seen.size > MAX_PERSON_IDS) throw new Error('This person was merged from too many records to delete in one go.');
     }
     frontier = next;
   }

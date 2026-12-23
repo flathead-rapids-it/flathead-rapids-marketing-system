@@ -13,7 +13,7 @@
 // "Groups of the person": groups linked to the person (now or before), plus groups merged into those (still inside the undo window).
 // Not known here: DSQL restore points taken earlier still hold the rows until they expire.
 import { deleteCropEverywhere, faceThumbKey } from './face-crop.js';
-import { LEASE_MINUTES } from './face-config.js';
+import { VIDEO_LEASE_MINUTES } from './face-config.js';
 import type { OpDeps, OpFailure, Who } from './face-ops.js';
 import { deleteVectors, vectorsOf, type FaceDeps } from './faces.js';
 
@@ -88,7 +88,7 @@ export async function scanRunningOn(db: Db, faceIds: string[]): Promise<boolean>
     const { rows } = await db.query(
       `SELECT 1 FROM face_scans s WHERE s.status = 'scanning' AND s.claimed_at > NOW() - ($${part.length + 1}::int * INTERVAL '1 minute')
           AND s.asset_id IN (SELECT asset_id FROM face_detections WHERE face_id IN (${ph(part.length)})) LIMIT 1`,
-      [...part, LEASE_MINUTES]
+      [...part, VIDEO_LEASE_MINUTES] // the longest lease: a video scan may still be adding faces
     );
     if (rows[0]) return true;
   }

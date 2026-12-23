@@ -332,6 +332,23 @@ describe('failures and crashes', () => {
   });
 });
 
+describe('a photo that always runs out of time stops too (review M-B)', () => {
+  it('three deadline runs, then too_long with no more calls', async () => {
+    people = ['ann', 'bob'];
+    const a = await photo();
+    const slow = () => { let t = 0; return { deadlineMs: 10, now: () => (t += 6) }; };
+    for (let i = 1; i <= 3; i++) {
+      expect(await scanPhoto(deps(), a, slow())).toMatchObject({ status: 'queued', reason: 'deadline' });
+      expect(await scanRow(a.id)).toMatchObject({ attempts: i });
+    }
+    expect(await findScanCandidates(db)).toEqual([]);
+    rekCalls = [];
+    expect(await scanPhoto(deps(), a, slow())).toMatchObject({ status: 'skipped', reason: 'too_long' });
+    expect(rekCalls).toEqual([]);
+    expect(await scanRow(a.id)).toMatchObject({ status: 'failed', reason: 'too_long' });
+  });
+});
+
 describe('spend, cap and kill switch', () => {
   it('over the monthly cap nothing is called, the photo is paused with no attempt used, and it scans when the cap is raised', async () => {
     people = ['ann'];

@@ -67,11 +67,11 @@ export const posterArgs = (input: string, output: string, at: number): string[] 
 ];
 
 /** Runs ffmpeg. Resolves with stderr whatever the exit code when `allowFail` (probing exits 1 by design). */
-export type Ffmpeg = (args: string[], allowFail?: boolean) => Promise<string>;
+export type Ffmpeg = (args: string[], allowFail?: boolean, timeoutMs?: number) => Promise<string>;
 
-export const runFfmpeg: Ffmpeg = (args, allowFail = false) =>
+export const runFfmpeg: Ffmpeg = (args, allowFail = false, timeoutMs = 14 * 60 * 1000) =>
   new Promise((resolve, reject) => {
-    execFile(process.env.FFMPEG_PATH ?? '/opt/bin/ffmpeg', args, { maxBuffer: 16 * 1024 * 1024, timeout: 14 * 60 * 1000 }, (err, _out, stderr) => {
+    execFile(process.env.FFMPEG_PATH ?? '/opt/bin/ffmpeg', args, { maxBuffer: 16 * 1024 * 1024, timeout: timeoutMs }, (err, _out, stderr) => {
       if (err && !allowFail) return reject(new Error(`ffmpeg failed: ${String(stderr).slice(-600)}`));
       resolve(String(stderr));
     });

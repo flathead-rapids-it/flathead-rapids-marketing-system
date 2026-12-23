@@ -8,6 +8,8 @@ import { scanVideo, frameArgs, frameInterval, frameMs, parseDuration } from '../
 import { scanPhoto } from '../src/faces';
 import { handleVideoMessages, assetIdOf } from '../src/face-video-lambda';
 import { findScanCandidates, runSweep } from '../src/face-sweep';
+import { scanRunningOn } from '../src/face-erase';
+import { MAX_ATTEMPTS } from '../src/face-config';
 import { COST_PER_CALL_USD, MAX_FRAMES_PER_VIDEO, WORST_CASE_VIDEO_LIMIT_USD, WORST_CASE_VIDEO_USD } from '../src/face-config';
 import { monthSpend } from '../src/face-spend';
 import { newFaceTestDb, type FaceTestDb } from './helpers/face-db';
@@ -327,6 +329,63 @@ describe('crashes leave no orphan face data', () => {
     expect(collection.size).toBe(0);
     expect((await q('SELECT COUNT(*) AS n FROM face_detections')).rows[0].n).toBe(0);
     expect((await q('SELECT COUNT(*) AS n FROM faces')).rows[0].n).toBe(0);
+  });
+});
+
+describe('a long video keeps its lease (review M-A)', () => {
+  const lease = (id: string, minutes: number) => q("INSERT INTO face_scans (asset_id, face_count, status, attempts, claimed_at) VALUES ($1, 0, 'scanning', 1, NOW() - ($2::int * INTERVAL '1 minute'))", [id, minutes]);
+
+  it('a video scan 12 minutes in is still alive: a second claimer, the sweep and an erase all leave it alone', async () => {
+    script = () => ['ann'];
+    const v = await video();
+    await q("UPDATE media_assets SET created_at = NOW() - INTERVAL '3 hours' WHERE id = $1", [v.id]);
+    await lease(v.id, 12);
+    expect(await scanVideo(deps(), v)).toMatchObject({ status: 'skipped', reason: 'in_progress' });
+    expect(rekCalls).toEqual([]);
+    expect(await findScanCandidates(db, 10, 'video')).toEqual([]);
+    const g = randomUUID();
+    await q('INSERT INTO faces (face_id, thumb_key) VALUES ($1, $2)', [g, `faces/${g}.jpg`]);
+    await q("INSERT INTO face_detections (face_id, asset_id, rek_face_id, bbox) VALUES ($1, $2, 'r', '{}')", [g, v.id]);
+    expect(await scanRunningOn(db, [g])).toBe(true); // an erase would wait
+  });
+
+  it('after 20 minutes the video lease is dead and the scan is taken over; a PHOTO lease dies after 10', async () => {
+    script = () => ['ann'];
+    const v = await video();
+    await q("UPDATE media_assets SET created_at = NOW() - INTERVAL '3 hours' WHERE id = $1", [v.id]);
+    await lease(v.id, 25);
+    expect((await findScanCandidates(db, 10, 'video')).map((x) => x.id)).toEqual([v.id]);
+    expect(await scanVideo(deps(), v)).toMatchObject({ status: 'scanned' });
+    const p = randomUUID();
+    await q("INSERT INTO media_assets (id, storage_key) VALUES ($1, 'p.jpg')", [p]);
+    await lease(p, 12);
+    expect((await findScanCandidates(db, 10, 'photo')).map((x) => x.id)).toEqual([p]);
+  });
+});
+
+describe('a video that always runs out of time stops (review M-B)', () => {
+  it('three deadline runs, then too_long: failed, no more calls, not queued by the sweep', async () => {
+    script = () => ['ann'];
+    const v = await video();
+    await q("UPDATE media_assets SET created_at = NOW() - INTERVAL '3 hours' WHERE id = $1", [v.id]);
+    const slow = () => { let t = 0; return { deadlineMs: 10, now: () => (t += 4) }; };
+    for (let i = 1; i <= MAX_ATTEMPTS; i++) {
+      expect(await scanVideo(deps(), v, slow())).toMatchObject({ status: 'queued', reason: 'deadline' });
+      expect(await scanRow(v.id)).toMatchObject({ status: 'queued', reason: 'deadline', attempts: i });
+    }
+    expect((await findScanCandidates(db, 10, 'video')).map((x) => x.id)).toEqual([]); // used up: the sweep leaves it
+    rekCalls = [];
+    expect(await scanVideo(deps(), v, slow())).toMatchObject({ status: 'skipped', reason: 'too_long' });
+    expect(rekCalls).toEqual([]);
+    expect(await scanRow(v.id)).toMatchObject({ status: 'failed', reason: 'too_long' });
+    expect(collection.size).toBe(0);
+  });
+
+  it('a queued item that is not a deadline (or has tries left) is still swept', async () => {
+    const v = await video();
+    await q("UPDATE media_assets SET created_at = NOW() - INTERVAL '3 hours' WHERE id = $1", [v.id]);
+    await q("INSERT INTO face_scans (asset_id, face_count, status, reason, attempts) VALUES ($1, 0, 'queued', 'deadline', 1)", [v.id]);
+    expect((await findScanCandidates(db, 10, 'video')).map((x) => x.id)).toEqual([v.id]);
   });
 });
 

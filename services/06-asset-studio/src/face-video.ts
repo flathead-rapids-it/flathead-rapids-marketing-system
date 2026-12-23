@@ -20,7 +20,7 @@ import { IndexFacesCommand } from '@aws-sdk/client-rekognition';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import sharp from 'sharp';
 import {
-  FRAME_EVERY_S, KEEP_VECTORS_PER_GROUP, MAX_FACES_PER_FRAME, MAX_FRAMES_PER_VIDEO, VIDEO_DEADLINE_MS, WORST_CASE_VIDEO_CALLS, WORST_CASE_VIDEO_USD,
+  FRAME_EVERY_S, FRAME_FFMPEG_MS, KEEP_VECTORS_PER_GROUP, MAX_FACE_VIDEO_BYTES, VIDEO_LEASE_MINUTES, MAX_FACES_PER_FRAME, MAX_FRAMES_PER_VIDEO, VIDEO_DEADLINE_MS, WORST_CASE_VIDEO_CALLS, WORST_CASE_VIDEO_USD,
 } from './face-config.js';
 import { monthOf, reserve, scanEnabled, settle, videoEnabled } from './face-spend.js';
 import { DeadlineError, claimScan, collectionOf, deleteVectors, errName, placeFace, removeAssetFaces, type FaceDeps, type ScanOpts, type ScanResult } from './faces.js';
@@ -96,7 +96,7 @@ export async function scanVideo(d: VideoDeps, asset: { id: string; storage_key: 
   if (!(await scanEnabled(d.db))) return none('skipped', 'disabled');
   // Off until the owner turns videos on (the AWS opt-out comes first). No row is written, so the sweep finds the video later.
   if (!(await videoEnabled(d.db))) return none('skipped', 'video_off');
-  const claim = await claimScan(d, asset.id);
+  const claim = await claimScan(d, asset.id, VIDEO_LEASE_MINUTES);
   if (!claim.ok) return none('skipped', claim.reason);
   await d.db.query("UPDATE face_scans SET media_type = 'video' WHERE asset_id = $1", [asset.id]);
 
@@ -118,7 +118,7 @@ export async function scanVideo(d: VideoDeps, asset: { id: string; storage_key: 
     // The browser copy (H.264, small) when there is one, else the original.
     const { rows: pb } = await d.db.query('SELECT playback_key FROM asset_playback WHERE asset_id = $1', [asset.id]);
     const got = await d.s3.send(new GetObjectCommand({ Bucket: d.bucket, Key: pb[0]?.playback_key ?? asset.storage_key }));
-    if ((got.ContentLength ?? 0) > MAX_SOURCE_BYTES) return await skip('too_big');
+    if ((got.ContentLength ?? 0) > Math.min(MAX_SOURCE_BYTES, MAX_FACE_VIDEO_BYTES)) return await skip('too_big');
     const file = join(dir, 'source');
     await pipeline(got.Body as NodeJS.ReadableStream, createWriteStream(file));
     const probeText = await ff(['-hide_banner', '-nostdin', '-i', file], true);
@@ -131,7 +131,7 @@ export async function scanVideo(d: VideoDeps, asset: { id: string; storage_key: 
     }
     spendOpen = true;
 
-    await ff(frameArgs(file, join(dir, 'frame_%04d.jpg'), interval));
+    await ff(frameArgs(file, join(dir, 'frame_%04d.jpg'), interval), false, FRAME_FFMPEG_MS);
     const frames = (await readdir(dir)).filter((f) => /^frame_\d+\.jpg$/.test(f)).sort().slice(0, MAX_FRAMES_PER_VIDEO);
     let created = 0;
     let faces = 0;
