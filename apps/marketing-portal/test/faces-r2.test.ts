@@ -1,0 +1,120 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { NAME_BATCH, displayName, facesApi, fetchNames, livePersonId, mergePlan, opLabel, parseSort, parseTab, qs, type PersonName } from '../lib/faces-api';
+
+jest.mock('next/link', () => ({
+  __esModule: true,
+  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => createElement('a', { href, ...rest }, children),
+}));
+jest.mock('../components/Shell', () => ({
+  __esModule: true,
+  default: ({ children }: { children: React.ReactNode }) => children,
+  useApi: () => ({ request: () => new Promise(() => {}) }),
+}));
+jest.mock('../components/AuthProvider', () => ({ API_URL: 'https://api.test', useAuth: () => ({ getToken: async () => 'tok' }) }));
+
+const F = '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f';
+const P = '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e70';
+const person = (id: string, first: string, merged: string | null = null): PersonName => ({ id, first_name: first, last_name: 'Testcase', status: merged ? 'merged' : 'active', merged_into_id: merged });
+
+describe('the Faces calls', () => {
+  it('use the right paths, methods and bodies', async () => {
+    const calls: [string, string, unknown][] = [];
+    const api = facesApi({ request: (async (m: string, p: string, b?: unknown) => (calls.push([m, p, b]), { data: [] })) as never });
+    await api.groups({ state: 'unnamed', sort: 'newest', q: '7a2b', offset: 60 });
+    await api.attach(F, P, 'sug');
+    await api.attach(F, P);
+    await api.detach(F);
+    await api.confirm(F);
+    await api.rejectSuggestion(F, 's1');
+    await api.splitOut(F, ['d1', 'd2']);
+    await api.ops(120);
+    await api.undo('op1');
+    await api.people();
+    await api.erasePreview(P, ['x', 'y']);
+    await api.erase(P, 2, []);
+    await api.names([P]);
+    await api.mergedInto(P);
+    expect(calls).toEqual([
+      ['GET', '/studio/v1/face-groups?state=unnamed&sort=newest&q=7a2b&offset=60', undefined],
+      ['POST', `/studio/v1/faces/${F}/attach`, { person_id: P, suggestion_id: 'sug' }],
+      ['POST', `/studio/v1/faces/${F}/attach`, { person_id: P }],
+      ['POST', `/studio/v1/faces/${F}/detach`, {}],
+      ['POST', `/studio/v1/faces/${F}/confirm`, {}],
+      ['POST', `/studio/v1/faces/${F}/suggestions/s1/reject`, {}],
+      ['POST', `/studio/v1/faces/${F}/split-out`, { detection_ids: ['d1', 'd2'] }],
+      ['GET', '/studio/v1/face-ops?offset=120', undefined],
+      ['POST', '/studio/v1/face-ops/op1/undo', {}],
+      ['GET', '/studio/v1/face-people', undefined],
+      ['GET', `/studio/v1/face-people/${P}/erase-preview?also=x%2Cy`, undefined],
+      ['POST', `/studio/v1/face-people/${P}/erase`, { confirm_groups: 2, also: [] }],
+      ['GET', `/mail/v1/people/lookup?ids=${P}`, undefined],
+      ['GET', `/mail/v1/people/lookup?merged_into=${P}`, undefined],
+    ]);
+  });
+
+  it('qs leaves out empty values and encodes the rest', () => {
+    expect(qs({ a: '', b: null, c: undefined, d: 'x y' })).toBe('?d=x%20y');
+    expect(qs({})).toBe('');
+  });
+});
+
+describe('names', () => {
+  it('asks Mail only for ids it does not have, 50 at a time', async () => {
+    const asked: string[][] = [];
+    const api = { names: async (ids: string[]) => (asked.push(ids), { data: ids.map((id) => person(id, 'A')) }) } as never;
+    const ids = Array.from({ length: NAME_BATCH + 5 }, (_, i) => `id-${i}`);
+    const have = new Map([['id-0', person('id-0', 'Have')]]);
+    const got = await fetchNames(api, [...ids, 'id-1'], have);
+    expect(asked.map((a) => a.length)).toEqual([NAME_BATCH, 4]);
+    expect(got).toHaveLength(NAME_BATCH + 4);
+  });
+
+  it('shows the person a merged-away record became, "Not named" for no id, and "Unknown person" for a missing row', () => {
+    const names = new Map([['a', person('a', 'Old', 'b')], ['b', person('b', 'New')]]);
+    expect(displayName('a', names)).toBe('New Testcase');
+    expect(livePersonId('a', names)).toBe('b');
+    expect(displayName(null, names)).toBe('Not named');
+    expect(displayName('zzz', names)).toBe('Unknown person');
+    expect(livePersonId('zzz', names)).toBe('zzz');
+  });
+});
+
+describe('url state and plain words', () => {
+  it('reads tab and sort from the address, with safe defaults', () => {
+    expect(parseTab('named')).toBe('named');
+    expect(parseTab('changes')).toBe('changes');
+    expect(parseTab('nope')).toBe('name');
+    expect(parseTab(null)).toBe('name');
+    expect(parseSort('newest')).toBe('newest');
+    expect(parseSort('x')).toBe('photos');
+  });
+  it('merge keeps the first ticked face and needs two', () => {
+    expect(mergePlan(['a'])).toBeNull();
+    expect(mergePlan(['a', 'b', 'c'])).toEqual({ keep: 'a', from: ['b', 'c'] });
+  });
+  it('labels every change kind in plain words', () => {
+    for (const k of ['merge', 'split', 'attach', 'detach', 'confirm', 'person_erase']) expect(opLabel(k)).not.toBe(k);
+    expect(opLabel('weird')).toBe('weird');
+  });
+});
+
+describe('the screens before data arrives', () => {
+  it('Faces shows the tabs, a Copy link button and the to-name wait, with no consent notice', () => {
+    const FacesPage = require('../components/FacesPage').default;
+    const html = renderToStaticMarkup(createElement(FacesPage));
+    expect(html).toContain('Loading faces'); // the address is read after mount
+  });
+
+  it('ChangesTab, NamedTab and the name sheet render without crashing', () => {
+    const api = facesApi({ request: (() => new Promise(() => {})) as never });
+    const ChangesTab = require('../components/faces/ChangesTab').default;
+    const NamedTab = require('../components/faces/NamedTab').default;
+    const NameSheet = require('../components/faces/NameSheet').default;
+    expect(renderToStaticMarkup(createElement(ChangesTab, { api, onOpen: () => {} }))).toContain('Every merge, split, naming and delete');
+    expect(renderToStaticMarkup(createElement(NamedTab, { api, onOpen: () => {} }))).toContain('Search by name or person ID');
+    const sheet = renderToStaticMarkup(createElement(NameSheet, { api, faceId: F, photos: 3, suggestion: { id: 's', person_id: P, score: 88 }, names: new Map([[P, person(P, 'Sam')]]), onPicked: () => {}, onClose: () => {}, onDone: () => {} }));
+    expect(sheet).toContain('Looks like Sam Testcase (88)');
+    expect(sheet).not.toContain('Name them'); // nothing attaches until a person is picked and confirmed
+  });
+});

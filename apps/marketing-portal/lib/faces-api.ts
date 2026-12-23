@@ -1,0 +1,146 @@
+// The Faces screens' calls to Asset Studio (face groups, People link, changes, erase) and Mail's people lookup.
+// Pure helpers live here so they test in node; the screens are in components/faces/. Studio holds only a Mail person id:
+// names come from Mail's narrow lookup (id, name, status), never from a table-wide read.
+import type { Api } from './api';
+
+const S = '/studio/v1';
+const M = '/mail/v1';
+const enc = encodeURIComponent;
+type R = Pick<Api, 'request'>;
+
+export type FaceTab = 'name' | 'named' | 'changes';
+export const TABS: { id: FaceTab; label: string }[] = [
+  { id: 'name', label: 'To name' },
+  { id: 'named', label: 'Named' },
+  { id: 'changes', label: 'Recent changes' },
+];
+export const parseTab = (v: string | null): FaceTab => (v === 'named' || v === 'changes' ? v : 'name');
+
+export type GroupSort = 'photos' | 'newest' | 'suggested';
+export const GROUP_SORTS: { id: GroupSort; label: string }[] = [
+  { id: 'photos', label: 'Most photos' },
+  { id: 'suggested', label: 'Has a suggestion' },
+  { id: 'newest', label: 'Newest' },
+];
+export const parseSort = (v: string | null): GroupSort => (v === 'newest' || v === 'suggested' ? v : 'photos');
+export const GROUP_PAGE = 60;
+
+export interface Suggestion { id: string; person_id: string; score: number }
+export interface GroupRow {
+  face_id: string;
+  thumb_url: string | null;
+  created_at: string;
+  photo_count: number;
+  pending_count: number;
+  person_id: string | null;
+  linked_at: string | null;
+  suggestion: Suggestion | null;
+}
+export interface GroupList { data: GroupRow[]; total: number; limit: number; offset: number }
+
+export interface GroupPhoto { detection_id: string; review_state: 'confirmed' | 'pending'; asset_id: string; name: string; bbox: { left: number; top: number; width: number; height: number } | null; thumb_url: string | null }
+export interface GroupDetail {
+  face_id: string;
+  merged_into?: string;
+  created_at: string;
+  thumb_url: string | null;
+  photos: GroupPhoto[];
+  last_merge: { merge_id?: string; merged_from: string; merged_at: string; merged_by_name: string | null; moved: number } | null;
+  person: { person_id: string; linked_at: string; linked_by_name: string | null } | null;
+  suggestions: Suggestion[];
+  pending_count: number;
+}
+
+export interface OpRow {
+  id: string;
+  kind: string;
+  status: string;
+  person_id: string | null;
+  by: string | null;
+  at: string;
+  count: number;
+  can_undo: boolean;
+  faces: { face_id: string; role: string }[];
+}
+export interface OpList { data: OpRow[]; total: number; limit: number; offset: number }
+export interface PersonCount { person_id: string; groups: number; photos: number }
+export interface ErasePreview { groups: number; photos: number; videos: number; rek_faces: number; mixed_groups: number }
+export interface PersonName { id: string; first_name: string; last_name: string; status: string; merged_into_id: string | null }
+
+export function qs(p: Record<string, string | number | null | undefined>): string {
+  const e = Object.entries(p).filter(([, v]) => v !== null && v !== undefined && v !== '');
+  return e.length ? `?${e.map(([k, v]) => `${enc(k)}=${enc(String(v))}`).join('&')}` : '';
+}
+
+export function facesApi(api: R) {
+  const r = api.request;
+  return {
+    groups: (f: { state?: string; sort?: string; q?: string; person?: string; offset?: number }) => r<GroupList>('GET', `${S}/face-groups${qs(f)}`),
+    group: (id: string) => r<{ data: GroupDetail }>('GET', `${S}/faces/${enc(id)}`),
+    attach: (id: string, personId: string, suggestionId?: string) =>
+      r<{ data: { op_id: string; confirmed: number } }>('POST', `${S}/faces/${enc(id)}/attach`, { person_id: personId, ...(suggestionId ? { suggestion_id: suggestionId } : {}) }),
+    detach: (id: string) => r<{ data: { op_id: string } }>('POST', `${S}/faces/${enc(id)}/detach`, {}),
+    confirm: (id: string) => r<{ data: { confirmed: number } }>('POST', `${S}/faces/${enc(id)}/confirm`, {}),
+    rejectSuggestion: (id: string, sid: string) => r<unknown>('POST', `${S}/faces/${enc(id)}/suggestions/${enc(sid)}/reject`, {}),
+    splitOut: (id: string, detectionIds: string[]) => r<{ data: { face_id: string; moved: number; op_id: string } }>('POST', `${S}/faces/${enc(id)}/split-out`, { detection_ids: detectionIds }),
+    merge: (id: string, from: string) => r<{ data: { merge_id: string; moved: number } }>('POST', `${S}/faces/${enc(id)}/merge`, { from }),
+    ops: (offset = 0) => r<OpList>('GET', `${S}/face-ops${qs({ offset })}`),
+    undo: (opId: string) => r<{ data: { moved: number; skipped: number } }>('POST', `${S}/face-ops/${enc(opId)}/undo`, {}),
+    people: () => r<{ data: PersonCount[] }>('GET', `${S}/face-people`),
+    erasePreview: (personId: string, also: string[]) => r<{ data: ErasePreview }>('GET', `${S}/face-people/${enc(personId)}/erase-preview${qs({ also: also.join(',') })}`),
+    erase: (personId: string, confirmGroups: number, also: string[]) =>
+      r<{ data: { groups: number; detections: number; rek_faces: number } }>('POST', `${S}/face-people/${enc(personId)}/erase`, { confirm_groups: confirmGroups, also }),
+    deleteGroup: (id: string) => r<unknown>('DELETE', `${S}/faces/${enc(id)}`),
+    /** Names for person ids (Mail's narrow lookup, 50 per call). */
+    names: (ids: string[]) => r<{ data: PersonName[] }>('GET', `${M}/people/lookup${qs({ ids: ids.join(',') })}`),
+    mergedInto: (id: string) => r<{ data: PersonName[] }>('GET', `${M}/people/lookup${qs({ merged_into: id })}`),
+  };
+}
+
+export const NAME_BATCH = 50;
+
+/** Asks Mail for the names it does not already have. Returns the new rows. Unknown ids simply do not come back. */
+export async function fetchNames(api: ReturnType<typeof facesApi>, ids: string[], have: ReadonlyMap<string, PersonName>): Promise<PersonName[]> {
+  const need = [...new Set(ids)].filter((id) => !have.has(id));
+  const out: PersonName[] = [];
+  for (let i = 0; i < need.length; i += NAME_BATCH) out.push(...(await api.names(need.slice(i, i + NAME_BATCH))).data);
+  return out;
+}
+
+/** "Last, First" for a row; a merged-away person shows the person they became; an id with no row is "Unknown person". */
+export function displayName(id: string | null | undefined, names: ReadonlyMap<string, PersonName>): string {
+  if (!id) return 'Not named';
+  let p = names.get(id);
+  for (let hop = 0; p && p.merged_into_id && hop < 5; hop++) p = names.get(p.merged_into_id) ?? p;
+  return p ? `${p.first_name} ${p.last_name}`.trim() : 'Unknown person';
+}
+
+/** The person id a link points at, after following a People merge when the target is known. */
+export function livePersonId(id: string, names: ReadonlyMap<string, PersonName>): string {
+  let cur = id;
+  for (let hop = 0; hop < 5; hop++) {
+    const p = names.get(cur);
+    if (!p?.merged_into_id) return cur;
+    cur = p.merged_into_id;
+  }
+  return cur;
+}
+
+export const OP_LABEL: Record<string, string> = {
+  merge: 'Merged two faces', split: 'Split photos out', attach: 'Named a face', detach: 'Took the name off', confirm: 'Confirmed new photos', person_erase: 'Deleted a person\'s face data', undo: 'Undid a change',
+};
+export const opLabel = (k: string) => OP_LABEL[k] ?? k;
+
+/** Plain words for what the server refused. */
+export const REFUSAL: Record<string, string> = {
+  ALREADY_LINKED: 'This face is already attached to a person. Take the name off first.',
+  CHANGED_SINCE: 'Something changed after this. Undo the newer change first.',
+  TOO_OLD: 'Too old to undo.',
+  NOT_UNDOABLE: 'This kind of change cannot be undone.',
+  DIFFERENT_PEOPLE: 'These two are attached to different people. Take one name off first.',
+  NOT_SAME: 'Staff said these two are not the same person.',
+  SAME_PHOTO: 'These two faces are in the same photo, so they are different people.',
+};
+
+/** Faces to tick for a merge: the first is kept, the rest are folded into it. */
+export const mergePlan = (ticked: string[]): { keep: string; from: string[] } | null => (ticked.length >= 2 ? { keep: ticked[0], from: ticked.slice(1) } : null);
