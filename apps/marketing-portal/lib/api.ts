@@ -624,7 +624,9 @@ export function createApi(
     // Face IDs (Asset Studio). Anonymous: no names. Pictures are signed links that stop working after 15 minutes.
     faces: () => call<{ data: FaceSummary[] }>('GET', '/studio/v1/faces'),
     face: (id: string) => call<{ data: FaceDetail }>('GET', `/studio/v1/faces/${encodeURIComponent(id)}`),
-    assetFaces: (assetId: string) => call<{ data: PhotoFace[]; scanned: boolean }>('GET', `/studio/v1/assets/${encodeURIComponent(assetId)}/faces`),
+    assetFaces: (assetId: string) => call<{ data: PhotoFace[]; scanned: boolean; scan_status?: string | null; scan_reason?: string | null }>('GET', `/studio/v1/assets/${encodeURIComponent(assetId)}/faces`),
+    /** Staff: queues ONE scan of this photo (202). `rescan` removes the faces first; `confirm_named` is needed when a face has a person attached. */
+    scanAssetFaces: (assetId: string, o: { rescan?: boolean; confirm_named?: boolean } = {}) => call<{ data: { status: string; rescan: boolean } }>('POST', `/studio/v1/assets/${encodeURIComponent(assetId)}/faces/scan`, o),
     /** Folds face `from` into face `id`: its photos get this ID. Keeps an audit row. */
     mergeFace: (id: string, from: string) => call<{ data: { merge_id: string; moved: number } }>('POST', `/studio/v1/faces/${encodeURIComponent(id)}/merge`, { from }),
     /** Undoes the last merge, when it was into `id`. */
