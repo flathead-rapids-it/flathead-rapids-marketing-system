@@ -40,24 +40,36 @@ async function deleteRekFaces(d: FaceDeps, ids: string[]): Promise<void> {
 }
 
 /**
- * Removes a face's picture and row, and the picture and row of every face that was merged into it
- * (they were kept only so the merge could be undone). The crop has a fixed key, so it goes even if its row is missing.
+ * Removes a group: its picture and row, and the picture and row of every group that was merged into it (kept only so the merge could
+ * be undone). Also closes its open person link, removes its suggestions and "not the same" pairs, so nothing points at a missing group
+ * (review M3). A named group, or any group a person deletes, leaves one `group_delete` op row (who, when, which group; no names).
+ * The crop has a fixed key, so it goes even if its row is missing.
  */
-async function dropFace(d: FaceDeps, faceId: string): Promise<void> {
-  const { rows } = await d.db.query('SELECT face_id FROM faces WHERE merged_into = $1', [faceId]);
-  for (const r of rows) {
-    await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: faceThumbKey(r.face_id) }));
-    await d.db.query('DELETE FROM faces WHERE face_id = $1', [r.face_id]);
+async function dropFace(d: FaceDeps, faceId: string, who?: Who): Promise<void> {
+  const { rows: kids } = await d.db.query('SELECT face_id FROM faces WHERE merged_into = $1', [faceId]);
+  const { rows: link } = await d.db.query('SELECT 1 FROM face_group_person WHERE face_id = $1 AND valid_to IS NULL LIMIT 1', [faceId]);
+  const ids = [...kids.map((k) => k.face_id as string), faceId];
+  for (const id of ids) {
+    await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: faceThumbKey(id) }));
+    await d.db.query("UPDATE face_group_person SET valid_to = NOW(), ended_by = $2, end_reason = 'group_deleted' WHERE face_id = $1 AND valid_to IS NULL", [id, who?.oid ?? 'system']);
+    await d.db.query('DELETE FROM face_group_suggestion WHERE face_id = $1', [id]);
+    await d.db.query('DELETE FROM face_not_same WHERE face_a = $1 OR face_b = $1', [id]);
+    await d.db.query('DELETE FROM faces WHERE face_id = $1', [id]);
   }
-  await d.s3.send(new DeleteObjectCommand({ Bucket: d.bucket, Key: faceThumbKey(faceId) }));
-  await d.db.query('DELETE FROM faces WHERE face_id = $1', [faceId]);
+  if (who || link[0]) {
+    const { rows: op } = await d.db.query(
+      "INSERT INTO face_ops (kind, status, actor_oid, actor_name, done_at) VALUES ('group_delete', 'applied', $1, $2, NOW()) RETURNING id",
+      [who?.oid ?? 'system', who?.name ?? null]
+    );
+    await d.db.query("INSERT INTO face_op_groups (op_id, face_id, role) VALUES ($1, $2, 'deleted')", [op[0].id, faceId]);
+  }
 }
 
 /**
  * Takes a photo's faces out: Rekognition, rows, and the crop of any face that is left in no photo.
  * Safe to repeat (Rekognition files and rows go before the rows that say what is left). Returns how many faces it removed.
  */
-export async function removeAssetFaces(d: FaceDeps, assetId: string): Promise<number> {
+export async function removeAssetFaces(d: FaceDeps, assetId: string, opts: { keepNamed?: boolean } = {}): Promise<number> {
   const { rows } = await d.db.query('SELECT face_id, rek_face_id FROM face_detections WHERE asset_id = $1', [assetId]);
   // The vector ledger knows vectors that never got a detection row (a scan that died between IndexFaces and the insert).
   const { rows: ledger } = await d.db.query("SELECT rek_face_id FROM face_vectors WHERE asset_id = $1 AND state = 'indexed'", [assetId]);
@@ -68,6 +80,11 @@ export async function removeAssetFaces(d: FaceDeps, assetId: string): Promise<nu
   for (const faceId of new Set(rows.map((r) => r.face_id as string))) {
     const { rows: left } = await d.db.query('SELECT 1 FROM face_detections WHERE face_id = $1 LIMIT 1', [faceId]);
     if (left[0]) continue;
+    // A scan that is cleaning up before it runs again must not throw away staff's work: a named group stays, empty (review M8).
+    if (opts.keepNamed) {
+      const { rows: named } = await d.db.query('SELECT 1 FROM face_group_person WHERE face_id = $1 AND valid_to IS NULL LIMIT 1', [faceId]);
+      if (named[0]) continue;
+    }
     await dropFace(d, faceId);
   }
   return rows.length;
@@ -77,7 +94,7 @@ export async function removeAssetFaces(d: FaceDeps, assetId: string): Promise<nu
  * Delete one face ID everywhere: every Rekognition face behind it, the crop, the rows. Safe to repeat.
  * The photos stay marked "scanned", so the face does not come back on the next scan. Returns false when there is no such face.
  */
-export async function deleteFace(d: FaceDeps, faceId: string): Promise<boolean> {
+export async function deleteFace(d: FaceDeps, faceId: string, who?: Who): Promise<boolean> {
   const { rows: face } = await d.db.query('SELECT face_id FROM faces WHERE face_id = $1', [faceId]);
   const { rows } = await d.db.query('SELECT rek_face_id FROM face_detections WHERE face_id = $1', [faceId]);
   if (!face[0] && !rows[0]) return false;
@@ -89,7 +106,7 @@ export async function deleteFace(d: FaceDeps, faceId: string): Promise<boolean> 
     if (!part.length) break;
     await d.db.query(`DELETE FROM face_detections WHERE id IN (${inList(part.length)})`, part.map((r) => r.id));
   }
-  await dropFace(d, faceId);
+  await dropFace(d, faceId, who);
   return true;
 }
 
@@ -197,7 +214,7 @@ export async function scanPhoto(d: FaceDeps, asset: { id: string; storage_key: s
   let spendOpen = false;
   try {
     // Whatever an earlier, dead run left (vectors, detection rows) goes first. Cheap when there is nothing.
-    await removeAssetFaces(d, asset.id);
+    await removeAssetFaces(d, asset.id, { keepNamed: true });
     if (!(await reserve(d.db, asset.id, reserved.usd, reserved.calls, { month, tag: opts.tag }))) {
       await d.db.query("UPDATE face_scans SET status = 'budget_paused', reason = 'monthly_cap', claimed_at = NULL, attempts = GREATEST(COALESCE(attempts, 1) - 1, 0) WHERE asset_id = $1", [asset.id]);
       return none('budget_paused', 'monthly_cap');
@@ -281,7 +298,7 @@ export async function scanPhoto(d: FaceDeps, asset: { id: string; storage_key: s
     const late = err instanceof DeadlineError;
     // Take out what this run added: Rekognition vectors from the ledger, rows, crops. Then keep the row and say what happened.
     try {
-      await removeAssetFaces(d, asset.id);
+      await removeAssetFaces(d, asset.id, { keepNamed: true });
     } catch (undoErr) {
       console.error('studio faces: cleanup failed, the next claim cleans from the vector ledger', { assetId: asset.id, err: errName(undoErr) });
     }

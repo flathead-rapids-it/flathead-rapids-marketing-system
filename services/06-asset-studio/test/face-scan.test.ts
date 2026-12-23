@@ -249,6 +249,20 @@ describe('suggestions (80 to under 95)', () => {
   });
 });
 
+describe('re-scan keeps staff work (review M8)', () => {
+  it('a photo that is scanned again after a failure does not lose the named group it was the only photo of', async () => {
+    people = ['ann'];
+    const a = await photo();
+    await scanPhoto(deps(), a);
+    const g = (await q('SELECT face_id FROM faces')).rows[0].face_id;
+    await attachPerson(deps(), g, '7a2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e6f', WHO);
+    await q("UPDATE face_scans SET status = 'failed', attempts = 1 WHERE asset_id = $1", [a.id]); // e.g. marked failed, picked up again by the sweep
+    expect(await scanPhoto(deps(), a)).toMatchObject({ status: 'scanned' });
+    expect((await q('SELECT COUNT(*) AS n FROM face_group_person WHERE face_id = $1 AND valid_to IS NULL', [g])).rows[0].n).toBe(1); // still attached
+    expect((await q('SELECT COUNT(*) AS n FROM faces WHERE face_id = $1', [g])).rows[0].n).toBe(1);
+  });
+});
+
 describe('failures and crashes', () => {
   it('a failed scan takes out what it added, keeps its row with an attempt count, stores only the error name, and still counts its calls', async () => {
     people = ['ann'];

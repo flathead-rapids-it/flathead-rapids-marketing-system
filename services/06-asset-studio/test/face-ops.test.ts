@@ -2,6 +2,7 @@ import sharp from 'sharp';
 import express from 'express';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
+import { deleteFace, removeAssetFaces } from '../src/faces';
 import { attachPerson, detachPerson, mergeGroups, recoverOps, resolveLiveGroup, retireExpired, splitGroup, undoOp, isOpFailure } from '../src/face-ops';
 import { faceThumbKey } from '../src/face-crop';
 import { createFacesRouter } from '../src/routes/faces';
@@ -405,5 +406,134 @@ describe('routes on the real engine', () => {
     expect((await request(a).post(`/faces/${ann}/merge/undo`).set(MGR)).body.data).toEqual({ moved: 1 });
     expect((await request(a).post(`/faces/${ann}/split`).send({ asset_id: d1.asset }).set(MGR)).status).toBe(201);
     expect((await request(a).post(`/faces/${ann}/split`).send({}).set(MGR)).status).toBe(400);
+  });
+});
+
+/** A db handle whose first chunk update fails like a dying Lambda: the op row stays 'applying'. */
+const dying = () => {
+  let boom = true;
+  return {
+    query: (sql: string, p?: unknown[]) => db.query(sql, p),
+    transaction: <T>(fn: (tx: any) => Promise<T>) =>
+      db.transaction!<T>((tx) =>
+        fn({
+          query: (sql: string, p?: unknown[]) => {
+            if (boom && /^UPDATE face_detections SET face_id/.test(sql)) {
+              boom = false;
+              throw new Error('lambda died');
+            }
+            return tx.query(sql, p);
+          },
+        })
+      ),
+  };
+};
+const rekDeps = () => ({ ...deps(), rekognition: { send: async () => ({}) } as any, collection: 'faces-test' });
+
+describe('operations that overlap (review B2)', () => {
+  it('a second merge or split on a group that a half-done merge is moving is refused; other groups are not; after recovery the state is clean', async () => {
+    const [a, x, y, other] = [await group(), await group(), await group(), await group()];
+    await detections(a, 3);
+    await detections(x, 1);
+    await detections(y, 1);
+    await detections(other, 1);
+    await expect(mergeGroups(deps(dying()), x, a, WHO)).rejects.toThrow('lambda died'); // merge A into X stops after its first transaction
+    expect((await q("SELECT status FROM face_ops WHERE kind = 'merge'")).rows[0].status).toBe('applying');
+    // A into Y: A is being moved. Y into X: X is the target. Split of A. Undo cannot start either.
+    expect(await mergeGroups(deps(), y, a, WHO)).toMatchObject({ error: 'BUSY' });
+    expect(await mergeGroups(deps(), x, y, WHO)).toMatchObject({ error: 'BUSY' });
+    const dets = (await q('SELECT id FROM face_detections WHERE face_id = $1', [a])).rows.map((r) => r.id);
+    expect(await splitGroup(deps(), a, [dets[0]], WHO)).toMatchObject({ error: 'BUSY' });
+    expect(ok(await mergeGroups(deps(), y, other, WHO)).moved).toBe(1); // unrelated groups are free
+    expect(await recoverOps(deps(), 0)).toBe(1);
+    expect(await countIn(x)).toBe(4);
+    expect(await countIn(a)).toBe(0);
+    expect(await mergeGroups(deps(), y, a, WHO)).toMatchObject({ error: 'NOT_FOUND' }); // A is hidden now, no second home for its photos
+    expect((await faceRow(a)).merged_into).toBe(x);
+    expect(await countIn(y)).toBe(2);
+  });
+
+  it('a split that is half done blocks a merge into the same group', async () => {
+    const [a, b] = [await group(), await group()];
+    const dets = await detections(a, 3);
+    await detections(b, 1);
+    const crashing = dying();
+    await expect(splitGroup(deps(crashing), a, [dets[0].id], WHO)).rejects.toThrow('lambda died');
+    expect(await mergeGroups(deps(), b, a, WHO)).toMatchObject({ error: 'BUSY' });
+    expect(await recoverOps(deps(), 0)).toBe(1);
+    expect(isOpFailure(await mergeGroups(deps(), b, a, WHO))).toBe(false);
+  });
+});
+
+describe('rows that arrive while a merge runs (review M4)', () => {
+  it('are moved too, listed on the op, and Undo gives them back; the source is hidden only when empty', async () => {
+    const [a, b] = [await group(), await group()];
+    await detections(a, 1);
+    await detections(b, 2);
+    await expect(mergeGroups(deps(dying()), a, b, WHO)).rejects.toThrow('lambda died');
+    const [late] = await detections(b, 1); // a scan that matched the old group, after the op row was written
+    expect(await recoverOps(deps(), 0)).toBe(1);
+    expect(await countIn(b)).toBe(0);
+    expect((await q('SELECT face_id FROM face_detections WHERE id = $1', [late.id])).rows[0].face_id).toBe(a);
+    const op = (await q("SELECT id, detection_ids FROM face_ops WHERE kind = 'merge'")).rows[0];
+    expect(op.detection_ids).toContain(late.id);
+    expect(ok(await undoOp(deps(), op.id, WHO)).moved).toBe(3);
+    expect(await countIn(b)).toBe(3);
+  });
+});
+
+describe('removing groups leaves nothing that points at them (review M3, M8)', () => {
+  it('Delete this face closes the link, removes suggestions and pairs, and writes one op row', async () => {
+    const [a, b] = [await group(), await group()];
+    await detections(a, 2);
+    await detections(b, 1);
+    ok(await attachPerson(deps(), a, randomUUID(), WHO));
+    await q('INSERT INTO face_group_suggestion (face_id, person_id, score) VALUES ($1, $2, 85)', [a, randomUUID()]);
+    const [x, y] = [a, b].sort();
+    await q('INSERT INTO face_not_same (face_a, face_b) VALUES ($1, $2)', [x, y]);
+    expect(await deleteFace(rekDeps() as any, a, WHO)).toBe(true);
+    expect((await q('SELECT end_reason, valid_to FROM face_group_person WHERE face_id = $1', [a])).rows).toEqual([expect.objectContaining({ end_reason: 'group_deleted' })]);
+    expect((await q('SELECT COUNT(*) AS n FROM face_group_suggestion')).rows[0].n).toBe(0);
+    expect((await q('SELECT COUNT(*) AS n FROM face_not_same')).rows[0].n).toBe(0);
+    expect((await q("SELECT COUNT(*) AS n FROM face_ops WHERE kind = 'group_delete'")).rows[0].n).toBe(1);
+    expect(await faceRow(a)).toBeUndefined();
+  });
+
+  it('purging the last photo of a named group closes its link too', async () => {
+    const a = await group();
+    const [d1] = await detections(a, 1);
+    ok(await attachPerson(deps(), a, randomUUID(), WHO));
+    await removeAssetFaces(rekDeps() as any, d1.asset);
+    expect(await faceRow(a)).toBeUndefined();
+    expect((await q('SELECT COUNT(*) AS n FROM face_group_person WHERE valid_to IS NULL')).rows[0].n).toBe(0);
+  });
+
+  it('a scan that cleans up before it runs again keeps a named group (empty), and an unnamed one goes', async () => {
+    const [named, plain] = [await group(), await group()];
+    const [dn] = await detections(named, 1);
+    const [dp] = await detections(plain, 1);
+    ok(await attachPerson(deps(), named, randomUUID(), WHO));
+    await removeAssetFaces(rekDeps() as any, dn.asset, { keepNamed: true });
+    await removeAssetFaces(rekDeps() as any, dp.asset, { keepNamed: true });
+    expect(await faceRow(named)).toBeDefined();
+    expect(await countIn(named)).toBe(0);
+    expect((await q('SELECT COUNT(*) AS n FROM face_group_person WHERE face_id = $1 AND valid_to IS NULL', [named])).rows[0].n).toBe(1);
+    expect(await faceRow(plain)).toBeUndefined();
+  });
+
+  it('the retire sweep leaves a merged-away group that still has a detection, and cleans the rest of the rows for one that is empty', async () => {
+    const [a, b, c] = [await group(), await group(), await group()];
+    await detections(a, 1);
+    await detections(b, 1);
+    await detections(c, 1);
+    ok(await mergeGroups(deps(), a, b, WHO));
+    ok(await mergeGroups(deps(), a, c, WHO));
+    await q("UPDATE faces SET retire_after = NOW() - INTERVAL '1 day' WHERE face_id IN ($1, $2)", [b, c]);
+    await q('INSERT INTO face_detections (face_id, asset_id, rek_face_id, bbox) VALUES ($1, $2, $3, $4)', [b, randomUUID(), 'late', '{}']); // landed in the hidden group
+    await q('INSERT INTO face_group_suggestion (face_id, person_id, score) VALUES ($1, $2, 85)', [c, randomUUID()]);
+    expect(await retireExpired(deps())).toBe(1);
+    expect(await faceRow(b)).toBeDefined(); // not deleted: it still holds a detection
+    expect(await faceRow(c)).toBeUndefined();
+    expect((await q('SELECT COUNT(*) AS n FROM face_group_suggestion')).rows[0].n).toBe(0);
   });
 });
