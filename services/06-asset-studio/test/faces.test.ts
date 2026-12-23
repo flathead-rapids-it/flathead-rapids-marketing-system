@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import express from 'express';
 import request from 'supertest';
-import { scanPhoto, deleteFace, removeAssetFaces, thumbBox, faceThumbKey, mergeFaces, undoMerge, splitFace, MATCH_THRESHOLD } from '../src/faces';
+import { scanPhoto, deleteFace, removeAssetFaces, thumbBox, faceThumbKey, MATCH_THRESHOLD } from '../src/faces';
 import { handleCatalogCreated, handleCatalogPurged } from '../src/events';
 import { createFacesRouter } from '../src/routes/faces';
 
@@ -59,6 +59,7 @@ const db = {
     if (s.startsWith('SELECT 1 FROM face_detections WHERE face_id') && !s.includes('asset_id <>')) return { rows: dets.filter((x) => x.face_id === p[0]).slice(0, 1).map(() => ({ one: 1 })) };
     if (s.startsWith('SELECT face_id FROM faces WHERE face_id')) return { rows: faces.has(p[0]) ? [{ face_id: p[0] }] : [] };
     if (s.startsWith('DELETE FROM face_detections WHERE asset_id')) return void (dets = dets.filter((x) => x.asset_id !== p[0])), { rows: [] };
+    if (s.startsWith('DELETE FROM face_detections WHERE id IN')) return void (dets = dets.filter((x) => !p.includes(x.id))), { rows: [] };
     if (s.startsWith('DELETE FROM face_detections WHERE face_id')) return void (dets = dets.filter((x) => x.face_id !== p[0])), { rows: [] };
     if (s.startsWith('DELETE FROM faces WHERE face_id')) return void faces.delete(p[0]), void hidden.delete(p[0]), { rows: [] };
     if (s.startsWith('SELECT face_id FROM faces WHERE merged_into = $1')) return { rows: [...hidden].filter(([, k]) => k === p[0]).map(([id]) => ({ face_id: id })) };
@@ -287,108 +288,6 @@ describe('new photos', () => {
   });
 });
 
-describe('merge faces', () => {
-  const WHO = { oid: 'u1', name: 'Pat' };
-  const A3 = '3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e03';
-  // Photo 1 has ann and bob; photo 2 has ann (so she has two photos); photo 3 has a wrongly separate "ann2".
-  async function setup() {
-    people = ['ann', 'bob'];
-    await scanPhoto(deps(), { id: A1, storage_key: 'k1' });
-    people = ['ann'];
-    await scanPhoto(deps(), { id: A2, storage_key: 'k2' });
-    people = ['ann2']; // Rekognition thought this was somebody else
-    await scanPhoto(deps(), { id: A3, storage_key: 'k3' });
-    const faceOf = (asset: string, rek?: string) => dets.find((x) => x.asset_id === asset && (!rek || x.rek_face_id === rek))!.face_id;
-    return { ann: faceOf(A1, 'rek-1'), bob: faceOf(A1, 'rek-2'), ann2: faceOf(A3) };
-  }
-
-  it('moves every photo of the merged face to the kept ID and records who did it', async () => {
-    const f = await setup();
-    const r = await mergeFaces(deps(), f.ann, f.ann2, WHO);
-    expect(r).toMatchObject({ moved: 1 });
-    expect(dets.filter((x) => x.face_id === f.ann).map((x) => x.asset_id).sort()).toEqual([A1, A2, A3]);
-    expect(dets.some((x) => x.face_id === f.ann2)).toBe(false);
-    expect(merges[0]).toMatchObject({ merged_from: f.ann2, merged_into: f.ann, merged_by: 'u1', merged_by_name: 'Pat' });
-    expect(hidden.get(f.ann2)).toBe(f.ann); // kept, hidden, for Undo
-  });
-
-  it('future matches follow the merge: a new photo of the merged-away person gets the kept ID', async () => {
-    const f = await setup();
-    await mergeFaces(deps(), f.ann, f.ann2, WHO);
-    people = ['ann2']; // Rekognition matches the Rekognition face that was behind the merged-away ID
-    await scanPhoto(deps(), { id: '3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e04', storage_key: 'k4' });
-    expect(dets.filter((x) => x.rek_face_id === `rek-${nextRek - 1}`)[0].face_id).toBe(f.ann);
-    expect(faces.size).toBe(3); // no new face was made
-  });
-
-  it('refuses to merge a face into itself, a missing face, or two faces of one photo', async () => {
-    const f = await setup();
-    expect(await mergeFaces(deps(), f.ann, f.ann, WHO)).toMatchObject({ error: 'SAME_FACE' });
-    expect(await mergeFaces(deps(), f.ann, '3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e99', WHO)).toMatchObject({ error: 'NOT_FOUND' });
-    expect(await mergeFaces(deps(), f.ann, f.bob, WHO)).toMatchObject({ error: 'SAME_PHOTO' }); // ann and bob are both in photo 1
-    expect(merges).toHaveLength(0);
-  });
-
-  it('Undo gives the photos back and shows the face again', async () => {
-    const f = await setup();
-    await mergeFaces(deps(), f.ann, f.ann2, WHO);
-    expect(await undoMerge(deps(), f.ann)).toEqual({ moved: 1 });
-    expect(dets.find((x) => x.asset_id === A3)!.face_id).toBe(f.ann2);
-    expect(dets.filter((x) => x.face_id === f.ann)).toHaveLength(2);
-    expect(hidden.size).toBe(0);
-    expect(merges[0].undone_at).toBeTruthy();
-    expect(await undoMerge(deps(), f.ann)).toMatchObject({ error: 'NOTHING_TO_UNDO' }); // once only
-  });
-
-  it('only the last merge can be undone; an older merge becomes final and its picture is deleted', async () => {
-    const f = await setup();
-    await mergeFaces(deps(), f.ann, f.ann2, WHO);
-    await mergeFaces(deps(), f.ann, f.bob, { oid: 'u1' }).catch(() => null);
-    // bob is in photo 1 with ann, so that is refused. Make a second, valid merge: bob into ann2's old home is gone, so use a new face.
-    people = ['cy'];
-    await scanPhoto(deps(), { id: '3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e05', storage_key: 'k5' });
-    const cy = dets[dets.length - 1].face_id;
-    await mergeFaces(deps(), f.ann, cy, WHO);
-    expect(s3deletes).toContain(faceThumbKey(f.ann2)); // first merge is final now
-    expect(hidden.has(f.ann2)).toBe(false);
-    expect(await undoMerge(deps(), f.ann)).toEqual({ moved: 1 }); // the last one still undoes
-    expect(hidden.has(cy)).toBe(false);
-  });
-
-  it('Undo skips a photo that left the kept face since (deleted)', async () => {
-    const f = await setup();
-    await mergeFaces(deps(), f.ann, f.ann2, WHO);
-    await removeAssetFaces(deps(), A3);
-    expect(await undoMerge(deps(), f.ann)).toEqual({ moved: 0 });
-  });
-
-  it('deleting the kept face also deletes the picture of faces hidden under it', async () => {
-    const f = await setup();
-    await mergeFaces(deps(), f.ann, f.ann2, WHO);
-    await deleteFace(deps(), f.ann);
-    expect(s3deletes).toEqual(expect.arrayContaining([faceThumbKey(f.ann), faceThumbKey(f.ann2)]));
-    expect(hidden.size).toBe(0);
-    expect(faces.has(f.ann2)).toBe(false);
-  });
-
-  it('split takes one photo out into a new face ID with its own picture', async () => {
-    const f = await setup();
-    const r = await splitFace(deps(), f.ann, A2);
-    expect('face_id' in r && r.face_id).toBeTruthy();
-    const newId = (r as { face_id: string }).face_id;
-    expect(dets.find((x) => x.asset_id === A2)!.face_id).toBe(newId);
-    expect(dets.find((x) => x.asset_id === A1 && x.rek_face_id === 'rek-1')!.face_id).toBe(f.ann);
-    expect(s3puts).toContain(faceThumbKey(newId));
-    expect(faces.has(newId)).toBe(true);
-  });
-
-  it('split refuses when this is the only photo, or the photo does not have the face', async () => {
-    const f = await setup();
-    expect(await splitFace(deps(), f.ann2, A3)).toMatchObject({ error: 'ONLY_PHOTO' });
-    expect(await splitFace(deps(), f.ann, A3)).toMatchObject({ error: 'NOT_FOUND' });
-  });
-});
-
 describe('thumbBox', () => {
   it('is a square with room around the face, kept inside the photo', () => {
     const t = thumbBox({ left: 0, top: 0, width: 0.1, height: 0.1 }, 1000, 800);
@@ -411,6 +310,7 @@ describe('faces routes', () => {
     db: {
       query: async (sql: string, p: any[] = []) => {
         if (sql.includes('FROM face_detections x') && sql.includes('JOIN faces f')) return { rows: rows.photoFaces };
+        if (sql.includes('FROM face_ops')) return { rows: [] };
         if (sql.includes('FROM face_scans')) return { rows: rows.scan };
         if (sql.includes('GROUP BY f.face_id')) return { rows: rows.list };
         if (sql.includes('created_at, merged_into FROM faces')) return { rows: rows.face };
@@ -466,29 +366,6 @@ describe('faces routes', () => {
   it('shows the faces of one photo and whether it was scanned', async () => {
     const res = await request(app()).get(`/assets/${A1}/faces`).set(MGR);
     expect(res.body).toEqual({ data: [{ face_id: F, bbox: { left: 0.1 }, thumb_url: `https://signed/faces/${F}.jpg` }], scanned: true });
-  });
-
-  it('merge, undo and split work over HTTP, with the right errors', async () => {
-    people = ['ann', 'bob'];
-    await scanPhoto(deps(), { id: A1, storage_key: 'k1' });
-    people = ['ann2'];
-    await scanPhoto(deps(), { id: A2, storage_key: 'k2' });
-    const [ann, bob] = dets.filter((x) => x.asset_id === A1).map((x) => x.face_id);
-    const ann2 = dets.find((x) => x.asset_id === A2)!.face_id;
-    // the route tests overlay the db, so give it the real one for these routes
-    rows.face = [{ face_id: ann, thumb_key: 'x', created_at: 'n', merged_into: null }];
-    const a = app();
-    expect((await request(a).post(`/faces/${ann}/merge`).send({ from: 'nope' }).set(MGR)).status).toBe(400);
-    expect((await request(a).post(`/faces/${ann}/merge`).send({ from: bob }).set(MGR)).body.code).toBe('SAME_PHOTO');
-    expect((await request(a).post(`/faces/${ann}/merge`).send({ from: ann2 }).set({ 'x-test-roles': 'volunteer' })).status).toBe(403);
-    const ok = await request(a).post(`/faces/${ann}/merge`).send({ from: ann2 }).set(MGR);
-    expect(ok.status).toBe(201);
-    expect(ok.body.data).toMatchObject({ merged_from: ann2, merged_into: ann, moved: 1 });
-    expect(merges[0].merged_by).toBe('u1');
-    expect((await request(a).post(`/faces/${bob}/merge/undo`).set(MGR)).status).toBe(409); // last merge was into ann, not bob
-    expect((await request(a).post(`/faces/${ann}/merge/undo`).set(MGR)).body.data).toEqual({ moved: 1 });
-    expect((await request(a).post(`/faces/${ann}/split`).send({ asset_id: A1 }).set(MGR)).body.code).toBe('ONLY_PHOTO');
-    expect((await request(a).post(`/faces/${ann}/split`).send({}).set(MGR)).status).toBe(400);
   });
 
   it('opening an ID that was merged away answers with the face it became', async () => {

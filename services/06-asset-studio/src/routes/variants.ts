@@ -13,8 +13,12 @@ export const VIEW_LINK_SECONDS = 900;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PLATFORMS = new Set(['facebook', 'instagram', 'meta_feed', 'meta_story', 'instagram_feed', 'youtube_thumb', 'youtube_video', 'tiktok', 'google_display', 'email_header', 'print']);
 
-export interface Db {
-  query(text: string, params?: unknown[]): Promise<{ rows: any[] }>;
+export interface TxQuery {
+  query(text: string, params?: unknown[]): Promise<{ rows: any[]; rowCount?: number | null }>;
+}
+export interface Db extends TxQuery {
+  /** One transaction, whole-function retry on a DSQL 40001 conflict (@frys/db). Fakes without it cannot run face operations. */
+  transaction?<T>(fn: (tx: TxQuery) => Promise<T>): Promise<T>;
 }
 
 export interface Deps {
