@@ -72,8 +72,8 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
     const photos = await Promise.all(
       rows.map(async (r) => ({ asset_id: r.asset_id, name: r.title ?? r.original_name, bbox: r.bbox, thumb_url: await link(r.thumb_key ?? r.storage_key) }))
     );
-    const m = await lastMerge(d);
-    const undo = m && m.merged_into === id ? { merged_from: m.merged_from, merged_at: m.merged_at, merged_by_name: m.merged_by_name, moved: m.detection_ids.length } : null;
+    const m = await lastMerge(d, id);
+    const undo = m ? { merge_id: m.id, merged_from: m.merged_from, merged_at: m.merged_at, merged_by_name: m.merged_by_name, moved: m.moved } : null;
     res.json({ data: { face_id: face[0].face_id, created_at: face[0].created_at, thumb_url: await link(face[0].thumb_key), photos, last_merge: undo } });
   }));
 
@@ -110,7 +110,7 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
 
   router.post('/faces/:id/merge/undo', team, wrap(async (req: any, res) => {
     if (!UUID.test(req.params.id)) return bad(res, 404, 'NOT_FOUND', 'Face not found');
-    const r = await undoMerge(d, req.params.id);
+    const r = await undoMerge(d, req.params.id, { oid: req.user.oid, name: req.user.name });
     if (isFailure(r)) return failed(res, r);
     console.log('studio faces: merge undone', { into: req.params.id, by: req.user.oid, moved: r.moved });
     res.json({ data: r });
@@ -119,7 +119,7 @@ export function createFacesRouter(d: Deps & Pick<FaceDeps, 'collection'>): Route
   router.post('/faces/:id/split', team, wrap(async (req: any, res) => {
     const asset = req.body?.asset_id;
     if (!UUID.test(req.params.id) || typeof asset !== 'string' || !UUID.test(asset)) return bad(res, 400, 'BAD_REQUEST', 'Say which photo to split off.');
-    const r = await splitFace(d, req.params.id, asset);
+    const r = await splitFace(d, req.params.id, asset, { oid: req.user.oid, name: req.user.name });
     if (isFailure(r)) return failed(res, r);
     console.log('studio faces: split', { from: req.params.id, asset, into: r.face_id, by: req.user.oid });
     res.status(201).json({ data: r });
