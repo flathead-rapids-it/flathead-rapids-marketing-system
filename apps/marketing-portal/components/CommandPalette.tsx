@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import type { NavItem } from '../lib/nav';
 import { buildCommands, goStep, idTargets, isPaletteKey, isSheetKey, matchCommands, type Command, type GoState } from '../lib/commands';
 import { copyText } from '../lib/deeplink';
+import { openFeedback } from '../lib/feedback';
 import ShortcutsSheet from './ShortcutsSheet';
 import { useOverlayKeys } from './useOverlayKeys';
 import { useScrollLock } from './useScrollLock';
@@ -43,6 +44,7 @@ function Palette({ nav, onClose, onSheet }: { nav: NavItem[]; onClose: () => voi
         if (c.type === 'go') go(c.href);
         else if (c.type === 'open-by-id') { setById(true); setQuery(''); setActive(0); }
         else if (c.type === 'shortcuts') { onClose(); onSheet(); }
+        else if (c.type === 'feedback') { onClose(); openFeedback(); }
         else void copyText(window.location.href).then((ok) => { setNote(ok ? 'Link copied.' : 'Could not copy the link.'); if (ok) setTimeout(onClose, 600); });
       },
     }));

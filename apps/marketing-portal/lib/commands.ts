@@ -1,4 +1,5 @@
 // Command palette logic (UX PR-4). Pure functions, no React, so they test in node.
+import { FEEDBACK_ADMIN_HREF } from './feedback';
 import { isTyping, SHORTCUT_HELP, type KeyInfo } from './shortcuts';
 import type { NavItem } from './nav';
 import { EMAIL_VIEW, GROUPS, OPTED_OUT_VIEW, OVERVIEW, PEOPLE, PERSON_VIEW, TEAM_VIEW, TEMPLATE_DESIGN } from './mail-routes';
@@ -19,7 +20,7 @@ export const GO_KEYS: Record<string, string> = {
 
 export type Command =
   | { id: string; label: string; hint?: string; type: 'go'; href: string }
-  | { id: string; label: string; hint?: string; type: 'copy-link' | 'shortcuts' | 'open-by-id' };
+  | { id: string; label: string; hint?: string; type: 'copy-link' | 'shortcuts' | 'open-by-id' | 'feedback' };
 
 /** Every page this person can open (taken from navFor, not copied), then the page-independent actions. */
 export function buildCommands(nav: NavItem[]): Command[] {
@@ -30,8 +31,14 @@ export function buildCommands(nav: NavItem[]): Command[] {
     type: 'go',
     href: n.href,
   }));
+  // Admins (who see Settings) also get the page that lists the feedback.
+  const admin: Command[] = nav.some((n) => n.href === '/settings/')
+    ? [{ id: 'go:feedback-admin', label: 'Go to Settings > Feedback', type: 'go', href: FEEDBACK_ADMIN_HREF }]
+    : [];
   return [
     ...pages,
+    ...admin,
+    { id: 'feedback', label: 'Send feedback', type: 'feedback' },
     { id: 'open-by-id', label: 'Open by ID…', type: 'open-by-id' },
     { id: 'copy-link', label: 'Copy link to this page', type: 'copy-link' },
     { id: 'shortcuts', label: 'Show keyboard shortcuts', hint: '?', type: 'shortcuts' },
@@ -82,6 +89,7 @@ export const ID_TYPES: { label: string; path: string; gate?: string; param: stri
   { label: 'Person', path: PERSON_VIEW, gate: PEOPLE, param: 'id' },
   { label: 'Team', path: TEAM_VIEW, gate: PEOPLE, param: 'id' },
   { label: 'Group or segment', path: GROUPS, gate: PEOPLE, param: 'open' },
+  { label: 'Feedback', path: FEEDBACK_ADMIN_HREF, gate: '/settings/', param: 'id' },
   { label: 'Opted-out address', path: OPTED_OUT_VIEW, gate: OVERVIEW, param: 'id' },
 ];
 
