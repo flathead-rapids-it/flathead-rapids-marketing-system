@@ -91,6 +91,21 @@ router.post('/people', staff(), h(async (req, res) => {
 }));
 
 // GET /people/:id : the person with addresses, relationships (both sides) and open recipient links.
+// GET /people/lookup?ids=<uuid>,<uuid>... (up to 50). The narrow read for other services and screens that hold only a person id
+// (the Faces page): name and status, nothing else. No contact details, no birth data, no notes. Unknown ids are left out.
+// Merged people are returned with merged_into_id so the caller can follow it.
+router.get('/people/lookup', staff(), h(async (req, res) => {
+  const raw = typeof req.query.ids === 'string' ? req.query.ids.split(',').map((x) => x.trim()).filter(Boolean) : [];
+  if (!raw.length) throw badRequest('Say which people: ids=<id>,<id>');
+  if (raw.length > 50) throw badRequest('At most 50 ids per call');
+  const ids = [...new Set(raw.map((x) => uuid(x, 'ids')))];
+  const { rows } = await getStore().query(
+    `SELECT id, first_name, last_name, status, merged_into_id FROM people WHERE id IN (${ids.map((_, i) => `$${i + 1}`).join(', ')})`,
+    ids
+  );
+  res.json({ data: rows });
+}));
+
 router.get('/people/:id', staff(), h(async (req, res) => {
   const id = uuid(req.params.id, 'id');
   const store = getStore();

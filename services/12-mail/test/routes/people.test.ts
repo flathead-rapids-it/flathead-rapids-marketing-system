@@ -124,3 +124,20 @@ describe('people', () => {
     expect(row.updated_by).toBe(other);
   });
 });
+
+describe('people lookup (the narrow read)', () => {
+  it('returns only id, name, status and merged_into_id, and leaves unknown ids out', async () => {
+    const joey = await mkPerson(FAMILY.joey);
+    const r = await api().get(`/people/lookup?ids=${joey.id},3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e99`).set(manager());
+    expect(r.status).toBe(200);
+    expect(r.body.data).toEqual([{ id: joey.id, first_name: 'Joey', last_name: 'Doe', status: 'active', merged_into_id: null }]);
+  });
+
+  it('refuses no ids, a bad id, more than 50, and a caller who is not staff', async () => {
+    expect((await api().get('/people/lookup').set(manager())).status).toBe(400);
+    expect((await api().get('/people/lookup?ids=nope').set(manager())).status).toBe(400);
+    const many = Array.from({ length: 51 }, (_, i) => `3f2b8c1e-5d4a-4e9b-9c7a-${String(i).padStart(12, '0')}`).join(',');
+    expect((await api().get(`/people/lookup?ids=${many}`).set(manager())).status).toBe(400);
+    expect((await api().get('/people/lookup?ids=3f2b8c1e-5d4a-4e9b-9c7a-1a2b3c4d5e99')).status).toBe(401);
+  });
+});
