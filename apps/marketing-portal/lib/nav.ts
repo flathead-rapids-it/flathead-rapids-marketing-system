@@ -27,6 +27,9 @@ export const NAV: NavItem[] = [
   { href: APPROVALS_HREF, label: 'Approvals', icon: '✓' },
   { href: '/posts/', label: 'Posts', icon: '☰' },
   { href: '/measure/', label: 'Measure', icon: '◔' },
+  // Ads and Creatives (marketing managers and admins, like every item; the Shell lets in no one else). Under More on the phone.
+  { href: '/ads/', label: 'Ads', icon: '◈' },
+  { href: '/creatives/', label: 'Creatives', icon: '◇' },
   // Email module (M8). Under More on the phone. The Shell lets in marketing managers and admins only, so nobody else sees them.
   { href: '/people/', label: 'People', icon: '☺' },
   { href: '/mail/', label: 'Email', icon: '✉' },

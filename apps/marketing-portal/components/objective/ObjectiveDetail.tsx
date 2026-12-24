@@ -14,6 +14,7 @@ import { loadErrorKind } from '../../lib/campaigns';
 import { exactTime, objErrorText, rangeText, statusActions, type Objective, type ObjectiveStatus } from '../../lib/objectives';
 import { defaultTab, listStage, type Stage } from '../../lib/objectiveFlow';
 import Skeleton from '../Skeleton';
+import AdsPlans from './AdsPlans';
 import HistoryList from './HistoryList';
 import ItemsTab from './ItemsTab';
 import KpiEditor from './KpiEditor';
@@ -136,6 +137,7 @@ export default function ObjectiveDetail({ id, onChanged, onDeleted, onStage }: {
       {tab === 'goals' && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
           <KpiEditor objective={o} editable={canWrite && !closed} onChanged={refresh} />
+          <AdsPlans objectiveId={o.id} />
           {canWrite && (
             <div className="flex flex-wrap gap-2">
               {statusActions(o.status).map((a) => (
