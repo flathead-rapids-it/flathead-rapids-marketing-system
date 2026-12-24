@@ -68,6 +68,16 @@ export function requiredFileChecks(slot: SlotSpec): Rule[] {
   return slot.rules.filter((r) => ids.has(r.check));
 }
 
+/**
+ * False when a rule is conditional on video length and the file is shorter (value.fromMs, e.g. Meta Reels
+ * minimum width 500 px from 30 s). An unknown length applies the rule (stricter). File checkers call this per rule.
+ */
+export function ruleApplies(rule: Rule, info: { durationMs?: number }): boolean {
+  const from = (rule.value as { fromMs?: unknown } | null)?.fromMs;
+  if (typeof from !== 'number') return true;
+  return info.durationMs === undefined || info.durationMs >= from;
+}
+
 /** V4 implements this. Same result shape as planChecks, so one status function covers both. */
 export type FileChecker = (input: FileCheckInput) => CheckResult[];
 

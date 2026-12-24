@@ -32,6 +32,11 @@ export interface PlanOptions {
   now?: string;
   /** Rules older than this many days get a spec_fresh warning. Default 90. */
   freshDays?: number;
+  /**
+   * Default false: a rule whose input is missing (duration_ms, overlays, now, youtube_privacy) is skipped.
+   * True: it fails instead, at the rule's own severity (spec_fresh: warn), so a caller that forgot an input is seen.
+   */
+  strict?: boolean;
 }
 
 export interface CheckResult {
@@ -140,7 +145,10 @@ export function planChecks(slot: SlotSpec, input: PlanInput, opts: PlanOptions =
         break;
       }
       case 'duration': {
-        if (input.duration_ms === undefined) break;
+        if (input.duration_ms === undefined) {
+          if (opts.strict) out.push(res(r, 'duration', false, 'length not given: cannot check the duration limit'));
+          break;
+        }
         const x = v<{ minMs?: number; maxMs?: number }>(r);
         const d = input.duration_ms;
         const ok = (x.minMs === undefined || d >= x.minMs) && (x.maxMs === undefined || d <= x.maxMs);
@@ -150,6 +158,12 @@ export function planChecks(slot: SlotSpec, input: PlanInput, opts: PlanOptions =
       case 'youtube_ready': {
         const allowed = v<{ privacy: string[] }>(r).privacy;
         const has = !!input.youtube_video_id;
+        if (has && input.youtube_privacy === undefined) {
+          // Unknown privacy is not a pass. A warn (not an error) because the private-only reading is an inference; strict makes it an error.
+          const c = res(r, 'youtube_ready', false, 'YouTube privacy is unknown: check the video is public or unlisted');
+          out.push(opts.strict ? c : { ...c, level: 'warn' });
+          break;
+        }
         const priv = input.youtube_privacy === undefined || allowed.includes(input.youtube_privacy);
         out.push(res(r, 'youtube_ready', has && priv, !has ? 'needs a YouTube video id: upload the video to YouTube first' : !priv ? 'the YouTube video must be public or unlisted' : 'YouTube video ready'));
         break;
@@ -173,6 +187,22 @@ export function planChecks(slot: SlotSpec, input: PlanInput, opts: PlanOptions =
         });
       });
     }
+  }
+
+  if (!input.overlays && opts.strict) {
+    for (const z of slot.safe_zones)
+      out.push({
+        id: 'overlay_in_safe',
+        rule: `${slot.id}#safe:${z.id}`,
+        level: z.severity,
+        ok: false,
+        tag: z.tag,
+        message: `overlays not given: cannot check the ${z.id} safe box`,
+      });
+  }
+
+  if (!opts.now && opts.strict) {
+    out.push({ id: 'spec_fresh', rule: null, level: 'warn', ok: false, tag: 'house', message: 'today not given: cannot check how old the spec is' });
   }
 
   if (opts.now) {

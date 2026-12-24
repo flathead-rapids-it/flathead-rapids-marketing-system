@@ -254,7 +254,8 @@ function amazonVideo(id: string, label: string, r: { w: number; h: number }, siz
       rule(id, 'audio', 'error', 'V', 'A1', { codecs: ['aac'], minKbps: 192, sampleRatesHz: [44100, 48000], minChannels: 2 }, { core: true, note: 'site-served 192 kbps (third-party 128)' }),
       rule(id, 'codec', 'error', 'V', 'A1', { video: ['h264', 'mpeg2', 'mpeg4'], audio: ['aac'] }),
       rule(id, 'audio_rights', 'error', 'house', 'house', { allowed: ['none', 'owned'] }),
-      ...houseVideoRules(id, size),
+      // Amazon needs an AAC track (the audio rule above), so the house "no audio" rule would always fail here.
+      ...houseVideoRules(id, size).filter((x) => x.check !== 'audio_absent'),
     ],
     safe_zones: r.w === 9 ? [UNIVERSAL_SAFE_ZONE] : [],
   });

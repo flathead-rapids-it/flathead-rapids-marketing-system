@@ -8,5 +8,5 @@ export { countText, fits, pickLongestFit, suggestShorter, overBy } from './copy.
 export type { CountOptions, Suggestion } from './copy.js';
 export { planChecks, ageCheck, slotStatus, canGoLive, planCanGoLive } from './validate.js';
 export type { PlanInput, PlanOptions, CheckResult, SlotStatus, PlanGate, CopyValue } from './validate.js';
-export { FILE_CHECK_IDS, requiredFileChecks } from './filechecks.js';
+export { FILE_CHECK_IDS, requiredFileChecks, ruleApplies } from './filechecks.js';
 export type { FileCheckId, FileInfo, FileCheckInput, FileChecker } from './filechecks.js';

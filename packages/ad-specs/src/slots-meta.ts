@@ -21,6 +21,8 @@ interface MetaVideo {
   ratio: { w: number; h: number };
   size: { w: number; h: number };
   minW: number;
+  /** Larger minimum width for videos of 30 s or longer (page states it). Rule carries `fromMs`. */
+  minWLong?: number;
   durMs: [number, number];
   textMax?: number;
   safe: 'meta' | 'meta_unverified' | 'none';
@@ -34,11 +36,20 @@ interface MetaVideo {
 function metaVideo(m: MetaVideo): SlotSpec {
   const { id, src, tag } = m;
   const rules: Rule[] = [
-    rule(id, 'ratio', 'warn', m.ratioStated ? tag : 'S', src, { ...m.ratio, tolerance: 0.01 }, {
+    rule(id, 'ratio', m.ratioStated && tag === 'V' ? 'error' : 'warn', m.ratioStated ? tag : 'S', src, { ...m.ratio, tolerance: 0.01 }, {
       core: m.ratioStated && tag === 'V',
       note: m.ratioStated ? undefined : 'page states a 1% tolerance but names no ratio',
     }),
     rule(id, 'size_min', 'error', tag, src, { w: m.minW }, { core: true }),
+    ...(m.minWLong !== undefined
+      ? [
+          rule(id, 'size_min', 'error', tag, src, { w: m.minWLong, fromMs: 30_000 }, {
+            core: true,
+            suffix: 'long',
+            note: `applies to videos of 30 s or longer only (use ruleApplies); shorter videos need ${m.minW} px`,
+          }),
+        ]
+      : []),
     rule(id, 'bytes', 'error', tag, src, { max: 4 * GB }, { core: true }),
     rule(id, 'duration', 'error', tag, src, { minMs: m.durMs[0], maxMs: m.durMs[1] }, { core: true, note: m.note }),
     rule(id, 'container', 'warn', tag, src, ['mp4', 'mov']),
@@ -97,7 +108,7 @@ interface MetaImage {
 function metaImage(m: MetaImage): SlotSpec {
   const { id, src, tag } = m;
   const rules: Rule[] = [
-    rule(id, 'ratio', 'warn', tag, src, { ...m.ratio, tolerance: m.tolerance }, { core: tag === 'V' }),
+    rule(id, 'ratio', tag === 'V' ? 'error' : 'warn', tag, src, { ...m.ratio, tolerance: m.tolerance }, { core: tag === 'V' }),
     rule(id, 'size_min', 'error', tag, src, { w: m.minW, ...(m.minH ? { h: m.minH } : {}) }, { core: true, note: m.note }),
     rule(id, 'bytes', 'error', tag, src, { max: 30 * MB }, { core: true }),
     rule(id, 'container', 'warn', 'S', src, ['jpg', 'png'], { note: 'formats are not listed on the page read' }),
@@ -134,6 +145,7 @@ export const META_SLOTS: SlotSpec[] = [
     ratio: R9x16,
     size: S1080x1920,
     minW: 250,
+    minWLong: 500,
     durMs: [0, 15 * 60_000],
     textMax: 44,
     safe: 'meta',
