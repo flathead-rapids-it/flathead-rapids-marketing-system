@@ -24,8 +24,10 @@ describe('buildRegistry', () => {
 });
 
 describe('folder discovery', () => {
-  it('has no adapters yet in the real tree', () => {
-    expect(discoverAdapters().list()).toEqual([]);
+  it('registers every adapter folder in the real tree, one per platform', () => {
+    const platforms = discoverAdapters().list().map((a) => a.platform);
+    expect(new Set(platforms).size).toBe(platforms.length);
+    expect(platforms).toContain('x_ads');
   });
 
   it('loads each folder with an index, skips _ and . folders and plain files', () => {
