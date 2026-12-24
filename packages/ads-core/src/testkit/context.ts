@@ -37,9 +37,10 @@ export const killContext = (plan: Pick<AdPlan, 'account'>, fetch: FetchFn = noFe
 export const activateContext = (c: CreateContext, goLiveAuditId = 'audit-1'): ActivateContext => ({ ...c, goLiveAuditId });
 
 /** Add the byte reader and byte fetch an uploadCreative needs. Defaults: 8 bytes, and a fetchBytes that throws. */
-export function uploadContext(c: CreateContext, deps: Partial<Pick<UploadContext, 'readObject' | 'fetchBytes'>> = {}): UploadContext {
+export function uploadContext(c: CreateContext, deps: Partial<Pick<UploadContext, 'readObject' | 'fetchBytes' | 'credentials'>> = {}): UploadContext {
   return {
     ...c,
+    ...(deps.credentials ? { credentials: deps.credentials } : {}),
     readObject: deps.readObject ?? (async () => new Uint8Array(8)),
     fetchBytes: deps.fetchBytes ?? (async () => { throw new Error('test context has no fetchBytes; pass one'); }),
   };

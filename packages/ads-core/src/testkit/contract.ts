@@ -36,7 +36,7 @@ export interface ContractHarness {
    * Creative upload (optional). When the adapter has uploadCreative, give a VALID variant its
    * fixture server accepts, and the byte reader / byte fetch for it. Without it, the upload cases are skipped.
    */
-  upload?: { variant: CreativeVariant; readObject?: UploadContext['readObject']; fetchBytes?: UploadContext['fetchBytes'] };
+  upload?: { variant: CreativeVariant; readObject?: UploadContext['readObject']; fetchBytes?: UploadContext['fetchBytes']; credentials?: Record<string, string> };
   addForeignActive?: (adapter: AdsAdapter, accountId: string) => string | Promise<string>;
 }
 
@@ -295,7 +295,7 @@ export function runAdsAdapterContract(name: string, h: ContractHarness): void {
       async function ready() {
         const { adapter, fetch } = h.make();
         const { t, plan } = await prepare(adapter, fetch);
-        return { adapter, t, plan, uctx: uploadContext(t.ctx, { readObject: up?.readObject, fetchBytes: up?.fetchBytes }) };
+        return { adapter, t, plan, uctx: uploadContext(t.ctx, { readObject: up?.readObject, fetchBytes: up?.fetchBytes, credentials: up?.credentials }) };
       }
 
       it('requiredSlots() is pure, deterministic and includes the variant slot', () => {
