@@ -180,6 +180,16 @@ describe('plans', () => {
     }
   });
 
+  it('a plan with zero creative variants cannot be approved (validatePlan no_assets runs on approve)', async () => {
+    const id = await completeDraft(alice, null);
+    const p = futurePlan();
+    await request(app).patch(`/plans/${id}`).set(alice).send({ creative: { ...p.creative, asset_variant_ids: [] } });
+    const res = await request(app).post(`/plans/${id}/approve`).set(bob).send({});
+    expect([res.status, res.body.code]).toEqual([400, 'INVALID_PLAN']);
+    expect(res.body.issues?.map((i: any) => i.code) ?? res.body.details?.issues?.map((i: any) => i.code)).toContain('no_assets');
+    expect(((await h.pg.query('SELECT status FROM ad_plans WHERE id = $1', [id])).rows[0] as { status: string }).status).toBe('draft');
+  });
+
   it('a plan whose special ad question is unanswered cannot be approved', async () => {
     const id = await completeDraft();
     await request(app).patch(`/plans/${id}`).set(alice).send({ special_ad_answered: false });

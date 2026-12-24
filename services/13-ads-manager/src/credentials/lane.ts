@@ -1,9 +1,7 @@
 // Lane check for credentials (review M4): a sandbox account must use the sandbox secret, a production account must not.
 // Pure and secret-free: it compares secret NAMES only. `names` is ADS_SECRET_NAMES (platform key to secret name, e.g. x, x-sandbox).
 // Returns a plain-text problem, or null when the pairing is fine.
-//
-// WIRING NEEDED (not done here, executor files belong to another worker): call it in src/executor.ts `credentials(account)` and
-// in src/kill.ts readCredentials before reading the secret, and refuse to read when it returns text. See .review/ads-fixB-handover.md.
+// Wired in executor/guard.ts (every platform call). Not wired in the kill switch on purpose: a pause with the wrong secret only fails, and refusing would leave an account running.
 
 export interface LaneAccount { platform: string; env: string; credential_ref: string | null }
 

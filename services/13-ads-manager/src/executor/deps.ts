@@ -44,6 +44,8 @@ export interface ExecutorDeps extends KillDeps {
   /** Terraform switches (ADS_ENABLED, ADS_LIVE_ALLOWED). Both are needed IN ADDITION to the database flags. */
   env: { ADS_ENABLED?: string; ADS_LIVE_ALLOWED?: string };
   consent: ConsentCheck;
+  /** ADS_SECRET_NAMES (platform key to secret name). Set = the guard refuses an account on the wrong lane's secret (review M4). */
+  secretNames?: Record<string, string>;
   /** Per platform and UTC day: most platform calls the guard lets through. Default DEFAULT_DAILY_OPS. */
   opsDaily?: Partial<Record<AdPlatform, number>>;
 }

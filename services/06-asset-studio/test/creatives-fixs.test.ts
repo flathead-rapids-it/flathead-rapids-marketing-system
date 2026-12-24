@@ -24,12 +24,6 @@ const PHOTO = '5c5c5c5c-0000-4000-8000-000000000030';
 const REEL = '9a8b7c6d-0000-4000-8000-000000000010';
 const REELS = 'meta.ig_reels.video';
 
-/** The same slot with its copy_len rules at error level, so a too-long text must change the status. */
-const strictCopy = (id: string): SlotSpec => {
-  const s = getSlot(id)!;
-  return { ...s, rules: s.rules.map((r) => (r.check === 'copy_len' ? { ...r, severity: 'error' as const } : r)) };
-};
-
 describe('H1: the words are checked', () => {
   it('copy that is too long fails copy_len, audio rights fail closed, and the YouTube state is not judged here', () => {
     const slot = getSlot(REELS)!;
@@ -89,9 +83,9 @@ describe('database fixes', () => {
   it('H1: a copy edit re-checks the old file: a too-long text leaves the row not valid, the file checks stay', async () => {
     await master({ copy: { primary_texts: ['x'.repeat(280)] } });
     await variant({ stale: 'copy_changed', checks: [{ id: 'moov_first', ok: true, level: 'error', rule: 'r' }, { id: 'copy_len', ok: true, level: 'error', rule: 'old' }] });
-    const slot = strictCopy(REELS);
+    const slot = getSlot(REELS)!; // the copy_len rule is an error here: the Reels text limit is vendor-stated
     const m = (await db.query('SELECT * FROM creative_masters WHERE id = $1', [M])).rows[0];
-    await recheckCopy(db, { ...m, copy_version: 2 }, { ...slot, spec_hash: getSlot(REELS)!.spec_hash });
+    await recheckCopy(db, { ...m, copy_version: 2 }, slot);
     const r = await row();
     expect(r.stale_reason).toBeNull();
     expect(r.copy_version).toBe(2);
@@ -110,6 +104,7 @@ describe('database fixes', () => {
     const r = await row();
     expect(r.stale_reason).toBeNull();
     expect(r.checks.some((c: any) => c.id === 'copy_len' && c.ok === false)).toBe(true);
+    expect(r.status).not.toBe('valid'); // a too-long text on a video slot leaves the row not valid
     expect(r.checks.some((c: any) => c.id === 'audio_rights')).toBe(true);
   });
 
