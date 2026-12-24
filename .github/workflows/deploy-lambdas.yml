@@ -122,9 +122,11 @@ jobs:
             if [ -f services/12-mail/src/$w-lambda.ts ]; then node scripts/package-lambda.mjs 12-mail build/mail-$w.zip $w-lambda; fi
           done
           # Ads manager (infra/terraform/ads.tf): web API, executor, kill Lambda. Each is bundled once its entry file exists
-          # (src/api.ts, src/executor.ts, src/kill.ts; the kill entry is added by the K1 slice).
+          # (src/api.ts, src/executor.ts, src/kill.ts which re-exports src/kill/index.ts). All three must exist: a missing
+          # entry or a bundle without its handler fails the build instead of leaving the placeholder in place.
           for e in api executor kill; do
-            if [ -f services/13-ads-manager/src/$e.ts ]; then node scripts/package-lambda.mjs 13-ads-manager build/ads-$e.zip $e; fi
+            node scripts/package-lambda.mjs 13-ads-manager build/ads-$e.zip $e
+            node -e "if (typeof require('./build/lambda-13-ads-manager-$e/dist/$e.js').handler !== 'function') process.exit(1)" || { echo "::error::ads-$e bundle has no handler"; exit 1; }
           done
           # The five web APIs (src/api.ts)
           node scripts/package-lambda.mjs 01-identity build/identity-api.zip api
