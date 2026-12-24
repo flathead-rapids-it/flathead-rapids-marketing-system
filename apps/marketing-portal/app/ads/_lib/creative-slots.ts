@@ -3,6 +3,8 @@
 import type { AdPlanRow, AdPlatform } from '../../../lib/ads-api';
 import { approvalGate, pickVariant, type Master, type Variant } from '../../../components/creatives/model';
 import { slotInfo } from '../../../components/creatives/slots';
+import type { CreativesSource } from '../../../components/creatives/source';
+import { PLATFORM_NAME, planProblems } from './plans';
 
 type Needs = Pick<AdPlanRow, 'platform' | 'channels' | 'objective_type'>;
 
@@ -50,3 +52,16 @@ export function slotGate(required: readonly string[], state: MasterState, platfo
 
 /** Text for a master in the picker. */
 export const masterLabel = (m: Pick<Master, 'name' | 'kind' | 'media_version'>): string => `${m.name} (${m.kind}, version ${m.media_version})`;
+
+/** Is "Send for approval" on for this plan? The editor's own rule: no plan problems, and a master creative whose needed sizes are all Valid. */
+export async function canSend(plan: AdPlanRow, source: Pick<CreativesSource, 'get'>): Promise<boolean> {
+  if (planProblems(plan).length > 0) return false;
+  let state: MasterState = { status: 'none' };
+  if (plan.master_creative_id) {
+    try {
+      const d = await source.get(plan.master_creative_id);
+      state = d ? { status: 'ready', master: d.master, variants: d.variants } : { status: 'error' };
+    } catch { state = { status: 'error' }; }
+  }
+  return slotGate(requiredSlotsFor(plan), state, PLATFORM_NAME[plan.platform]).ok;
+}

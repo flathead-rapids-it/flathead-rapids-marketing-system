@@ -89,7 +89,6 @@ const BLOCKED: Record<string, string> = {
   consent_unknown: 'Photo or video consent is not confirmed yet.',
   consent_blocked: 'Consent is blocked for a person in this creative.',
   copy_too_long: 'A text is too long for this size.',
-  music_rights: 'The Reel’s music cannot be used in paid ads.',
 };
 export const blockedText = (r: string | null | undefined): string => (r ? BLOCKED[r] ?? r.replace(/_/g, ' ') : 'Blocked.');
 

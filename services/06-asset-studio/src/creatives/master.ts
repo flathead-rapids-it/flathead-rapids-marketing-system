@@ -20,6 +20,22 @@ export const COPY_FIELDS = ['copy'] as const;
 /** Fields that change neither. */
 export const PLAIN_FIELDS = ['name', 'objective_id', 'status'] as const;
 
+/**
+ * What a consent checker looks at: every asset resolved from the master's source, its logo and its asset_ids (review M1).
+ * A Reel source holds no asset ids of its own, so the caller passes the Reel's assets as `fromReel`.
+ * An empty set can never be 'clear': nothing was looked at.
+ */
+export type ConsentInput = { master_id: string; asset_ids: string[] };
+
+export function consentInputFor(m: { id: string; source?: any; logo_asset_id?: string | null; asset_ids?: string[] | null }, fromReel: string[] = []): ConsentInput {
+  const s = m.source ?? {};
+  const ids = [...fromReel, s.asset_id, ...(Array.isArray(s.asset_ids) ? s.asset_ids : []), m.logo_asset_id, ...(m.asset_ids ?? [])];
+  return { master_id: m.id, asset_ids: [...new Set(ids.filter(isUuid))] };
+}
+
+/** Wrap a checker's answer: an empty input is 'unknown', whatever the checker said. */
+export const consentForInput = (input: ConsentInput, answer: ConsentState): ConsentState => (input.asset_ids.length === 0 ? 'unknown' : answer);
+
 export const MAX_OVERLAYS = 20;
 export const MAX_CAROUSEL = 10;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

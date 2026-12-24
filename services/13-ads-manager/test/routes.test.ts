@@ -50,8 +50,20 @@ beforeEach(async () => {
   });
 });
 
+/** The Studio rows a plan's creative points at (one master, one variant). Approving checks them. */
+async function seedCreative(o: { consent?: string; status?: string; stale?: string | null } = {}): Promise<void> {
+  const master = '00000000-0000-4000-8000-00000000cafe';
+  await h.pg.query("INSERT INTO creative_masters (id, name, kind, source, consent_state, created_by) VALUES ($1, 'm', 'image', '{}'::jsonb, $2, 'test') ON CONFLICT (id) DO NOTHING", [master, o.consent ?? 'clear']);
+  await h.pg.query(
+    `INSERT INTO creative_variants (id, master_id, media_version, copy_version, slot_id, spec_version, spec_hash, status, stale_reason, storage_key, width, height, size_bytes, copy_used)
+     VALUES ($1, $2, 1, 1, 'fake.x', '1', 'h0', $3, $4, 'k', 1080, 1080, 1000, '{}'::jsonb) ON CONFLICT (id) DO NOTHING`,
+    [futurePlan().creative.asset_variant_ids[0], master, o.status ?? 'valid', o.stale ?? null],
+  );
+}
+
 /** A complete draft made through the API, so the route code does the writing. */
-async function completeDraft(by = alice): Promise<string> {
+async function completeDraft(by = alice, creative: Parameters<typeof seedCreative>[0] | null = {}): Promise<string> {
+  if (creative) await seedCreative(creative);
   const id = (await request(app).post('/plans').set(by).send({})).body.data.id as string;
   const p = futurePlan();
   const res = await request(app).patch(`/plans/${id}`).set(by).send({
@@ -125,6 +137,7 @@ describe('plans', () => {
   });
 
   it('M2: a person who edited a plan cannot approve it or go live on it, even when not the creator', async () => {
+    await seedCreative();
     const id = (await request(app).post('/plans').set(alice).send({})).body.data.id; // Alice only presses New
     const p = futurePlan();
     const edit = await request(app).patch(`/plans/${id}`).set(bob).send({
@@ -149,6 +162,22 @@ describe('plans', () => {
     const live = await request(app).post(`/plans/${id2}/go-live`).set(carl).send({ confirm: id2.slice(0, 8) });
     expect(live.status).toBe(403);
     expect(live.body.code).toBe('EDITOR_CANNOT_GO_LIVE');
+  });
+
+  it('a plan cannot be approved while its creative is missing, unchecked, stale or consent-blocked (M6)', async () => {
+    const cases: Array<[Parameters<typeof seedCreative>[0] | null, string]> = [
+      [null, 'CREATIVE_MISSING'],
+      [{ status: 'invalid' }, 'CREATIVE_CHECKS'],
+      [{ consent: 'unknown' }, 'CREATIVE_CONSENT'],
+      [{ stale: 'media_changed' }, 'CREATIVE_STALE'],
+    ];
+    for (const [creative, code] of cases) {
+      await h.pg.exec('DELETE FROM ad_plans; DELETE FROM creative_variants; DELETE FROM creative_masters;');
+      const id = await completeDraft(alice, creative);
+      const res = await request(app).post(`/plans/${id}/approve`).set(bob).send({});
+      expect([res.status, res.body.code]).toEqual([400, code]);
+      expect(((await h.pg.query('SELECT status FROM ad_plans WHERE id = $1', [id])).rows[0] as { status: string }).status).toBe('draft');
+    }
   });
 
   it('a plan whose special ad question is unanswered cannot be approved', async () => {

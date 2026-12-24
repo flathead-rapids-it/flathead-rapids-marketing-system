@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import CreativeSlotsChecklist from '../../../components/creatives/CreativeSlotsChecklist';
-import { sourceFor } from '../../../components/creatives/source';
+import { modeMismatch, sourceFor } from '../../../components/creatives/source';
 import type { Master } from '../../../components/creatives/model';
 import IdChip from '../../../components/IdChip';
 import { useApi } from '../../../components/Shell';
@@ -15,8 +15,10 @@ import { Field, field, muted } from './parts';
 export function useMasterState(masterId: string | null, reloadKey = 0): { state: MasterState; retry: () => void } {
   const api = useApi();
   const source = useMemo(() => sourceFor(api), [api]);
-  const one = useLoad(() => (masterId ? source.get(masterId) : Promise.resolve(null)), [source, masterId, reloadKey]);
+  const mixed = modeMismatch(source);
+  const one = useLoad(() => (masterId && !mixed ? source.get(masterId) : Promise.resolve(null)), [source, masterId, reloadKey, mixed]);
   const state: MasterState = !masterId ? { status: 'none' }
+    : mixed ? { status: 'error' }
     : one.busy ? { status: 'loading' }
     : one.error || !one.data ? { status: 'error' }
     : { status: 'ready', master: one.data.master, variants: one.data.variants };
@@ -35,6 +37,7 @@ export default function MasterCreative({ masterId, onPick, required, state, retr
 
   return (
     <div className="grid gap-3" data-slot="master-creative">
+      {modeMismatch(source) && <p role="alert" className="rounded-md border border-amber-600 px-3 py-2 text-sm">Sample creatives are showing next to live ad plans. Creatives are not loaded, and Send for approval stays off.</p>}
       <Field label="Master creative" hint="The picture or video every ad size is made from.">
         <select className={field} value={masterId ?? ''} disabled={masters.busy} onChange={(e) => onPick(e.target.value || null)}>
           <option value="">{masters.busy ? 'Loading…' : 'Choose a master creative'}</option>
