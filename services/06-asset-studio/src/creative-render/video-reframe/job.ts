@@ -6,22 +6,24 @@
 //                 blocked 'unsupported_until_tb', never valid.
 // Per row: crop around the focal box or blur-fill (marked 'reframed'), trim to the slot's longest length (on the last whole beat when the
 // Reel spec has a beat plan, read only), encode for the slot, V4 file checks, one re-encode when a bitrate floor was missed.
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { GetObjectCommand } from '@aws-sdk/client-s3';
 import sharp from 'sharp';
-import { getSlot, planChecks, slotStatus, type CheckResult, type SlotSpec } from '@frys/ad-specs';
-import { buildFileInfo, fileChecks } from '../../creative-checks/index.js';
+import { getSlot, type CheckResult, type SlotSpec } from '@frys/ad-specs';
+import { buildFileInfo, checkVariantWords, fileChecks, today } from '../../creative-checks/index.js';
 import { isUuid } from '../../creatives/master.js';
-import { posterArgs, runFfmpeg } from '../../playback.js';
+import { runFfmpeg } from '../../playback.js';
 import { MAX_SOURCE_BYTES, parseMediaInfo } from '../../reel-args.js';
-import { block, claim, fail, finish, isLoaded, JobError, variantKey, type JobHandler, type RenderDeps } from '../common.js';
+import { block, claim, fail, head, HEAD_BYTES, isLoaded, JobError, publishVariant, type JobHandler, type RenderDeps } from '../common.js';
 import { ensureCleanRender } from '../clean.js';
-import { profileFor, type Profile } from '../encode.js';
-import { HEAD_BYTES, videoVariantJob } from '../video.js';
+import { bitrateFloor, encodeMeasured, PROFILE_FPS_NUM, profileFor } from '../encode.js';
+import { focusUnknownCheck, resolveFocal } from '../focus.js';
+import { placeOverlays } from '../overlays.js';
+import { videoVariantJob } from '../video.js';
 import { firstRate, floorRate, reframeArgs } from './args.js';
 import { durationLimits, fitPlan, stillMs, trimPlan, type FracBox } from './fit.js';
 
@@ -33,7 +35,6 @@ export const BLOCK = {
   tooShort: 'too_short',
 } as const;
 
-const OUT_FPS: Record<Profile, number> = { std30: 30, amazon2997: 30000 / 1001 };
 const is916 = (s: SlotSpec) => s.ratio.w * 16 === s.ratio.h * 9;
 
 /** The master source kinds that skip the 9:16 job (V3a) even for a 9:16 slot: they need a crop, not a copy of a finished Reel. */
@@ -53,17 +54,6 @@ export const videoRouterJob: JobHandler = async (d, job) => {
   if (slot && (!is916(slot) || REFRAME_SOURCES.has(kind))) return reframeVariantJob(d, job);
   return videoVariantJob(d, job);
 };
-
-async function head(path: string, n: number): Promise<Buffer> {
-  const f = await open(path, 'r');
-  try {
-    const buf = Buffer.alloc(n);
-    const { bytesRead } = await f.read(buf, 0, n, 0);
-    return buf.subarray(0, bytesRead);
-  } finally {
-    await f.close();
-  }
-}
 
 async function download(d: RenderDeps, key: string, to: string, maxBytes = MAX_SOURCE_BYTES): Promise<void> {
   const obj = await d.s3.send(new GetObjectCommand({ Bucket: d.bucket, Key: key }));
@@ -159,59 +149,38 @@ export const reframeVariantJob: JobHandler = async (d: ReframeDeps, job) => {
     if (typeof src === 'string') return block(d, id, src);
 
     const profile = profileFor(slot.profile);
-    const fps = OUT_FPS[profile];
+    const fps = PROFILE_FPS_NUM[profile];
     const limits = durationLimits(slot.rules);
     const trim = trimPlan(src.srcMs, limits, src.beatMs, fps);
     if (!trim.ok) return block(d, id, BLOCK.tooShort);
 
-    const focal: FracBox | null = master.focal?.box ?? null;
+    // H4: a stored focal box wins; else the faces stored for the photo or clip place the crop. Faces with no usable box cannot be called valid.
+    const focus = await resolveFocal(d, master);
+    const focal: FracBox | null = focus.focal?.box ?? null;
     const fit = fitPlan({ w: src.w, h: src.h }, slot, focal);
-    const floor = (slot.rules.find((r) => r.check === 'bitrate' && (r.value as any)?.minKbps) as any)?.value?.minKbps as number | undefined ?? null;
+    const floor = bitrateFloor(slot);
 
     const out = join(dir, 'out.mp4');
     const poster = join(dir, 'poster.jpg');
-    const base = { src: src.file, out, input: src.input, startMs: src.startMs, frames: trim.frames, fit, profile, size: slot.size } as const;
+    // H3: the master's overlays and logo, cut to the length of this file.
+    const placed = await placeOverlays(d, master, slot, dir, Math.floor((trim.frames * 1000) / fps));
+    const base = { src: src.file, out, input: src.input, startMs: src.startMs, frames: trim.frames, fit, profile, size: slot.size, overlays: placed.files } as const;
 
-    const measure = async () => {
-      const bytes = (await stat(out)).size;
-      const stderr = await ff(['-hide_banner', '-nostdin', '-i', out], true);
-      // Our own args write constant frame rate (-r with -fps_mode cfr): that is the evidence for the cfr rule.
-      return { bytes, info: buildFileInfo({ stderr, bytes, head: await head(out, HEAD_BYTES), encodedCfr: true }) };
-    };
+    const { info } = await encodeMeasured(
+      floor, profile,
+      (rate) => ff(reframeArgs({ ...base, rate: rate ?? firstRate(floor) })).then(() => undefined),
+      async () => {
+        const bytes = (await stat(out)).size;
+        const stderr = await ff(['-hide_banner', '-nostdin', '-i', out], true);
+        // Our own args write constant frame rate (-r with -fps_mode cfr): that is the evidence for the cfr rule.
+        return { info: buildFileInfo({ stderr, bytes, head: await head(out, HEAD_BYTES), encodedCfr: true }) };
+      }
+    );
 
-    await ff(reframeArgs({ ...base, rate: firstRate(floor) }));
-    let m = await measure();
-    // A quality target cannot promise a bitrate: a mostly still picture can land under the vendor floor. Measured miss: one near-CBR re-encode.
-    if (floor && profile !== 'amazon2997' && (m.info.videoKbps ?? 0) < floor) {
-      await ff(reframeArgs({ ...base, rate: floorRate(floor) }));
-      m = await measure();
-    }
-    const { bytes, info } = m;
-
-    const plan: CheckResult[] = planChecks(slot, { audio_policy: master.audio_policy }).filter((c) => c.id === 'audio_rights');
-    const checks: CheckResult[] = [...plan, ...fileChecks({ slot, info, audio_policy: master.audio_policy })];
+    const checks: CheckResult[] = [...checkVariantWords(slot, master, { overlayBoxes: placed.boxes, now: today() }), ...fileChecks({ slot, info, audio_policy: master.audio_policy })];
     if (fit.mode === 'blurfill') checks.push(reframedNote(fit.why));
-    const status = slotStatus(slot, checks);
-
-    let hasPoster = true;
-    try {
-      await ff(posterArgs(out, poster, 1));
-      await stat(poster);
-    } catch (err) {
-      hasPoster = false;
-      console.error('creative poster failed', { id, err: String(err) });
-    }
-    const w = info.width ?? slot.size.w;
-    const h = info.height ?? slot.size.h;
-    const key = variantKey(master.id, variant.media_version, slot.id, w, h, slot.spec_hash, 'mp4');
-    const posterKey = hasPoster ? variantKey(master.id, variant.media_version, slot.id, w, h, slot.spec_hash, 'jpg') : null;
-    if (posterKey) await d.s3.send(new PutObjectCommand({ Bucket: d.bucket, Key: posterKey, Body: await readFile(poster), ContentType: 'image/jpeg' }));
-    await d.s3.send(new PutObjectCommand({ Bucket: d.bucket, Key: key, Body: createReadStream(out), ContentLength: bytes, ContentType: 'video/mp4' }));
-    await finish(d, id, {
-      status, profile, storage_key: key, poster_key: posterKey, width: info.width ?? null, height: info.height ?? null,
-      duration_ms: info.durationMs ?? null, size_bytes: bytes, checks,
-    });
-    return 'done';
+    if (focus.unverified) checks.push(focusUnknownCheck());
+    return await publishVariant(d, { variant, master, slot, ff, out, poster, info, checks, profile, label: 'creative' });
   } catch (err) {
     console.error('creative reframe failed', { id, permanent: err instanceof JobError, err: String(err) });
     await fail(d, id, err instanceof JobError ? err.message : 'The video could not be made. Ask for the size again.');

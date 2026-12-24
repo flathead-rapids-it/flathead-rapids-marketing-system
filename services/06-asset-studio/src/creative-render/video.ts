@@ -1,40 +1,29 @@
 // Job 'video_variant': one 9:16 ad video from a Reel master.
 //   1 claim the row and check consent (fail closed)   2 get the clean master (no overlays, no music)
-//   3 encode for the slot's profile                    4 run the file checks (V4) and the slot rules (V0)
+//   3 draw the master's overlays and logo, encode for the slot's profile
+//   4 run the words check, the file checks (V4) and the slot rules (V0)
 //   5 poster, upload, write the row: valid, valid_unverified, invalid, or failed.
 // 9:16 only. A slot with another ratio is blocked 'needs_reframe' (V3b adds crop and blur-fill).
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdtemp, open, rm, stat, readFile } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
-import { planChecks, slotStatus, type CheckResult } from '@frys/ad-specs';
-import { buildFileInfo, fileChecks } from '../creative-checks/index.js';
-import { posterArgs, runFfmpeg } from '../playback.js';
-import { MAX_SOURCE_BYTES } from '../reel-args.js';
-import { block, claim, fail, finish, isLoaded, JobError, variantKey, type JobHandler, type RenderDeps } from './common.js';
+import { GetObjectCommand } from '@aws-sdk/client-s3';
+import { buildFileInfo, checkVariantWords, fileChecks, today } from '../creative-checks/index.js';
+import { runFfmpeg } from '../playback.js';
+import { MAX_SOURCE_BYTES, parseMediaInfo } from '../reel-args.js';
+import { block, claim, fail, head, HEAD_BYTES, isLoaded, JobError, publishVariant, type JobHandler, type RenderDeps } from './common.js';
 import { ensureCleanRender } from './clean.js';
-import { encodeArgs, profileFor } from './encode.js';
+import { bitrateFloor, encodeArgs, encodeMeasured, profileFor } from './encode.js';
+import { placeOverlays } from './overlays.js';
 
-/** Bytes read from the front of the file for the box walk. moov is first (+faststart); the P0 spike's was 13 KB. */
-export const HEAD_BYTES = 2 * 1024 * 1024;
+export { HEAD_BYTES };
 
 export type VideoDeps = RenderDeps & {
   /** The clean master step. Tests replace it; the default makes a Reel render. */
   clean?: typeof ensureCleanRender;
 };
-
-async function head(path: string, n: number): Promise<Buffer> {
-  const f = await open(path, 'r');
-  try {
-    const buf = Buffer.alloc(n);
-    const { bytesRead } = await f.read(buf, 0, n, 0);
-    return buf.subarray(0, bytesRead);
-  } finally {
-    await f.close();
-  }
-}
 
 export const videoVariantJob: JobHandler = async (d: VideoDeps, job) => {
   const got = await claim(d, job.variant_id);
@@ -60,39 +49,24 @@ export const videoVariantJob: JobHandler = async (d: VideoDeps, job) => {
     if ((obj.ContentLength ?? 0) > MAX_SOURCE_BYTES) throw new JobError('The clean video is too large to convert here');
     await pipeline(obj.Body as NodeJS.ReadableStream, createWriteStream(src));
 
+    // Overlays and the logo are drawn here, not in the clean file (H3). They end with the file, so the probe gives the length.
+    const lengthMs = (master.overlays ?? []).length ? parseMediaInfo(await ff(['-hide_banner', '-nostdin', '-i', src], true)).durationMs ?? undefined : undefined;
+    const placed = await placeOverlays(d, master, slot, dir, lengthMs);
+
     const profile = profileFor(slot.profile);
-    await ff(encodeArgs({ src, out, profile, size: slot.size }));
+    const { info } = await encodeMeasured(
+      bitrateFloor(slot), profile,
+      (rate) => ff(encodeArgs({ src, out, profile, size: slot.size, overlays: placed.files, rate })).then(() => undefined),
+      async () => {
+        const bytes = (await stat(out)).size;
+        const stderr = await ff(['-hide_banner', '-nostdin', '-i', out], true);
+        // Our own args write constant frame rate (-r with -fps_mode cfr): that is the evidence for the cfr rule. ffmpeg 7.0.2 prints no frame count for stream copy.
+        return { info: buildFileInfo({ stderr, bytes, head: await head(out, HEAD_BYTES), encodedCfr: true }) };
+      }
+    );
 
-    const bytes = (await stat(out)).size;
-    const stderr = await ff(['-hide_banner', '-nostdin', '-i', out], true);
-    // Our own args write constant frame rate (-r with -fps_mode cfr): that is the evidence for the cfr rule. ffmpeg 7.0.2 prints no frame count for stream copy.
-    const info = buildFileInfo({ stderr, bytes, head: await head(out, HEAD_BYTES), encodedCfr: true });
-
-    // Words are checked when a plan is made (copy edits never re-render), so only the audio-rights rule runs here.
-    const plan: CheckResult[] = planChecks(slot, { audio_policy: master.audio_policy }).filter((c) => c.id === 'audio_rights');
-    const checks = [...plan, ...fileChecks({ slot, info, audio_policy: master.audio_policy })];
-    const status = slotStatus(slot, checks);
-
-    let hasPoster = true;
-    try {
-      await ff(posterArgs(out, poster, 1));
-      await stat(poster);
-    } catch (err) {
-      hasPoster = false; // a poster is nice to have; it must not lose the video
-      console.error('creative poster failed', { id, err: String(err) });
-    }
-    const w = info.width ?? slot.size.w;
-    const h = info.height ?? slot.size.h;
-    const key = variantKey(master.id, variant.media_version, slot.id, w, h, slot.spec_hash, 'mp4');
-    const posterKey = hasPoster ? variantKey(master.id, variant.media_version, slot.id, w, h, slot.spec_hash, 'jpg') : null;
-    // Poster first, video second, row last: the row names a file only when it is in place.
-    if (posterKey) await d.s3.send(new PutObjectCommand({ Bucket: d.bucket, Key: posterKey, Body: await readFile(poster), ContentType: 'image/jpeg' }));
-    await d.s3.send(new PutObjectCommand({ Bucket: d.bucket, Key: key, Body: createReadStream(out), ContentLength: bytes, ContentType: 'video/mp4' }));
-    await finish(d, id, {
-      status, profile, storage_key: key, poster_key: posterKey, width: info.width ?? null, height: info.height ?? null,
-      duration_ms: info.durationMs ?? null, size_bytes: bytes, checks,
-    });
-    return 'done';
+    const checks = [...checkVariantWords(slot, master, { overlayBoxes: placed.boxes, now: today() }), ...fileChecks({ slot, info, audio_policy: master.audio_policy })];
+    return await publishVariant(d, { variant, master, slot, ff, out, poster, info, checks, profile, label: 'creative' });
   } catch (err) {
     // A job never throws for its own failure: a repeat would re-run a long ffmpeg. The row says what happened; a new request retries it.
     console.error('creative video failed', { id, permanent: err instanceof JobError, err: String(err) });

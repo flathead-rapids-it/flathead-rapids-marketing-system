@@ -1,9 +1,13 @@
 // Shared by every creative render job (video now, images in V2): the deps, how a job claims and finishes a variant row,
 // and the consent gate. Pure SQL helpers, no ffmpeg and no S3 here.
-import { getSlot, type SlotSpec } from '@frys/ad-specs';
+import { createReadStream } from 'node:fs';
+import { open, readFile, stat } from 'node:fs/promises';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { getSlot, slotStatus, type CheckResult, type FileInfo, type SlotSpec } from '@frys/ad-specs';
 import { BLOCKED_CONSENT } from '../creatives/master.js';
-import type { Ffmpeg } from '../playback.js';
+import { posterArgs, type Ffmpeg } from '../playback.js';
 import type { Deps } from '../routes/variants.js';
+import { gateStatus } from './focus.js';
 
 export type RenderDeps = Pick<Deps, 'db' | 's3' | 'bucket'> & { ffmpeg?: Ffmpeg };
 
@@ -20,7 +24,22 @@ export class JobError extends Error {}
 export const STALE_RENDERING_MINUTES = 20;
 
 export const VARIANT_COLS = 'id, master_id, media_version, copy_version, slot_id, spec_version, spec_hash, status, blocked_reason, stale_reason, profile, storage_key';
-export const MASTER_COLS = 'id, kind, media_version, source, audio_policy, audio_asset_id, consent_state';
+export const MASTER_COLS = 'id, kind, media_version, source, audio_policy, audio_asset_id, consent_state, copy, overlays, focal, logo_asset_id';
+
+/** Bytes read from the front of a file for the box walk. moov is first (+faststart); the P0 spike's was 13 KB. */
+export const HEAD_BYTES = 2 * 1024 * 1024;
+
+/** The first `n` bytes of a file. */
+export async function head(path: string, n: number = HEAD_BYTES): Promise<Buffer> {
+  const f = await open(path, 'r');
+  try {
+    const buf = Buffer.alloc(n);
+    const { bytesRead } = await f.read(buf, 0, n, 0);
+    return buf.subarray(0, bytesRead);
+  } finally {
+    await f.close();
+  }
+}
 
 export interface Loaded {
   variant: any;
@@ -90,13 +109,66 @@ export interface Finished {
   checks: unknown[];
 }
 
-/** Writes the result of a good render. `status` is what slotStatus() said (valid, valid_unverified, invalid, ...). */
-export async function finish(d: RenderDeps, variantId: string, f: Finished): Promise<void> {
-  await d.db.query(
+/**
+ * Writes the result of a good render. `status` is what slotStatus() said (valid, valid_unverified, invalid, ...).
+ * The row is written only while it is still current AND the master's consent is still 'clear' (H2): a consent flip or a media edit
+ * while ffmpeg ran leaves the row as the route set it (blocked or stale). Returns false when nothing was written.
+ */
+export async function finish(d: RenderDeps, variantId: string, f: Finished): Promise<boolean> {
+  const r = await d.db.query(
     `UPDATE creative_variants SET status = $2, blocked_reason = NULL, render_tier = 'derive', profile = $3, storage_key = $4, poster_key = $5,
-       width = $6, height = $7, duration_ms = $8, size_bytes = $9, checks = $10::jsonb, error = NULL, updated_at = NOW() WHERE id = $1`,
+       width = $6, height = $7, duration_ms = $8, size_bytes = $9, checks = $10::jsonb, error = NULL, updated_at = NOW()
+     WHERE id = $1 AND stale_reason IS NULL
+       AND EXISTS (SELECT 1 FROM creative_masters m WHERE m.id = creative_variants.master_id AND m.consent_state = 'clear')
+     RETURNING id`,
     [variantId, f.status, f.profile, f.storage_key, f.poster_key, f.width, f.height, f.duration_ms, f.size_bytes, JSON.stringify(f.checks)]
   );
+  return r.rows.length > 0;
+}
+
+export interface Publish {
+  variant: any;
+  master: any;
+  slot: SlotSpec;
+  ff: Ffmpeg;
+  /** The finished file and a path for its poster. */
+  out: string;
+  poster: string;
+  info: FileInfo;
+  checks: CheckResult[];
+  profile: string;
+  /** For the log line when the poster fails. */
+  label: string;
+}
+
+/**
+ * The one upload tail of every video job: status from the checks, poster (nice to have), poster put, video put, row last.
+ * The row names a file only when it is in place, and finish() decides whether the row may take it (H2).
+ */
+export async function publishVariant(d: RenderDeps, p: Publish): Promise<JobResult> {
+  const { variant, master, slot, info, checks } = p;
+  const id = variant.id as string;
+  const status = gateStatus(slotStatus(slot, checks), checks);
+  const bytes = (await stat(p.out)).size;
+  let hasPoster = true;
+  try {
+    await p.ff(posterArgs(p.out, p.poster, 1));
+    await stat(p.poster);
+  } catch (err) {
+    hasPoster = false; // a poster is nice to have; it must not lose the video
+    console.error(`${p.label} poster failed`, { id, err: String(err) });
+  }
+  const w = info.width ?? slot.size.w;
+  const h = info.height ?? slot.size.h;
+  const key = variantKey(master.id, variant.media_version, slot.id, w, h, slot.spec_hash, 'mp4');
+  const posterKey = hasPoster ? variantKey(master.id, variant.media_version, slot.id, w, h, slot.spec_hash, 'jpg') : null;
+  if (posterKey) await d.s3.send(new PutObjectCommand({ Bucket: d.bucket, Key: posterKey, Body: await readFile(p.poster), ContentType: 'image/jpeg' }));
+  await d.s3.send(new PutObjectCommand({ Bucket: d.bucket, Key: key, Body: createReadStream(p.out), ContentLength: bytes, ContentType: 'video/mp4' }));
+  const written = await finish(d, id, {
+    status, profile: p.profile, storage_key: key, poster_key: posterKey, width: info.width ?? null, height: info.height ?? null,
+    duration_ms: info.durationMs ?? null, size_bytes: bytes, checks,
+  });
+  return written ? 'done' : 'skipped';
 }
 
 /** Where a variant file goes. Never overwritten: a new media_version or rule set is a new path. */

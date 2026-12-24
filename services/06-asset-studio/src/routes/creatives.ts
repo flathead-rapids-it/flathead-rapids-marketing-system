@@ -5,6 +5,7 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { requireAuth } from '@frys/auth-middleware';
 import { SPEC_VERSION, getSlot } from '@frys/ad-specs';
+import { recheckCopy } from '../creative-checks/index.js';
 import { jobForSlotKind } from '../creative-render/jobs.js';
 import type { Deps } from './variants.js';
 import { COPY_FIELDS, MASTER_STATUSES, MEDIA_FIELDS, PLAIN_FIELDS, consentFrom, isUuid, masterProblems, startState } from '../creatives/master.js';
@@ -166,10 +167,10 @@ export function createCreativesRouter(d: CreativesDeps): Router {
     // Move variants that were waiting on consent (or are now under it).
     const { status, blocked_reason } = startState(state);
     if (status === 'pending') {
-      await d.db.query(`UPDATE creative_variants SET status = 'pending', blocked_reason = NULL, updated_at = NOW() WHERE master_id = $1 AND status = 'blocked' AND blocked_reason IN ('consent_unknown', 'consent_blocked')`, [m.id]);
+      await d.db.query(`UPDATE creative_variants SET status = 'pending', blocked_reason = NULL, updated_at = NOW() WHERE master_id = $1 AND status = 'blocked' AND stale_reason IS NULL AND blocked_reason IN ('consent_unknown', 'consent_blocked')`, [m.id]);
       await queue(await loadVariants(m.id, true));
     } else {
-      await d.db.query(`UPDATE creative_variants SET status = 'blocked', blocked_reason = $2, updated_at = NOW() WHERE master_id = $1 AND stale_reason IS NULL AND status IN ('pending', 'blocked', 'rendered', 'valid', 'valid_unverified', 'invalid', 'needs_upload')`, [m.id, blocked_reason]);
+      await d.db.query(`UPDATE creative_variants SET status = 'blocked', blocked_reason = $2, updated_at = NOW() WHERE master_id = $1 AND stale_reason IS NULL AND status IN ('pending', 'rendering', 'blocked', 'rendered', 'valid', 'valid_unverified', 'invalid', 'needs_upload')`, [m.id, blocked_reason]);
     }
     res.json({ data: rows[0] });
   }));
@@ -202,8 +203,8 @@ export function createCreativesRouter(d: CreativesDeps): Router {
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING`,
         [randomUUID(), m.id, m.media_version, m.copy_version, id, SPEC_VERSION, hash, start.status, start.blocked_reason]
       );
-      // Same pixels, new words: re-check, do not re-render.
-      await d.db.query(`UPDATE creative_variants SET copy_version = $4, stale_reason = NULL, updated_at = NOW() WHERE master_id = $1 AND slot_id = $2 AND spec_hash = $3 AND media_version = $5 AND stale_reason = 'copy_changed'`, [m.id, id, hash, m.copy_version, m.media_version]);
+      // Same pixels, new words: check the words again and rewrite the row's checks and status. Never re-render (H1).
+      await recheckCopy(d.db, m, slot!);
       // A failed render is tried again when the slot is asked for again (never while consent is not clear).
       if (start.status === 'pending') await d.db.query(`UPDATE creative_variants SET status = 'pending', error = NULL, updated_at = NOW() WHERE master_id = $1 AND slot_id = $2 AND spec_hash = $3 AND media_version = $4 AND status = 'failed' AND stale_reason IS NULL`, [m.id, id, hash, m.media_version]);
       const { rows } = await d.db.query(`SELECT ${VARIANT_COLS} FROM creative_variants WHERE master_id = $1 AND slot_id = $2 AND spec_hash = $3 AND media_version = $4`, [m.id, id, hash, m.media_version]);
@@ -218,7 +219,8 @@ export function createCreativesRouter(d: CreativesDeps): Router {
     const { rows } = await d.db.query(`SELECT ${VARIANT_COLS} FROM creative_variants WHERE id = $1 AND master_id = $2`, [req.params.variantId, req.params.id]);
     const v = rows[0];
     if (!v) return bad(res, 404, 'NOT_FOUND', 'Variant not found');
-    const link = (k: string | null) => (k ? d.sign(d.bucket, k, CREATIVE_LINK_SECONDS) : Promise.resolve(null));
+    // M7: a consent-blocked file is not played back, even though the row still names it.
+    const link = (k: string | null) => (k && v.status !== 'blocked' ? d.sign(d.bucket, k, CREATIVE_LINK_SECONDS) : Promise.resolve(null));
     res.json({ data: { ...v, url: await link(v.storage_key), poster_url: await link(v.poster_key) } });
   }));
 

@@ -172,7 +172,8 @@ export function createReelsRouter(d: ReelsDeps): Router {
     if (req.query.before !== undefined && !before) return bad(res, 400, 'BAD_REQUEST', 'before is not a valid cursor');
     // Optional filters, all ANDed: ids (comma list, up to 50), q (title contains), status, archived (1 = hidden only, 0 = shown only).
     const params: unknown[] = [limit + 1];
-    const where: string[] = [];
+    // L6: the clean and canvas renders the creative jobs make for ads are not Reels a person made: they stay out of the list.
+    const where: string[] = ["created_by NOT LIKE 'system:creative-%'"];
     if (before) { params.push(before[1], before[2]); where.push('(created_at, id) < ($2::timestamptz, $3::uuid)'); }
     const one = (v: unknown) => (typeof v === 'string' ? v : undefined);
     if (req.query.ids !== undefined) {

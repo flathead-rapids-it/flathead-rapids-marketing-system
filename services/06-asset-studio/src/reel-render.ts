@@ -10,7 +10,7 @@ import { validateRect } from './crop.js';
 import { loadSource, renderVariant } from './render.js';
 import { posterArgs, runFfmpeg, type Ffmpeg } from './playback.js';
 import { checkBeatOutput, checkOutput, FPS, HEIGHT, WIDTH, MAX_SOURCE_BYTES, parseMediaInfo, slideshowArgs, slideshowTimeline, videoArgs, type Canvas, type SlideshowSpec, type VideoSpec } from './reel-args.js';
-import { canvasProblem, layoutOverlays, mapFrames, mapMotion, photoWindow, safeBoxPx, type Face } from './reel-canvas.js';
+import { canvasProblem, layoutOverlays, mapFrames, mapMotion, photoKept, photoWindow, safeBoxPx, type Face } from './reel-canvas.js';
 import type { Box } from './crop.js';
 import { prepareOverlays } from './reel-overlays.js';
 import { rampVideoArgs, videoFromPlan } from './reel-ramp.js';
@@ -37,7 +37,7 @@ async function download(d: ReelDeps, key: string, to: string): Promise<void> {
 }
 
 /** A logo is a Library image: read its bytes (size capped like any source). */
-async function loadLogo(d: ReelDeps, assetId: string): Promise<Buffer> {
+export async function loadLogo(d: ReelDeps, assetId: string): Promise<Buffer> {
   const { rows } = await d.db.query("SELECT media_type, storage_key, size_bytes FROM media_assets WHERE id = $1 AND status = 'active'", [assetId]);
   if (!rows[0] || rows[0].media_type !== 'photo') throw new PermanentError('A logo is no longer in the Library');
   if (Number(rows[0].size_bytes) > MAX_SOURCE_BYTES) throw new PermanentError('A logo is too large to use here');
@@ -63,7 +63,7 @@ export function countFrames(stderr: string): number | null {
 }
 
 /** Builds the ffmpeg arguments for the row after fetching its sources into `dir`. Returns the arguments and the expected length. */
-async function prepare(d: ReelDeps, ff: Ffmpeg, row: any, dir: string, out: string): Promise<{ args: string[]; expectedMs: number; totalFrames?: number; canvas?: Canvas }> {
+async function prepare(d: ReelDeps, ff: Ffmpeg, row: any, dir: string, out: string): Promise<{ args: string[]; expectedMs: number; totalFrames?: number; canvas?: Canvas; kept?: number }> {
   if (row.kind === 'video') {
     const spec = row.spec as VideoSpec;
     const { rows } = await d.db.query("SELECT media_type, storage_key, size_bytes FROM media_assets WHERE id = $1 AND status = 'active'", [spec.asset_id]);
@@ -132,12 +132,13 @@ async function faceBoxes(d: ReelDeps, assetId: string): Promise<Face[]> {
  * (faces inside the 9:16 window the framing was made on, else that window), so nothing is cropped out of the finished 9:16 file.
  * Zoom and pan points move into the new window, overlays are laid out inside the canvas safe box, and the file has a silent track like any Reel.
  */
-async function prepareCanvas(d: ReelDeps, spec: SlideshowSpec, dir: string, out: string): Promise<{ args: string[]; expectedMs: number; totalFrames?: number; canvas: Canvas }> {
+async function prepareCanvas(d: ReelDeps, spec: SlideshowSpec, dir: string, out: string): Promise<{ args: string[]; expectedMs: number; totalFrames?: number; canvas: Canvas; kept: number }> {
   const canvas = spec.canvas!;
   const bad = canvasProblem(canvas);
   if (bad) throw new PermanentError(bad);
   const size: Canvas = { w: canvas.w, h: canvas.h };
   const files = new Map<string, string>();
+  let kept = 1;
   const frames = new Map<string, { story: Box; win: Box }>(); // variant id -> the 9:16 window and the new window, in original pixels
   for (const p of spec.photos) {
     if (files.has(p.variant_id)) continue;
@@ -151,7 +152,9 @@ async function prepareCanvas(d: ReelDeps, spec: SlideshowSpec, dir: string, out:
     const story: Box = spec.crops?.[p.variant_id] ?? { x: Number(v.crop_x), y: Number(v.crop_y), w: Number(v.crop_w), h: Number(v.crop_h) };
     const problem = validateRect(story, src.width, src.height, WIDTH, HEIGHT);
     if (problem) throw new PermanentError(`The framing of a photo is not usable: ${problem}`);
-    const win = photoWindow(src.width, src.height, size, story, await faceBoxes(d, v.asset_id));
+    const faces = await faceBoxes(d, v.asset_id);
+    const win = photoWindow(src.width, src.height, size, story, faces);
+    kept = Math.min(kept, photoKept(src.width, src.height, story, win, faces)); // H4: the worst photo decides
     const to = join(dir, `photo-${files.size}.jpg`);
     await writeFile(to, await renderVariant(src, win, size.w, size.h));
     files.set(p.variant_id, to);
@@ -167,10 +170,10 @@ async function prepareCanvas(d: ReelDeps, spec: SlideshowSpec, dir: string, out:
     if (!s.ok) throw new PermanentError(s.message);
     const clips = s.value.clips.map((c) => { const f = frames.get(c.variant_id); return f ? { ...c, motion: mapMotion(c.motion, f.story, f.win) } : c; });
     const opts = { beatFrames: Math.round((spec.beat.beat_ms * FPS) / 1000), overlays: ov, look: spec.look, looks: spec.looks, canvas: size };
-    return { args: beatSlideshowArgs({ ...s.value, clips }, clips.map((c) => files.get(c.variant_id)!), out, opts), expectedMs: Math.round((s.value.total_frames * 1000) / FPS), totalFrames: s.value.total_frames, canvas: size };
+    return { args: beatSlideshowArgs({ ...s.value, clips }, clips.map((c) => files.get(c.variant_id)!), out, opts), expectedMs: Math.round((s.value.total_frames * 1000) / FPS), totalFrames: s.value.total_frames, canvas: size, kept };
   }
   const tl = slideshowTimeline(spec.photos.map((p) => p.ms), spec.fade_ms);
-  return { args: slideshowArgs(placed, spec.photos.map((p) => files.get(p.variant_id)!), out, ov, size), expectedMs: Math.round((tl.totalFrames * 1000) / FPS), canvas: size };
+  return { args: slideshowArgs(placed, spec.photos.map((p) => files.get(p.variant_id)!), out, ov, size), expectedMs: Math.round((tl.totalFrames * 1000) / FPS), canvas: size, kept };
 }
 
 /**
@@ -197,7 +200,7 @@ export async function renderReel(d: ReelDeps, id: string): Promise<'complete' | 
   try {
     const out = join(dir, 'out.mp4');
     const poster = join(dir, 'poster.jpg');
-    const { args, expectedMs, totalFrames, canvas } = await prepare(d, ff, row, dir, out);
+    const { args, expectedMs, totalFrames, canvas, kept } = await prepare(d, ff, row, dir, out);
     await ff(args);
 
     const info = parseMediaInfo(await ff(['-hide_banner', '-nostdin', '-i', out], true));
@@ -236,6 +239,8 @@ export async function renderReel(d: ReelDeps, id: string): Promise<'complete' | 
       await d.s3.send(new PutObjectCommand({ Bucket: d.bucket, Key: reelPosterKey(id), Body: await readFile(poster), ContentType: 'image/jpeg' }));
     }
     await d.s3.send(new PutObjectCommand({ Bucket: d.bucket, Key: reelKey(id), Body: createReadStream(out), ContentLength: size, ContentType: 'video/mp4' }));
+    // A canvas render records how much of the people its crops kept, before the row says 'complete' (creative-canvas reads it: H4).
+    if (kept !== undefined) await d.db.query("UPDATE reel_renders SET spec = spec || $2::jsonb WHERE id = $1", [id, JSON.stringify({ canvas_report: { kept: Number(kept.toFixed(3)) } })]);
     await d.db.query(
       `UPDATE reel_renders SET status = 'complete', storage_key = $2, poster_key = $3, width = $4, height = $5, duration_ms = $6, size_bytes = $7, error = NULL, updated_at = NOW() WHERE id = $1`,
       [id, reelKey(id), hasPoster ? reelPosterKey(id) : null, info.width, info.height, info.durationMs, size]

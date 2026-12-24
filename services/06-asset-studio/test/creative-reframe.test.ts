@@ -163,6 +163,7 @@ const mkDeps = () => ({
       calls.push({ s, p });
       if (s.startsWith('SELECT') && s.includes('FROM creative_variants')) return { rows: variant ? [variant] : [] };
       if (s.startsWith('SELECT') && s.includes('FROM creative_masters')) return { rows: master ? [master] : [] };
+      if (s.startsWith('UPDATE creative_variants SET status = $2')) return { rows: [{ id: V }] };
       if (s.includes("SET status = 'rendering'")) return { rows: variant && variant.status === 'pending' ? [{ id: V }] : [] };
       if (s.includes('FROM media_assets')) return { rows: [{ media_type: master.source.kind === 'photo' ? 'photo' : 'video', storage_key: 'lib/x', size_bytes: 10 }] };
       if (s.includes('FROM reel_renders')) return { rows: [{ kind: reelKind, spec: { beat: { beat_ms: 500 } } }] };

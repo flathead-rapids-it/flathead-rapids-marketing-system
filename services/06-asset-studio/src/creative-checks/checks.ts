@@ -4,15 +4,12 @@
  * slot's rules; nothing is hard-coded here. A rule whose measurement is missing FAILS (fail
  * closed) with the message "not measured: <field>", at the rule's own severity.
  */
-import type { CheckResult, FileCheckInput, FileChecker, FileInfo } from '@frys/ad-specs';
+import { FILE_CHECK_IDS, ruleApplies, type CheckResult, type FileCheckInput, type FileChecker, type FileInfo } from '@frys/ad-specs';
 
 type Rule = FileCheckInput['slot']['rules'][number];
 
-// Same ids as FILE_CHECK_IDS in @frys/ad-specs (type-only import here keeps this module free of a runtime dependency).
-const FILE_CHECKS: ReadonlySet<string> = new Set([
-  'ratio', 'size_min', 'size_exact', 'container', 'codec', 'pix_fmt', 'sar', 'cfr', 'fps', 'audio',
-  'audio_absent', 'bitrate', 'moov_first', 'no_edit_list', 'bytes', 'duration',
-]);
+// One list, owned by @frys/ad-specs: a file check added there is never silently skipped here.
+const FILE_CHECKS: ReadonlySet<string> = new Set(FILE_CHECK_IDS);
 
 /** fps in a file are rounded by ffmpeg (29.97 for 30000/1001); accept this much either way. */
 const FPS_TOL = 0.02;
@@ -163,7 +160,7 @@ function one(r: Rule, info: FileInfo, audioPolicy: string | undefined): CheckRes
 export const fileChecks: FileChecker = ({ slot, info, audio_policy }) => {
   const results: CheckResult[] = [];
   for (const r of slot.rules) {
-    if (!FILE_CHECKS.has(r.check)) continue;
+    if (!FILE_CHECKS.has(r.check) || !ruleApplies(r, { durationMs: info.durationMs })) continue; // ruleApplies: rules that start at a length (Reels 500 px from 30 s)
     const res = one(r, info, audio_policy);
     if (res) results.push(res);
   }

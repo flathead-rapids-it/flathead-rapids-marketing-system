@@ -126,6 +126,7 @@ const mkDb = () => ({
     calls.push({ s, p });
     if (s.startsWith('SELECT') && s.includes('FROM creative_variants')) return { rows: variant ? [variant] : [] };
     if (s.startsWith('SELECT') && s.includes('FROM creative_masters')) return { rows: master ? [master] : [] };
+    if (s.startsWith('UPDATE creative_variants SET status = $2')) return { rows: [{ id: V }] }; // finish() wrote the row
     if (s.includes("SET status = 'rendering'")) return { rows: variant && variant.status === 'pending' ? [{ id: V }] : [] };
     return { rows: [] };
   },
@@ -243,5 +244,58 @@ describe('videoVariantJob', () => {
     expect(await videoVariantJob(mkDeps(), { variant_id: V })).toBe('done');
     expect(final()[0].p[2]).toBe('amazon2997');
     expect(ffCalls.find((x) => x.includes('libx264'))!).toEqual(expect.arrayContaining(['30000/1001', '4500k', '192k']));
+  });
+});
+
+describe('fix S: shared tail, floor retry, overlays', () => {
+  it('M4: a 9:16 TikTok Reel that lands under the bitrate floor is encoded once more near-constant', async () => {
+    const t = getSlot('tiktok.in_feed.video_9x16')!;
+    variant.slot_id = t.id; variant.spec_hash = t.spec_hash;
+    const low = STDERR_OK.replace('2400 kb/s', '300 kb/s').replace('bitrate: 2500', 'bitrate: 300');
+    let probes = 0;
+    const deps = mkDeps();
+    const base = deps.ffmpeg;
+    deps.ffmpeg = async (args: string[]) => {
+      await base(args);
+      if (args.includes('-i') && args.length === 4) return ++probes === 1 ? low : STDERR_OK;
+      return '';
+    };
+    expect(await videoVariantJob(deps, { variant_id: V })).toBe('done');
+    const encodes = ffCalls.filter((a) => a.includes('libx264'));
+    expect(encodes).toHaveLength(2);
+    expect(encodes[0]).toEqual(expect.arrayContaining(['-crf']));
+    expect(encodes[1]).toEqual(expect.arrayContaining(['-minrate', `${Math.ceil(516 * 1.3)}k`]));
+  });
+
+  it('M4: a file that meets the floor is encoded once', async () => {
+    const t = getSlot('tiktok.in_feed.video_9x16')!;
+    variant.slot_id = t.id; variant.spec_hash = t.spec_hash;
+    expect(await videoVariantJob(mkDeps(), { variant_id: V })).toBe('done');
+    expect(ffCalls.filter((a) => a.includes('libx264'))).toHaveLength(1);
+  });
+
+  it('H2: when the row cannot take the result (consent flipped, row stale) the job is skipped and says so', async () => {
+    const deps = mkDeps();
+    const q = deps.db.query;
+    deps.db = { query: async (s: string, p: any[] = []) => (s.replace(/\s+/g, ' ').startsWith('UPDATE creative_variants SET status = $2') ? { rows: [] } : q(s, p)) };
+    expect(await videoVariantJob(deps, { variant_id: V })).toBe('skipped');
+  });
+
+  it('H3: the master overlays are drawn into the 9:16 encode, and the words are checked', async () => {
+    master.overlays = [{ id: '11111111-1111-4111-8111-111111111111', kind: 'stamp', name: 'star', x: 0.4, y: 0.3, width: 0.3, rotation: 0, start_ms: 0, end_ms: 5000, fade_ms: 0 }];
+    master.copy = { primary_texts: ['x'.repeat(250)] };
+    expect(await videoVariantJob(mkDeps(), { variant_id: V })).toBe('done');
+    const enc = ffCalls.find((a) => a.includes('libx264'))!;
+    expect(enc).toContain('-filter_complex');
+    expect(enc[enc.indexOf('-filter_complex') + 1]).toContain('overlay=');
+    expect(enc.filter((x) => x === '-loop')).toHaveLength(1);
+    const checks = JSON.parse(final()[0].p[9]);
+    expect(checks.find((c: any) => c.id === 'overlay_in_safe')).toBeTruthy();
+    expect(checks.find((c: any) => c.id === 'copy_len')?.ok).toBe(false); // H1: words are checked on every render
+  });
+
+  it('H3: with no overlays the encode is the plain chain', async () => {
+    await videoVariantJob(mkDeps(), { variant_id: V });
+    expect(ffCalls.find((a) => a.includes('libx264'))).not.toContain('-filter_complex');
   });
 });

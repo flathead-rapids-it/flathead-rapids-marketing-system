@@ -213,6 +213,7 @@ describe('GET /reels', () => {
     ]);
     expect(res.body.next_cursor).toBeNull();
     expect(listArgs!.params).toEqual([51]);
+    expect(listArgs!.sql).toContain("created_by NOT LIKE 'system:creative-%'"); // L6: ad render rows are not Reels a person made
   });
   it('pages: asks for one extra row, hands back a cursor, and reads it on the next call', async () => {
     listRows = [1, 2, 3].map((n) => ({ id: ID, kind: 'video', status: 'complete', error: null, created_by: 'u', created_at: 'T', duration_ms: 1, poster_key: null, cursor_ts: `2026-12-0${n} 10:00:00.123456+00` }));
