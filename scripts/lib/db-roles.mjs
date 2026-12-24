@@ -127,7 +127,7 @@ export const SERVICE_GRANTS = {
   // triggers, so draft-only columns cannot be enforced in the database yet. Upgrade: move those transitions behind the executor.
   ads_api: {
     noApiRole: true,
-    extraRoles: ['ads-api-lambda'],
+    extraRoles: ['ads-api-lambda', 'ads-credentials-lambda'], // the credentials Lambda (Settings > Credentials) needs only the audit table: reads and inserts there
     tables: {
       ad_flags: ['SELECT'], ad_accounts: ['SELECT'], ad_platform_refs: ['SELECT'], ad_spend: ['SELECT'], ad_geo_place: ['SELECT'],
       ad_plans: RW, ad_jobs: ['SELECT', 'INSERT'],

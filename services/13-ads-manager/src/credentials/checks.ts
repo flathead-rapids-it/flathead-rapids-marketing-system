@@ -111,6 +111,9 @@ async function checkYoutube(c: Creds, fetchFn: Fetch): Promise<CheckResult> {
 async function checkTikTok(c: Creds, fetchFn: Fetch): Promise<CheckResult> {
   const gone = missing(c, ['app_id', 'secret', 'access_token']);
   if (gone.length) return bad(`Missing: ${gone.join(', ')}.`);
+  // shortcut (review L5): the app secret is in the query string because that is the documented shape of this GET as far as we know
+  // (UNVERIFIED: TikTok's docs could not be read here, so a POST body was not tried). The URL is never logged or stored here, but
+  // TikTok's own access logs may keep it. Move the secret to a body only after a live test shows the endpoint accepts it.
   const url = `https://business-api.tiktok.com/open_api/v1.3/oauth2/advertiser/get/?${form({ app_id: c.app_id, secret: c.secret })}`;
   const r = await call(fetchFn, url, { headers: { 'access-token': c.access_token } });
   const code = Number(r.body?.code);

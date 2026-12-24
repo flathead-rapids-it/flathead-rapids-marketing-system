@@ -15,6 +15,7 @@ jest.mock('@frys/auth-middleware', () => ({
   },
 }));
 
+import { createCredentialsApp } from '../src/credentials/app';
 import { createApp } from '../src/app';
 import { buildRegistry } from '../src/adapters/index';
 import { FakeAdsAdapter } from '@frys/ads-core';
@@ -36,7 +37,7 @@ let vault: Map<string, { value: string; at: Date }>;
 let puts: string[];
 let fetchLog: Array<{ url: string; headers?: Record<string, string> }>;
 let answers: (url: string) => { status: number; body: any };
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof createCredentialsApp>;
 
 const store: SecretStore = {
   describe: async (n) => ({ hasValue: vault.has(n), changedAt: vault.get(n)?.at.toISOString() ?? null }),
@@ -49,8 +50,8 @@ beforeEach(async () => {
   await resetDb(h.pg);
   vault = new Map(); puts = []; fetchLog = [];
   answers = () => ({ status: 404, body: {} });
-  app = createApp({
-    adapters, db: h.db, secrets: store, secretNames: names,
+  app = createCredentialsApp({
+    db: h.db, secrets: store, secretNames: names,
     fetch: async (url, init) => { fetchLog.push({ url, headers: init?.headers }); const a = answers(url); return { status: a.status, json: async () => a.body }; },
   });
 });
@@ -67,14 +68,14 @@ describe('who may use it', () => {
     expect(puts).toEqual([]);
   });
   it('lists only channels Terraform named, and 404s others', async () => {
-    const small = createApp({ adapters, db: h.db, secrets: store, secretNames: { meta_ads: 'test/meta_ads' } });
+    const small = createCredentialsApp({ db: h.db, secrets: store, secretNames: { meta_ads: 'test/meta_ads' } });
     const list = await request(small).get('/credentials').set(admin);
     expect(list.body.data.map((c: any) => c.id)).toEqual(['meta_ads']);
     expect((await request(small).get('/credentials/x_ads').set(admin)).status).toBe(404);
     expect((await request(app).get('/credentials/nope').set(admin)).status).toBe(404);
   });
   it('answers 503 when no secret store is connected', async () => {
-    const bare = createApp({ adapters, db: h.db, secretNames: names });
+    const bare = createCredentialsApp({ db: h.db, secretNames: names });
     expect((await request(bare).get('/credentials').set(admin)).status).toBe(503);
   });
 });
@@ -131,7 +132,7 @@ describe('metadata only', () => {
   });
 
   it('a failed write answers 502 without the platform text', async () => {
-    const broken = createApp({ adapters, db: h.db, secretNames: names, secrets: { ...store, write: async () => { throw new Error(`AccessDenied for ${SECRET}`); } } });
+    const broken = createCredentialsApp({ db: h.db, secretNames: names, secrets: { ...store, write: async () => { throw new Error(`AccessDenied for ${SECRET}`); } } });
     const r = await request(broken).put('/credentials/meta_ads/fields/system_user_token').set(admin).send({ value: 'v' });
     expect(r.status).toBe(502);
     expect(JSON.stringify(r.body)).not.toContain(SECRET);
@@ -204,8 +205,69 @@ describe('check and status', () => {
     }
   });
 
-  it('answers the preflight before sign-in', async () => {
-    const r = await request(app).options('/credentials/meta_ads/fields/system_user_token').set('Origin', 'https://marketing.flatheadrapids.com');
-    expect(r.status).toBe(204);
+  it('answers the preflight before sign-in, with CORS headers, on each of the four credentials routes', async () => {
+    const origin = 'https://marketing.flatheadrapids.com';
+    for (const [method, path] of [['GET', '/credentials'], ['GET', '/credentials/meta_ads'], ['PUT', '/credentials/meta_ads/fields/system_user_token'], ['POST', '/credentials/meta_ads/check']]) {
+      const r = await request(app).options(path).set('Origin', origin).set('Access-Control-Request-Method', method).set('Access-Control-Request-Headers', 'authorization,content-type');
+      expect(r.status).toBe(204);
+      expect(r.headers['access-control-allow-origin']).toBe(origin);
+      expect(r.headers['access-control-allow-methods']).toContain(method);
+      expect(r.headers['access-control-allow-headers']).toContain('authorization');
+    }
+  });
+});
+
+describe('the web API has no credentials routes and no secret access (H2)', () => {
+  it('answers 404 for every credentials path, even to an admin', async () => {
+    const api = createApp({ adapters, db: h.db });
+    for (const p of ['/credentials', '/credentials/meta_ads']) expect((await request(api).get(p).set(admin)).status).toBe(404);
+    expect((await request(api).post('/credentials/meta_ads/check').set(admin)).status).toBe(404);
+  });
+  it('the web API wiring has no Secrets Manager code', async () => {
+    const src = require('fs').readFileSync(require('path').join(__dirname, '../src/routes/wire.ts'), 'utf8');
+    expect(src).not.toMatch(/secretsmanager|GetSecretValue|PutSecretValue/i);
+  });
+});
+
+describe('X production and sandbox keys must differ (M4)', () => {
+  it('refuses to save a secret value that is already the other X channel, in both directions, and writes nothing', async () => {
+    await put('x_ads', 'consumer_key', SECRET);
+    puts.length = 0;
+    const r = await put('x_sandbox', 'consumer_key', SECRET);
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('WRONG_LANE');
+    expect(JSON.stringify(r.body)).not.toContain(SECRET);
+    expect((await put('x_sandbox', 'account_id', '1234')).status).toBe(200); // an id may be shared
+    expect((await put('x_sandbox', 'consumer_key', 'sandbox-key')).status).toBe(200);
+    expect((await put('x_ads', 'consumer_key', 'sandbox-key')).status).toBe(409);
+    expect(puts).toEqual(['test/x_sandbox', 'test/x_sandbox']);
+  });
+  it('a check refuses a sandbox secret that holds production keys, with no platform call', async () => {
+    for (const ch of ['x_ads', 'x_sandbox']) for (const k of ['consumer_key', 'consumer_secret', 'access_token', 'access_secret']) vault.set(`test/${ch}`, { value: JSON.stringify({ ...JSON.parse(vault.get(`test/${ch}`)?.value ?? '{}'), [k]: 'same-' + k }), at: new Date('2026-12-24T10:00:00Z') });
+    const r = await request(app).post('/credentials/x_sandbox/check').set(admin);
+    expect(r.body.data.result.status).toBe('error');
+    expect(r.body.data.result.summary).toContain('other X channel');
+    expect(fetchLog).toEqual([]);
+  });
+});
+
+describe('status follows the secret, and a failed write is recorded (L1, L2)', () => {
+  it('a value changed outside the page after the last check reads as unchecked and stale', async () => {
+    await put('meta_publisher', 'token', SECRET);
+    answers = () => ({ status: 200, body: { data: [] } });
+    expect((await request(app).post('/credentials/meta_publisher/check').set(admin)).body.data.credential.status).toBe('ok');
+    vault.set('test/meta_publisher', { value: 'other', at: new Date(Date.now() + 10 * 60_000) }); // changed from a terminal, later
+    const c = (await request(app).get('/credentials/meta_publisher').set(admin)).body.data;
+    expect(c).toMatchObject({ status: 'unchecked', status_stale: true });
+  });
+  it('a failed Secrets Manager write leaves a credential_write_failed row and keeps the earlier status', async () => {
+    await put('meta_publisher', 'token', SECRET);
+    answers = () => ({ status: 200, body: { data: [] } });
+    await request(app).post('/credentials/meta_publisher/check').set(admin);
+    const broken = createCredentialsApp({ db: h.db, secretNames: names, secrets: { ...store, write: async () => { throw new Error('boom'); } } });
+    expect((await request(broken).put('/credentials/meta_publisher/fields/token').set(admin).send({ value: 'v2' })).status).toBe(502);
+    const rows = (await h.db.query("SELECT action FROM ad_audit WHERE action LIKE 'credential_%' ORDER BY at")).rows.map((x: any) => x.action);
+    expect(rows).toEqual(['credential_write', 'credential_check', 'credential_write', 'credential_write_failed']);
+    expect((await request(app).get('/credentials/meta_publisher').set(admin)).body.data.status).toBe('ok');
   });
 });

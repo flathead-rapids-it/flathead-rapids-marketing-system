@@ -1,6 +1,6 @@
 // Lambda entry of the kill switch (frys-staging-ads-kill, handler dist/kill/index.handler).
 // Invoked directly by the API Lambda (or by the owner with `aws lambda invoke`), never from the queue.
-// Event: { token: "<admin Entra JWT>", reason?: "text" }. Answer: see KillResult in run.ts.
+// Event: { token: "<admin Entra JWT>", reason?: "text" } or { source: "owner_cli", owner_key: "<key>", reason? }. Answer: see KillResult in run.ts.
 // Kept small and apart from the executor so a stuck job can never delay it. No ADS_ENABLED check on purpose.
 import { discoverAdapters } from '../adapters/index.js';
 import { runKill, runSetFlag, type KillDeps, type KillRequest, type KillResult, type SetFlagResult } from './run.js';
@@ -37,6 +37,13 @@ async function realDeps(): Promise<KillDeps> {
       return { status: r.status, headers: r.headers, text: () => r.text() };
     },
     now: () => new Date(),
+    // Break-glass key (L6). ADS_KILL_OWNER_SECRET is set by Terraform; the secret stays empty until the owner stores a key.
+    ownerKey: async () => {
+      const id = process.env.ADS_KILL_OWNER_SECRET;
+      if (!id) return undefined;
+      const out = await client.send(new sm.GetSecretValueCommand({ SecretId: id }));
+      return out.SecretString?.trim() || undefined;
+    },
   };
 }
 

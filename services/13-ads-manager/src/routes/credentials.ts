@@ -26,6 +26,10 @@ export interface CredentialsDeps extends ApiDeps {
 }
 
 type Status = 'ok' | 'needs_auth' | 'unchecked';
+const STALE_GRACE_MS = 60_000;
+
+/** The X production and X sandbox secrets must never hold the same keys (review M4). */
+const TWIN: Record<string, string> = { x_ads: 'x_sandbox', x_sandbox: 'x_ads' };
 
 /** Parses a stored value into its fields. Never throws; a value that is not what we expect reads as malformed. */
 function parseStored(def: ChannelDef, raw: string | null): { values: Record<string, string>; malformed: boolean } {
@@ -50,6 +54,14 @@ export function createCredentialsRouter(deps: CredentialsDeps, auth: express.Req
     if (!def || !secretName) throw new HttpError(404, 'NOT_FOUND', 'No such channel');
     return { def, secretName };
   };
+  /** True when a secret-kind field in `values` equals the same field in the twin channel (X production vs X sandbox). Compares in memory, returns no value. */
+  async function twinShares(def: ChannelDef, values: Record<string, string>, s: SecretStore): Promise<boolean> {
+    const twinDef = channelById(TWIN[def.id] ?? '');
+    const twinName = twinDef && deps.secretNames?.[twinDef.id];
+    if (!twinDef || !twinName || !(await s.describe(twinName)).hasValue) return false;
+    const other = parseStored(twinDef, await s.read(twinName)).values;
+    return def.fields.some((f) => f.kind === 'secret' && !!values[f.key] && values[f.key] === other[f.key]);
+  }
   const store = (): SecretStore => {
     if (!deps.secrets) throw new HttpError(503, 'NOT_CONFIGURED', 'Credentials are not connected to Secrets Manager here');
     return deps.secrets;
@@ -59,12 +71,16 @@ export function createCredentialsRouter(deps: CredentialsDeps, auth: express.Req
     const db = needDb(deps);
     const rows = (await db.query(
       `SELECT detail->>'channel' AS channel, action, actor, at, detail->>'status' AS status, detail->>'summary' AS summary
-       FROM ad_audit WHERE action IN ('credential_write', 'credential_check') AND detail->>'channel' IS NOT NULL ORDER BY at DESC LIMIT 500`)).rows;
+       FROM ad_audit WHERE action IN ('credential_write', 'credential_write_failed', 'credential_check') AND detail->>'channel' IS NOT NULL ORDER BY at DESC LIMIT 500`)).rows;
     const out = new Map<string, any>();
+    const failed = new Map<string, number>(); // channel -> failed writes seen (newer first) not yet paired with their write row
     for (const x of rows) {
       const e = out.get(x.channel) ?? { status: null, checked_at: null, summary: null, changed_by: null, changed_at: null };
       // Rows are newest first. The first row of each kind decides.
-      if (x.action === 'credential_write' && !e.changed_at) { e.changed_by = x.actor; e.changed_at = new Date(x.at).toISOString(); if (e.status === null) e.status = 'unchecked'; }
+      // A 'credential_write_failed' row cancels the write row just before it (the audit row goes first, the write can still fail).
+      if (x.action === 'credential_write_failed') failed.set(x.channel, (failed.get(x.channel) ?? 0) + 1);
+      else if (x.action === 'credential_write' && (failed.get(x.channel) ?? 0) > 0) failed.set(x.channel, failed.get(x.channel)! - 1);
+      else if (x.action === 'credential_write' && !e.changed_at) { e.changed_by = x.actor; e.changed_at = new Date(x.at).toISOString(); if (e.status === null) e.status = 'unchecked'; }
       if (x.action === 'credential_check' && !e.checked_at) {
         e.checked_at = new Date(x.at).toISOString(); e.summary = x.summary;
         if (e.status === null) e.status = x.status === 'ok' || x.status === 'needs_auth' ? x.status : 'unchecked';
@@ -82,11 +98,14 @@ export function createCredentialsRouter(deps: CredentialsDeps, auth: express.Req
     const fields = def.fields.map((f) => ({ key: f.key, label: f.label, kind: f.kind, required: f.required, help: f.help, present: !!present[f.key] }));
     const set = fields.filter((f) => f.required).every((f) => f.present);
     const s = state.get(def.id);
+    // The value can change outside this page (the owner's terminal). When Secrets Manager says it changed after the last
+    // check, the old status no longer describes it. shortcut: 60 s of tolerance for clock difference between Secrets Manager and the database.
+    const stale = !!(meta.changedAt && s?.checked_at && Date.parse(meta.changedAt) > Date.parse(s.checked_at) + STALE_GRACE_MS);
     return {
       id: def.id, label: def.label, group: def.group, help: def.help, secret_name: secretName,
       set, malformed, fields,
       changed_at: meta.changedAt, changed_by: person(s?.changed_by, names),
-      status: (set ? (s?.status ?? 'unchecked') : 'unchecked') as Status,
+      status: (set && !stale ? (s?.status ?? 'unchecked') : 'unchecked') as Status, status_stale: stale && set,
       last_check: s?.checked_at ? { at: s.checked_at, summary: s.summary ?? '' } : null,
     };
   }
@@ -131,12 +150,16 @@ export function createCredentialsRouter(deps: CredentialsDeps, auth: express.Req
       if (cur.malformed) throw new HttpError(409, 'WRONG_STATE', 'The stored value is not the expected JSON. Replace it from your own terminal (see the handover doc).');
       next = JSON.stringify({ ...cur.values, [field.key]: value });
     }
+    if (field.kind === 'secret' && (await twinShares(def, { [field.key]: value }, s))) {
+      throw new HttpError(409, 'WRONG_LANE', 'This is the same value as in the other X channel (production and sandbox keys must differ). Nothing was saved.');
+    }
     const c = caller(req);
     await rememberCaller(db, c);
     // The audit row goes first: no change can happen without a row. It holds names only.
     await note(db, { actor: c.id, actor_type: 'user' }, 'credential_write', undefined, { channel: def.id, field: field.key });
     try { await s.write(secretName, next); } catch {
       console.error('credential write failed'); // no detail: an SDK message may name the secret
+      await note(db, { actor: c.id, actor_type: 'user' }, 'credential_write_failed', undefined, { channel: def.id, field: field.key }).catch(() => undefined);
       throw new HttpError(502, 'WRITE_FAILED', 'Secrets Manager did not accept the change. Nothing was changed that we know of. Try again.');
     }
     res.json({ data: await viewOne(def, secretName) });
@@ -149,7 +172,9 @@ export function createCredentialsRouter(deps: CredentialsDeps, auth: express.Req
     const stored = (await s.describe(secretName)).hasValue ? parseStored(def, await s.read(secretName)) : { values: {}, malformed: false };
     const result: CheckResult = stored.malformed
       ? { status: 'error', summary: 'The stored value is not the expected JSON.', facts: [] }
-      : await runCheck(def.id, stored.values, doFetch);
+      : (await twinShares(def, stored.values, s))
+        ? { status: 'error', summary: 'These keys are also stored in the other X channel. Production and sandbox keys must differ.', facts: [] }
+        : await runCheck(def.id, stored.values, doFetch);
     const c = caller(req);
     await rememberCaller(db, c);
     // Only the status word and the short summary are kept. Facts (scopes, account names) go to the screen once and are not stored.

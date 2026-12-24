@@ -57,7 +57,7 @@ data "aws_iam_policy_document" "github_deploy" {
       [aws_lambda_function.guard.arn, aws_lambda_function.catalog.arn, aws_lambda_function.playback.arn],
       [for f in aws_lambda_function.api : f.arn],
       [for f in aws_lambda_function.mail_worker : f.arn],                                                        # mail.tf: send, events and sweeper
-      [aws_lambda_function.ads_api.arn, aws_lambda_function.ads_executor.arn, aws_lambda_function.ads_kill.arn], # ads.tf
+      [aws_lambda_function.ads_api.arn, aws_lambda_function.ads_executor.arn, aws_lambda_function.ads_kill.arn, aws_lambda_function.ads_credentials.arn], # ads.tf, ads-credentials-lambda.tf
     )
   }
 

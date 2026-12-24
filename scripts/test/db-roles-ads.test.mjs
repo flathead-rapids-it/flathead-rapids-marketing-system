@@ -44,7 +44,7 @@ test('creative tables: ads reads, studio writes, and a missing table is skipped,
 
 test('H3: the ads API role cannot write flags, accounts, refs or the ledger, and cannot delete anything', () => {
   const p = 'arn:aws:iam::123456789012:role/frys-staging-';
-  assert.deepEqual(iamRolesFor('ads_api', opts), [`${p}ads-api-lambda`]);
+  assert.deepEqual(iamRolesFor('ads_api', opts), [`${p}ads-api-lambda`, `${p}ads-credentials-lambda`]); // the credentials Lambda shares this read-mostly role (H2)
   const g = SERVICE_GRANTS.ads_api.tables;
   for (const t of ['ad_flags', 'ad_accounts', 'ad_platform_refs', 'ad_spend', 'ad_geo_place']) assert.deepEqual(g[t], ['SELECT'], t);
   for (const t of ['ad_plan_versions', 'ad_audit', 'ad_jobs']) assert.deepEqual(g[t].filter((x) => x !== 'SELECT'), ['INSERT'], t);
