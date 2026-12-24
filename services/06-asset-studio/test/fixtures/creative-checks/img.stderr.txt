@@ -1,0 +1,4 @@
+Input #0, png_pipe, from 'img.png':
+  Duration: N/A, bitrate: N/A
+  Stream #0:0: Video: png, rgb24(pc, gbr/unknown/unknown), 96x160 [SAR 1:1 DAR 3:5], 25 fps, 25 tbr, 25 tbn
+At least one output file must be specified
