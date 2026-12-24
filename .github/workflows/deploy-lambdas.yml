@@ -60,7 +60,7 @@ jobs:
         id: pick
         if: steps.guard.outputs.blocked != 'true'
         run: |
-          ALL="guard catalog playback reel-render face-scan face-video reel-poller identity-api ingest-api guard-api consent-api catalog-api studio-api planner-api publisher-api analytics-api analytics-collector mail-api mail-send mail-events mail-sweeper ads-api ads-executor ads-kill"
+          ALL="guard catalog playback reel-render creative-render face-scan face-video reel-poller identity-api ingest-api guard-api consent-api catalog-api studio-api planner-api publisher-api analytics-api analytics-collector mail-api mail-send mail-events mail-sweeper ads-api ads-executor ads-kill"
           if [ "${{ github.event_name }}" != "push" ]; then echo "fns=$ALL" >> "$GITHUB_OUTPUT"; exit 0; fi
           FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }})
           if echo "$FILES" | grep -qv '^services/'; then echo "fns=$ALL" >> "$GITHUB_OUTPUT"; exit 0; fi
@@ -72,7 +72,7 @@ jobs:
               03-media-guard) FNS="$FNS guard guard-api" ;;
               04-consent-rights) FNS="$FNS consent-api" ;;
               05-media-catalog) FNS="$FNS catalog catalog-api" ;;
-              06-asset-studio) FNS="$FNS studio-api playback reel-render face-scan face-video" ;;
+              06-asset-studio) FNS="$FNS studio-api playback reel-render creative-render face-scan face-video" ;;
               07-campaign-planner) FNS="$FNS planner-api" ;;
               08-channel-publisher) FNS="$FNS publisher-api reel-poller" ;;
               10-analytics) FNS="$FNS analytics-api analytics-collector" ;;
@@ -113,6 +113,8 @@ jobs:
           # Face scans on their own queue Lambda (infra/terraform/face-scan.tf)
           node scripts/package-lambda.mjs 06-asset-studio build/face-scan.zip face-scan-lambda
           node scripts/package-lambda.mjs 06-asset-studio build/face-video.zip face-video-lambda
+          # Creative renders (infra/terraform/creatives.tf)
+          node scripts/package-lambda.mjs 06-asset-studio build/creative-render.zip creative-lambda
           # Reels (infra/terraform/reels.tf): the render and the poller, bundled once their entry files exist.
           if [ -f services/06-asset-studio/src/reel-lambda.ts ]; then node scripts/package-lambda.mjs 06-asset-studio build/reel-render.zip reel-lambda; fi
           if [ -f services/08-channel-publisher/src/reel-poller-lambda.ts ]; then node scripts/package-lambda.mjs 08-channel-publisher build/reel-poller.zip reel-poller-lambda; fi
@@ -158,9 +160,9 @@ jobs:
             fn="$1"
             [ -f build/$fn.zip ] || { echo "Skipped $fn (no code yet)"; return 0; }
             # face-scan exists only after infra/terraform/face-scan.tf is applied (owner step). Until then skip it, do not fail the deploy.
-            # The ads Lambdas exist only after infra/terraform/ads.tf is applied (owner step). Until then skip them.
-            if { [ "$fn" = face-scan ] || [ "$fn" = face-video ] || [ "${fn#ads-}" != "$fn" ]; } && ! aws lambda get-function-configuration --function-name frys-$ENVIRONMENT-$fn --region us-east-2 > /dev/null 2>&1; then
-              echo "::warning::Skipped $fn: the Lambda is not there yet (apply infra/terraform/face-scan.tf, face-video.tf or ads.tf)"; return 0
+            # The ads Lambdas exist only after infra/terraform/ads.tf is applied (owner step). Until then skip them. Same for creative-render (creatives.tf).
+            if { [ "$fn" = face-scan ] || [ "$fn" = face-video ] || [ "$fn" = creative-render ] || [ "${fn#ads-}" != "$fn" ]; } && ! aws lambda get-function-configuration --function-name frys-$ENVIRONMENT-$fn --region us-east-2 > /dev/null 2>&1; then
+              echo "::warning::Skipped $fn: the Lambda is not there yet (apply infra/terraform/face-scan.tf, face-video.tf, creatives.tf or ads.tf)"; return 0
             fi
             aws lambda update-function-code \
               --function-name frys-$ENVIRONMENT-$fn \
