@@ -14,6 +14,17 @@ export const MEAS_TABLES = [
   'meas_native_obs', 'meas_obs', 'meas_curve', 'meas_obs_daily', 'meas_rollup_daily', 'meas_adapter_state', 'meas_run',
 ];
 
+/** Tables of the ads manager (services/13-ads-manager migrations 001 to 003). A test keeps this list equal to the SQL. */
+export const ADS_TABLES = [
+  'ad_accounts', 'ad_plans', 'ad_plan_versions', 'ad_platform_refs', 'ad_jobs', 'ad_spend', 'ad_flags', 'ad_audit', 'ad_geo_place',
+];
+
+/**
+ * Tables that a later migration creates (Studio migration 017, creative variants). Their grant lines are tried but a
+ * "does not exist" answer is skipped, so db-roles can run before that migration. Run db-roles again after it.
+ */
+export const OPTIONAL_TABLES = ['creative_masters', 'creative_variants'];
+
 /** What each service may do. Anything not listed is refused by the database. */
 export const SERVICE_GRANTS = {
   // role_audit (migration 002) can only grow: no UPDATE, no DELETE. Roles themselves live in Microsoft Entra.
@@ -46,7 +57,7 @@ export const SERVICE_GRANTS = {
   // face_spend (the money ledger) and face_op_groups. Ops are marked, never deleted. Links are closed, never deleted, except by
   // "delete this person's face data" (face-erase.ts), which is why face_group_person has DELETE.
   // Studio also owns asset_playback (video playback copies). Its separate playback Lambda signs in as frys_studio too.
-  studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, faces: RWD, face_detections: RWD, face_scans: RWD, face_merges: RWD, face_group_person: RWD, face_not_same: RWD, face_ops: RW, face_op_groups: ['SELECT', 'INSERT'], face_vectors: RWD, face_spend: ['SELECT', 'INSERT'], face_flags: RW, face_group_suggestion: RWD, face_erasures: ['SELECT', 'INSERT'], reel_drafts: RWD, asset_picker_features: RWD, asset_dup_links: RW, asset_playback: RWD, reel_renders: RWD, media_assets: ['SELECT'], media_items: ['SELECT'], media_item_reels: ['SELECT'], objectives: ['SELECT'], published_posts: ['SELECT'] }, extraRoles: ['playback-lambda', 'reel-render-lambda', 'face-scan-lambda', 'face-video-lambda'] },
+  studio: { tables: { asset_variants: RWD, asset_thumbs: RWD, faces: RWD, face_detections: RWD, face_scans: RWD, face_merges: RWD, face_group_person: RWD, face_not_same: RWD, face_ops: RW, face_op_groups: ['SELECT', 'INSERT'], face_vectors: RWD, face_spend: ['SELECT', 'INSERT'], face_flags: RW, face_group_suggestion: RWD, face_erasures: ['SELECT', 'INSERT'], reel_drafts: RWD, asset_picker_features: RWD, asset_dup_links: RW, asset_playback: RWD, reel_renders: RWD, media_assets: ['SELECT'], media_items: ['SELECT'], media_item_reels: ['SELECT'], objectives: ['SELECT'], published_posts: ['SELECT'], creative_masters: RW, creative_variants: RW }, extraRoles: ['playback-lambda', 'reel-render-lambda', 'face-scan-lambda', 'face-video-lambda'] },
   // Planner reads reel_renders (SELECT only) for a post's Reel state and the not-ready checks (objectives/item-store.ts, items.ts).
   planner: { tables: { objectives: RWD, objective_kpis: RWD, media_items: RWD, media_item_assets: RWD, media_item_reels: RWD, media_item_schedules: RW, media_item_events: ['SELECT', 'INSERT'], published_posts: ['SELECT'], reel_renders: ['SELECT'] } },
   // The Publisher also owns reel_jobs, audio_beat_grids and music_catalog (migrations 003, 004 and 007). Its Reel poller Lambda signs in as frys_publisher.
@@ -92,6 +103,21 @@ export const SERVICE_GRANTS = {
       people_merges: RW,
     },
     extraRoles: ['mail-send', 'mail-events', 'mail-sweeper'].map((n) => `${n}-lambda`) },
+  // The ads manager (services/13-ads-manager, infra/terraform/ads.tf). Its API, executor and kill Lambdas all sign in as frys_ads.
+  // Plans, accounts, refs, jobs and the place cache may be removed. The flags are switched, never removed.
+  // Plan versions, the money ledger and the audit log only grow: no UPDATE, no DELETE. The rest is read-only.
+  ads: {
+    noApiRole: true,
+    extraRoles: ['ads-api-lambda', 'ads-executor-lambda', 'ads-kill-lambda'],
+    tables: {
+      ad_accounts: RWD, ad_plans: RWD, ad_geo_place: RWD, ad_platform_refs: RWD, ad_jobs: RWD,
+      ad_flags: RW,
+      ad_plan_versions: ['SELECT', 'INSERT'], ad_spend: ['SELECT', 'INSERT'], ad_audit: ['SELECT', 'INSERT'],
+      objectives: ['SELECT'], media_items: ['SELECT'], media_item_assets: ['SELECT'], asset_variants: ['SELECT'],
+      // Creative variants (Studio migration 017): the executor reads the rendered variants of a plan's master.
+      creative_masters: ['SELECT'], creative_variants: ['SELECT'],
+    },
+  },
   // The beat analyzer Lambda (no web API) may only read and update its result rows. It never inserts: the Publisher creates the pending row.
   beat: { tables: { audio_beat_grids: ['SELECT', 'UPDATE'] }, noApiRole: true, extraRoles: ['beat-analyze-lambda'] },
 };
@@ -129,23 +155,30 @@ export function planRoles({ accountId, prefix }) {
     // grants below are enough.
     for (const [table, privileges] of Object.entries(tables)) {
       if (!IDENT.test(table)) throw new Error(`Bad table name: ${table}`);
-      steps.push({ sql: `GRANT ${privileges.join(', ')} ON ${table} TO ${role}`, okIfExists: false });
+      const step = { sql: `GRANT ${privileges.join(', ')} ON ${table} TO ${role}`, okIfExists: false };
+      if (OPTIONAL_TABLES.includes(table)) step.okIfMissing = true;
+      steps.push(step);
     }
   }
   return steps;
 }
 
 const EXISTS = /already exists|duplicate|already (granted|mapped)/i;
+const MISSING = /does not exist|undefined.table/i;
 
 /** Runs the plan. Safe to run again: "already exists" answers are skipped. */
 export async function applyRoles(db, steps, log = () => {}) {
-  for (const { sql, okIfExists } of steps) {
+  for (const { sql, okIfExists, okIfMissing } of steps) {
     try {
       await db.query(sql);
       log(`ok    ${sql}`);
     } catch (err) {
       if (okIfExists && EXISTS.test(String(err?.message))) {
         log(`skip  ${sql} (already there)`);
+        continue;
+      }
+      if (okIfMissing && MISSING.test(String(err?.message))) {
+        log(`skip  ${sql} (table not created yet, run db-roles again after its migration)`);
         continue;
       }
       throw new Error(`${sql}: ${err?.message ?? err}`);
