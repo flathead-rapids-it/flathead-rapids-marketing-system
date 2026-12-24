@@ -1,0 +1,26 @@
+// What the executor needs from the outside. Everything is injected, so tests use the fake adapter and PGlite.
+import type { AdPlan, AdPlatform } from '@frys/ads-core';
+import type { KillDeps } from '../core/killswitch-logic.js';
+
+/** Hard precondition for any plan that shows people. ok=false, or a thrown error, both refuse. */
+export type ConsentCheck = (plan: AdPlan) => Promise<{ ok: boolean; reason?: string }>;
+
+/** FIFO queue. Every message carries MessageGroupId 'ads' and a MessageDeduplicationId (infra/terraform/ads.tf). */
+export interface JobQueue {
+  send(msg: { job_id: string; group_id: 'ads'; dedup_id: string; delay_s?: number }): Promise<void>;
+}
+
+export interface ExecutorDeps extends KillDeps {
+  /** Terraform switches (ADS_ENABLED, ADS_LIVE_ALLOWED). Both are needed IN ADDITION to the database flags. */
+  env: { ADS_ENABLED?: string; ADS_LIVE_ALLOWED?: string };
+  consent: ConsentCheck;
+  /** Per platform and UTC day: most platform calls the guard lets through. Default DEFAULT_DAILY_OPS. */
+  opsDaily?: Partial<Record<AdPlatform, number>>;
+}
+
+/** About a third of Google's Explorer limit (2,880 operations a day); also used for the others until read from live docs. */
+export const DEFAULT_DAILY_OPS = 960;
+/** The hourly platform truth check may use this many listActive calls per account per day (24 hourly runs). */
+export const TRUTH_DAILY_CALLS = 30;
+
+export const SYSTEM = { actor: 'executor', actor_type: 'system' as const };

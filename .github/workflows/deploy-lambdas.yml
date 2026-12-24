@@ -60,7 +60,7 @@ jobs:
         id: pick
         if: steps.guard.outputs.blocked != 'true'
         run: |
-          ALL="guard catalog playback reel-render face-scan face-video reel-poller identity-api ingest-api guard-api consent-api catalog-api studio-api planner-api publisher-api analytics-api analytics-collector mail-api mail-send mail-events mail-sweeper"
+          ALL="guard catalog playback reel-render face-scan face-video reel-poller identity-api ingest-api guard-api consent-api catalog-api studio-api planner-api publisher-api analytics-api analytics-collector mail-api mail-send mail-events mail-sweeper ads-api ads-executor ads-kill"
           if [ "${{ github.event_name }}" != "push" ]; then echo "fns=$ALL" >> "$GITHUB_OUTPUT"; exit 0; fi
           FILES=$(git diff --name-only ${{ github.event.before }} ${{ github.sha }})
           if echo "$FILES" | grep -qv '^services/'; then echo "fns=$ALL" >> "$GITHUB_OUTPUT"; exit 0; fi
@@ -77,6 +77,7 @@ jobs:
               08-channel-publisher) FNS="$FNS publisher-api reel-poller" ;;
               10-analytics) FNS="$FNS analytics-api analytics-collector" ;;
               12-mail) FNS="$FNS mail-api mail-send mail-events mail-sweeper" ;;
+              13-ads-manager) FNS="$FNS ads-api ads-executor ads-kill" ;;
               *) echo "No Lambda for $d" ;;
             esac
           done
@@ -120,6 +121,11 @@ jobs:
           for w in send events sweeper; do
             if [ -f services/12-mail/src/$w-lambda.ts ]; then node scripts/package-lambda.mjs 12-mail build/mail-$w.zip $w-lambda; fi
           done
+          # Ads manager (infra/terraform/ads.tf): web API, executor, kill Lambda. Each is bundled once its entry file exists
+          # (src/api.ts, src/executor.ts, src/kill.ts; the kill entry is added by the K1 slice).
+          for e in api executor kill; do
+            if [ -f services/13-ads-manager/src/$e.ts ]; then node scripts/package-lambda.mjs 13-ads-manager build/ads-$e.zip $e; fi
+          done
           # The five web APIs (src/api.ts)
           node scripts/package-lambda.mjs 01-identity build/identity-api.zip api
           node scripts/package-lambda.mjs 02-media-ingest build/ingest-api.zip api
@@ -150,8 +156,9 @@ jobs:
             fn="$1"
             [ -f build/$fn.zip ] || { echo "Skipped $fn (no code yet)"; return 0; }
             # face-scan exists only after infra/terraform/face-scan.tf is applied (owner step). Until then skip it, do not fail the deploy.
-            if { [ "$fn" = face-scan ] || [ "$fn" = face-video ]; } && ! aws lambda get-function-configuration --function-name frys-$ENVIRONMENT-$fn --region us-east-2 > /dev/null 2>&1; then
-              echo "::warning::Skipped $fn: the Lambda is not there yet (apply infra/terraform/face-scan.tf or face-video.tf)"; return 0
+            # The ads Lambdas exist only after infra/terraform/ads.tf is applied (owner step). Until then skip them.
+            if { [ "$fn" = face-scan ] || [ "$fn" = face-video ] || [ "${fn#ads-}" != "$fn" ]; } && ! aws lambda get-function-configuration --function-name frys-$ENVIRONMENT-$fn --region us-east-2 > /dev/null 2>&1; then
+              echo "::warning::Skipped $fn: the Lambda is not there yet (apply infra/terraform/face-scan.tf, face-video.tf or ads.tf)"; return 0
             fi
             aws lambda update-function-code \
               --function-name frys-$ENVIRONMENT-$fn \
