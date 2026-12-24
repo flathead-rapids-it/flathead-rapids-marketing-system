@@ -14,6 +14,7 @@ import { settleAt, useLivePoll, wantsFast } from '../../lib/livePoll';
 import { setParams } from '../../lib/deeplink';
 import { STATUS_LABEL, type Objective, type TodayView } from '../../lib/objectives';
 import { objectiveIdOf, objectivesInView, staleText } from '../../lib/today';
+import AdsLine from './AdsLine';
 import JustPosted from './JustPosted';
 import NeedsYou from './NeedsYou';
 import NextUp from './NextUp';
@@ -136,6 +137,7 @@ function TodayBody({ objectiveId }: { objectiveId: string | null }) {
       {view && (
         <>
           {view.truncated && <p className="text-sm text-amber-900 dark:text-amber-100">There are more posts than this screen can list. Pick one objective to see them all.</p>}
+          {!objectiveId && <AdsLine />}
           <NeedsYou view={view} now={now} objectiveId={objectiveId} showObjective={!objectiveId} onChanged={changed} />
           <ObjectiveControls objectives={objectives} view={view} objectiveId={objectiveId} onChanged={changed} />
           <NextUp view={view} now={now} showObjective={!objectiveId} />
