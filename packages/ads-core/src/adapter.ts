@@ -269,6 +269,12 @@ export interface AdsAdapter {
   /** Only the executor calls it, after a go_live audit record. */
   activate(ad: CreatedAd, ctx: ActivateContext): Promise<void>;
 
+  /**
+   * Ref types pause() really pauses. Absent = every type except 'creative'. 'creative' refs are never pausable.
+   * A 'group' ref an adapter does not list counts as covered when its plan's campaign ref is paused (Google).
+   */
+  readonly pausableTypes?: readonly RefType[];
+
   /** Kill path. Idempotent. Pause at campaign level where the platform cascades. */
   pause(refs: PlatformRef[], ctx: KillContext): Promise<PauseResult>;
 

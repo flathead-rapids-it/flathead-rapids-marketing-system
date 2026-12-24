@@ -102,6 +102,7 @@ function statusOf(entityStatus: unknown, deleted: unknown): ObjectStatus {
 
 export class XAdsAdapter implements AdsAdapter {
   readonly platform = PLATFORM;
+  readonly pausableTypes = ['campaign', 'group'] as const;
   readonly channels = ['x_promoted_posts'] as const;
   readonly capabilities: AdapterCapabilities;
   private readonly client: XClient;

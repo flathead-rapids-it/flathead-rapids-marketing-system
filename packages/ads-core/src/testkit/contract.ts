@@ -373,7 +373,8 @@ export function runAdsAdapterContract(name: string, h: ContractHarness): void {
         expect(typeof adapter.readBackCreative).toBe('function');
         const r = await adapter.uploadCreative!(plan, up!.variant, uctx);
         const s = await adapter.readBackCreative!(r, asReadContext(t.ctx));
-        expect(s).toMatchObject({ creative: up!.variant.creative, slot: up!.variant.slot, media: up!.variant.media, status: 'paused' });
+        expect(s).toMatchObject({ creative: up!.variant.creative, slot: up!.variant.slot, media: up!.variant.media });
+        expect(s.status === undefined || s.status === 'paused').toBe(true); // real adapters leave it out (not attached by construction)
         expect(s.platform_id).toBe(r.primary.platform_id);
       });
     });

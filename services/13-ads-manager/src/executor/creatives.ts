@@ -57,7 +57,7 @@ export async function checkCreativesUploadable(deps: ExecutorDeps, adapter: AdsA
 
 /** ad_platform_refs rows that this plan already holds for one creative: the YouTube video id must survive a crash. */
 async function keptRefs(deps: ExecutorDeps, planId: string, unitKey: string): Promise<Record<string, string>> {
-  const { rows } = await deps.db.query("SELECT platform_id FROM ad_platform_refs WHERE plan_id = $1 AND ref_type = 'creative' AND unit_key = $2 AND name LIKE 'YouTube %' ORDER BY created_at LIMIT 1", [planId, unitKey]);
+  const { rows } = await deps.db.query("SELECT platform_id FROM ad_platform_refs WHERE plan_id = $1 AND ref_type = 'creative' AND unit_key = $2 AND name LIKE 'YouTube %' AND state <> 'deleted' ORDER BY created_at LIMIT 1", [planId, unitKey]);
   return rows[0] ? { youtube_video_id: String(rows[0].platform_id) } : {};
 }
 
@@ -87,7 +87,7 @@ export async function uploadCreatives(
     await recordRefs(plan.id, up.refs); // the same rows again: a no-op unless onRef was never called
     const stored = await adapter.readBackCreative!(up, session.ctx());
     const bad = [
-      stored.status !== 'paused' ? `status is ${stored.status}, not paused` : '',
+      stored.status !== undefined && stored.status !== 'paused' ? `status is ${stored.status}, not paused` : '',
       stored.platform_id !== up.primary.platform_id ? 'platform id differs' : '',
       stored.media !== variant.media ? `media is ${stored.media}, not ${variant.media}` : '',
       stored.size_bytes !== undefined && stored.size_bytes !== variant.size_bytes ? `size ${stored.size_bytes} differs from the file` : '',

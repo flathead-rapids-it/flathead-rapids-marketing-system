@@ -173,6 +173,15 @@ describe('Amazon adapter: create is INACTIVE and refuses unsafe input', () => {
     expect(g.targetingSettings.userLocationSignal).toBe('CURRENT');
   });
 
+  it('M3: create bodies carry no state at all: the documented shape makes INACTIVE objects and the fixture refuses a state on create', async () => {
+    const { f, adapter, plan, resolved, t } = await prepared();
+    await adapter.create(plan, resolved, t.ctx);
+    const posts = f.calls.filter((c) => ['/dsp/v1/campaigns', '/dsp/v1/adGroups'].includes(c.path) && c.method === 'POST');
+    expect(posts).toHaveLength(2);
+    for (const c of posts) expect(JSON.stringify(c.body)).not.toMatch(/"state":"ACTIVE"/);
+    expect(posts[0]!.body.campaigns[0].state).toBeUndefined();
+  });
+
   it('replay finds the campaign and ad group by the name tag and makes nothing', async () => {
     const { f, adapter, plan, resolved, t } = await prepared();
     await adapter.create(plan, resolved, t.ctx);

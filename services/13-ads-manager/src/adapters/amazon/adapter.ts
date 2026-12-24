@@ -124,6 +124,7 @@ export function formatRadiusMap(m: Map<string, string>): string {
 
 export class AmazonAdsAdapter implements AdsAdapter {
   readonly platform = PLATFORM;
+  readonly pausableTypes = ['campaign', 'group'] as const;
   readonly channels = [CHANNEL] as const;
   readonly capabilities: AdapterCapabilities;
   readonly creativeRequirements = AMAZON_CREATIVE_REQUIREMENTS;

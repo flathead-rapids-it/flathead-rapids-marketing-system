@@ -86,35 +86,70 @@ describe('google uploadCreative: image and logo', () => {
   it('read back shows an image asset not linked to any ad', async () => {
     const { adapter, t, u, plan: p } = setup();
     const up = await adapter.uploadCreative(p, image(), u);
-    expect(await adapter.readBackCreative(up, t.ctx)).toMatchObject({ media: 'image', status: 'paused', platform_id: up.primary.platform_id });
+    expect(await adapter.readBackCreative(up, t.ctx)).toMatchObject({ media: 'image', platform_id: up.primary.platform_id });
   });
 });
 
 describe('google uploadCreative: video through YouTube', () => {
   const vp = () => ({ objective_type: 'video_views' });
 
-  it('uploads UNLISTED, then makes a YouTube video asset with the id', async () => {
+  it('uploads PRIVATE, makes the YouTube video asset, then switches the video to unlisted', async () => {
     const { adapter, u, plan: p } = setup(vp());
     const up = await adapter.uploadCreative(p, video(), u);
-    expect(fx.starts[0].body.status).toEqual({ privacyStatus: 'unlisted', selfDeclaredMadeForKids: false });
+    expect(fx.starts[0].body.status).toEqual({ privacyStatus: 'private', selfDeclaredMadeForKids: false });
+    expect(fx.manageCalls).toEqual([{ method: 'PUT', id: fx.videos[0].id, privacyStatus: 'unlisted' }]);
+    expect(fx.videos[0].privacyStatus).toBe('unlisted');
     expect(fx.starts[0].headers['x-upload-content-length']).toBe('12');
     expect(fx.starts[0].headers['x-upload-content-type']).toBe('video/mp4');
     expect(fx.puts[0].bytes).toBe(12);
     expect(fx.videos).toHaveLength(1);
     expect(up.platform_refs.youtube_video_id).toBe(fx.videos[0].id);
     expect(assetOps()[0].assetOperation.create.youtubeVideoAsset).toEqual({ youtubeVideoId: fx.videos[0].id });
-    expect(up.refs.map((r) => r.name)).toEqual([expect.stringContaining('unlisted'), up.name]);
+    expect(up.refs.map((r) => r.name)).toEqual([expect.stringContaining('private'), up.name]);
   });
 
   it('records the YouTube video with onRef before the asset exists', async () => {
     const { adapter, t, u, plan: p } = setup(vp());
     fx.google.faults.push({ match: /googleAds:mutate$/, status: 400, body: { error: { message: 'nope' } } });
     await expect(adapter.uploadCreative(p, video(), u)).rejects.toBeInstanceOf(AdsError);
-    expect(t.refs.map((r) => r.name)).toEqual([expect.stringContaining('unlisted')]);
+    expect(t.refs.map((r) => r.name)).toEqual([expect.stringContaining('private'), expect.stringContaining('(deleted)')]);
+  });
+
+  it('M5: a failed asset create deletes the private video and never makes it unlisted', async () => {
+    const { adapter, u, plan: p } = setup(vp());
+    fx.google.faults.push({ match: /googleAds:mutate$/, status: 400, body: { error: { message: 'nope' } } });
+    await expect(adapter.uploadCreative(p, video(), u)).rejects.toBeInstanceOf(AdsError);
+    expect(fx.videos).toEqual([]);
+    expect(fx.manageCalls.map((c) => c.method)).toEqual(['DELETE']);
+  });
+
+  it('M5: when the delete is refused the video stays private and the original error is thrown', async () => {
+    const { adapter, u, plan: p } = setup(vp());
+    fx.google.faults.push({ match: /googleAds:mutate$/, status: 400, body: { error: { message: 'nope' } } });
+    fx.manage = 'forbidden';
+    await expect(adapter.uploadCreative(p, video(), u)).rejects.toMatchObject({ kind: 'permanent' });
+    expect(fx.videos).toHaveLength(1);
+    expect(fx.videos[0].privacyStatus).toBe('private');
+  });
+
+  it('M5: an asset create whose answer is lost keeps the video (it may be in use) and stays private', async () => {
+    const { adapter, u, plan: p } = setup(vp());
+    fx.google.faults.push({ match: /googleAds:mutate$/, throwNetwork: true });
+    await expect(adapter.uploadCreative(p, video(), u)).rejects.toBeInstanceOf(AdsError);
+    expect(fx.manageCalls).toEqual([]);
+    expect(fx.videos[0].privacyStatus).toBe('private');
+  });
+
+  it('M5: if the switch to unlisted fails the video stays private and the upload fails loudly', async () => {
+    const { adapter, u, plan: p } = setup(vp());
+    fx.manage = 'forbidden';
+    await expect(adapter.uploadCreative(p, video(), u)).rejects.toBeInstanceOf(AdsError);
+    expect(fx.videos[0].privacyStatus).toBe('private');
   });
 
   it('reuses the youtube_video_id the variant already carries: no second upload, no quota used', async () => {
     const { adapter, u, plan: p } = setup(vp());
+    fx.videos.push({ id: 'abcdefghijk', title: 't', privacyStatus: 'private', bytes: 12 });
     const up = await adapter.uploadCreative(p, video({ platform_refs: { youtube_video_id: 'abcdefghijk' } }), u);
     expect(fx.starts).toEqual([]);
     expect(up.platform_refs.youtube_video_id).toBe('abcdefghijk');

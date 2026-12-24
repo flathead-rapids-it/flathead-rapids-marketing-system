@@ -77,8 +77,12 @@ export interface StoredCreative {
   platform_id: string;
   name: string;
   media: 'image' | 'video';
-  /** Never 'active'. */
-  status: 'paused' | 'unknown';
+  /**
+   * Set ONLY when the adapter really read the attachment state of the object. Real adapters leave it out:
+   * their creatives are 'not attached by construction' (nothing in this code links them to an ad), and a
+   * constant 'paused' would be a check that can never fail. The executor checks it when present.
+   */
+  status?: 'paused' | 'unknown';
   /** Size the platform reports, when it does. */
   size_bytes?: number;
   /** Copy the platform holds, to compare with variant.copy. */

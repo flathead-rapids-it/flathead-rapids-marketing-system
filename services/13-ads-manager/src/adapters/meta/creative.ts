@@ -148,7 +148,7 @@ export async function readBackMetaCreative(up: UploadedCreative, ctx: ReadContex
   const media = spec.video_data ? 'video' : 'image';
   return {
     creative: up.creative, slot: up.slot, platform_id: String(c.id), name: String(c.name ?? ''), media,
-    status: 'paused', // no ad uses it: nothing here can serve
+    // no status: attachment state is not read. Not attached by construction (nothing here links it to an ad); shortcut: read it before a later slice attaches creatives.
     copy: { ...(data.message ? { primary_text: String(data.message) } : {}), ...((data.name ?? data.title) ? { headline: String(data.name ?? data.title) } : {}) },
   };
 }
