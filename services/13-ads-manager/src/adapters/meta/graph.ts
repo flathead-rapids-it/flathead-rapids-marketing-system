@@ -3,9 +3,9 @@
  * puts a token in a URL: the token goes in the Authorization header, and appsecret_proof (when an app secret
  * is configured) is computed here.
  */
-import { createHmac } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { AdsError, scrub } from '@frys/ads-core';
-import type { BaseContext, CallOp, FetchResponse, GuardedContext } from '@frys/ads-core';
+import type { BaseContext, BytesFetchFn, CallOp, FetchResponse, GuardedContext } from '@frys/ads-core';
 import { GRAPH_ORIGIN, META_API_VERSION } from './constants.js';
 import type { UsageGate } from './rate.js';
 
@@ -45,6 +45,30 @@ export class MetaGraph {
    * gate may refuse. Without it (kill path) nothing stands in the way.
    */
   async send<T = Json>(call: Call, guarded?: Guarded): Promise<T> {
+    return this.exec<T>(call.method, call.path, call.query, guarded, (headers, proof) => {
+      let body: string | undefined;
+      if (call.method === 'POST') {
+        headers['Content-Type'] = 'application/x-www-form-urlencoded';
+        body = new URLSearchParams({ ...(call.form ?? {}), ...(proof ? { appsecret_proof: proof } : {}) }).toString();
+      }
+      return (url) => this.ctx.fetch(url, { method: call.method, headers, body, signal: this.ctx.signal });
+    });
+  }
+
+  /** POST multipart/form-data with one binary part (video chunk). Same guard, gate, error mapping as send(). */
+  async sendMultipart<T = Json>(path: string, fields: Record<string, string>, file: { field: string; filename: string; bytes: Uint8Array }, fetchBytes: BytesFetchFn, guarded?: Guarded): Promise<T> {
+    return this.exec<T>('POST', path, undefined, guarded, (headers, proof) => {
+      const boundary = `----fr${randomBytes(12).toString('hex')}`;
+      headers['Content-Type'] = `multipart/form-data; boundary=${boundary}`;
+      const body = multipartBody(boundary, { ...fields, ...(proof ? { appsecret_proof: proof } : {}) }, file);
+      return (url) => fetchBytes(url, { method: 'POST', headers, body, signal: this.ctx.signal });
+    });
+  }
+
+  private async exec<T>(
+    method: 'GET' | 'POST', path: string, queryIn: Record<string, string> | undefined, guarded: Guarded | undefined,
+    prepare: (headers: Record<string, string>, proof: string | undefined) => (url: string) => Promise<FetchResponse>,
+  ): Promise<T> {
     if (guarded) {
       await guarded.ctx.guard({ op: guarded.op, platform: 'meta_ads', plan_id: guarded.plan_id });
       const wait = this.gate.waitS(this.accountId, this.ctx.now().getTime());
@@ -53,22 +77,18 @@ export class MetaGraph {
     const creds = this.ctx.credentials;
     const token = creds?.system_user_token;
     const proof = token && creds?.app_secret ? createHmac('sha256', creds.app_secret).update(token).digest('hex') : undefined;
-    const query = { ...(call.query ?? {}), ...(proof && call.method === 'GET' ? { appsecret_proof: proof } : {}) };
+    const query = { ...(queryIn ?? {}), ...(proof && method === 'GET' ? { appsecret_proof: proof } : {}) };
     const qs = new URLSearchParams(query).toString();
-    const url = `${GRAPH_ORIGIN}/${this.version}/${call.path}${qs ? `?${qs}` : ''}`;
+    const url = `${GRAPH_ORIGIN}/${this.version}/${path}${qs ? `?${qs}` : ''}`;
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
-    let body: string | undefined;
-    if (call.method === 'POST') {
-      headers['Content-Type'] = 'application/x-www-form-urlencoded';
-      body = new URLSearchParams({ ...(call.form ?? {}), ...(proof ? { appsecret_proof: proof } : {}) }).toString();
-    }
+    const run = prepare(headers, proof);
     // A POST that fails after it was sent may have landed: 'unknown', never retried before findByName().
-    const lost = (why: string) => new AdsError(call.method === 'POST' ? 'unknown' : 'transient', why, { platform: 'meta_ads' });
+    const lost = (why: string) => new AdsError(method === 'POST' ? 'unknown' : 'transient', why, { platform: 'meta_ads' });
     let res: FetchResponse;
     let text: string;
     try {
-      res = await this.ctx.fetch(url, { method: call.method, headers, body, signal: this.ctx.signal });
+      res = await run(url);
       text = await res.text();
     } catch (e) {
       throw lost(`Meta request failed before an answer: ${scrub(e instanceof Error ? e.message : String(e))}`);
@@ -76,9 +96,23 @@ export class MetaGraph {
     this.gate.note(this.accountId, res.headers, this.ctx.now().getTime());
     let json: Json;
     try { json = text ? (JSON.parse(text) as Json) : {}; } catch { json = {}; if (res.status < 400) throw lost('Meta answered with text that is not JSON'); }
-    if (res.status >= 400 || json.error) throw mapMetaError(call.method, res.status, json, res.headers);
+    if (res.status >= 400 || json.error) throw mapMetaError(method, res.status, json, res.headers);
     return json as T;
   }
+}
+
+/** multipart/form-data body: text fields then one file part. Values are not escaped beyond quotes: names are ours. */
+export function multipartBody(boundary: string, fields: Record<string, string>, file: { field: string; filename: string; bytes: Uint8Array }): Uint8Array {
+  const enc = new TextEncoder();
+  const q = (s: string) => s.replace(/["\r\n]/g, '_');
+  const parts: Uint8Array[] = [];
+  for (const [k, v] of Object.entries(fields)) parts.push(enc.encode(`--${boundary}\r\nContent-Disposition: form-data; name="${q(k)}"\r\n\r\n${v}\r\n`));
+  parts.push(enc.encode(`--${boundary}\r\nContent-Disposition: form-data; name="${q(file.field)}"; filename="${q(file.filename)}"\r\nContent-Type: application/octet-stream\r\n\r\n`));
+  parts.push(file.bytes, enc.encode(`\r\n--${boundary}--\r\n`));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.byteLength; }
+  return out;
 }
 
 // ---------------------------------------------------------------- errors

@@ -31,6 +31,8 @@ export interface XRequest {
   query?: Record<string, string | number | boolean | undefined>;
   /** JSON body (batch endpoints only). Not signed. */
   json?: unknown;
+  /** Absolute origin instead of the Ads base (the media upload host). Needs a path like `2/media/upload/initialize`. */
+  origin?: string;
   /** Which limit a GET counts against. A POST/PUT/DELETE always counts as 'writes', plus 'targeting' when given. */
   category: RateCategory;
 }
@@ -99,7 +101,7 @@ export class XClient {
     const cats: RateCategory[] = req.method === 'GET' ? [req.category] : req.category === 'targeting' ? ['writes', 'targeting'] : ['writes'];
     if (opts.limited) this.throttle(cats, now.getTime());
 
-    const base = `${this.baseFor(ctx.account.env)}/${req.path}`;
+    const base = `${req.origin ?? this.baseFor(ctx.account.env)}/${req.path}`;
     const params: Array<[string, string]> = Object.entries(req.query ?? {})
       .filter(([, v]) => v !== undefined)
       .map(([k, v]) => [k, String(v)]);
