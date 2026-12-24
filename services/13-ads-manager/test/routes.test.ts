@@ -176,7 +176,7 @@ describe('plans', () => {
       const id = await completeDraft(alice, creative);
       const res = await request(app).post(`/plans/${id}/approve`).set(bob).send({});
       expect([res.status, res.body.code]).toEqual([400, code]);
-      expect((await h.pg.query('SELECT status FROM ad_plans WHERE id = $1', [id])).rows[0].status).toBe('draft');
+      expect(((await h.pg.query('SELECT status FROM ad_plans WHERE id = $1', [id])).rows[0] as { status: string }).status).toBe('draft');
     }
   });
 
