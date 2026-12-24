@@ -13,6 +13,7 @@ import { createFacesRouter } from './routes/faces.js';
 import { createFaceGroupsRouter } from './routes/face-groups.js';
 import { createPickerRouter } from './routes/picker.js';
 import { createReelDraftsRouter } from './routes/reel-drafts.js';
+import { createCreativesRouter } from './routes/creatives.js';
 
 const region = process.env.AWS_REGION;
 const s3 = new S3Client({ region });
@@ -38,6 +39,8 @@ app.use(createFacesRouter({ db, s3, rekognition, bucket, sign, auth }));
 app.use(createFaceGroupsRouter({ db, s3, rekognition, bucket, sign, auth }));
 app.use(createPickerRouter({ db, s3, rekognition, bucket, sign, auth }));
 app.use(createReelDraftsRouter({ db, bucket, sign, auth }));
+// No consent checker is wired yet, so every creative stays consent_unknown and its variants stay blocked (fail closed).
+app.use(createCreativesRouter({ db, bucket, sign, auth }));
 
 const events = new EventBridgeClient({ region });
 app.use(
