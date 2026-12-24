@@ -6,7 +6,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { FRAME_NAMES, STAMP_NAMES, popScaleExpr, type Overlay, type TextColor, type TextFont } from '@frys/reel-plan';
-import { FPS, HEIGHT, WIDTH } from './reel-args.js';
+import { FPS, REEL_CANVAS, type Canvas } from './reel-args.js';
+
+/** A box in pixels of the picture. */
+export interface PxBox { x: number; y: number; w: number; h: number }
 
 /** An overlay ready for ffmpeg: its PNG, where the top-left corner goes (pixels), and its times. */
 export interface PreparedOverlay { file: string; x: number; y: number; start_ms: number; end_ms: number; fade_ms: number; /** pop-in: the PNG's size, so it can grow around its centre */ pop?: { w: number; h: number; motion: Overlay['motion'] } }
@@ -37,10 +40,13 @@ const CLEAR = { r: 0, g: 0, b: 0, alpha: 0 };
 const MAX_PX = 4000;
 
 /** Draws one overlay to a PNG buffer, rotated, and says where its top-left corner goes. `logo` is the bytes of a Library image. */
-export async function drawOverlay(o: Overlay, logo?: Buffer): Promise<{ png: Buffer; x: number; y: number; w: number; h: number }> {
+export async function drawOverlay(o: Overlay, logo?: Buffer, canvas: Canvas = REEL_CANVAS, box?: PxBox): Promise<{ png: Buffer; x: number; y: number; w: number; h: number }> {
+  const { w: WIDTH, h: HEIGHT } = canvas;
   if (o.kind === 'frame') {
     if (!(FRAME_NAMES as readonly string[]).includes(o.name ?? '')) throw new Error('unknown frame');
-    const png = await sharp(readFileSync(join(assetsDir(), 'frames', `${o.name}.svg`)), { density: 72 }).resize(WIDTH, HEIGHT).png().toBuffer();
+    const svg = sharp(readFileSync(join(assetsDir(), 'frames', `${o.name}.svg`)), { density: 72 });
+    // Another shape than 9:16: stretch the border to the picture (cover would cut its edges off).
+    const png = await (canvas === REEL_CANVAS ? svg.resize(WIDTH, HEIGHT) : svg.resize(WIDTH, HEIGHT, { fit: 'fill' })).png().toBuffer();
     return { png, x: 0, y: 0, w: WIDTH, h: HEIGHT };
   }
   const tw = Math.max(8, Math.min(MAX_PX, Math.round(o.width * WIDTH)));
@@ -57,18 +63,31 @@ export async function drawOverlay(o: Overlay, logo?: Buffer): Promise<{ png: Buf
     if (!logo) throw new Error('logo bytes missing');
     img = sharp(await sharp(logo).rotate().resize({ width: tw }).ensureAlpha().png().toBuffer());
   }
-  const png = o.rotation ? await img.rotate(o.rotation, { background: CLEAR }).png().toBuffer() : await img.png().toBuffer();
+  let png = o.rotation ? await img.rotate(o.rotation, { background: CLEAR }).png().toBuffer() : await img.png().toBuffer();
   const m = await sharp(png).metadata();
-  const w = m.width ?? tw;
-  const h = m.height ?? tw;
-  return { png, x: Math.round(o.x * WIDTH - w / 2), y: Math.round(o.y * HEIGHT - h / 2), w, h };
+  let w = m.width ?? tw;
+  let h = m.height ?? tw;
+  if (box && (w > box.w || h > box.h)) {
+    // Too big for the safe box of this picture: shrink it to fit (never grow).
+    const k = Math.min(box.w / w, box.h / h);
+    w = Math.max(2, Math.floor(w * k));
+    h = Math.max(2, Math.floor(h * k));
+    png = await sharp(png).resize(w, h, { fit: 'fill' }).png().toBuffer();
+  }
+  let x = Math.round(o.x * WIDTH - w / 2);
+  let y = Math.round(o.y * HEIGHT - h / 2);
+  if (box) {
+    x = Math.max(box.x, Math.min(box.x + box.w - w, x));
+    y = Math.max(box.y, Math.min(box.y + box.h - h, y));
+  }
+  return { png, x, y, w, h };
 }
 
 /** Makes every overlay's PNG inside `dir`. `loadLogo` fetches a Library image's bytes. */
-export async function prepareOverlays(overlays: Overlay[] | undefined, dir: string, loadLogo: (assetId: string) => Promise<Buffer>): Promise<PreparedOverlay[]> {
+export async function prepareOverlays(overlays: Overlay[] | undefined, dir: string, loadLogo: (assetId: string) => Promise<Buffer>, canvas: Canvas = REEL_CANVAS, box?: PxBox): Promise<PreparedOverlay[]> {
   const out: PreparedOverlay[] = [];
   for (const [k, o] of (overlays ?? []).entries()) {
-    const d = await drawOverlay(o, o.kind === 'logo' ? await loadLogo(o.asset_id!) : undefined);
+    const d = await drawOverlay(o, o.kind === 'logo' ? await loadLogo(o.asset_id!) : undefined, canvas, box);
     const file = join(dir, `overlay-${k}.png`);
     writeFileSync(file, d.png);
     out.push({ file, x: d.x, y: d.y, start_ms: o.start_ms, end_ms: o.end_ms, fade_ms: o.fade_ms, ...(o.motion === 'pop-in' && o.kind !== 'frame' ? { pop: { w: d.w, h: d.h, motion: o.motion } } : {}) });

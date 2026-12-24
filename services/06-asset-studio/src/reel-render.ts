@@ -9,7 +9,9 @@ import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, type S3Client 
 import { validateRect } from './crop.js';
 import { loadSource, renderVariant } from './render.js';
 import { posterArgs, runFfmpeg, type Ffmpeg } from './playback.js';
-import { checkBeatOutput, checkOutput, FPS, HEIGHT, WIDTH, MAX_SOURCE_BYTES, parseMediaInfo, slideshowArgs, slideshowTimeline, videoArgs, type SlideshowSpec, type VideoSpec } from './reel-args.js';
+import { checkBeatOutput, checkOutput, FPS, HEIGHT, WIDTH, MAX_SOURCE_BYTES, parseMediaInfo, slideshowArgs, slideshowTimeline, videoArgs, type Canvas, type SlideshowSpec, type VideoSpec } from './reel-args.js';
+import { canvasProblem, layoutOverlays, mapFrames, mapMotion, photoWindow, safeBoxPx, type Face } from './reel-canvas.js';
+import type { Box } from './crop.js';
 import { prepareOverlays } from './reel-overlays.js';
 import { rampVideoArgs, videoFromPlan } from './reel-ramp.js';
 import { beatSlideshowArgs, slideshowFromPlan } from './reel-timeline.js';
@@ -61,7 +63,7 @@ export function countFrames(stderr: string): number | null {
 }
 
 /** Builds the ffmpeg arguments for the row after fetching its sources into `dir`. Returns the arguments and the expected length. */
-async function prepare(d: ReelDeps, ff: Ffmpeg, row: any, dir: string, out: string): Promise<{ args: string[]; expectedMs: number; totalFrames?: number }> {
+async function prepare(d: ReelDeps, ff: Ffmpeg, row: any, dir: string, out: string): Promise<{ args: string[]; expectedMs: number; totalFrames?: number; canvas?: Canvas }> {
   if (row.kind === 'video') {
     const spec = row.spec as VideoSpec;
     const { rows } = await d.db.query("SELECT media_type, storage_key, size_bytes FROM media_assets WHERE id = $1 AND status = 'active'", [spec.asset_id]);
@@ -85,6 +87,7 @@ async function prepare(d: ReelDeps, ff: Ffmpeg, row: any, dir: string, out: stri
     return { args: videoArgs(spec, info.audio !== null, src, out, ov), expectedMs: spec.end_ms - spec.start_ms };
   }
   const spec = row.spec as SlideshowSpec;
+  if (spec.canvas) return prepareCanvas(d, spec, dir, out);
   const files = new Map<string, string>(); // variant id -> local file
   for (const p of spec.photos) {
     if (files.has(p.variant_id)) continue;
@@ -118,6 +121,58 @@ async function prepare(d: ReelDeps, ff: Ffmpeg, row: any, dir: string, out: stri
   return { args: slideshowArgs(spec, spec.photos.map((p) => files.get(p.variant_id)!), out, ov), expectedMs: Math.round((tl.totalFrames * 1000) / 30) };
 }
 
+/** Face boxes of a photo (fractions of the upright picture), from the face scan. A bad row is skipped. */
+async function faceBoxes(d: ReelDeps, assetId: string): Promise<Face[]> {
+  const { rows } = await d.db.query("SELECT bbox FROM face_detections WHERE asset_id = $1 AND (review_state IS NULL OR review_state = 'confirmed')", [assetId]);
+  return rows.map((r: any) => r.bbox).filter((b: any) => b && [b.left, b.top, b.width, b.height].every((n: unknown) => typeof n === 'number' && Number.isFinite(n)));
+}
+
+/**
+ * A slideshow at another size (creative variants, tier B). Each photo is cut from its ORIGINAL at the canvas shape, on its own focus
+ * (faces inside the 9:16 window the framing was made on, else that window), so nothing is cropped out of the finished 9:16 file.
+ * Zoom and pan points move into the new window, overlays are laid out inside the canvas safe box, and the file has a silent track like any Reel.
+ */
+async function prepareCanvas(d: ReelDeps, spec: SlideshowSpec, dir: string, out: string): Promise<{ args: string[]; expectedMs: number; totalFrames?: number; canvas: Canvas }> {
+  const canvas = spec.canvas!;
+  const bad = canvasProblem(canvas);
+  if (bad) throw new PermanentError(bad);
+  const size: Canvas = { w: canvas.w, h: canvas.h };
+  const files = new Map<string, string>();
+  const frames = new Map<string, { story: Box; win: Box }>(); // variant id -> the 9:16 window and the new window, in original pixels
+  for (const p of spec.photos) {
+    if (files.has(p.variant_id)) continue;
+    const { rows } = await d.db.query('SELECT asset_id, preset, status, crop_x, crop_y, crop_w, crop_h FROM asset_variants WHERE id = $1', [p.variant_id]);
+    const v = rows[0];
+    if (!v || v.preset !== 'story' || v.status !== 'complete') throw new PermanentError('A photo is missing its 1080x1920 post image');
+    const { rows: a } = await d.db.query("SELECT id, storage_key, size_bytes FROM media_assets WHERE id = $1 AND status = 'active'", [v.asset_id]);
+    if (!a[0]) throw new PermanentError('A photo is no longer in the Library');
+    if (Number(a[0].size_bytes) > MAX_SOURCE_BYTES) throw new PermanentError('A photo is too large to resize here');
+    const src = await loadSource(d.s3, d.bucket, a[0].storage_key);
+    const story: Box = spec.crops?.[p.variant_id] ?? { x: Number(v.crop_x), y: Number(v.crop_y), w: Number(v.crop_w), h: Number(v.crop_h) };
+    const problem = validateRect(story, src.width, src.height, WIDTH, HEIGHT);
+    if (problem) throw new PermanentError(`The framing of a photo is not usable: ${problem}`);
+    const win = photoWindow(src.width, src.height, size, story, await faceBoxes(d, v.asset_id));
+    const to = join(dir, `photo-${files.size}.jpg`);
+    await writeFile(to, await renderVariant(src, win, size.w, size.h));
+    files.set(p.variant_id, to);
+    frames.set(p.variant_id, { story, win });
+  }
+  const placed: SlideshowSpec = {
+    ...spec,
+    frames: spec.frames ? Object.fromEntries(Object.entries(spec.frames).map(([id, m]) => [id, frames.has(id) ? mapFrames(m, frames.get(id)!.story, frames.get(id)!.win) : m])) : undefined,
+  };
+  const ov = await prepareOverlays(layoutOverlays(spec.overlays, canvas), dir, (id) => loadLogo(d, id), size, safeBoxPx(canvas));
+  if (spec.beat) {
+    const s = slideshowFromPlan(spec.beat.plan);
+    if (!s.ok) throw new PermanentError(s.message);
+    const clips = s.value.clips.map((c) => { const f = frames.get(c.variant_id); return f ? { ...c, motion: mapMotion(c.motion, f.story, f.win) } : c; });
+    const opts = { beatFrames: Math.round((spec.beat.beat_ms * FPS) / 1000), overlays: ov, look: spec.look, looks: spec.looks, canvas: size };
+    return { args: beatSlideshowArgs({ ...s.value, clips }, clips.map((c) => files.get(c.variant_id)!), out, opts), expectedMs: Math.round((s.value.total_frames * 1000) / FPS), totalFrames: s.value.total_frames, canvas: size };
+  }
+  const tl = slideshowTimeline(spec.photos.map((p) => p.ms), spec.fade_ms);
+  return { args: slideshowArgs(placed, spec.photos.map((p) => files.get(p.variant_id)!), out, ov, size), expectedMs: Math.round((tl.totalFrames * 1000) / FPS), canvas: size };
+}
+
 /**
  * Renders one reel. Safe to repeat: a finished render is skipped. Returns what happened.
  * A permanent problem marks the row 'failed' and returns (no retry). Any other error marks it 'failed' and throws,
@@ -142,7 +197,7 @@ export async function renderReel(d: ReelDeps, id: string): Promise<'complete' | 
   try {
     const out = join(dir, 'out.mp4');
     const poster = join(dir, 'poster.jpg');
-    const { args, expectedMs, totalFrames } = await prepare(d, ff, row, dir, out);
+    const { args, expectedMs, totalFrames, canvas } = await prepare(d, ff, row, dir, out);
     await ff(args);
 
     const info = parseMediaInfo(await ff(['-hide_banner', '-nostdin', '-i', out], true));
@@ -152,17 +207,17 @@ export async function renderReel(d: ReelDeps, id: string): Promise<'complete' | 
     let problems: string[];
     let note = '';
     if (totalFrames === undefined) {
-      problems = checkOutput(info, expectedMs, size, await head(out, 65536));
+      problems = checkOutput(info, expectedMs, size, await head(out, 65536), canvas);
     } else {
       const report = await ff(['-hide_banner', '-nostdin', '-i', out, '-map', '0:v:0', '-f', 'null', '-'], true);
       const frames = countFrames(report);
       if (frames === null) {
         note = ` (frame count unreadable, ffmpeg said: ${report.slice(-600)})`;
         // The other checks (length, codec, size, header) still apply. If they pass, accept with a warning.
-        problems = checkBeatOutput({ ...info, frames: totalFrames }, totalFrames, size, await head(out, 65536));
+        problems = checkBeatOutput({ ...info, frames: totalFrames }, totalFrames, size, await head(out, 65536), canvas);
         if (!problems.length) console.warn('reel render: frame count unreadable, other checks passed, accepted', { id, tail: report.slice(-600) });
       } else {
-        problems = checkBeatOutput({ ...info, frames }, totalFrames, size, await head(out, 65536));
+        problems = checkBeatOutput({ ...info, frames }, totalFrames, size, await head(out, 65536), canvas);
       }
     }
     if (problems.length) throw new PermanentError(`The finished file failed its checks: ${problems.join('; ')}${note}`);

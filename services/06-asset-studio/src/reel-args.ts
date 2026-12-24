@@ -11,6 +11,9 @@ import { overlayInputArgs, overlayParts, videoWithOverlays, type PreparedOverlay
 
 export const WIDTH = 1080;
 export const HEIGHT = 1920;
+/** The picture size of a render. Every Reel is 1080x1920 unless a creative variant asks for another size (4:5, 1:1, 16:9). */
+export interface Canvas { w: number; h: number }
+export const REEL_CANVAS: Readonly<Canvas> = Object.freeze({ w: WIDTH, h: HEIGHT });
 export const FPS = 30;
 export const MIN_REEL_MS = 3_000;
 export const MAX_REEL_MS = 90_000;
@@ -40,8 +43,10 @@ export interface Crop { x: number; y: number; w: number; h: number }
 /** A checked beat plan (cuts on beats, speed ramps). When present the render uses the beat builders. beat_ms is one beat of the track. */
 export interface BeatInfo { plan: Plan; beat_ms: number }
 export interface VideoSpec { asset_id: string; start_ms: number; end_ms: number; crop: Crop; beat?: BeatInfo; overlays?: Overlay[]; look?: string }
+/** A non-9:16 render (creative variants): the size, and where overlays may sit, as fractions of that size. Set by the creative job only; checkReelRequest never copies it from a browser body. */
+export interface CanvasSpec extends Canvas { safe?: { x: number; y: number; w: number; h: number } }
 /** crops: variant_id -> crop box in pixels of the upright original (1080:1920 shape). A missing key means the Story variant is used. */
-export interface SlideshowSpec { photos: { variant_id: string; ms: number }[]; motion: Motion; fade_ms: number; beat?: BeatInfo; crops?: Record<string, Crop>; frames?: Record<string, FramesMove>; overlays?: Overlay[]; look?: string; looks?: Record<string, string> }
+export interface SlideshowSpec { canvas?: CanvasSpec; photos: { variant_id: string; ms: number }[]; motion: Motion; fade_ms: number; beat?: BeatInfo; crops?: Record<string, Crop>; frames?: Record<string, FramesMove>; overlays?: Overlay[]; look?: string; looks?: Record<string, string> }
 export type ReelSpec = { kind: 'video'; spec: VideoSpec } | { kind: 'slideshow'; spec: SlideshowSpec };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -202,13 +207,13 @@ export function motionExpr(motion: Motion, d: number): { z: string; x: string; y
 }
 
 /** The filter graph: one chain per photo, then joins. Exported for tests. */
-export function slideshowGraph(spec: SlideshowSpec, tl: Timeline, ov?: PreparedOverlay[]): string {
+export function slideshowGraph(spec: SlideshowSpec, tl: Timeline, ov?: PreparedOverlay[], canvas: Canvas = REEL_CANVAS): string {
   const n = spec.photos.length;
   const chains = tl.clipFrames.map((d, i) => {
     const mv = spec.frames?.[spec.photos[i].variant_id];
     const m = mv ? clipMotion({ type: 'frames', ...mv }, d, '') : motionExpr(spec.motion, d);
     // A single-frame input (no -loop): zoompan makes d frames from it. With -loop it would repeat per input frame.
-    return `[${i}:v]scale=${WIDTH * PRESCALE}:${HEIGHT * PRESCALE}:flags=lanczos,zoompan=z='${m.z}':x='${m.x}':y='${m.y}':d=${d}:s=${WIDTH}x${HEIGHT}:fps=${FPS},setsar=1,settb=AVTB,${withLook(lookFor(spec.look, spec.looks, spec.photos[i].variant_id), NORMALISE)}[v${i}]`;
+    return `[${i}:v]scale=${canvas.w * PRESCALE}:${canvas.h * PRESCALE}:flags=lanczos,zoompan=z='${m.z}':x='${m.x}':y='${m.y}':d=${d}:s=${canvas.w}x${canvas.h}:fps=${FPS},setsar=1,settb=AVTB,${withLook(lookFor(spec.look, spec.looks, spec.photos[i].variant_id), NORMALISE)}[v${i}]`;
   });
   // Overlays go after the join and before the final format. Inputs: n photos, the silent track, then the overlay PNGs.
   const tail = (from: string) => { const o = overlayParts(ov, from, n + 1); return [...o.parts, `[${o.out}]format=yuv420p[vout]`]; };
@@ -231,14 +236,14 @@ export function slideshowGraph(spec: SlideshowSpec, tl: Timeline, ov?: PreparedO
 }
 
 /** `inputs` are the local photo files, one per entry of spec.photos (a repeated photo repeats its path). */
-export function slideshowArgs(spec: SlideshowSpec, inputs: string[], output: string, ov?: PreparedOverlay[]): string[] {
+export function slideshowArgs(spec: SlideshowSpec, inputs: string[], output: string, ov?: PreparedOverlay[], canvas: Canvas = REEL_CANVAS): string[] {
   const tl = slideshowTimeline(spec.photos.map((p) => p.ms), spec.fade_ms);
   const dur = seconds(tl.totalFrames);
   const args = [...BASE];
   for (const f of inputs) args.push('-i', f);
   // The silent track gets the exact length of the picture: with xfade the total is shorter than the sum of the clips.
   args.push('-f', 'lavfi', '-t', dur, '-i', SILENCE, ...overlayInputArgs(ov));
-  args.push('-filter_complex', slideshowGraph(spec, tl, ov), '-map', '[vout]', '-map', `${inputs.length}:a`);
+  args.push('-filter_complex', slideshowGraph(spec, tl, ov, canvas), '-map', '[vout]', '-map', `${inputs.length}:a`);
   args.push(...VIDEO_OUT, '-r', String(FPS), ...AUDIO_OUT, ...TAIL, '-t', dur, output);
   return args;
 }
@@ -298,11 +303,11 @@ export function moovFirst(head: Buffer): boolean {
 }
 
 /** What is wrong with a finished file, as plain sentences. Empty means it meets the target spec. */
-export function checkOutput(info: MediaInfo, expectedMs: number, bytes: number, head: Buffer): string[] {
+export function checkOutput(info: MediaInfo, expectedMs: number, bytes: number, head: Buffer, canvas: Canvas = REEL_CANVAS): string[] {
   const bad: string[] = [];
   if (info.video !== 'h264') bad.push(`video codec is ${info.video}, not h264`);
   if (info.pixFmt !== 'yuv420p') bad.push(`pixel format is ${info.pixFmt}, not yuv420p`);
-  if (info.width !== WIDTH || info.height !== HEIGHT) bad.push(`size is ${info.width}x${info.height}, not ${WIDTH}x${HEIGHT}`);
+  if (info.width !== canvas.w || info.height !== canvas.h) bad.push(`size is ${info.width}x${info.height}, not ${canvas.w}x${canvas.h}`);
   if (info.fps !== FPS) bad.push(`frame rate is ${info.fps}, not ${FPS}`);
   if (info.audio !== 'aac' || info.sampleRate !== 48000) bad.push('audio is not AAC 48 kHz');
   // Container duration may exceed the picture by an audio frame: allow one video frame down, three up.
@@ -350,8 +355,8 @@ export function mediaInfoFromProbe(json: any): ProbeInfo {
 }
 
 /** checkOutput plus: the picture has exactly the planned number of frames (0 frames of drift). */
-export function checkBeatOutput(info: ProbeInfo, totalFrames: number, bytes: number, head: Buffer): string[] {
-  const bad = checkOutput(info, Math.round((totalFrames * 1000) / FPS), bytes, head);
+export function checkBeatOutput(info: ProbeInfo, totalFrames: number, bytes: number, head: Buffer, canvas: Canvas = REEL_CANVAS): string[] {
+  const bad = checkOutput(info, Math.round((totalFrames * 1000) / FPS), bytes, head, canvas);
   if (info.frames !== totalFrames) bad.push(`picture has ${info.frames} frames, expected ${totalFrames}`);
   return bad;
 }
