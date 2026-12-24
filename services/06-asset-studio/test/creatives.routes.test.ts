@@ -144,6 +144,28 @@ describe('creatives routes', () => {
     expect(sqls(/DELETE/)).toHaveLength(0);
   });
 
+  it('queues a render only for pending video rows, never for blocked or image rows, and survives a queue error', async () => {
+    const queued: any[] = [];
+    const appQ = (fail = false) => {
+      const a = express();
+      a.use(express.json());
+      a.use(createCreativesRouter({ db, bucket: 'lib', sign: async () => 'x', auth: {}, requestRender: async (j: any[]) => { queued.push(...j); if (fail) throw new Error('bus down'); } } as any));
+      return a;
+    };
+    const vid = getSlot('meta.ig_reels.video')!;
+    variantRow = { id: V, slot_id: vid.id, status: 'pending', stale_reason: null };
+    await request(appQ()).post(`/creatives/${M}/variants`).set(MGR).send({ slot_ids: [vid.id] });
+    expect(queued).toEqual([{ job: 'video_variant', variant_id: V }]);
+    queued.length = 0;
+    variantRow = { id: V, slot_id: vid.id, status: 'blocked', stale_reason: null }; // consent not clear
+    await request(appQ()).post(`/creatives/${M}/variants`).set(MGR).send({ slot_ids: [vid.id] });
+    variantRow = { id: V, slot_id: SLOT, status: 'pending', stale_reason: null }; // an image slot has no renderer yet
+    await request(appQ()).post(`/creatives/${M}/variants`).set(MGR).send({ slot_ids: [SLOT] });
+    expect(queued).toEqual([]);
+    variantRow = { id: V, slot_id: vid.id, status: 'pending', stale_reason: null };
+    expect((await request(appQ(true)).post(`/creatives/${M}/variants`).set(MGR).send({ slot_ids: [vid.id] })).status).toBe(201);
+  });
+
   it('a clear master starts its variants pending', async () => {
     master.consent_state = 'clear';
     await request(app()).post(`/creatives/${M}/variants`).set(MGR).send({ slot_ids: [SLOT] });

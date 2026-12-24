@@ -5,6 +5,7 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { requireAuth } from '@frys/auth-middleware';
 import { SPEC_VERSION, getSlot } from '@frys/ad-specs';
+import { jobForSlotKind } from '../creative-render/jobs.js';
 import type { Deps } from './variants.js';
 import { COPY_FIELDS, MASTER_STATUSES, MEDIA_FIELDS, PLAIN_FIELDS, consentFrom, isUuid, masterProblems, startState } from '../creatives/master.js';
 
@@ -21,6 +22,8 @@ export type ConsentChecker = (master: any) => Promise<'clear' | 'blocked' | 'unk
 export type CreativesDeps = Pick<Deps, 'db' | 'bucket' | 'sign' | 'auth'> & {
   /** Not wired yet: with none, every master stays 'unknown' and every variant stays blocked: consent_unknown. */
   checkConsent?: ConsentChecker;
+  /** Queues render jobs (EventBridge 'studio.creative.requested'). With none, rows stay 'pending'. A throw is logged, never shown: asking again queues again. */
+  requestRender?: (jobs: { job: string; variant_id: string }[]) => Promise<void>;
 };
 
 const bad = (res: Response, status: number, code: string, message: string, problems?: string[]) =>
@@ -64,6 +67,24 @@ export function createCreativesRouter(d: CreativesDeps): Router {
   };
   const loadVariants = async (id: string, currentOnly: boolean) =>
     (await d.db.query(`SELECT ${VARIANT_COLS} FROM creative_variants WHERE master_id = $1${currentOnly ? ' AND stale_reason IS NULL' : ''} ORDER BY slot_id, media_version DESC, created_at DESC`, [id])).rows;
+
+  /** Queues the pending, current rows that have a renderer. Never throws: the row stays 'pending' and a later request queues it again. */
+  const queue = async (rows: any[]) => {
+    if (!d.requestRender) return;
+    const jobs = rows
+      .filter((v) => v.status === 'pending' && !v.stale_reason)
+      .flatMap((v) => {
+        const kind = getSlot(v.slot_id)?.kind;
+        const job = kind ? jobForSlotKind(kind) : null;
+        return job ? [{ job, variant_id: v.id as string }] : [];
+      });
+    if (!jobs.length) return;
+    try {
+      await d.requestRender(jobs);
+    } catch (err) {
+      console.error('studio creatives: could not queue renders', { count: jobs.length, err: String(err) });
+    }
+  };
 
   router.get('/creatives', team, wrap(async (req, res) => {
     const where: string[] = [];
@@ -146,6 +167,7 @@ export function createCreativesRouter(d: CreativesDeps): Router {
     const { status, blocked_reason } = startState(state);
     if (status === 'pending') {
       await d.db.query(`UPDATE creative_variants SET status = 'pending', blocked_reason = NULL, updated_at = NOW() WHERE master_id = $1 AND status = 'blocked' AND blocked_reason IN ('consent_unknown', 'consent_blocked')`, [m.id]);
+      await queue(await loadVariants(m.id, true));
     } else {
       await d.db.query(`UPDATE creative_variants SET status = 'blocked', blocked_reason = $2, updated_at = NOW() WHERE master_id = $1 AND stale_reason IS NULL AND status IN ('pending', 'blocked', 'rendered', 'valid', 'valid_unverified', 'invalid', 'needs_upload')`, [m.id, blocked_reason]);
     }
@@ -182,9 +204,12 @@ export function createCreativesRouter(d: CreativesDeps): Router {
       );
       // Same pixels, new words: re-check, do not re-render.
       await d.db.query(`UPDATE creative_variants SET copy_version = $4, stale_reason = NULL, updated_at = NOW() WHERE master_id = $1 AND slot_id = $2 AND spec_hash = $3 AND media_version = $5 AND stale_reason = 'copy_changed'`, [m.id, id, hash, m.copy_version, m.media_version]);
+      // A failed render is tried again when the slot is asked for again (never while consent is not clear).
+      if (start.status === 'pending') await d.db.query(`UPDATE creative_variants SET status = 'pending', error = NULL, updated_at = NOW() WHERE master_id = $1 AND slot_id = $2 AND spec_hash = $3 AND media_version = $4 AND status = 'failed' AND stale_reason IS NULL`, [m.id, id, hash, m.media_version]);
       const { rows } = await d.db.query(`SELECT ${VARIANT_COLS} FROM creative_variants WHERE master_id = $1 AND slot_id = $2 AND spec_hash = $3 AND media_version = $4`, [m.id, id, hash, m.media_version]);
       if (rows[0]) out.push(rows[0]);
     }
+    await queue(out);
     res.status(201).json({ data: out });
   }));
 

@@ -14,6 +14,7 @@ import { createFaceGroupsRouter } from './routes/face-groups.js';
 import { createPickerRouter } from './routes/picker.js';
 import { createReelDraftsRouter } from './routes/reel-drafts.js';
 import { createCreativesRouter } from './routes/creatives.js';
+import { CREATIVE_EVENT } from './creative-render/jobs.js';
 
 const region = process.env.AWS_REGION;
 const s3 = new S3Client({ region });
@@ -40,9 +41,26 @@ app.use(createFaceGroupsRouter({ db, s3, rekognition, bucket, sign, auth }));
 app.use(createPickerRouter({ db, s3, rekognition, bucket, sign, auth }));
 app.use(createReelDraftsRouter({ db, bucket, sign, auth }));
 // No consent checker is wired yet, so every creative stays consent_unknown and its variants stay blocked (fail closed).
-app.use(createCreativesRouter({ db, bucket, sign, auth }));
-
 const events = new EventBridgeClient({ region });
+app.use(
+  createCreativesRouter({
+    db,
+    bucket,
+    sign,
+    auth,
+    // PutEvents takes 10 entries at most. The queue and the Lambda cap how many run at once (infra/terraform/creatives.tf).
+    requestRender: async (jobs) => {
+      for (let i = 0; i < jobs.length; i += 10) {
+        const out = await events.send(
+          new PutEventsCommand({
+            Entries: jobs.slice(i, i + 10).map((j) => ({ Source: 'frys.asset-studio', DetailType: CREATIVE_EVENT, Detail: JSON.stringify(j), EventBusName: process.env.AWS_EVENTBRIDGE_BUS })),
+          })
+        );
+        if (out.FailedEntryCount) throw new Error('EventBridge refused the event');
+      }
+    },
+  })
+);
 app.use(
   createReelsRouter({
     db,
