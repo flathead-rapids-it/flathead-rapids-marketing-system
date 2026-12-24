@@ -2,11 +2,14 @@
 //
 // Order, and why:
 //  1. Check the caller. Two ways in: an admin Entra token (verified here), or a direct IAM-authenticated invoke with
-//     {source:'owner_cli'} (break-glass when Entra is unreachable; the Lambda invoke policy is the authentication, review H4).
+//     {source:'owner_cli', owner_key} (break-glass when Entra is unreachable). The web API role may also invoke this function, so the
+//     invoke policy alone is not proof of the owner (review L6): the event must carry the owner key, a secret only the owner and
+//     this function can read (infra/terraform/ads-kill-owner.tf). No key set up = the owner_cli way is closed.
 //     Nothing changes before this passes.
 //  2-6. The shared routine killSweep (core/killswitch-logic.ts) does the rest, the same code the executor's killAll runs:
 //     flag off, every account in parallel with a timeout, pauseAll with a fallback to known campaigns, needs_auth,
 //     audit rows that never block a pause, then plans killed and refs paused on fully paused accounts.
+import { timingSafeEqual } from 'node:crypto';
 import { scrub } from '@frys/ads-core';
 import type { FetchFn } from '@frys/ads-core';
 import { checkFlag } from '../core/flag-rules.js';
@@ -28,11 +31,13 @@ export interface KillDeps {
   readCredentials: (secretName: string | null, platform: string) => Promise<Record<string, string> | undefined>;
   fetch: FetchFn;
   now: () => Date;
+  /** The owner key the break-glass way expects (read from the secret on each use). Undefined or empty = that way is closed. */
+  ownerKey?: () => Promise<string | undefined>;
   /** Per account. An adapter that never answers is reported 'unknown' after this long. Default 80 s (Lambda limit is 120 s). */
   accountTimeoutMs?: number;
 }
 
-export interface KillRequest { token?: unknown; reason?: unknown; source?: unknown }
+export interface KillRequest { token?: unknown; reason?: unknown; source?: unknown; owner_key?: unknown }
 
 export type KillResult =
   | { ok: false; code: 'FORBIDDEN' | 'UNAUTHORIZED' | 'BAD_REQUEST'; message: string }
@@ -49,12 +54,22 @@ export type KillResult =
 
 const TOKEN_MAX = 8192;
 
+async function ownerKeyMatches(deps: KillDeps, given: unknown): Promise<boolean> {
+  if (typeof given !== 'string' || !given || given.length > TOKEN_MAX || !deps.ownerKey) return false;
+  let want: string | undefined;
+  try { want = await deps.ownerKey(); } catch { return false; }
+  if (!want) return false;
+  const a = Buffer.from(given), b = Buffer.from(want);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 export async function runKill(deps: KillDeps, req: KillRequest): Promise<KillResult> {
   // ---- 1. who is asking
   let who: Actor;
   let by: string;
   if (req?.source === 'owner_cli') {
-    // Direct invoke by an IAM principal allowed to call this function. No Entra call, so an Entra outage cannot block it.
+    // No Entra call, so an Entra outage cannot block it. The owner key proves who it is (the web API role can invoke too).
+    if (!(await ownerKeyMatches(deps, req.owner_key))) return { ok: false, code: 'UNAUTHORIZED', message: 'The owner key is missing or wrong' };
     who = { actor: 'owner_cli', actor_type: 'owner_cli' };
     by = 'owner_cli';
   } else {

@@ -4,7 +4,8 @@
 #
 # Names are the naming contract (docs/ads-naming.md). They do NOT carry the environment: one set per account.
 # These are NOT the organic or the read-only measurement credentials. A leaked organic token must not be able to spend.
-# Only the ads executor and the ads kill Lambda may read them (ads.tf). The ads web API has no read on them.
+# Only the ads executor and the ads kill Lambda may read them (ads.tf), plus the credentials Lambda (Settings > Credentials,
+# ads-credentials.tf: read to show which fields are set and to run a Check, write to store a value). The ads web API has no access.
 #
 # Shapes (names only):
 #   meta    {system_user_token, ad_account_id}     token scope ads_management; a NEW system-user token

@@ -2,7 +2,8 @@
 # Design: .review/ads-geo-design.md as corrected by .review/ads-geo-review.md (3.3, 3.9, 4.1). Names: docs/ads-naming.md.
 #
 #   ads-api       web API (portal-facing). Reads and writes the DB, puts jobs on the queue, may invoke the kill Lambda.
-#                 NO read on the ad credentials, so a compromised portal session cannot read one.
+#                 NO access to any secret, so a compromised portal session cannot read one. Settings > Credentials runs in
+#                 its own function, ads-credentials (ads-credentials-lambda.tf), behind the same /ads/v1/credentials path.
 #   ads-executor  the ONLY function that calls an ad platform to create or change things. Fed by the SQS queue.
 #   ads-kill      SEPARATE function that pauses everything. Own role, own concurrency, invoked directly (never via the
 #                 queue), so a pause never waits behind an in-flight create (review 4.1).
@@ -133,7 +134,7 @@ resource "aws_iam_role_policy_attachment" "ads_logs" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
-# API: database, put jobs on the queue, invoke the kill Lambda. Secrets: only the Credentials page's, see ads-credentials.tf.
+# API: database, put jobs on the queue, invoke the kill Lambda. No secrets (the Credentials page has its own role, ads-credentials.tf).
 data "aws_iam_policy_document" "ads_api" {
   statement {
     actions   = [local.dsql_connect_action]
@@ -235,7 +236,6 @@ resource "aws_lambda_function" "ads_api" {
       local.api_common_env,
       local.ads_flag_env,
       local.ads_api_db_user,
-      local.credentials_env, # Settings > Credentials (ads-credentials.tf)
       {
         DB_POOL_MAX          = "2"
         ADS_JOBS_QUEUE_URL   = aws_sqs_queue.ads_jobs.url
@@ -302,7 +302,8 @@ resource "aws_lambda_function" "ads_kill" {
       local.api_common_env,
       local.ads_db_user,
       local.ads_secret_env,
-      { DB_POOL_MAX = "1" }, # no ADS_ENABLED here: a pause must work whatever the flags say
+      local.ads_kill_owner_env, # break-glass key secret name (ads-kill-owner.tf)
+      { DB_POOL_MAX = "1" },    # no ADS_ENABLED here: a pause must work whatever the flags say
     )
   }
 

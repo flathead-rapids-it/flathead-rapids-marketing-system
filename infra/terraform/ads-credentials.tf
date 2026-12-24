@@ -1,11 +1,16 @@
 # Settings > Credentials (portal): lets an admin see whether each channel credential is set, store a new value, and run a
-# read-only Check. The ads web API Lambda does this, so it needs access to exactly these secrets and nothing else in Secrets Manager.
+# read-only Check. It runs in its OWN Lambda (ads-credentials-lambda.tf), so the ads web API role has NO access to any
+# secret (review H2). This file holds the channel-to-secret map and the policy of that Lambda's role.
 #
 # Least privilege:
 #   - describe, read and write ONLY on the secret ARNs listed below (no wildcard, no other secret).
 #   - no Delete, no Restore, no Rotate, no Create, no policy changes, no List.
-#   - the API never returns a value: it reads one to learn which fields exist and to run a Check, then drops it (see
-#     services/13-ads-manager/src/routes/credentials.ts). The route is admin only.
+#   - the routes never return a value: a value is read to learn which fields exist and to run a Check, then dropped (see
+#     services/13-ads-manager/src/routes/credentials.ts). Every route is admin only, checked in that Lambda itself.
+#   - two of the eight secrets are not ad credentials: the Meta posting token and the YouTube analytics secret. A stolen admin
+#     session can overwrite them through this page. Secrets Manager keeps the old value as AWSPREVIOUS, so a write can be undone:
+#     aws secretsmanager update-secret-version-stage --secret-id <name> --version-stage AWSCURRENT --move-to-version-id <previous id>
+#       --remove-from-version-id <current id>
 # Terraform makes no values. NOT applied by the pull request that added this file.
 
 locals {
@@ -24,7 +29,8 @@ locals {
   credentials_env = { CREDENTIAL_SECRET_NAMES = jsonencode({ for k, s in local.credential_secrets : k => s.name }) }
 }
 
-data "aws_iam_policy_document" "ads_api_credentials" {
+# The credentials Lambda's role only. The ads API role (ads.tf) gets nothing from here.
+data "aws_iam_policy_document" "ads_credentials_secrets" {
   statement {
     sid       = "CredentialsPage"
     actions   = ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue", "secretsmanager:DescribeSecret"]
@@ -32,8 +38,8 @@ data "aws_iam_policy_document" "ads_api_credentials" {
   }
 }
 
-resource "aws_iam_role_policy" "ads_api_credentials" {
-  name   = "ads-api-credentials"
-  role   = aws_iam_role.ads_api.id
-  policy = data.aws_iam_policy_document.ads_api_credentials.json
+resource "aws_iam_role_policy" "ads_credentials_secrets" {
+  name   = "ads-credentials-secrets"
+  role   = aws_iam_role.ads_credentials.id
+  policy = data.aws_iam_policy_document.ads_credentials_secrets.json
 }

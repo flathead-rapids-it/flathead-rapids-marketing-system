@@ -72,12 +72,26 @@ async function activeOn(a: FakeAdsAdapter, accountId: string, n = 2): Promise<st
 describe('kill switch, owner break-glass (H4)', () => {
   it('a direct invoke with source owner_cli needs no Entra token, and is audited as owner_cli', async () => {
     const a = new FakeAdsAdapter({ platform: 'meta_ads' });
-    const { db, deps } = setup([a], { verify: async () => { throw new Error('Entra is down'); } });
-    const res: any = await runKill(deps, { source: 'owner_cli', reason: 'test' });
+    const { db, deps } = setup([a], { verify: async () => { throw new Error('Entra is down'); }, ownerKey: async () => 'owner-key-123' });
+    const res: any = await runKill(deps, { source: 'owner_cli', owner_key: 'owner-key-123', reason: 'test' });
     expect(res).toMatchObject({ ok: true, by: 'owner_cli' });
     expect(db.flags.get('ads_enabled')).toBe('false');
     expect(db.audit.length).toBeGreaterThan(0);
     expect(db.audit.every((r) => r.params.includes('owner_cli'))).toBe(true);
+  });
+
+  it('L6: owner_cli without the right key is refused and changes nothing (the web API role can invoke the function)', async () => {
+    const a = new FakeAdsAdapter({ platform: 'meta_ads' });
+    const { db, deps } = setup([a], { ownerKey: async () => 'owner-key-123' });
+    for (const ev of [{ source: 'owner_cli' }, { source: 'owner_cli', owner_key: 'wrong-key-1234' }, { source: 'owner_cli', owner_key: '' }, { source: 'owner_cli', owner_key: 5 }]) {
+      expect(await runKill(deps, ev)).toMatchObject({ ok: false, code: 'UNAUTHORIZED' });
+    }
+    expect(db.audit).toHaveLength(0);
+    // No key set up (empty secret, or a read error): the way stays closed whatever the event says.
+    for (const ownerKey of [undefined, async () => undefined, async () => { throw new Error('denied'); }]) {
+      const s2 = setup([new FakeAdsAdapter({ platform: 'meta_ads' })], { ownerKey });
+      expect(await runKill(s2.deps, { source: 'owner_cli', owner_key: 'owner-key-123' })).toMatchObject({ ok: false, code: 'UNAUTHORIZED' });
+    }
   });
 
   it('any other source still needs the token', async () => {

@@ -1,6 +1,7 @@
 // The Express app, without a server. api.ts runs it on AWS Lambda.
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { requireAuth } from '@frys/auth-middleware';
+import { allowedOrigins } from './cors.js';
 import { createRouters, type RouteDeps } from './routes/index.js';
 
 export type AppDeps = RouteDeps;
@@ -9,9 +10,7 @@ export type AppDeps = RouteDeps;
 // Answer 204 with the CORS headers BEFORE auth, so no route can answer a preflight with 401
 // (past failures: PR #108 analytics, PR #118 ingest). API Gateway answers the real preflight in production;
 // this is the same answer for local runs and tests.
-const DEFAULT_ORIGINS = ['https://marketing.flatheadrapids.com', 'https://upload.flatheadrapids.com'];
-export const allowedOrigins = (): string[] =>
-  [...DEFAULT_ORIGINS, ...(process.env.CORS_ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean)];
+export { allowedOrigins };
 
 export function createApp(deps: AppDeps) {
   const app = express();
