@@ -1,3 +1,4 @@
+import type { UploadContext } from '../creative.js';
 import type { ActivateContext, CallGuard, CreateContext, FetchFn, GuardedContext, KillContext, PlatformRef } from '../adapter.js';
 import { AdsError } from '../errors.js';
 import { idempotencyKey } from '../naming.js';
@@ -34,3 +35,13 @@ export function makeTestContext(plan: Pick<AdPlan, 'account' | 'platform'> & Par
 export const asReadContext = (c: CreateContext): GuardedContext => c;
 export const killContext = (plan: Pick<AdPlan, 'account'>, fetch: FetchFn = noFetch): KillContext => ({ fetch, now: () => new Date('2027-01-01T00:00:00Z'), account: plan.account });
 export const activateContext = (c: CreateContext, goLiveAuditId = 'audit-1'): ActivateContext => ({ ...c, goLiveAuditId });
+
+/** Add the byte reader and byte fetch an uploadCreative needs. Defaults: 8 bytes, and a fetchBytes that throws. */
+export function uploadContext(c: CreateContext, deps: Partial<Pick<UploadContext, 'readObject' | 'fetchBytes' | 'credentials'>> = {}): UploadContext {
+  return {
+    ...c,
+    ...(deps.credentials ? { credentials: deps.credentials } : {}),
+    readObject: deps.readObject ?? (async () => new Uint8Array(8)),
+    fetchBytes: deps.fetchBytes ?? (async () => { throw new Error('test context has no fetchBytes; pass one'); }),
+  };
+}

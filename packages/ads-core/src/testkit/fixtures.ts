@@ -1,3 +1,4 @@
+import type { CreativeVariant } from '../creative.js';
 import type { AdPlan } from '../plan.js';
 import type { CityRule, GeoRule, GeoTargeting, PostalListRule, RadiusRule, RegionRule } from '../geo.js';
 
@@ -31,6 +32,16 @@ export function samplePlan(over: Partial<AdPlan> = {}): AdPlan {
     budget: { kind: 'daily', amount_cents: 500 },
     max_total_cents: 1500,
     creative: { asset_variant_ids: ['v1'], caption: 'Sign up', landing_url: 'https://example.org/camp' },
+    ...over,
+  };
+}
+
+/** A valid, consented image variant for upload tests. Override per platform (slot, media, key). */
+export function sampleVariant(over: Partial<CreativeVariant> = {}): CreativeVariant {
+  return {
+    creative: '8d6f1c0a-2b3e-4f5a-9c7d-0e1f2a3b4c5d', slot: 'fake.facebook.image', spec_hash: 'a1b2c3d4e5f60718', status: 'valid', consent_state: 'clear',
+    media: 'image', storage_key: 'creatives/m1/1/fake.facebook.image/v.jpg', mime: 'image/jpeg', size_bytes: 8, width: 1080, height: 1080,
+    copy: { headline: 'Spring camp', primary_text: 'Sign up today' },
     ...over,
   };
 }

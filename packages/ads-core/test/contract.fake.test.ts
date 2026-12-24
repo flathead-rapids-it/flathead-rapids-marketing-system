@@ -1,11 +1,12 @@
 import { FakeAdsAdapter } from '../src/index';
-import { runAdsAdapterContract, samplePlan, sampleGeo, HOME_RADIUS, FLATHEAD_CITY, EXCLUDE_ZIP, MT_REGION } from '../src/testkit/index';
+import { runAdsAdapterContract, samplePlan, sampleGeo, sampleVariant, HOME_RADIUS, FLATHEAD_CITY, EXCLUDE_ZIP, MT_REGION } from '../src/testkit/index';
 
 // The kit proves itself on the fake: plain adapter, and a Meta-like one with radius fan-out.
 runAdsAdapterContract('fake (plain)', {
   make: () => ({ adapter: new FakeAdsAdapter() }),
   plan: samplePlan(),
   addForeignActive: (a, acct) => (a as FakeAdsAdapter).addForeignActive(acct),
+  upload: { variant: sampleVariant() },
 });
 
 runAdsAdapterContract('fake (radius fan-out)', {

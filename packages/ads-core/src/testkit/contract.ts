@@ -19,7 +19,9 @@ import { idempotencyKey, nameBelongsToPlan, parseAdName } from '../naming.js';
 import type { AdPlan } from '../plan.js';
 import { planShortId } from '../plan.js';
 import { compareStored, finishResolved, planFanOut, resolutionHash } from '../support.js';
-import { activateContext, asReadContext, killContext, makeTestContext } from './context.js';
+import { activateContext, asReadContext, killContext, makeTestContext, uploadContext } from './context.js';
+import type { CreativeVariant, UploadContext } from '../creative.js';
+import { creativeName } from '../creative.js';
 import { MT_REGION, sampleGeo } from './fixtures.js';
 
 export interface ContractHarness {
@@ -30,6 +32,11 @@ export interface ContractHarness {
   /** Geo to switch to in the replaceGeo test. Must be supported and use no radius fan-out. Default: Montana. */
   replacementGeo?: AdPlan['geo'];
   /** Make a foreign (not ours) ACTIVE object in the platform account; returns its id. Optional. */
+  /**
+   * Creative upload (optional). When the adapter has uploadCreative, give a VALID variant its
+   * fixture server accepts, and the byte reader / byte fetch for it. Without it, the upload cases are skipped.
+   */
+  upload?: { variant: CreativeVariant; readObject?: UploadContext['readObject']; fetchBytes?: UploadContext['fetchBytes']; credentials?: Record<string, string> };
   addForeignActive?: (adapter: AdsAdapter, accountId: string) => string | Promise<string>;
 }
 
@@ -280,6 +287,95 @@ export function runAdsAdapterContract(name: string, h: ContractHarness): void {
       const days = Math.ceil((Date.parse(plan.schedule.end_at) - Date.parse(plan.schedule.start_at)) / 86_400_000);
       const floor = plan.budget.kind === 'daily' ? plan.budget.amount_cents * days : plan.budget.amount_cents;
       expect(cost.worst_case_total_cents).toBeGreaterThanOrEqual(floor);
+    });
+
+    describe('creative upload (only when the adapter has uploadCreative)', () => {
+      const up = h.upload;
+      const on = (adapter: AdsAdapter) => typeof adapter.uploadCreative === 'function' && !!up;
+      async function ready() {
+        const { adapter, fetch } = h.make();
+        const { t, plan } = await prepare(adapter, fetch);
+        return { adapter, t, plan, uctx: uploadContext(t.ctx, { readObject: up?.readObject, fetchBytes: up?.fetchBytes, credentials: up?.credentials }) };
+      }
+
+      it('requiredSlots() is pure, deterministic and includes the variant slot', () => {
+        const { adapter } = h.make();
+        if (!on(adapter)) return;
+        expect(typeof adapter.requiredSlots).toBe('function');
+        const a = adapter.requiredSlots!(h.plan);
+        expect(JSON.stringify(adapter.requiredSlots!(h.plan))).toBe(JSON.stringify(a));
+        expect(a.length).toBeGreaterThan(0);
+        for (const s of a) expect(typeof s).toBe('string');
+        expect(a).toContain(up!.variant.slot);
+      });
+
+      it('uploadCreative() makes a PAUSED, named creative, one onRef per object, guarded', async () => {
+        const { adapter, t, plan, uctx } = await ready();
+        if (!on(adapter)) return;
+        const before = t.guard.calls.length;
+        const r = await adapter.uploadCreative!(plan, up!.variant, uctx);
+        expect(r.newly_created).toBe(true);
+        expect(r.creative).toBe(up!.variant.creative);
+        expect(r.slot).toBe(up!.variant.slot);
+        expect(r.name).toBe(creativeName(plan, up!.variant));
+        expect(nameBelongsToPlan(r.name, plan)).toBe(true);
+        expect(r.refs.length).toBeGreaterThan(0);
+        for (const x of r.refs) { expect(x.ref_type).toBe('creative'); expect(x.status).toBe('paused'); }
+        expect(r.refs.map((x) => x.platform_id)).toContain(r.primary.platform_id);
+        expect(t.refs.map((x) => x.platform_id).sort()).toEqual(r.refs.map((x) => x.platform_id).sort());
+        const ops = t.guard.calls.slice(before).map((c) => c.op);
+        expect(ops.length).toBeGreaterThan(0);
+        expect(ops.every((o) => o === 'upload_creative')).toBe(true);
+      });
+
+      it('uploadCreative() is idempotent: a replay makes nothing new', async () => {
+        const { adapter, t, plan, uctx } = await ready();
+        if (!on(adapter)) return;
+        const first = await adapter.uploadCreative!(plan, up!.variant, uctx);
+        const n = t.refs.length;
+        const second = await adapter.uploadCreative!(plan, up!.variant, uctx);
+        expect(second.newly_created).toBe(false);
+        expect(second.primary.platform_id).toBe(first.primary.platform_id);
+        expect(t.refs.length).toBe(n);
+      });
+
+      it('uploadCreative() refuses anything but a valid, consented variant in the right lane, and makes nothing', async () => {
+        const { adapter, t, plan, uctx } = await ready();
+        if (!on(adapter)) return;
+        const bad = async (v: CreativeVariant, c: UploadContext = uctx) => {
+          await expect(adapter.uploadCreative!(plan, v, c)).rejects.toMatchObject({ kind: 'refused' });
+        };
+        const v = up!.variant;
+        await bad({ ...v, status: 'valid_unverified' });
+        await bad({ ...v, status: 'blocked' });
+        await bad({ ...v, status: 'stale' });
+        await bad({ ...v, consent_state: 'unknown' });
+        await bad({ ...v, storage_key: '../secret' });
+        await bad({ ...v, slot: 'not.a.slot.of.this.plan' });
+        await bad(v, { ...uctx, account: { ...plan.account, env: plan.account.env === 'sandbox' ? 'production' : 'sandbox' } });
+        expect(t.refs).toEqual([]);
+        expect(t.guard.calls.filter((c) => c.op === 'upload_creative')).toEqual([]);
+      });
+
+      it('uploadCreative() stops when the guard says no', async () => {
+        const { adapter, t, plan, uctx } = await ready();
+        if (!on(adapter)) return;
+        t.guard.block();
+        const err = await adapter.uploadCreative!(plan, up!.variant, uctx).then(() => null, (e: unknown) => e);
+        expect(err).toBeInstanceOf(AdsError);
+        expect((err as AdsError).kind).toBe('disabled');
+        expect(t.refs).toEqual([]);
+      });
+
+      it('readBackCreative() shows the creative PAUSED with the same slot and media', async () => {
+        const { adapter, t, plan, uctx } = await ready();
+        if (!on(adapter)) return;
+        expect(typeof adapter.readBackCreative).toBe('function');
+        const r = await adapter.uploadCreative!(plan, up!.variant, uctx);
+        const s = await adapter.readBackCreative!(r, asReadContext(t.ctx));
+        expect(s).toMatchObject({ creative: up!.variant.creative, slot: up!.variant.slot, media: up!.variant.media, status: 'paused' });
+        expect(s.platform_id).toBe(r.primary.platform_id);
+      });
     });
 
     it('classify() maps errors to a known kind and never leaks a credential', () => {
