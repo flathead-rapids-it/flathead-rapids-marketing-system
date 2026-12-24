@@ -8,7 +8,7 @@
 // into the zip's node_modules (see lib/native-deps.mjs).
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, existsSync, readFileSync, writeFileSync, cpSync } from 'node:fs';
+import { mkdirSync, rmSync, existsSync, readFileSync, writeFileSync, cpSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NATIVE_PACKAGES, nativeInstallArgs } from './lib/native-deps.mjs';
@@ -34,7 +34,28 @@ const stage = join(root, 'build', `lambda-${service}-${entryName}`);
 rmSync(stage, { recursive: true, force: true });
 mkdirSync(join(stage, 'dist'), { recursive: true });
 
+// The ads manager finds its adapter folders by reading the disk (src/adapters/discover.ts). A bundle has no such
+// folder, so for that one file the plugin swaps in static requires of the same folders. Later slices only add a folder.
+const adapterDiscovery = {
+  name: 'ads-adapter-discovery',
+  setup(b) {
+    const adaptersDir = join(root, 'services', '13-ads-manager', 'src', 'adapters');
+    b.onLoad({ filter: /13-ads-manager[\\/]src[\\/]adapters[\\/]discover\.ts$/ }, () => {
+      const names = existsSync(adaptersDir)
+        ? readdirSync(adaptersDir, { withFileTypes: true }).filter((e) => e.isDirectory() && !/^[_.]/.test(e.name)).map((e) => e.name).sort()
+        : [];
+      const items = names.map((n) => `{ name: ${JSON.stringify(n)}, mod: require(${JSON.stringify(`./${n}/index.ts`)}) }`);
+      return {
+        loader: 'ts',
+        resolveDir: adaptersDir,
+        contents: `export const adapterFolders = () => ${JSON.stringify(names)};\nexport const loadAdapterModules = () => [${items.join(', ')}];\n`,
+      };
+    });
+  },
+};
+
 await build({
+  plugins: [adapterDiscovery],
   entryPoints: [entry],
   outfile: join(stage, 'dist', `${entryName}.js`),
   bundle: true,
