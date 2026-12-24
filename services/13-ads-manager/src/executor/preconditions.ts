@@ -23,10 +23,7 @@ export async function assertPreconditions(deps: ExecutorDeps, rec: PlanRecord): 
 
   await assertCreativesReady(deps, plan.creative.asset_variant_ids);
 
-  // Consent: a thrown error counts as "not checked", which refuses.
-  let consent: { ok: boolean; reason?: string };
-  try { consent = await deps.consent(plan); } catch { throw refuse('consent_unchecked', 'consent could not be checked'); }
-  if (!consent.ok) throw refuse('consent', `consent check failed${consent.reason ? `: ${consent.reason}` : ''}`);
+  await assertConsent(deps, plan);
 
   if (account.status !== 'active') throw refuse('account_not_active', `account is ${account.status}`);
   if (!deps.adapters.get(plan.platform)) throw refuse('no_adapter', `no adapter for ${plan.platform}`);
@@ -44,7 +41,7 @@ export async function assertPreconditions(deps: ExecutorDeps, rec: PlanRecord): 
  * passed (status 'valid'). Anything else, a missing row, or a database error refuses (fail closed, review H3).
  * Reads creative_masters and creative_variants (Studio tables; the ads database role has SELECT on both).
  */
-async function assertCreativesReady(deps: ExecutorDeps, variantIds: string[]): Promise<void> {
+export async function assertCreativesReady(deps: ExecutorDeps, variantIds: string[]): Promise<void> {
   for (const id of variantIds) {
     let row: any;
     try {
@@ -59,4 +56,11 @@ async function assertCreativesReady(deps: ExecutorDeps, variantIds: string[]): P
     if (row.master_status === 'archived') throw refuse('creative_archived', `creative variant ${id} belongs to an archived master`);
     if (row.status !== 'valid') throw refuse('creative_checks', `creative variant ${id}: file checks are ${row.status}, not valid`);
   }
+}
+
+/** Consent: a thrown error counts as "not checked", which refuses. Also run again right before a creative upload. */
+export async function assertConsent(deps: ExecutorDeps, plan: AdPlan): Promise<void> {
+  let consent: { ok: boolean; reason?: string };
+  try { consent = await deps.consent(plan); } catch { throw refuse('consent_unchecked', 'consent could not be checked'); }
+  if (!consent.ok) throw refuse('consent', `consent check failed${consent.reason ? `: ${consent.reason}` : ''}`);
 }

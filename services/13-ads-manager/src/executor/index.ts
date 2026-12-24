@@ -5,6 +5,7 @@ export * from './guard.js';
 export * from './state.js';
 export { loadPlan, planHash, hardStopPlan, note } from './plans.js';
 export { assertPreconditions } from './preconditions.js';
+export { uploadCreatives, checkCreativesUploadable } from './creatives.js';
 export { runCreate, verifyUnits, type JobResult } from './create.js';
 export { requestGoLive, runGoLive, runPause, onPlanEdited, type GoLiveRequest } from './golive.js';
 export { enqueueJob, runJob, runSettle, handleSqs, runScheduled, JOB_TYPES, type JobType, type SweepReport } from './jobs.js';

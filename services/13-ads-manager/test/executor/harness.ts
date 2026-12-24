@@ -55,6 +55,9 @@ export async function seedAccount(pg: PGlite, over: Partial<{ id: string; platfo
   );
 }
 
+/** Every seeded variant file is this many bytes; the fake storage returns exactly that. */
+export const FILE_BYTES = 10;
+
 const day = 86_400_000;
 /** A plan whose dates are always in the future, whatever day the tests run. */
 export function futurePlan(over: Partial<AdPlan> = {}): AdPlan {
@@ -83,8 +86,9 @@ export async function seedPlan(pg: PGlite, plan: AdPlan, o: { status?: string; a
       const master = `${i.toString(16).padStart(8, '0')}-0000-4000-8000-00000000cafe`;
       await pg.query("INSERT INTO creative_masters (id, name, kind, source, consent_state, created_by) VALUES ($1, 'm', 'image', '{}'::jsonb, $2, 'test') ON CONFLICT (id) DO NOTHING", [master, v.consent ?? 'clear']);
       await pg.query(
-        "INSERT INTO creative_variants (id, master_id, media_version, copy_version, slot_id, spec_version, spec_hash, status, stale_reason) VALUES ($1, $2, 1, 1, 's', '1', $3, $4, $5) ON CONFLICT (id) DO NOTHING",
-        [vid, master, `h${i}`, v.status ?? 'valid', v.stale ?? null],
+        `INSERT INTO creative_variants (id, master_id, media_version, copy_version, slot_id, spec_version, spec_hash, status, stale_reason, storage_key, width, height, size_bytes, copy_used)
+         VALUES ($1, $2, 1, 1, $6, '1', $3, $4, $5, $7, 1080, 1080, $8, '{"headline":"Hello"}'::jsonb) ON CONFLICT (id) DO NOTHING`,
+        [vid, master, `h${i}`, v.status ?? 'valid', v.stale ?? null, `fake.${plan.channels[i % plan.channels.length]}.image`, `creatives/${master}/v1/s-1080x1080-abcd1234.jpg`, FILE_BYTES],
       );
     }
   }
@@ -98,16 +102,18 @@ export interface Harness {
   sent: Array<{ job_id: string; dedup_id: string; group_id: string }>;
   queue: JobQueue;
   consentCalls: number;
+  /** Storage keys read by the executor, in order. */
+  reads: string[];
 }
 
-export function makeDeps(pg: PGlite, db: QTx, opts: { adapter?: FakeOptions; consent?: ExecutorDeps['consent']; db?: QTx; extraAdapters?: FakeAdsAdapter[]; env?: ExecutorDeps['env'] } = {}): Harness {
+export function makeDeps(pg: PGlite, db: QTx, opts: { adapter?: FakeOptions; consent?: ExecutorDeps['consent']; db?: QTx; extraAdapters?: FakeAdsAdapter[]; env?: ExecutorDeps['env']; creativeIo?: ExecutorDeps['creativeIo'] | null } = {}): Harness {
   const adapter = new FakeAdsAdapter(opts.adapter);
   // The fake stands in for a platform WITH a real sandbox, unless a test says otherwise (review B4).
   (adapter.capabilities as { real_sandbox?: boolean }).real_sandbox ??= true;
   const all = [adapter, ...(opts.extraAdapters ?? [])];
   const sent: Harness['sent'] = [];
   const h: Harness = {
-    pg, db, adapter, sent, consentCalls: 0,
+    pg, db, adapter, sent, consentCalls: 0, reads: [],
     queue: { send: async (m) => { sent.push(m); } },
     deps: undefined as never,
   };
@@ -118,6 +124,10 @@ export function makeDeps(pg: PGlite, db: QTx, opts: { adapter?: FakeOptions; con
     fetch: async () => { throw new Error('the executor tests must not use the network'); },
     now: () => new Date(),
     env: opts.env ?? { ADS_ENABLED: 'true', ADS_LIVE_ALLOWED: 'true' },
+    ...(opts.creativeIo === null ? {} : { creativeIo: opts.creativeIo ?? {
+      readObject: async (key) => { h.reads.push(key); return new Uint8Array(FILE_BYTES); },
+      fetchBytes: async () => { throw new Error('the executor tests must not use the network'); },
+    } }),
     consent: opts.consent ?? (async () => { h.consentCalls++; return { ok: true }; }),
   };
   return h;

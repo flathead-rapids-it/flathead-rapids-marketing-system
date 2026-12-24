@@ -1,5 +1,5 @@
 // What the executor needs from the outside. Everything is injected, so tests use the fake adapter and PGlite.
-import type { AdPlan, AdPlatform } from '@frys/ads-core';
+import type { AdPlan, AdPlatform, BytesFetchFn, CreativeVariant } from '@frys/ads-core';
 import type { KillDeps } from '../core/killswitch-logic.js';
 
 /** Hard precondition for any plan that shows people. ok=false, or a thrown error, both refuse. */
@@ -10,7 +10,18 @@ export interface JobQueue {
   send(msg: { job_id: string; group_id: 'ads'; dedup_id: string; delay_s?: number }): Promise<void>;
 }
 
+/** What creative upload needs from outside (slice U2). Not set = a plan with creative variants is refused before any platform call. */
+export interface CreativeIo {
+  /** Reads one S3 object by key (creatives/ only). */
+  readObject(key: string): Promise<Uint8Array>;
+  /** Fetch with a binary body. */
+  fetchBytes: BytesFetchFn;
+  /** Extra secret keys for one upload (Google: youtube_upload_oauth). Merged over the account credentials. */
+  extraCredentials?(plan: AdPlan, variant: CreativeVariant): Promise<Record<string, string>>;
+}
+
 export interface ExecutorDeps extends KillDeps {
+  creativeIo?: CreativeIo;
   /** Terraform switches (ADS_ENABLED, ADS_LIVE_ALLOWED). Both are needed IN ADDITION to the database flags. */
   env: { ADS_ENABLED?: string; ADS_LIVE_ALLOWED?: string };
   consent: ConsentCheck;

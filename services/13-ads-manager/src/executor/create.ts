@@ -8,6 +8,7 @@ import { pausePlanRefs } from '../core/killswitch-logic.js';
 import { recordPlatformRef } from '../core/repo.js';
 import type { ExecutorDeps } from './deps.js';
 import { SYSTEM } from './deps.js';
+import { checkCreativesUploadable, uploadCreatives } from './creatives.js';
 import { AuditFailedError, openSession, type Session } from './guard.js';
 import { loadPlan, note, planHash, type PlanRecord } from './plans.js';
 import { assertPreconditions } from './preconditions.js';
@@ -80,7 +81,9 @@ export async function runCreate(deps: ExecutorDeps, planId: string): Promise<Job
   try {
     const { hardStop } = await assertPreconditions(deps, rec);
     const adapter = deps.adapters.get(rec.plan.platform)!;
-    session = openSession(deps, rec.account, SYSTEM, await deps.credentials(rec.account, 'write'));
+    const willUpload = await checkCreativesUploadable(deps, adapter, hardStop, rec.account); // refuses before any platform call
+    const credentials = await deps.credentials(rec.account, 'write');
+    session = openSession(deps, rec.account, SYSTEM, credentials);
     const resolved = await adapter.resolve(hardStop.geo, session.ctx());
     const cost = adapter.describeCost(hardStop, resolved);
     if (cost.worst_case_total_cents > hardStop.max_total_cents) throw new AdsError('refused', `worst case ${cost.worst_case_total_cents} cents is over max_total_cents ${hardStop.max_total_cents}`, { code: 'over_max_total' });
@@ -91,7 +94,8 @@ export async function runCreate(deps: ExecutorDeps, planId: string): Promise<Job
     const problems = await verifyUnits(adapter, session, hardStop, resolved, units);
     if (problems.length) throw new AdsError('refused', `read-back does not match the plan (objects are paused again now): ${problems.join(' | ')}`, { code: 'read_back_mismatch' });
 
-    await note(deps.db, SYSTEM, 'created_paused', planId, { resolution_hash: resolved.resolution_hash, plan_hash: planHash(rec.plan), units: units.map((u) => u.unit_key), cost_cents: cost.worst_case_total_cents }, rec.plan.platform);
+    const uploaded = willUpload ? await uploadCreatives(deps, adapter, session, hardStop, credentials, (id, refs) => recordRefs(deps, id, refs)) : [];
+    await note(deps.db, SYSTEM, 'created_paused', planId, { resolution_hash: resolved.resolution_hash, plan_hash: planHash(rec.plan), units: units.map((u) => u.unit_key), creatives: uploaded.length, cost_cents: cost.worst_case_total_cents }, rec.plan.platform);
     await session.close();
     session = undefined;
     if (!(await transition(deps.db, planId, 'creating', 'created_paused', { last_error: null }))) return { state: 'failed', error: 'plan moved before it could be marked created_paused' };

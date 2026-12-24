@@ -35,7 +35,7 @@ describe('platform truth check', () => {
     const r = await checkAccountTruth(h.deps, await account(), SYSTEM);
     expect(r).toMatchObject({ status: 'checked', active_seen: 3 });
     expect(r.findings).toEqual([]);
-    expect(h.adapter.snapshot().every((o) => o.status === 'active')).toBe(true);
+    expect(h.adapter.snapshot().filter((o) => o.type !== 'creative').every((o) => o.status === 'active')).toBe(true);
   });
 
   test('an object set ACTIVE in the platform screen while the plan is only created_paused is paused again', async () => {
