@@ -4,7 +4,7 @@
 //   ACTIVE, ours, plan is live and ads are on        -> fine
 //   ACTIVE, ours, plan is NOT live (or ads are off)  -> paused now (kill path) and an alert note is written
 //   ACTIVE, tagged with a plan id that we have no row for (an orphan) -> paused, alert
-//   ACTIVE, not ours (made by hand)                  -> alert only, unless flag truth_pause_foreign is 'true'
+//   ACTIVE, not ours (made by hand)                  -> alert only, unless flag truth_pause_foreign is 'true' (ads on or off)
 //   plan live in the database, nothing ACTIVE at the platform -> alert (drift)
 // The listing is a read: it uses the read credential where there is one, and counts against the daily call budget
 // (TRUTH_DAILY_CALLS per account, and the platform's whole daily budget). Pauses are the kill path: never throttled.
@@ -72,11 +72,12 @@ export async function checkAccountTruth(deps: ExecutorDeps, account: AccountRow,
   for (const o of active) {
     const known = byId.get(o.platform_id);
     if (known) {
-      if (known.status === 'live' && adsOn) continue;
+      // live_requested counts as live: go-live is activating these objects right now (review M4)
+      if ((known.status === 'live' || known.status === 'live_requested') && adsOn) continue;
       toPause.push({ obj: o, finding: { kind: 'paused_unexpected_active', platform_id: o.platform_id, name: o.name, plan_id: known.plan_id } });
     } else if (o.plan_short_id !== null) {
       toPause.push({ obj: o, finding: { kind: 'paused_orphan', platform_id: o.platform_id, name: o.name } });
-    } else if (pauseForeign || !adsOn) {
+    } else if (pauseForeign) {  // only the explicit flag pauses hand-made campaigns; with ads off it is an alert (review B5)
       toPause.push({ obj: o, finding: { kind: 'foreign_active', platform_id: o.platform_id, name: o.name, paused: true } });
     } else {
       rep.findings.push({ kind: 'foreign_active', platform_id: o.platform_id, name: o.name, paused: false });

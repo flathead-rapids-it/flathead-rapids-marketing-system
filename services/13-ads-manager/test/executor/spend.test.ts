@@ -1,6 +1,7 @@
 import type { PGlite } from '@electric-sql/pglite';
 import { AdsError } from '@frys/ads-core';
-import type { QTx } from '../../src/core/repo';
+import { insertSpend, monthTotalCents, type QTx } from '../../src/core/repo';
+import { hasRealSandbox } from '../../src/core/sandbox';
 import { levelFor, monthOf, planSpendCents, readCaps, reserveSpend, settleSpend, type SpendInput } from '../../src/core/spend';
 import { ACCOUNT_ID, PLAN_ID, openDb, resetDb, seedAccount, seedPlan, futurePlan, setFlags } from './harness';
 
@@ -12,7 +13,7 @@ beforeEach(async () => { await resetDb(pg); await seedAccount(pg, { env: 'produc
 
 const month = monthOf(new Date());
 const input = (over: Partial<SpendInput> = {}): SpendInput => ({
-  plan_id: PLAN_ID, account_id: ACCOUNT_ID, env: 'production', month, worst_case_cents: 1_000, max_total_cents: 1_500, flight_days: 2,
+  plan_id: PLAN_ID, account_id: ACCOUNT_ID, env: 'production', real_sandbox: true, month, worst_case_cents: 1_000, max_total_cents: 1_500, flight_days: 2,
   account_monthly_cap_cents: 10_000, account_daily_cap_cents: 2_000, ...over,
 });
 const refused = async (p: Promise<unknown>, code: string) => {
@@ -53,13 +54,56 @@ test('two reserves at once: only one fits under the cap', async () => {
   expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
 });
 
-test('a sandbox reserve ignores the global cap and is tagged sandbox', async () => {
+const sandboxSetup = async () => {
   await resetDb(pg);
-  await seedAccount(pg, { env: 'sandbox' });
+  await seedAccount(pg, { env: 'sandbox', monthly: 3_000 });
   await seedPlan(pg, futurePlan(), { status: 'live' });
-  await reserveSpend(db, input({ env: 'sandbox', account_monthly_cap_cents: null, account_daily_cap_cents: null }));
+};
+const sb = (over: Partial<SpendInput> = {}) => input({ env: 'sandbox', account_monthly_cap_cents: 3_000, account_daily_cap_cents: null, ...over });
+
+test('a sandbox reserve ignores the global cap, is tagged sandbox, and needs the sandbox cap flag', async () => {
+  await sandboxSetup();
+  await refused(reserveSpend(db, sb()), 'sandbox_monthly_cap'); // the flag is not set: no sandbox money at all
+  await setFlags(pg, { sandbox_monthly_cap_cents: '5000' });
+  await reserveSpend(db, sb());
   const { rows } = await pg.query<any>('SELECT tag FROM ad_spend');
   expect(rows).toEqual([{ tag: 'sandbox' }]);
+});
+
+test('B4: a sandbox account on a platform with no real sandbox is refused', async () => {
+  await sandboxSetup();
+  await setFlags(pg, { sandbox_monthly_cap_cents: '5000' });
+  await refused(reserveSpend(db, sb({ real_sandbox: false })), 'no_real_sandbox');
+  expect(await planSpendCents(db, PLAN_ID)).toBe(0);
+});
+
+test('B4: a sandbox account with no cap is refused, and the sandbox total has its own limit', async () => {
+  await sandboxSetup();
+  await setFlags(pg, { sandbox_monthly_cap_cents: '1500' });
+  await refused(reserveSpend(db, sb({ account_monthly_cap_cents: null })), 'account_monthly_cap');
+  await refused(reserveSpend(db, sb({ worst_case_cents: 1_600, max_total_cents: 2_000 })), 'sandbox_monthly_cap');
+  await reserveSpend(db, sb());
+  expect(await planSpendCents(db, PLAN_ID)).toBe(1_000);
+});
+
+test('B4: hasRealSandbox: Meta none, Google and X yes, an unknown platform none, a declaration wins', () => {
+  expect(hasRealSandbox({ platform: 'meta_ads' })).toBe(false);
+  expect(hasRealSandbox({ platform: 'google_ads' })).toBe(true);
+  expect(hasRealSandbox({ platform: 'x_ads' })).toBe(true);
+  expect(hasRealSandbox({ platform: 'tiktok_ads' })).toBe(false);
+  expect(hasRealSandbox({ platform: 'meta_ads', capabilities: { real_sandbox: true } })).toBe(true);
+  expect(hasRealSandbox(undefined)).toBe(false);
+});
+
+test('M3: an import row replaces the reserve (it is a delta to the plan net), so no total counts the money twice', async () => {
+  await setFlags(pg, { monthly_cap_cents: '5000' });
+  await reserveSpend(db, input());
+  await insertSpend(db, { month, kind: 'import', cents: -400, plan_id: PLAN_ID, account_id: ACCOUNT_ID, tag: 'live' }); // platform says 600 spent
+  expect(await planSpendCents(db, PLAN_ID)).toBe(600);
+  expect(await monthTotalCents(db, month)).toBe(600);
+  const caps = await readCaps(db, month);
+  expect(caps.find((c) => c.scope === 'account')?.used_cents).toBe(600);
+  expect(await settleSpend(db, { plan_id: PLAN_ID, account_id: ACCOUNT_ID, env: 'production', month, actual_cents: 600 })).toEqual({ delta_cents: 0 });
 });
 
 test('settle makes the plan net equal the actual spend; actual 0 releases the whole reserve', async () => {

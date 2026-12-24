@@ -2,11 +2,12 @@
 //  1. requestGoLive (called by the API): a user who is NOT the creator types the plan's short id. A 'go_live' audit note is
 //     written with the plan hash and the geo resolution hash. The plan moves created_paused -> live_requested.
 //  2. runGoLive (the executor job): re-checks everything, reads the platform back, reserves the worst case of money,
-//     then activates each unit. Any failure puts the objects back to paused and releases the reserve.
+//     then activates each unit. Any failure pauses every object of the plan; the reserve is released only once that is confirmed.
 // Editing the plan changes its hash, which voids the record (onPlanEdited also pauses a running ad at once).
 import { AdsError, classifyUnknown, planShortId } from '@frys/ads-core';
 import { flagIsOn, type Actor, type Q } from '../core/repo.js';
 import { pausePlanRefs, type PauseReport } from '../core/killswitch-logic.js';
+import { hasRealSandbox } from '../core/sandbox.js';
 import { monthOf, reserveSpend, settleSpend } from '../core/spend.js';
 import { verifyUnits, type JobResult } from './create.js';
 import { SYSTEM, type ExecutorDeps, type JobQueue } from './deps.js';
@@ -35,8 +36,13 @@ export async function requestGoLive(deps: { db: import('../core/repo.js').QTx },
   const created = await latestNote(deps.db, rec.plan.id, 'created_paused');
   if (!created?.detail?.resolution_hash) throw refuse('no_read_back', 'the plan has no checked read-back record');
   const who: Actor = { actor: req.user.id, actor_type: 'user' };
-  const auditId = await note(deps.db, who, 'go_live', rec.plan.id, { plan_hash: planHash(rec.plan), resolution_hash: created.detail.resolution_hash, version: rec.plan.version, short_id: planShortId(rec.plan.id) }, rec.plan.platform);
-  if (!(await transition(deps.db, rec.plan.id, 'created_paused', 'live_requested', { went_live_by: req.user.id, last_error: null }))) throw refuse('wrong_state', 'plan moved while going live');
+  // Review M7: the record and the state change are one transaction. If the plan moved first, the record is rolled back
+  // and no orphan record is left for a later request to pick up.
+  const auditId = await deps.db.transaction(async (tx) => {
+    const id = await note(tx, who, 'go_live', rec.plan.id, { plan_hash: planHash(rec.plan), resolution_hash: created.detail.resolution_hash, version: rec.plan.version, short_id: planShortId(rec.plan.id) }, rec.plan.platform);
+    if (!(await transition(tx, rec.plan.id, 'created_paused', 'live_requested', { went_live_by: req.user.id, last_error: null }))) throw refuse('wrong_state', 'plan moved while going live');
+    return id;
+  });
   const job = await enqueueJob(deps.db, queue, { plan_id: rec.plan.id, job_type: 'go_live', idempotency_key: `go_live:${rec.plan.id}:${rec.plan.version}:${auditId}` });
   return { audit_id: auditId, job_id: job.id };
 }
@@ -73,7 +79,7 @@ export async function runGoLive(deps: ExecutorDeps, planId: string): Promise<Job
 
     const cost = adapter.describeCost(hardStop, resolved);
     await reserveSpend(deps.db, {
-      plan_id: planId, account_id: rec.account.id, env: rec.account.env, month, worst_case_cents: cost.worst_case_total_cents, max_total_cents: rec.plan.max_total_cents,
+      plan_id: planId, account_id: rec.account.id, env: rec.account.env, real_sandbox: hasRealSandbox(adapter), month, worst_case_cents: cost.worst_case_total_cents, max_total_cents: rec.plan.max_total_cents,
       flight_days: days, account_monthly_cap_cents: rec.account.monthly_cap_cents, account_daily_cap_cents: rec.account.daily_cap_cents,
     });
     reserved = true;
@@ -83,6 +89,9 @@ export async function runGoLive(deps: ExecutorDeps, planId: string): Promise<Job
       activated++;
       await deps.db.query("UPDATE ad_platform_refs SET state = 'active', updated_at = NOW() WHERE plan_id = $1 AND unit_key = $2", [planId, ad.unit_key]);
     }
+    // Review M4: read one unit back before the plan is marked live. If the hourly check paused it meanwhile, nothing is ACTIVE.
+    const seen = await adapter.readBack(units[0]!, session.ctx());
+    if (!seen.statuses.some((x) => x.status === 'active')) throw refuse('activation_not_confirmed', 'the platform shows no active object after activation');
     await note(deps.db, SYSTEM, 'live', planId, { units: units.length, reserved_cents: cost.worst_case_total_cents, go_live_id: record.id }, rec.plan.platform);
     await session.close();
     session = undefined;
@@ -99,14 +108,18 @@ async function failGoLive(deps: ExecutorDeps, rec: NonNullable<Awaited<ReturnTyp
   const message = c.message.slice(0, 900);
   let auditBroken = e instanceof AuditFailedError;
   try { await session?.close(e); } catch (a) { auditBroken ||= a instanceof AuditFailedError; }
-  // Anything possibly active goes back to paused first, through the kill path (no flags, no throttle).
+  // Review H2: once the money is reserved, an activate call may have landed even if it threw (a timeout, or Meta's two-step
+  // activate). So every ref of the plan is paused through the kill path (no flags, no throttle), whatever `activated` says.
+  // The reserve is released only when the pause is confirmed. If not, the plan goes to 'failed' (not back to created_paused),
+  // the reserve stays, and the hourly platform check pauses any ACTIVE object of a plan that is not live.
   let pausedOk = true;
-  if (activated > 0) { const r = await pausePlanRefs(deps, rec.account, planId, SYSTEM); pausedOk = r.ok; }
-  if (reserved) await settleSpend(deps.db, { plan_id: planId, account_id: rec.account.id, env: rec.account.env, month, actual_cents: 0 }).catch(() => undefined);
+  if (reserved || activated > 0) pausedOk = (await pausePlanRefs(deps, rec.account, planId, SYSTEM).catch(() => null))?.ok ?? false;
+  if (reserved && pausedOk) await settleSpend(deps.db, { plan_id: planId, account_id: rec.account.id, env: rec.account.env, month, actual_cents: 0 }).catch(() => undefined);
   if (c.kind === 'auth') await deps.db.query("UPDATE ad_accounts SET status = 'needs_auth', updated_at = NOW() WHERE id = $1", [rec.account.id]);
-  const to = auditBroken ? 'failed_audit' : activated > 0 ? 'failed' : 'created_paused';
-  await transition(deps.db, planId, 'live_requested', to, { last_error: message }).catch(() => false);
-  await note(deps.db, SYSTEM, 'go_live_failed', planId, { kind: c.kind, message, activated, paused_again: pausedOk }, rec.plan.platform).catch(() => undefined);
+  const to = auditBroken ? 'failed_audit' : activated > 0 || !pausedOk ? 'failed' : 'created_paused';
+  const lastError = pausedOk ? message : `${message} | pause not confirmed, reserve kept; the platform check will retry`.slice(0, 1000);
+  await transition(deps.db, planId, 'live_requested', to, { last_error: lastError }).catch(() => false);
+  await note(deps.db, SYSTEM, 'go_live_failed', planId, { kind: c.kind, message, activated, paused_again: pausedOk, reserve_kept: reserved && !pausedOk }, rec.plan.platform).catch(() => undefined);
   return { state: 'failed', error: message };
 }
 

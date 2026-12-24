@@ -29,6 +29,10 @@ class FakeDb {
     if (t.startsWith('SELECT id, platform, platform_account_id')) return { rows: this.accounts };
     if (t.includes('FROM ad_platform_refs')) return { rows: this.refs };
     if (t.startsWith("UPDATE ad_accounts SET status = 'needs_auth'")) { this.accounts.find((a) => a.id === params[0]).status = 'needs_auth'; return { rows: [] }; }
+    if (t.startsWith("UPDATE ad_platform_refs SET state = 'paused'")) {
+      this.refs.filter((r) => this.plans.some((p) => p.id === r.plan_id && p.account_id === params[0])).forEach((r) => { r.state = 'paused'; });
+      return { rows: [] };
+    }
     if (t.startsWith("UPDATE ad_plans SET status = 'killed'")) {
       const hit = this.plans.filter((p) => p.account_id === params[0] && ['live', 'live_requested'].includes(p.status));
       hit.forEach((p) => { p.status = 'killed'; });
@@ -64,6 +68,32 @@ async function activeOn(a: FakeAdsAdapter, accountId: string, n = 2): Promise<st
   for (let k = 0; k < n; k++) ids.push(a.addForeignActive(accountId, `hand-made ${k}`));
   return ids;
 }
+
+describe('kill switch, owner break-glass (H4)', () => {
+  it('a direct invoke with source owner_cli needs no Entra token, and is audited as owner_cli', async () => {
+    const a = new FakeAdsAdapter({ platform: 'meta_ads' });
+    const { db, deps } = setup([a], { verify: async () => { throw new Error('Entra is down'); } });
+    const res: any = await runKill(deps, { source: 'owner_cli', reason: 'test' });
+    expect(res).toMatchObject({ ok: true, by: 'owner_cli' });
+    expect(db.flags.get('ads_enabled')).toBe('false');
+    expect(db.audit.length).toBeGreaterThan(0);
+    expect(db.audit.every((r) => r.params.includes('owner_cli'))).toBe(true);
+  });
+
+  it('any other source still needs the token', async () => {
+    const { deps } = setup([new FakeAdsAdapter({ platform: 'meta_ads' })]);
+    expect(await runKill(deps, { source: 'someone' })).toMatchObject({ ok: false, code: 'UNAUTHORIZED' });
+  });
+
+  it('M6: the refs of a fully paused account are marked paused', async () => {
+    const a = new FakeAdsAdapter({ platform: 'meta_ads' });
+    const { db, deps } = setup([a]);
+    db.plans.push({ id: 'p1', account_id: 'acct-0', status: 'live' });
+    db.refs.push({ platform: 'meta_ads', ref_type: 'campaign', platform_id: 'c1', name: 'n', unit_key: 'u', plan_account: 'acct-0', plan_id: 'p1', state: 'active' });
+    await runKill(deps, { token: 'admin' });
+    expect(db.refs[0].state).toBe('paused');
+  });
+});
 
 describe('kill switch', () => {
   it('refuses a missing, bad or non-admin token and changes nothing', async () => {

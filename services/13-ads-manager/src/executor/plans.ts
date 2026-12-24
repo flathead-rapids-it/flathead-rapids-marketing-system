@@ -20,6 +20,7 @@ export interface PlanRecord {
   status: string;
   created_by: string;
   approved_by: string | null;
+  approved_plan_hash: string | null;
   went_live_by: string | null;
 }
 
@@ -51,13 +52,13 @@ export async function loadPlan(q: Q, planId: string): Promise<PlanRecord | null>
     max_total_cents: Number(p.max_total_cents),
     creative: json(p.creative, undefined as never),
   };
-  return { plan, account, status: p.status, created_by: p.created_by, approved_by: p.approved_by ?? null, went_live_by: p.went_live_by ?? null };
+  return { plan, account, status: p.status, created_by: p.created_by, approved_by: p.approved_by ?? null, approved_plan_hash: p.approved_plan_hash ?? null, went_live_by: p.went_live_by ?? null };
 }
 
 /** Everything a person saw when they pressed Go live. Any edit to these changes the hash and voids the record. */
 export function planHash(plan: AdPlan): string {
   return sha256(canonicalJson({
-    id: plan.id, version: plan.version, platform: plan.platform, channels: plan.channels, placements: plan.placements ?? [], account: plan.account,
+    id: plan.id, version: plan.version, name: plan.name, objective_type: plan.objective_type, owner_ack_international: plan.owner_ack_international ?? false, platform: plan.platform, channels: plan.channels, placements: plan.placements ?? [], account: plan.account,
     geo: geoHash(plan.geo), special_ad_categories: plan.special_ad_categories, approved_resolution_hash: plan.approved_resolution_hash ?? null,
     schedule: plan.schedule, budget: plan.budget, max_total_cents: plan.max_total_cents, creative: plan.creative,
   }));
