@@ -4,6 +4,8 @@ import type { SlotKind } from '@frys/ad-specs';
 
 export const JOB_BY_SLOT_KIND: Partial<Record<SlotKind, string>> = {
   video: 'video_variant',
+  image: 'image_variant',
+  logo: 'image_variant',
 };
 
 /** The job name for a slot kind, or null when no renderer exists yet (the row stays 'pending' and is not queued). */

@@ -80,9 +80,9 @@ describe('clean master', () => {
 
 describe('dispatcher', () => {
   it('has one entry per job kind, and video slots map to it', () => {
-    expect(Object.keys(JOBS)).toEqual(['video_variant']);
+    expect(Object.keys(JOBS)).toEqual(['video_variant', 'image_variant']);
     expect(jobForSlotKind('video')).toBe('video_variant');
-    expect(jobForSlotKind('image')).toBeNull(); // V2 adds this
+    expect(jobForSlotKind('image')).toBe('image_variant');
   });
   it('reads an EventBridge body and a bare body, and drops anything else', () => {
     expect(parseMessage(JSON.stringify({ 'detail-type': 'studio.creative.requested', detail: { job: 'video_variant', variant_id: V } }))).toEqual({ job: 'video_variant', variant_id: V });
