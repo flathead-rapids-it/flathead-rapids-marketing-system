@@ -29,6 +29,7 @@ describe('folder discovery', () => {
     expect(new Set(platforms).size).toBe(platforms.length);
     expect(platforms).toContain('x_ads');
     expect(platforms).toContain('tiktok_ads');
+    expect(platforms).toContain('amazon_ads');
     expect(platforms).toContain('meta_ads');
   });
 
