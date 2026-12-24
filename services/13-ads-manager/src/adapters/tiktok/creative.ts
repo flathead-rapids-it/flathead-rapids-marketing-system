@@ -86,7 +86,7 @@ export async function readBackTikTokCreative(up: UploadedCreative, ctx: ReadCont
   if (!row) throw new AdsError('permanent', `video ${up.primary.platform_id} not found in the TikTok library`, { platform: PLATFORM, code: 'not_found' });
   return {
     creative: up.creative, slot: up.slot, platform_id: String(row.video_id), name: String(row.file_name ?? ''), media: 'video',
-    status: 'paused', // a library video with no ad cannot serve
+    // no status: attachment state is not read. Not attached by construction (nothing here links it to an ad); shortcut: read it before a later slice attaches creatives.
     ...(Number.isFinite(Number(row.size)) && Number(row.size) > 0 ? { size_bytes: Number(row.size) } : {}),
   };
 }

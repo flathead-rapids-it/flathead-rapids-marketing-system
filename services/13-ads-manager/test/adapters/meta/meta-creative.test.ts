@@ -72,7 +72,7 @@ describe('uploadCreative: image', () => {
   it('read back shows the copy and the media kind', async () => {
     const { adapter, t, u, plan: p } = setup();
     const up = await adapter.uploadCreative(p, image({ copy: { primary_text: 'Join us', headline: 'Spring camp' } }), u);
-    expect(await adapter.readBackCreative(up, t.ctx)).toMatchObject({ media: 'image', status: 'paused', copy: { primary_text: 'Join us', headline: 'Spring camp' } });
+    expect(await adapter.readBackCreative(up, t.ctx)).toMatchObject({ media: 'image', copy: { primary_text: 'Join us', headline: 'Spring camp' } });
   });
 });
 

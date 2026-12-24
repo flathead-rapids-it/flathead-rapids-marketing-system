@@ -1,6 +1,6 @@
 /**
  * Google creative upload (U1). Makes ASSETS only: an image asset (bytes) or, for video, a YouTube video asset that
- * points at an UNLISTED video uploaded through ./youtube. No ad is made and nothing is linked to a campaign or ad group,
+ * points at a YouTube video uploaded through ./youtube: PRIVATE first, unlisted only after the asset exists, deleted if the create fails (review M5). No ad is made and nothing is linked to a campaign or ad group,
  * so nothing can serve. An asset has no PAUSED state; "paused" here means "not linked to any ad".
  *
  * Demand Gen has no asset groups (those are Performance Max): its ads (demandGenVideoResponsiveAd, demandGenMultiAssetAd)
@@ -64,20 +64,23 @@ export async function uploadGoogleCreative(plan: AdPlan, v: CreativeVariant, ctx
   if (rows.length > 1) refuse('duplicate_objects', `more than one asset carries the name ${name}; resolve by hand`);
   if (rows[0]) {
     const r = ref(String(rows[0].asset?.id ?? assetIdOf(rows[0].asset?.resourceName)));
+    if (isVideo && v.platform_refs?.youtube_video_id) await env.youtube.setUnlisted(ctx, v.platform_refs.youtube_video_id); // an earlier try may have stopped before the switch
     return { ...base, refs: [r], primary: r, platform_refs: v.platform_refs?.youtube_video_id ? { youtube_video_id: v.platform_refs.youtube_video_id } : {}, newly_created: false };
   }
 
   const refs: PlatformRef[] = [];
   const platform_refs: Record<string, string> = {};
   let asset: Json;
+  let uploadedHere: string | undefined; // a video this call made: ours to delete when the asset fails
   if (isVideo) {
-    // The video must be on YouTube first. Reuse the id the variant already carries; otherwise upload (unlisted) and record it at once.
+    // The video must be on YouTube first. Reuse the id the variant already carries; otherwise upload (PRIVATE) and record it at once.
     let ytId = v.platform_refs?.youtube_video_id;
     if (!ytId) {
       await ctx.guard({ op: 'upload_creative', platform: PLATFORM, plan_id: plan.id });
       const bytes = await ctx.readObject(v.storage_key);
-      ytId = await env.youtube.uploadUnlisted(ctx, { title: name, description: v.copy.description ?? plan.creative.caption, bytes, mime: v.mime });
-      const yr = ref(ytId, `YouTube ${ytId} (unlisted)`);
+      ytId = await env.youtube.uploadPrivate(ctx, { title: name, description: v.copy.description ?? plan.creative.caption, bytes, mime: v.mime });
+      uploadedHere = ytId;
+      const yr = ref(ytId, `YouTube ${ytId} (private)`);
       refs.push(yr);
       await ctx.onRef(yr);
     }
@@ -88,11 +91,24 @@ export async function uploadGoogleCreative(plan: AdPlan, v: CreativeVariant, ctx
     asset = { name, imageAsset: { data: b64(bytes) } };
   }
 
-  const res = await env.call(ctx, 'upload_creative', plan.id, `/customers/${cid}/googleAds:mutate`, { mutateOperations: [{ assetOperation: { create: asset } }], partialFailure: false }, 1, true);
-  const rn = res.mutateOperationResponses?.[0]?.assetResult?.resourceName;
-  const ar = ref(assetIdOf(rn));
+  let ar: PlatformRef;
+  try {
+    const res = await env.call(ctx, 'upload_creative', plan.id, `/customers/${cid}/googleAds:mutate`, { mutateOperations: [{ assetOperation: { create: asset } }], partialFailure: false }, 1, true);
+    ar = ref(assetIdOf(res.mutateOperationResponses?.[0]?.assetResult?.resourceName));
+  } catch (e) {
+    // 'unknown' = the asset may exist and point at the video: keep it (private is safe). Any other failure: nothing uses the video, delete it.
+    if (uploadedHere && !(e instanceof AdsError && e.kind === 'unknown')) {
+      try {
+        await env.youtube.deleteVideo(ctx, uploadedHere);
+        await ctx.onRef(ref(uploadedHere, `YouTube ${uploadedHere} (deleted)`));
+      } catch { /* the video stays private and its ref stays on the plan; the owner removes it in YouTube Studio */ }
+    }
+    throw e;
+  }
   refs.push(ar);
   await ctx.onRef(ar);
+  // The asset exists: now the video may become unlisted. If this fails the video stays private (safe) and the create fails loudly.
+  if (isVideo) await env.youtube.setUnlisted(ctx, platform_refs.youtube_video_id!);
   return { ...base, refs, primary: ar, platform_refs, newly_created: true };
 }
 
@@ -105,7 +121,7 @@ export async function readBackGoogleCreative(up: UploadedCreative, ctx: ReadCont
   return {
     creative: up.creative, slot: up.slot, platform_id: String(a.id), name: String(a.name ?? ''),
     media: a.type === 'YOUTUBE_VIDEO' ? 'video' : 'image',
-    status: 'paused', // an asset linked to no ad: nothing here can serve
+    // no status: attachment state is not read. Not attached by construction (nothing here links it to an ad); shortcut: read it before a later slice attaches creatives.
   };
 }
 

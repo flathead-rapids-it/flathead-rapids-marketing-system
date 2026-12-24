@@ -23,7 +23,14 @@ const recoverable = (e: unknown): boolean => {
 };
 
 export async function recordRefs(deps: ExecutorDeps, planId: string, refs: PlatformRef[]): Promise<void> {
-  for (const r of refs) await recordPlatformRef(deps.db, { plan_id: planId, platform: r.platform, ref_type: r.ref_type, platform_id: r.platform_id, unit_key: r.unit_key, name: r.name, state: r.status });
+  for (const r of refs) {
+    // A cleaned-up YouTube video: mark its row deleted so no retry reuses the id and no pause counts it (review M5).
+    if (r.ref_type === 'creative' && /\(deleted\)$/.test(r.name)) {
+      await deps.db.query("UPDATE ad_platform_refs SET state = 'deleted', name = $1, updated_at = NOW() WHERE plan_id = $2 AND platform = $3 AND ref_type = 'creative' AND platform_id = $4", [r.name, planId, r.platform, r.platform_id]);
+      continue;
+    }
+    await recordPlatformRef(deps.db, { plan_id: planId, platform: r.platform, ref_type: r.ref_type, platform_id: r.platform_id, unit_key: r.unit_key, name: r.name, state: r.status });
+  }
 }
 
 /** Read every unit back and compare with what we asked for. Returns one line per problem (empty = all match). */

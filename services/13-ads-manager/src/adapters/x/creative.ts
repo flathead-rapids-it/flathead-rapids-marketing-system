@@ -125,7 +125,7 @@ export async function readBackXCreative(up: UploadedCreative, ctx: ReadContext, 
   if (!t) throw new AdsError('permanent', `Tweet ${up.primary.platform_id} not found among nullcast Tweets`, { platform: PLATFORM, code: 'not_found' });
   return {
     creative: up.creative, slot: up.slot, platform_id: String(t.id_str ?? t.id), name: String(t.name ?? ''), media: 'video',
-    status: 'paused', // a nullcast Tweet with no promoted_tweets object: nothing here can serve
+    // no status: attachment state is not read. Not attached by construction (nothing here links it to an ad); shortcut: read it before a later slice attaches creatives.
     ...(typeof t.text === 'string' ? { copy: { primary_text: t.text } } : {}),
   };
 }

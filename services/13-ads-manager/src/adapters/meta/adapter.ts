@@ -59,6 +59,7 @@ export interface MetaAdapterOptions { version?: string; gate?: UsageGate }
 
 export class MetaAdsAdapter implements AdsAdapter {
   readonly platform = PLATFORM;
+  readonly pausableTypes = ['campaign', 'group'] as const;
   readonly channels = META_CHANNELS;
   readonly capabilities = META_CAPABILITIES;
   private readonly gate: UsageGate;

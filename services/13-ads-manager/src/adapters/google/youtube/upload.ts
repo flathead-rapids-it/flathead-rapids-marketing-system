@@ -1,10 +1,14 @@
 /**
  * YouTube upload for Google Demand Gen video (U1, "V8a"). Google Ads takes a video only by YouTube id: an offline
- * upload is not possible. The video goes up as UNLISTED, never public. Resumable protocol, two requests:
+ * upload is not possible. The video goes up PRIVATE (review M5). It is switched to unlisted only after the Google asset exists (setUnlisted), and deleted (deleteVideo) when the create fails. Never public. Resumable protocol, two requests:
  *   1. POST https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status
  *      headers X-Upload-Content-Length / X-Upload-Content-Type, JSON video resource -> 200 + Location header
  *   2. PUT <Location> with the bytes -> 201 + the video resource (id)
  * (docs: using_resumable_upload_protocol and uploading_a_video, read 2026-12-24.)
+ *
+ * videos.update (setUnlisted) and videos.delete (deleteVideo) are NOT allowed by the youtube.upload scope (UNVERIFIED: believed to need
+ * https://www.googleapis.com/auth/youtube or youtube.force-ssl; 50 quota units each, not counted by the insert ledger). Without that scope the
+ * video simply stays private (safe) and the delete fails loudly; the owner removes it in YouTube Studio.
  *
  * Own OAuth: scope https://www.googleapis.com/auth/youtube.upload on the channel owner's refresh token, kept in the
  * `youtube_upload_oauth` secret. The executor puts it in ctx.credentials as youtube_client_id, youtube_client_secret,
@@ -20,6 +24,7 @@ import { YouTubeQuota } from './quota.js';
 const PLATFORM = 'google_ads' as const;
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 export const UPLOAD_URL = 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status';
+const VIDEOS_URL = 'https://www.googleapis.com/youtube/v3/videos';
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 
 export interface YouTubeUploadInput {
@@ -55,8 +60,8 @@ export class YouTubeUploader {
     return j.access_token;
   }
 
-  /** Upload one video as unlisted and return its id. Counts one videos.insert against the daily quota. */
-  async uploadUnlisted(ctx: UploadContext, input: YouTubeUploadInput): Promise<string> {
+  /** Upload one video as PRIVATE and return its id. Counts one videos.insert against the daily quota. */
+  async uploadPrivate(ctx: UploadContext, input: YouTubeUploadInput): Promise<string> {
     if (!(input.bytes.byteLength > 0)) throw new AdsError('refused', 'empty video file', { platform: PLATFORM, code: 'empty_file' });
     if (!/^video\//.test(input.mime)) throw new AdsError('refused', 'YouTube upload needs a video/* MIME type', { platform: PLATFORM, code: 'bad_mime' });
     const token = await this.accessToken(ctx);
@@ -69,7 +74,7 @@ export class YouTubeUploader {
       start = await ctx.fetch(UPLOAD_URL, {
         method: 'POST',
         headers: { ...auth, 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-length': String(input.bytes.byteLength), 'x-upload-content-type': input.mime },
-        body: JSON.stringify({ snippet: { title: input.title.slice(0, 100), description: input.description.slice(0, 5000), categoryId: '22' }, status: { privacyStatus: 'unlisted', selfDeclaredMadeForKids: false } }),
+        body: JSON.stringify({ snippet: { title: input.title.slice(0, 100), description: input.description.slice(0, 5000), categoryId: '22' }, status: { privacyStatus: 'private', selfDeclaredMadeForKids: false } }),
         signal: ctx.signal,
       });
     } catch (e) {
@@ -94,6 +99,32 @@ export class YouTubeUploader {
     try { id = JSON.parse(text)?.id; } catch { /* handled below */ }
     if (typeof id !== 'string' || !VIDEO_ID.test(id)) throw new AdsError('unknown', 'YouTube answered the upload without a usable video id', { platform: PLATFORM, code: 'no_video_id' });
     return id;
+  }
+
+  /** videos.update: private -> unlisted. Idempotent. Call only after the Google asset exists. */
+  async setUnlisted(ctx: UploadContext, id: string): Promise<void> {
+    this.checkId(id);
+    const token = await this.accessToken(ctx);
+    const res = await this.send(ctx, `${VIDEOS_URL}?part=status`, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=UTF-8' }, body: JSON.stringify({ id, status: { privacyStatus: 'unlisted', selfDeclaredMadeForKids: false } }) });
+    if (res.status !== 200) throw mapYouTubeError(res.status, await res.text(), res.headers.get('retry-after'), false);
+  }
+
+  /** videos.delete: clean up a video whose asset was never made. 204 = gone; 404 counts as gone. */
+  async deleteVideo(ctx: UploadContext, id: string): Promise<void> {
+    this.checkId(id);
+    const token = await this.accessToken(ctx);
+    const res = await this.send(ctx, `${VIDEOS_URL}?id=${encodeURIComponent(id)}`, { method: 'DELETE', headers: { authorization: `Bearer ${token}` } });
+    if (res.status !== 204 && res.status !== 200 && res.status !== 404) throw mapYouTubeError(res.status, await res.text(), res.headers.get('retry-after'), false);
+  }
+
+  private checkId(id: string): void {
+    if (!VIDEO_ID.test(id)) throw new AdsError('refused', 'not a YouTube video id', { platform: PLATFORM, code: 'bad_video_id' });
+  }
+
+  private async send(ctx: UploadContext, url: string, init: { method: string; headers: Record<string, string>; body?: string }): Promise<FetchResponse> {
+    try { return await ctx.fetch(url, { ...init, signal: ctx.signal }); } catch (e) {
+      throw new AdsError('transient', `YouTube request failed: ${scrub(e instanceof Error ? e.message : String(e))}`, { platform: PLATFORM });
+    }
   }
 }
 

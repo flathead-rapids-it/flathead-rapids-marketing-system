@@ -106,7 +106,8 @@ describe('x uploadCreative', () => {
   it('read back shows a nullcast Tweet, not attached', async () => {
     const { adapter, t, u, plan: p } = setup();
     const up = await adapter.uploadCreative(p, video(), u);
-    expect(await adapter.readBackCreative(up, t.ctx)).toMatchObject({ media: 'video', status: 'paused', platform_id: up.primary.platform_id, copy: { primary_text: 'Spring camp is open' } });
+    expect(await adapter.readBackCreative(up, t.ctx)).toMatchObject({ media: 'video', platform_id: up.primary.platform_id, copy: { primary_text: 'Spring camp is open' } });
+    expect((await adapter.readBackCreative(up, t.ctx)).status).toBeUndefined(); // M1: no constant status that can never fail
   });
 });
 

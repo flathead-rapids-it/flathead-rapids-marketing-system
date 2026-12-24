@@ -100,6 +100,7 @@ function extraIssues(plan: AdPlan): Array<{ code: string; message: string }> {
 
 export class GoogleAdsAdapter implements AdsAdapter {
   readonly platform = PLATFORM;
+  readonly pausableTypes = ['campaign'] as const; // group refs are covered by their campaign
   readonly channels = CHANNELS;
   readonly capabilities = CAPABILITIES;
   private readonly client: GoogleClient;

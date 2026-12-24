@@ -90,7 +90,14 @@ export async function pausePlanRefs(deps: KillDeps, account: AccountRow, planId:
   const adapter = deps.adapters.get(account.platform);
   if (!adapter) return { ...base, error: { kind: 'permanent', message: `no adapter for ${account.platform}` } };
   const { rows } = await deps.db.query("SELECT * FROM ad_platform_refs WHERE plan_id = $1 AND state <> 'deleted'", [planId]);
-  const refs = refRows(rows, account);
+  const all = refRows(rows, account);
+  // Only ref types the adapter pauses are sent and counted. Creative refs are library objects: no pause, no status (review H1).
+  const pausable = new Set<string>((adapter.pausableTypes ?? ['campaign', 'group', 'ad']).filter((t) => t !== 'creative'));
+  const refs = all.filter((r) => pausable.has(r.ref_type));
+  // A group the adapter cannot pause itself is covered when a campaign ref of the same plan is paused (Google).
+  const covered = pausable.has('campaign') ? all.filter((r) => r.ref_type === 'group' && !pausable.has('group')) : [];
+  const orphanGroups = !pausable.has('group') && pausable.has('campaign') && refs.length === 0 ? covered : [];
+  if (orphanGroups.length > 0) return { ...base, unconfirmed: new Set(orphanGroups.map((r) => r.platform_id)).size };
   if (refs.length === 0) return { ...base, ok: true };
   let res: PauseResult | undefined;
   const out = await audited(deps.db, who, 'pause', account.platform, planId, { refs: refs.length }, async () => {
@@ -103,7 +110,7 @@ export async function pausePlanRefs(deps: KillDeps, account: AccountRow, planId:
   const unconfirmed = Math.max(0, unique - res.paused.length - res.already_paused - res.failed.length);
   // already_paused carries no ids: when every ref is accounted for and none failed, all of them are paused.
   const allPaused = res.failed.length === 0 && unconfirmed === 0;
-  await markPaused(deps.db, account.platform, allPaused ? refs.map((r) => r.platform_id) : res.paused.map((p) => p.platform_id)).catch(() => undefined);
+  await markPaused(deps.db, account.platform, allPaused ? [...refs, ...covered].map((r) => r.platform_id) : res.paused.map((p) => p.platform_id)).catch(() => undefined);
   return { ...base, ok: allPaused, paused: res.paused.length, already_paused: res.already_paused, failed: res.failed, unconfirmed, audit_failed: out.audit_failed };
 }
 

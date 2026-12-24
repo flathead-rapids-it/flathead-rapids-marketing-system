@@ -22,7 +22,23 @@ export class YouTubeFixture {
   next?: 'quota' | 'drop' | 'put500';
   private seq = 0;
 
+  /** videos.update and videos.delete calls, in order. `manage` can be forced to fail ('forbidden' = the scope does not allow it). */
+  manageCalls: Array<{ method: string; id: string; privacyStatus?: string }> = [];
+  manage?: 'forbidden';
+
   fetch: FetchFn = async (url, init) => {
+    if (url.startsWith('https://www.googleapis.com/youtube/v3/videos')) {
+      const u = new URL(url);
+      const body = init?.body ? JSON.parse(init.body) : undefined;
+      const id = String(init?.method === 'DELETE' ? u.searchParams.get('id') : body?.id);
+      this.manageCalls.push({ method: String(init?.method), id, privacyStatus: body?.status?.privacyStatus });
+      if (this.manage === 'forbidden') return reply(403, { error: { code: 403, message: 'insufficient scope', errors: [{ reason: 'forbidden' }] } });
+      const v = this.videos.find((x) => x.id === id);
+      if (!v) return reply(404, { error: { code: 404, message: 'not found' } });
+      if (init?.method === 'DELETE') { this.videos = this.videos.filter((x) => x.id !== id); return reply(204, {}); }
+      v.privacyStatus = body.status.privacyStatus;
+      return reply(200, { id, status: { privacyStatus: v.privacyStatus } });
+    }
     if (!url.startsWith('https://www.googleapis.com/upload/youtube/v3/videos')) return this.google.fetch(url, init);
     const headers = Object.fromEntries(Object.entries(init?.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
     const body = init?.body ? JSON.parse(init.body) : undefined;

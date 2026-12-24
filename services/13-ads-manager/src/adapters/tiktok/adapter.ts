@@ -105,6 +105,7 @@ const locationIds = (row: Row | undefined): string[] => {
 
 export class TikTokAdsAdapter implements AdsAdapter {
   readonly platform = PLATFORM;
+  readonly pausableTypes = ['campaign', 'group'] as const;
   readonly channels = ['tiktok'] as const;
   readonly capabilities: AdapterCapabilities = tiktokCapabilities();
   private readonly client: TikTokClient;
