@@ -67,9 +67,10 @@ describe('severity and values from the review', () => {
     expect(r.severity).toBe('error');
   });
 
-  test('Meta text lengths, safe zones and edit list are warn', () => {
+  test('Meta text lengths are error where the limit is vendor-stated (V) and warn otherwise; safe zones and edit list are warn', () => {
     const s = must('meta.ig_reels.video');
-    expect(s.rules.find((r) => r.id.endsWith('copy_len:primary_text'))!.severity).toBe('warn');
+    expect(s.rules.find((r) => r.id.endsWith('copy_len:primary_text'))!.severity).toBe('error');
+    for (const sl of SLOTS) for (const r of sl.rules.filter((x) => x.check === 'copy_len' && sl.channel === 'meta')) expect(r.severity).toBe(r.tag === 'V' ? 'error' : 'warn');
     expect(s.rules.find((r) => r.check === 'no_edit_list')!.severity).toBe('warn');
     for (const z of s.safe_zones) expect(z.severity).toBe('warn');
   });

@@ -59,10 +59,10 @@ describe('copy checks', () => {
     expect(f).toHaveLength(1);
   });
 
-  test('Meta primary text over 44 on Reels is a warn, not an error', () => {
+  test('Meta primary text over 44 on Reels is an error (verified limit)', () => {
     const f = failed(planChecks(must('meta.ig_reels.video'), { copy: { primary_text: 'x'.repeat(45) }, audio_policy: 'none' }));
     expect(f).toHaveLength(1);
-    expect(f[0].level).toBe('warn');
+    expect(f[0].level).toBe('error');
   });
 
   test('TikTok caption: link, @ and # are errors; Spark skips the check', () => {
@@ -276,5 +276,28 @@ describe('fix K', () => {
     const ids: ReadonlySet<string> = new Set(FILE_CHECK_IDS);
     for (const id of ['ratio', 'size_min', 'audio_absent', 'bytes', 'duration']) expect(ids.has(id)).toBe(true);
     expect(requiredFileChecks(must('meta.ig_reels.video')).length).toBeGreaterThan(5);
+  });
+});
+
+describe('copy length on video slots changes the status', () => {
+  const longCopy = { primary_text: 'x'.repeat(300) };
+  const passing = (slot: ReturnType<typeof must>, copy: Record<string, string>) =>
+    planChecks(slot, { copy }).filter((c) => c.id !== 'youtube_ready');
+
+  test('a 300-character text on meta.ig_reels.video (verified limit) is an error: status is not valid', () => {
+    const s = must('meta.ig_reels.video');
+    const r = passing(s, longCopy).find((c) => c.id === 'copy_len');
+    expect(r).toMatchObject({ ok: false, level: 'error' });
+    expect(slotStatus(s, [r!])).toBe('invalid');
+  });
+
+  test('an unverified limit stays a warning and does not change the status', () => {
+    const s = SLOTS.find((x) => x.kind === 'video' && x.rules.some((r) => r.check === 'copy_len' && r.tag !== 'V'));
+    expect(s).toBeDefined();
+    const rule = s!.rules.find((r) => r.check === 'copy_len' && r.tag !== 'V')!;
+    const field = (rule.value as { field: string }).field;
+    const r = passing(s!, { [field]: 'x'.repeat(400) }).find((c) => c.id === 'copy_len' && !c.ok);
+    expect(r).toMatchObject({ level: 'warn' });
+    expect(slotStatus(s!, [r!])).not.toBe('invalid');
   });
 });

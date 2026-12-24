@@ -4,6 +4,7 @@
 import { AdsError, type AdPlatform, type BaseContext, type CallGuard, type GuardedContext } from '@frys/ads-core';
 import { auditFinished, auditStarted, flagIsOn, getFlag, type Actor } from '../core/repo.js';
 import { hasRealSandbox } from '../core/sandbox.js';
+import { laneRefProblem } from '../credentials/lane.js';
 import type { AccountRow } from '../core/killswitch-logic.js';
 import { DEFAULT_DAILY_OPS, type ExecutorDeps } from './deps.js';
 
@@ -43,6 +44,9 @@ export function openSession(deps: ExecutorDeps, account: AccountRow, who: Actor,
 
   const guard: CallGuard = async ({ op, platform, plan_id }) => {
     if (deps.env.ADS_ENABLED !== 'true') throw disabled('ADS_ENABLED is off for this function');
+    // Review M4: a sandbox account must use the sandbox secret and a production account must not. Names only, no secret is read.
+    const laneProblem = deps.secretNames ? laneRefProblem(account, deps.secretNames) : null;
+    if (laneProblem) throw disabled(`credential lane mismatch: ${laneProblem}`);
     if (!(await flagIsOn(deps.db, 'ads_enabled'))) throw disabled('ads_enabled flag is off');
     if (!(await flagIsOn(deps.db, `enabled:${platform}`))) throw disabled(`enabled:${platform} flag is off`);
     if (op === 'activate') {

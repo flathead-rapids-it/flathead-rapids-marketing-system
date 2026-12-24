@@ -22,6 +22,7 @@ async function build(): Promise<{ deps: ExecutorDeps; queue?: JobQueue }> {
   const deps: ExecutorDeps = {
     db,
     adapters: discoverAdapters(),
+    secretNames: names,
     fetch: realFetch,
     now: () => new Date(),
     env: { ADS_ENABLED: process.env.ADS_ENABLED, ADS_LIVE_ALLOWED: process.env.ADS_LIVE_ALLOWED },

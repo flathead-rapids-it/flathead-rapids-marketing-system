@@ -62,7 +62,7 @@ function metaVideo(m: MetaVideo): SlotSpec {
     lintRule(id),
   ];
   if (m.textMax !== undefined)
-    rules.push(rule(id, 'copy_len', 'warn', tag, src, { field: 'primary_text', max: m.textMax }, { field: 'primary_text' }));
+    rules.push(rule(id, 'copy_len', tag === 'V' ? 'error' : 'warn', tag, src, { field: 'primary_text', max: m.textMax }, { field: 'primary_text' }));
   if (m.musicBan)
     rules.push(
       rule(id, 'audio_rights', 'error', tag, src, { allowed: ['none', 'owned'] }, {
@@ -116,7 +116,7 @@ function metaImage(m: MetaImage): SlotSpec {
     lintRule(id),
   ];
   if (m.textMax !== undefined)
-    rules.push(rule(id, 'copy_len', 'warn', tag, src, { field: 'primary_text', max: m.textMax }, { field: 'primary_text' }));
+    rules.push(rule(id, 'copy_len', tag === 'V' ? 'error' : 'warn', tag, src, { field: 'primary_text', max: m.textMax }, { field: 'primary_text' }));
   return slot({
     id,
     channel: 'meta',
