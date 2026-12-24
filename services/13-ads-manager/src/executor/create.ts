@@ -4,6 +4,7 @@ import {
   AdsError, AdsPartialCreateError, classifyUnknown, compareStored, idempotencyKey,
   type AdPlan, type AdsAdapter, type CreatedAd, type PlatformRef, type ResolvedGeo,
 } from '@frys/ads-core';
+import { pausePlanRefs } from '../core/killswitch-logic.js';
 import { recordPlatformRef } from '../core/repo.js';
 import type { ExecutorDeps } from './deps.js';
 import { SYSTEM } from './deps.js';
@@ -88,7 +89,7 @@ export async function runCreate(deps: ExecutorDeps, planId: string): Promise<Job
 
     const units = await createWithRecovery(deps, adapter, session, hardStop, resolved);
     const problems = await verifyUnits(adapter, session, hardStop, resolved, units);
-    if (problems.length) throw new AdsError('refused', `read-back does not match the plan (objects stay paused): ${problems.join(' | ')}`, { code: 'read_back_mismatch' });
+    if (problems.length) throw new AdsError('refused', `read-back does not match the plan (objects are paused again now): ${problems.join(' | ')}`, { code: 'read_back_mismatch' });
 
     await note(deps.db, SYSTEM, 'created_paused', planId, { resolution_hash: resolved.resolution_hash, plan_hash: planHash(rec.plan), units: units.map((u) => u.unit_key), cost_cents: cost.worst_case_total_cents }, rec.plan.platform);
     await session.close();
@@ -111,11 +112,19 @@ async function failCreate(deps: ExecutorDeps, rec: PlanRecord, e: unknown, sessi
     return { state: 'failed', error: `failed_audit: ${message}` };
   }
   const made = await refCount(deps, planId);
-  const to = async (s: PlanState) => { await transition(deps.db, planId, 'creating', s, { last_error: message }); };
+  let lastError = message;
+  const to = async (s: PlanState) => { await transition(deps.db, planId, 'creating', s, { last_error: lastError }); };
   if (c.kind === 'rate') return { state: 'retry', error: message, retry_after_s: c.retryAfterS ?? 60 }; // stays 'creating'
   if (c.kind === 'disabled' && made === 0) { await to('approved'); return { state: 'failed', error: message }; }
   if (c.kind === 'auth') await deps.db.query("UPDATE ad_accounts SET status = 'needs_auth', updated_at = NOW() WHERE id = $1", [rec.account.id]);
+  // Review H1: any object that exists is paused first, through the kill path, because the platform may have made it ACTIVE
+  // (a default, or a found object someone activated). The result goes in the note; a failed pause is left to the hourly truth check.
+  let pausedAll: boolean | null = null;
+  if (made > 0) {
+    pausedAll = (await pausePlanRefs(deps, rec.account, planId, SYSTEM).catch(() => null))?.ok ?? false;
+    if (!pausedAll) lastError = `${message} | could not confirm that the objects are paused; the platform check will retry`.slice(0, 1000);
+  }
   await to('failed');
-  await note(deps.db, SYSTEM, 'create_failed', planId, { kind: c.kind, message, refs_made: made }, rec.plan.platform);
+  await note(deps.db, SYSTEM, 'create_failed', planId, { kind: c.kind, message, refs_made: made, paused_all: pausedAll }, rec.plan.platform);
   return { state: 'failed', error: message };
 }

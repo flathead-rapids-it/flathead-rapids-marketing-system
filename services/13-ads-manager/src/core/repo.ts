@@ -84,7 +84,7 @@ export async function insertSpend(
   );
 }
 
-/** Sum of the ledger for one month ('YYYY-MM'). Sandbox rows carry tag 'sandbox' and are left out unless asked for. */
+/** Sum of the ledger (every kind) for one month ('YYYY-MM'). Sandbox rows carry tag 'sandbox' and are left out unless asked for. */
 export async function monthTotalCents(q: Q, month: string, opts: { includeSandbox?: boolean } = {}): Promise<number> {
   const { rows } = await q.query(
     `SELECT COALESCE(SUM(cents), 0)::text AS total FROM ad_spend WHERE month = $1 ${opts.includeSandbox ? '' : "AND COALESCE(tag, '') <> 'sandbox'"}`,

@@ -7,15 +7,13 @@ import { discoverAdapters } from './adapters/index.js';
 import type { QTx } from './core/repo.js';
 import { handleSqs, runScheduled } from './executor/jobs.js';
 import type { ExecutorDeps, JobQueue } from './executor/deps.js';
+import { timedFetch } from './executor/http.js';
 
 const runtimeImport = (name: string): Promise<any> => import(name); // not bundled: the Lambda runtime ships the SDK
 
 let ready: { deps: ExecutorDeps; queue?: JobQueue } | undefined;
 
-const realFetch: FetchFn = async (url, init) => {
-  const r = await fetch(url, init);
-  return { status: r.status, headers: r.headers, text: () => r.text() };
-};
+const realFetch: FetchFn = timedFetch(fetch); // 20 s limit, a timeout is an 'unknown' error (review H5)
 
 async function build(): Promise<{ deps: ExecutorDeps; queue?: JobQueue }> {
   const db = createDb({ ...process.env, DB_POOL_MAX: process.env.DB_POOL_MAX ?? '1' }) as unknown as QTx;

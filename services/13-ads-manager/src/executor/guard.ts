@@ -3,6 +3,7 @@
 // The matching 'finished' rows are written by session.close() when the adapter method returns.
 import { AdsError, type AdPlatform, type BaseContext, type CallGuard, type GuardedContext } from '@frys/ads-core';
 import { auditFinished, auditStarted, flagIsOn, getFlag, type Actor } from '../core/repo.js';
+import { hasRealSandbox } from '../core/sandbox.js';
 import type { AccountRow } from '../core/killswitch-logic.js';
 import { DEFAULT_DAILY_OPS, type ExecutorDeps } from './deps.js';
 
@@ -47,6 +48,8 @@ export function openSession(deps: ExecutorDeps, account: AccountRow, who: Actor,
     if (op === 'activate') {
       if (deps.env.ADS_LIVE_ALLOWED !== 'true') throw disabled('ADS_LIVE_ALLOWED is off for this function');
       if (!(await flagIsOn(deps.db, 'live_allowed'))) throw disabled('live_allowed flag is off');
+      // Review B4: a sandbox account on a platform with no real sandbox would spend real money.
+      if (account.env === 'sandbox' && !hasRealSandbox(deps.adapters.get(platform))) throw disabled(`${platform} has no real sandbox: a sandbox account cannot be activated`);
     }
     // Lane: a test run uses sandbox accounts only, and a sandbox account needs a test run (review 4.8).
     const testRun = await flagIsOn(deps.db, 'test_run');

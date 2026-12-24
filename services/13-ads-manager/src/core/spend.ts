@@ -2,7 +2,10 @@
 //
 // Ledger meaning (ad_spend, append-only, whole cents):
 //   reserve = the worst case of one plan's whole flight, written when a plan asks to go live
-//   settle  = (actual - net of this plan's reserve+settle rows), so the plan's net becomes the actual spend
+//   settle  = (actual - net of this plan's reserve+settle+import rows), so the plan's net becomes the actual spend
+//   import  = spend read from the platform, written as a DELTA to the plan's net exactly like settle (actual - net so far),
+//             so an import REPLACES the reserve instead of adding to it. A row with no plan_id (spend outside our plans)
+//             is plain money. Plan, account and global totals all sum reserve+settle+import (review M3).
 // A reserve is checked under a lock: every reservation first writes the `spend_lock` flag inside the same
 // transaction. Aurora DSQL runs optimistic concurrency, so two transactions that both write that row cannot both
 // commit, and the loser retries and sees the winner's rows. The executor queue is also one message group.
@@ -25,7 +28,9 @@ export interface SpendInput {
   worst_case_cents: number;
   max_total_cents: number;
   flight_days: number;
-  /** null = no cap set. A production account without a cap is refused (a cap of 0 means "never"). */
+  /** Does the platform have a real sandbox (core/sandbox.ts)? A sandbox account on a platform without one is refused. */
+  real_sandbox: boolean;
+  /** null = no cap set. Production and sandbox accounts without a cap are refused (a cap of 0 means "never"). */
   account_monthly_cap_cents: number | null;
   account_daily_cap_cents: number | null;
 }
@@ -33,12 +38,18 @@ export interface SpendInput {
 const refuse = (code: string, message: string) => new AdsError('refused', message, { code });
 
 async function planNet(q: Q, planId: string): Promise<number> {
-  const { rows } = await q.query("SELECT COALESCE(SUM(cents), 0)::text AS n FROM ad_spend WHERE plan_id = $1 AND kind IN ('reserve', 'settle')", [planId]);
+  const { rows } = await q.query("SELECT COALESCE(SUM(cents), 0)::text AS n FROM ad_spend WHERE plan_id = $1 AND kind IN ('reserve', 'settle', 'import')", [planId]);
   return Number(rows[0].n);
 }
 
 async function accountMonthCents(q: Q, accountId: string, month: string): Promise<number> {
-  const { rows } = await q.query("SELECT COALESCE(SUM(cents), 0)::text AS n FROM ad_spend WHERE account_id = $1 AND month = $2 AND kind IN ('reserve', 'settle')", [accountId, month]);
+  const { rows } = await q.query("SELECT COALESCE(SUM(cents), 0)::text AS n FROM ad_spend WHERE account_id = $1 AND month = $2 AND kind IN ('reserve', 'settle', 'import')", [accountId, month]);
+  return Number(rows[0].n);
+}
+
+/** All sandbox-tagged money of one month: its own total, checked against its own flag (review B4). */
+async function sandboxMonthCents(q: Q, month: string): Promise<number> {
+  const { rows } = await q.query("SELECT COALESCE(SUM(cents), 0)::text AS n FROM ad_spend WHERE month = $1 AND tag = 'sandbox'", [month]);
   return Number(rows[0].n);
 }
 
@@ -70,8 +81,15 @@ export async function reserveSpend(db: QTx, i: SpendInput): Promise<{ reserved_c
       const cap = i.account_monthly_cap_cents;
       const acct = await accountMonthCents(tx, i.account_id, i.month);
       if (cap === null || !(cap > 0) || acct + i.worst_case_cents > cap) throw refuse('account_monthly_cap', `account monthly cap ${cap ?? 'not set'} would be passed (account so far ${acct})`);
-    } else if (i.account_monthly_cap_cents !== null && (await accountMonthCents(tx, i.account_id, i.month)) + i.worst_case_cents > i.account_monthly_cap_cents) {
-      throw refuse('account_monthly_cap', 'sandbox account cap would be passed');
+    } else {
+      // Sandbox: only where the platform has a real one, never without a cap, and counted in its own total with its own flag.
+      if (!i.real_sandbox) throw refuse('no_real_sandbox', 'this platform has no real sandbox: an account marked sandbox would spend real money');
+      const cap = i.account_monthly_cap_cents;
+      const acct = await accountMonthCents(tx, i.account_id, i.month);
+      if (cap === null || !(cap > 0) || acct + i.worst_case_cents > cap) throw refuse('account_monthly_cap', `sandbox account monthly cap ${cap ?? 'not set'} would be passed (account so far ${acct})`);
+      const sbCap = Number((await getFlag(tx, 'sandbox_monthly_cap_cents')) ?? '0');
+      const sb = await sandboxMonthCents(tx, i.month);
+      if (!(sbCap > 0) || sb + i.worst_case_cents > sbCap) throw refuse('sandbox_monthly_cap', `sandbox monthly cap ${Number.isFinite(sbCap) ? sbCap : 0} cents would be passed (sandbox so far ${sb})`);
     }
     await insertSpend(tx, { month: i.month, kind: 'reserve', cents: i.worst_case_cents, plan_id: i.plan_id, account_id: i.account_id, tag: tag ?? 'live' });
     return { reserved_cents: i.worst_case_cents, already_reserved: false };
@@ -106,12 +124,12 @@ export async function readCaps(q: Q, month: string): Promise<CapReading[]> {
   out.push({ scope: 'global', id: 'global', used_cents: used, cap_cents: globalCap, level: levelFor(used, globalCap) });
   const accts = await q.query(
     `SELECT a.id, a.monthly_cap_cents::text AS cap, COALESCE(SUM(s.cents), 0)::text AS used FROM ad_accounts a
-     JOIN ad_spend s ON s.account_id = a.id AND s.month = $1 AND s.kind IN ('reserve', 'settle') AND COALESCE(s.tag, '') <> 'sandbox'
+     JOIN ad_spend s ON s.account_id = a.id AND s.month = $1 AND s.kind IN ('reserve', 'settle', 'import') AND COALESCE(s.tag, '') <> 'sandbox'
      GROUP BY a.id, a.monthly_cap_cents`, [month]);
   for (const r of accts.rows) out.push({ scope: 'account', id: r.id, used_cents: Number(r.used), cap_cents: Number(r.cap ?? 0), level: levelFor(Number(r.used), Number(r.cap ?? 0)) });
   const plans = await q.query(
     `SELECT p.id, p.max_total_cents::text AS cap, COALESCE(SUM(s.cents), 0)::text AS used FROM ad_plans p
-     JOIN ad_spend s ON s.plan_id = p.id AND s.kind IN ('reserve', 'settle') WHERE p.status IN ('live', 'live_requested', 'paused')
+     JOIN ad_spend s ON s.plan_id = p.id AND s.kind IN ('reserve', 'settle', 'import') WHERE p.status IN ('live', 'live_requested', 'paused')
      GROUP BY p.id, p.max_total_cents`);
   for (const r of plans.rows) out.push({ scope: 'plan', id: r.id, used_cents: Number(r.used), cap_cents: Number(r.cap), level: levelFor(Number(r.used), Number(r.cap)) });
   return out;

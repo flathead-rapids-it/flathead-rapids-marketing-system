@@ -6,6 +6,7 @@ import { planSpendCents } from '../../src/core/spend';
 import { runCreate } from '../../src/executor/create';
 import { onPlanEdited, requestGoLive, runGoLive } from '../../src/executor/golive';
 import { enqueueJob, handleSqs, runJob, runScheduled } from '../../src/executor/jobs';
+import { loadPlan, planHash } from '../../src/executor/plans';
 import { approvePlan, canMove, submitForApproval, transition } from '../../src/executor/state';
 import { ALL_ON_SANDBOX, APPROVER, CREATOR, LIVE_USER, PLAN_ID, futurePlan, makeDeps, openDb, resetDb, seedAccount, seedPlan, setFlags, type Harness } from './harness';
 
@@ -113,6 +114,9 @@ describe('activation', () => {
     await created(h);
     await requestGoLive(h.deps, h.queue, req());
     await pg.query("UPDATE ad_plans SET budget = '{\"kind\":\"daily\",\"amount_cents\":700}'::jsonb WHERE id = $1", [PLAN_ID]);
+    expect((await runGoLive(h.deps, PLAN_ID)).error).toMatch(/changed after it was approved/); // M2 stops it first
+    await pg.query('UPDATE ad_plans SET approved_plan_hash = $2 WHERE id = $1', [PLAN_ID, planHash((await loadPlan(db, PLAN_ID))!.plan)]); // approved again, no new go-live record
+    await pg.query("UPDATE ad_plans SET status = 'live_requested' WHERE id = $1", [PLAN_ID]); // the first refusal put it back
     const r = await runGoLive(h.deps, PLAN_ID);
     expect(r.error).toMatch(/changed after the go-live record/);
     expect(h.adapter.callCount('activate')).toBe(0);
