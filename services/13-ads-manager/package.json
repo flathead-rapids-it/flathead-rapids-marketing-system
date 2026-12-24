@@ -11,6 +11,7 @@
   "dependencies": {
     "@frys/ads-core": "*",
     "@frys/auth-middleware": "*",
+    "@frys/db": "*",
     "@frys/lambda-http": "*",
     "express": "^4.19.0"
   },

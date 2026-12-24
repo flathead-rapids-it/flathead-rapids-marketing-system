@@ -72,7 +72,7 @@ data "archive_file" "ads_placeholder" {
     content  = "exports.handler = async () => { throw new Error('placeholder: deploy real code'); };\n"
   }
   source {
-    filename = "dist/kill/index.js"
+    filename = "dist/kill.js"
     content  = "exports.handler = async () => { throw new Error('placeholder: deploy real code'); };\n"
   }
 }
@@ -268,7 +268,7 @@ resource "aws_lambda_function" "ads_kill" {
   function_name = local.ads_kill_name
   role          = aws_iam_role.ads_kill.arn
   runtime       = "nodejs22.x"
-  handler       = "dist/kill/index.handler"
+  handler       = "dist/kill.handler"
   architectures = ["arm64"]
   timeout       = 120
   memory_size   = 512
