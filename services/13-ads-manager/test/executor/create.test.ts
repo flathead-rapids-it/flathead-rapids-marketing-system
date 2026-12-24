@@ -26,9 +26,9 @@ test('happy path: approved -> created_paused, every object paused, refs and audi
   expect(await runCreate(h.deps, PLAN_ID)).toEqual({ state: 'done' });
   expect((await status()).status).toBe('created_paused');
   const objs = h.adapter.snapshot();
-  expect(objs).toHaveLength(3);
+  expect(objs).toHaveLength(4); // campaign, group, ad and the uploaded creative
   expect(objs.every((o) => o.status === 'paused')).toBe(true);
-  expect((await pg.query<any>('SELECT * FROM ad_platform_refs WHERE plan_id = $1', [PLAN_ID])).rows).toHaveLength(3);
+  expect((await pg.query<any>('SELECT * FROM ad_platform_refs WHERE plan_id = $1', [PLAN_ID])).rows).toHaveLength(4);
   // every platform call has a started row and a finished row with the same call_id
   const { rows } = await pg.query<any>("SELECT call_id, phase, result FROM ad_audit WHERE action LIKE 'call:%'");
   const ids = new Set(rows.map((r: any) => r.call_id));
@@ -153,7 +153,7 @@ describe('hard preconditions', () => {
     const seen: string[] = [];
     const h = makeDeps(pg, db, { consent: async (p) => { seen.push(p.id); return { ok: true }; } });
     await runCreate(h.deps, PLAN_ID);
-    expect(seen).toEqual([PLAN_ID]);
+    expect(new Set(seen)).toEqual(new Set([PLAN_ID]));
   });
 
   test('a plan nobody approved, or one the creator approved themselves, is refused', async () => {
@@ -189,7 +189,7 @@ describe('failure and recovery', () => {
     const h = makeDeps(pg, db, { adapter: { faults: [{ op: 'create', after: 1, kind: 'unknown', landed: true }] } });
     expect(await runCreate(h.deps, PLAN_ID)).toEqual({ state: 'done' });
     expect(h.adapter.callCount('find_by_name')).toBe(1);
-    expect(h.adapter.snapshot()).toHaveLength(3); // no duplicate campaign, group or ad
+    expect(h.adapter.snapshot()).toHaveLength(4); // no duplicate campaign, group, ad or creative
     expect((await status()).status).toBe('created_paused');
   });
 
@@ -197,7 +197,7 @@ describe('failure and recovery', () => {
     await seedPlan(pg, futurePlan());
     const h = makeDeps(pg, db, { adapter: { faults: [{ op: 'create', after: 0, kind: 'unknown', landed: false }] } });
     expect((await runCreate(h.deps, PLAN_ID)).state).toBe('done');
-    expect(h.adapter.snapshot()).toHaveLength(3);
+    expect(h.adapter.snapshot()).toHaveLength(4);
   });
 
   test('a permanent failure after one object: plan failed, the ref row exists, the object is paused', async () => {

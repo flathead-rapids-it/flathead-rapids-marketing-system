@@ -28,7 +28,8 @@ async function created(h: Harness, plan = futurePlan()) {
   await seedPlan(pg, plan);
   expect((await runCreate(h.deps, PLAN_ID)).state).toBe('done');
 }
-const allStatuses = (h: Harness) => h.adapter.snapshot().map((o) => o.status);
+/** The uploaded creative is never activated: nothing attaches it to an ad here. */
+const allStatuses = (h: Harness) => h.adapter.snapshot().filter((o) => o.type !== 'creative').map((o) => o.status);
 
 describe('state machine', () => {
   test('draft to approved needs a different user; the approver sees the version they approve', async () => {
@@ -85,7 +86,7 @@ describe('activation', () => {
     expect(allStatuses(h).every((s) => s === 'active')).toBe(true);
     expect((await status()).status).toBe('live');
     expect(await planSpendCents(db, PLAN_ID)).toBe(1_000);
-    expect((await pg.query<any>("SELECT state FROM ad_platform_refs WHERE plan_id = $1", [PLAN_ID])).rows.every((r: any) => r.state === 'active')).toBe(true);
+    expect((await pg.query<any>("SELECT state FROM ad_platform_refs WHERE plan_id = $1 AND ref_type <> 'creative'", [PLAN_ID])).rows.every((r: any) => r.state === 'active')).toBe(true);
   });
 
   test('live_allowed off: nothing is activated and no money is reserved', async () => {
@@ -225,7 +226,7 @@ describe('jobs', () => {
     expect(await handleSqs(h.deps, { Records: [{ body: JSON.stringify({ job_id: j.id }) }, { body: JSON.stringify({ job_id: j.id }) }, { body: 'nonsense' }] })).toEqual([
       { job_id: j.id, state: 'done' }, { job_id: j.id, state: 'skipped' }, { job_id: '?', state: 'bad_message' },
     ]);
-    expect(h.adapter.snapshot()).toHaveLength(3);
+    expect(h.adapter.snapshot()).toHaveLength(4);
   });
 
   test('a rate-limited job is retried by the hourly sweep once it is due', async () => {

@@ -208,7 +208,7 @@ describe('M4 truth check and go-live', () => {
     await live(h);
     await pg.query("UPDATE ad_plans SET status = 'live_requested' WHERE id = $1", [PLAN_ID]);
     await checkAccountTruth(h.deps, await account(), SYSTEM);
-    expect(h.adapter.snapshot().every((o) => o.status === 'active')).toBe(true);
+    expect(h.adapter.snapshot().filter((o) => o.type !== 'creative').every((o) => o.status === 'active')).toBe(true);
   });
 
   test('after activation one unit is read again; nothing active there means the plan does not go live', async () => {
@@ -232,7 +232,7 @@ describe('M5 refs are marked paused only when confirmed', () => {
     const rep = await pausePlanRefs({ ...h.deps, adapters: { get: () => lazy } }, await account(), PLAN_ID, SYSTEM);
     expect(rep.ok).toBe(false);
     expect(rep.unconfirmed).toBeGreaterThan(0);
-    const states = (await pg.query<any>('SELECT DISTINCT state FROM ad_platform_refs')).rows.map((r) => r.state);
+    const states = (await pg.query<any>('SELECT DISTINCT state FROM ad_platform_refs WHERE ref_type <> \'creative\'')).rows.map((r) => r.state);
     expect(states).toEqual(['active']);
   });
 
