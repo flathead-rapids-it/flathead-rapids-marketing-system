@@ -6,6 +6,8 @@ import {
   planCanGoLive,
   planChecks,
   requiredFileChecks,
+  ruleApplies,
+  SLOTS,
   slotStatus,
 } from '../src/index';
 import type { SlotSpec } from '../src/index';
@@ -118,7 +120,7 @@ describe('duration (plan)', () => {
     expect(failed(planChecks(a, { audio_policy: 'none', duration_ms: 6_000 }))).toEqual([]);
   });
   test('Google 8 s passes the 5 s error but warns for in-stream and recommended', () => {
-    const f = failed(planChecks(must('google.dg.video_16x9'), { audio_policy: 'none', youtube_video_id: 'abc', duration_ms: 8_000 }));
+    const f = failed(planChecks(must('google.dg.video_16x9'), { audio_policy: 'none', youtube_video_id: 'abc', youtube_privacy: 'public', duration_ms: 8_000 }));
     expect(f.every((c) => c.level === 'warn')).toBe(true);
     expect(f).toHaveLength(2);
   });
@@ -216,5 +218,63 @@ describe('browser safety', () => {
       expect(src).not.toMatch(/from 'node:|from 'fs'|from 'path'|from 'crypto'|require\(/);
       expect(src).not.toMatch(/from '[^']*ads-core/);
     }
+  });
+});
+
+describe('fix K', () => {
+  test('M5: ratio is an error where the page is vendor-stated (V), a warn where not', () => {
+    const sev = (id: string) => must(id).rules.find((r) => r.check === 'ratio')!;
+    expect(sev('meta.ig_reels.video')).toMatchObject({ tag: 'V', severity: 'error' });
+    expect(sev('meta.ig_stories.image')).toMatchObject({ tag: 'V', severity: 'error' });
+    expect(sev('meta.fb_feed.image_4x5')).toMatchObject({ tag: 'V', severity: 'error' });
+    for (const id of ['meta.ig_stories.video', 'meta.fb_reels.video', 'meta.feed.video_1x1', 'meta.feed.image_1x1'])
+      expect(sev(id)).toMatchObject({ severity: 'warn' });
+    for (const s of SLOTS)
+      for (const r of s.rules)
+        if (s.channel === 'meta' && r.check === 'ratio') expect(r.severity).toBe(r.tag === 'V' ? 'error' : 'warn');
+  });
+
+  test('L1: youtube privacy unknown is a warn, not a silent pass', () => {
+    const g = must('google.dg.video_16x9');
+    const f = failed(planChecks(g, { audio_policy: 'none', youtube_video_id: 'abc', duration_ms: 20_000 })).filter((c) => c.id === 'youtube_ready');
+    expect(f).toHaveLength(1);
+    expect(f[0].level).toBe('warn');
+    const ok = planChecks(g, { audio_policy: 'none', youtube_video_id: 'abc', youtube_privacy: 'unlisted' }).find((c) => c.id === 'youtube_ready')!;
+    expect(ok.ok).toBe(true);
+  });
+
+  test('L2: strict fails when an input is missing; default is unchanged', () => {
+    const s = must('meta.ig_reels.video');
+    const base = planChecks(s, { audio_policy: 'none' });
+    expect(base.some((c) => c.id === 'duration' || c.id === 'overlay_in_safe' || c.id === 'spec_fresh')).toBe(false);
+    const st = failed(planChecks(s, { audio_policy: 'none' }, { strict: true }));
+    expect(st.map((c) => c.id)).toEqual(expect.arrayContaining(['duration', 'overlay_in_safe', 'spec_fresh']));
+    expect(st.find((c) => c.id === 'duration')).toMatchObject({ level: 'error', rule: 'meta.ig_reels.video#duration' });
+    const full = planChecks(s, { audio_policy: 'none', duration_ms: 10_000, overlays: [{ x: 0.1, y: 0.2, w: 0.1, h: 0.1 }] }, { strict: true, now: '2026-12-24' });
+    expect(failed(full).filter((c) => ['duration', 'overlay_in_safe', 'spec_fresh'].includes(c.id) && /not given/.test(c.message))).toEqual([]);
+    const yt = failed(planChecks(must('google.dg.video_16x9'), { audio_policy: 'none', youtube_video_id: 'abc' }, { strict: true })).find((c) => c.id === 'youtube_ready')!;
+    expect(yt.level).toBe('error');
+  });
+
+  test('L3: Reels minimum width is 500 px from 30 s, and only then', () => {
+    const s = must('meta.ig_reels.video');
+    const long = s.rules.find((r) => r.id === 'meta.ig_reels.video#size_min:long')!;
+    expect(long).toMatchObject({ severity: 'error', tag: 'V', value: { w: 500, fromMs: 30_000 } });
+    expect(s.rules.find((r) => r.id === 'meta.ig_reels.video#size_min')!.value).toEqual({ w: 250 });
+    expect(ruleApplies(long, { durationMs: 29_999 })).toBe(false);
+    expect(ruleApplies(long, { durationMs: 30_000 })).toBe(true);
+    expect(ruleApplies(long, {})).toBe(true);
+    expect(ruleApplies(s.rules.find((r) => r.check === 'bytes')!, { durationMs: 1 })).toBe(true);
+  });
+
+  test('L4: Amazon slots have no audio_absent rule; Meta and others keep it', () => {
+    for (const s of SLOTS.filter((x) => x.channel === 'amazon')) expect(s.rules.some((r) => r.check === 'audio_absent')).toBe(false);
+    expect(must('meta.ig_reels.video').rules.some((r) => r.check === 'audio_absent')).toBe(true);
+  });
+
+  test('FILE_CHECK_IDS is exported and covers every file rule the table uses', () => {
+    const ids: ReadonlySet<string> = new Set(FILE_CHECK_IDS);
+    for (const id of ['ratio', 'size_min', 'audio_absent', 'bytes', 'duration']) expect(ids.has(id)).toBe(true);
+    expect(requiredFileChecks(must('meta.ig_reels.video')).length).toBeGreaterThan(5);
   });
 });
