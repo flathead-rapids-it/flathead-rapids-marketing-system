@@ -9,7 +9,7 @@
 import { AdsError, assertUploadable, creativeUnitKey, type AdPlan, type AdsAdapter, type CreativeVariant, type PlatformRef, type UploadedCreative } from '@frys/ads-core';
 import type { AccountRow } from '../core/killswitch-logic.js';
 import type { ExecutorDeps } from './deps.js';
-import { SYSTEM } from './deps.js';
+import { SYSTEM, creativesOnly } from './deps.js';
 import type { Session } from './guard.js';
 import { note } from './plans.js';
 import { assertConsent, assertCreativesReady } from './preconditions.js';
@@ -79,7 +79,7 @@ export async function uploadCreatives(
     const variant: CreativeVariant = { ...base, platform_refs: { ...base.platform_refs, ...(await keptRefs(deps, plan.id, unit)) } };
     const ctx = session.ctx({
       credentials: { ...credentials, ...(await io.extraCredentials?.(plan, variant)) },
-      readObject: io.readObject, fetchBytes: io.fetchBytes,
+      readObject: creativesOnly(io.readObject), fetchBytes: io.fetchBytes,
       onRef: (ref: PlatformRef) => recordRefs(plan.id, [ref]),
     });
     assertUploadable(plan, variant, ctx, required);

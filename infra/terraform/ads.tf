@@ -50,7 +50,10 @@ locals {
   ads_api_name      = "${local.name}-ads-api"
   ads_executor_name = "${local.name}-ads-executor"
   ads_kill_name     = "${local.name}-ads-kill"
-  ads_db_user       = var.db_service_roles ? { DSQL_USER = "frys_ads" } : {}
+  # Two database roles (review H3, scripts/lib/db-roles.mjs). The API cannot write flags, accounts, refs or the money ledger.
+  # Apply order: scripts/db-roles.mjs first (creates frys_ads_api), then this, then db-roles.mjs --ads-api-cutover yes.
+  ads_db_user     = var.db_service_roles ? { DSQL_USER = "frys_ads" } : {}
+  ads_api_db_user = var.db_service_roles ? { DSQL_USER = "frys_ads_api" } : {}
 
   ads_flag_env = {
     ADS_ENABLED      = tostring(var.ads_enabled)
@@ -168,6 +171,21 @@ data "aws_iam_policy_document" "ads_executor" {
   }
 }
 
+# M6: the executor may read creative files under creatives/ and nothing else in the bucket. The code refuses other keys too
+# (executor/deps.ts isCreativeKey). Nothing reads yet: consent is not wired, so every create is still refused.
+data "aws_iam_policy_document" "ads_executor_creatives" {
+  statement {
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.this["library"].arn}/creatives/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "ads_executor_creatives" {
+  name   = "ads-executor-creatives"
+  role   = aws_iam_role.ads_executor.id
+  policy = data.aws_iam_policy_document.ads_executor_creatives.json
+}
+
 resource "aws_iam_role_policy" "ads_executor" {
   name   = "ads-executor"
   role   = aws_iam_role.ads_executor.id
@@ -216,7 +234,7 @@ resource "aws_lambda_function" "ads_api" {
     variables = merge(
       local.api_common_env,
       local.ads_flag_env,
-      local.ads_db_user,
+      local.ads_api_db_user,
       local.credentials_env, # Settings > Credentials (ads-credentials.tf)
       {
         DB_POOL_MAX          = "2"

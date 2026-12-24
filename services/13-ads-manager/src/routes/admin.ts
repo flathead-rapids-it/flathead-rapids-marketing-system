@@ -6,13 +6,13 @@
 //   POST /kill {confirm:true}  ADMIN  invokes the separate kill Lambda with the caller's own token; it checks admin again
 import express from 'express';
 import { AD_PLATFORMS } from '@frys/ads-core';
+import { CAP_FLAG, checkFlag } from '../core/flag-rules.js';
 import { setFlag, type Actor } from '../core/repo.js';
 import { monthOf } from '../core/spend.js';
 import { note } from '../executor/plans.js';
 import { HttpError, adminOnly, caller, needDb, rememberCaller, route, type ApiDeps } from './common.js';
 
-const BOOL_FLAGS = ['ads_enabled', 'live_allowed', 'test_run'];
-const CAP = 'monthly_cap_cents';
+const CAP = CAP_FLAG;
 
 export function createAdminRouter(deps: ApiDeps, auth: express.RequestHandler): express.Router {
   const r = express.Router();
@@ -45,21 +45,16 @@ export function createAdminRouter(deps: ApiDeps, auth: express.RequestHandler): 
     const db = needDb(deps);
     const key = String(req.params.key);
     const v = req.body?.value;
-    let value: string;
-    if (BOOL_FLAGS.includes(key) || key.startsWith('enabled:')) {
-      if (key.startsWith('enabled:') && !(AD_PLATFORMS as readonly string[]).includes(key.slice(8))) throw new HttpError(404, 'NOT_FOUND', 'No such flag');
-      if (typeof v !== 'boolean') throw new HttpError(400, 'BAD_REQUEST', 'value must be true or false');
-      value = v ? 'true' : 'false';
-    } else if (key === CAP) {
-      if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new HttpError(400, 'BAD_REQUEST', 'value must be a whole number of cents, 0 or more');
-      value = String(v);
-    } else {
-      // spend_lock belongs to the spend code; nothing else is a switch.
-      throw new HttpError(404, 'NOT_FOUND', 'No such flag');
-    }
+    const chk = checkFlag(key, v);
+    if (!chk.ok) throw new HttpError(chk.status, chk.code, chk.message);
     const c = caller(req);
     await rememberCaller(db, c);
-    await setFlag(db, key, value, { actor: c.id, actor_type: 'user' });
+    if (deps.invokeSetFlag) {
+      // H3: the API's database role cannot write ad_flags. The kill Lambda checks the admin token again and writes flag and audit row.
+      let out: any;
+      try { out = await deps.invokeSetFlag(c.token, key, chk.value); } catch { console.error('ads set_flag invoke failed'); throw new HttpError(502, 'FLAG_NOT_SET', 'The flag was not changed. Try again.'); }
+      if (out?.ok !== true) throw new HttpError(out?.code === 'FORBIDDEN' || out?.code === 'UNAUTHORIZED' ? 403 : 502, out?.code === 'FORBIDDEN' || out?.code === 'UNAUTHORIZED' ? 'FORBIDDEN' : 'FLAG_NOT_SET', 'The flag was not changed.');
+    } else await setFlag(db, key, chk.value, { actor: c.id, actor_type: 'user' }); // local runs and tests: no Lambda to call
     res.json({ data: await readFlags(db) });
   }));
 

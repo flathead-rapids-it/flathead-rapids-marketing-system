@@ -58,6 +58,13 @@ export function realApiDeps(env: NodeJS.ProcessEnv = process.env): CredentialsDe
       if (res.FunctionError) throw new Error('kill function error');
       return JSON.parse(Buffer.from(res.Payload ?? []).toString('utf8') || '{}');
     };
+    // H3: flag changes go through the kill Lambda, which has the write rights. The token is the caller's own; owner_cli is never sent.
+    out.invokeSetFlag = async (token, key, value) => {
+      const mod = await runtimeImport('@aws-sdk/client-lambda');
+      const res = await new mod.LambdaClient({}).send(new mod.InvokeCommand({ FunctionName: fn, InvocationType: 'RequestResponse', Payload: Buffer.from(JSON.stringify({ action: 'set_flag', token, key, value })) }));
+      if (res.FunctionError) throw new Error('kill function error');
+      return JSON.parse(Buffer.from(res.Payload ?? []).toString('utf8') || '{}');
+    };
   }
   return out;
 }

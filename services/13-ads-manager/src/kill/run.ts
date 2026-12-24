@@ -9,6 +9,8 @@
 //     audit rows that never block a pause, then plans killed and refs paused on fully paused accounts.
 import { scrub } from '@frys/ads-core';
 import type { FetchFn } from '@frys/ads-core';
+import { checkFlag } from '../core/flag-rules.js';
+import { setFlag } from '../core/repo.js';
 import { killSweep, type AccountOutcome, type AccountResult } from '../core/killswitch-logic.js';
 import type { Actor, QTx } from '../core/repo.js';
 import type { AdapterRegistry } from '../adapters/index.js';
@@ -85,4 +87,26 @@ export async function runKill(deps: KillDeps, req: KillRequest): Promise<KillRes
     needs_auth: sweep.needs_auth,
     plans_killed: sweep.plans_killed,
   };
+}
+
+// ---- set_flag (review H3) ------------------------------------------------------------------------------------------
+// The web API's database role cannot write ad_flags. A flag change from the portal comes here instead: event
+// { action: 'set_flag', token, key, value }. Only an admin Entra token is accepted. 'owner_cli' is NOT: the API role may invoke this
+// function, so a source field it could forge must never unlock a flag write (review L6). The owner sets a flag from a terminal
+// with the admin database login or `aws lambda invoke` with an admin token.
+export interface SetFlagRequest { action?: unknown; token?: unknown; key?: unknown; value?: unknown }
+export type SetFlagResult = { ok: true; key: string; value: string } | { ok: false; code: 'FORBIDDEN' | 'UNAUTHORIZED' | 'BAD_REQUEST'; message: string };
+
+export async function runSetFlag(deps: Pick<KillDeps, 'db' | 'verify'>, req: SetFlagRequest): Promise<SetFlagResult> {
+  if (typeof req?.token !== 'string' || !req.token || req.token.length > TOKEN_MAX) return { ok: false, code: 'UNAUTHORIZED', message: 'Send the signed-in admin token' };
+  let caller: KillCaller;
+  try { caller = await deps.verify(req.token); } catch { return { ok: false, code: 'UNAUTHORIZED', message: 'Invalid or expired token' }; }
+  if (!caller.roles.includes('admin')) return { ok: false, code: 'FORBIDDEN', message: 'Only an admin can change a flag' };
+  if (typeof req.key !== 'string') return { ok: false, code: 'BAD_REQUEST', message: 'No such flag' };
+  // The API already turned the JSON value into the stored text; check the text again with the same rules.
+  const raw = req.value === 'true' ? true : req.value === 'false' ? false : /^\d+$/.test(String(req.value)) ? Number(req.value) : req.value;
+  const chk = checkFlag(req.key, raw);
+  if (!chk.ok) return { ok: false, code: 'BAD_REQUEST', message: chk.message };
+  await setFlag(deps.db, req.key, chk.value, { actor: caller.oid, actor_type: 'user' });
+  return { ok: true, key: req.key, value: chk.value };
 }
