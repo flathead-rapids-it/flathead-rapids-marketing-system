@@ -1,0 +1,12 @@
+export * from './types.js';
+export { SOURCES, READ_ON, sourceUrl } from './sources.js';
+export { SLOTS, SPEC_VERSION, getSlot, slotsFor, slotConfidence, slotTag } from './slots.js';
+export { specHash } from './build.js';
+export { canonicalJson } from './hash.js';
+export { UNIVERSAL_SAFE_BOX, UNIVERSAL_SAFE_ZONE, boxInside } from './safe.js';
+export { countText, fits, pickLongestFit, suggestShorter, overBy } from './copy.js';
+export type { CountOptions, Suggestion } from './copy.js';
+export { planChecks, ageCheck, slotStatus, canGoLive, planCanGoLive } from './validate.js';
+export type { PlanInput, PlanOptions, CheckResult, SlotStatus, PlanGate, CopyValue } from './validate.js';
+export { FILE_CHECK_IDS, requiredFileChecks } from './filechecks.js';
+export type { FileCheckId, FileInfo, FileCheckInput, FileChecker } from './filechecks.js';

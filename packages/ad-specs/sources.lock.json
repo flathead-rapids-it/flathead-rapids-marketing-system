@@ -1,0 +1,109 @@
+{
+  "A1": {
+    "status": "hashed",
+    "sha256": "4edd8db6a170bb3911f51fd885c68bd10b30989071e8abdc374ba674b2cb7107",
+    "chars": 9305,
+    "recorded_on": "2026-12-24"
+  },
+  "G1": {
+    "status": "hashed",
+    "sha256": "5b5ecfd0a3c67b36d5efa9a8ee5e41a338376398dfc187c96605fdfe81f37b2d",
+    "chars": 5039,
+    "recorded_on": "2026-12-24"
+  },
+  "G2": {
+    "status": "hashed",
+    "sha256": "11491c49af6c8a0dae32fa8758684829079d04c2c0be62e8900566a31da915fb",
+    "chars": 8293,
+    "recorded_on": "2026-12-24"
+  },
+  "G3": {
+    "status": "hashed",
+    "sha256": "8fbd3015f6b48008291810f1c900f5012bee28969f653b18a7fe74b92a5a8663",
+    "chars": 9236,
+    "recorded_on": "2026-12-24"
+  },
+  "G4": {
+    "status": "hashed",
+    "sha256": "cb832aeea8372a9bdb748fd91e7dccd595df5dea03720a5ba436772015f44296",
+    "chars": 7003,
+    "recorded_on": "2026-12-24"
+  },
+  "M1": {
+    "status": "hashed",
+    "sha256": "7fc78b9a0537507d370616764b34496c8da1f9317ff33c1c74ca27d7332e9bce",
+    "chars": 4435,
+    "recorded_on": "2026-12-24"
+  },
+  "M2": {
+    "status": "hashed",
+    "sha256": "1ef4b1b5a404e5c4fcb95ba6c51576b3963fe6c57d7cf35812b7e2705f2b069e",
+    "chars": 4408,
+    "recorded_on": "2026-12-24"
+  },
+  "M3": {
+    "status": "hashed",
+    "sha256": "48e10de7a6a13a31e57b81c76b4d3bf337cd69f283bb6108f8d1c3763bf2074e",
+    "chars": 3408,
+    "recorded_on": "2026-12-24"
+  },
+  "M4": {
+    "status": "hashed",
+    "sha256": "0d550fd89e583215da6157f2ec4af9c5c3d0597afdbf181017dc211987d5595c",
+    "chars": 4086,
+    "recorded_on": "2026-12-24"
+  },
+  "M5": {
+    "status": "hashed",
+    "sha256": "8f368ac53630ca992d1cdec6b5b4bdcdf359988097355df16479aab3d765dbce",
+    "chars": 3312,
+    "recorded_on": "2026-12-24"
+  },
+  "M6": {
+    "status": "hashed",
+    "sha256": "6b76ad04928f51099019271bee62f93acfeed08e6a16a0ece7378eda1d6db8de",
+    "chars": 3240,
+    "recorded_on": "2026-12-24"
+  },
+  "M7": {
+    "status": "hashed",
+    "sha256": "8f98cbdc1008e00fce2c7430766c9a3bb6bcaa7b4ccaabac328243dc3567beb1",
+    "chars": 3669,
+    "recorded_on": "2026-12-24"
+  },
+  "M8": {
+    "status": "hashed",
+    "sha256": "898e1073f91ed276e12a42e3301db4ac989f0a5d5f498cec995805b9efc094c1",
+    "chars": 3434,
+    "recorded_on": "2026-12-24"
+  },
+  "M9": {
+    "status": "hashed",
+    "sha256": "5b35dbd944e1b148617e6c8b46e38aab4d9ec46b3388ad42ccec18fca6d6c5fb",
+    "chars": 3072,
+    "recorded_on": "2026-12-24"
+  },
+  "T1": {
+    "status": "hashed",
+    "sha256": "b12c2d141fd2822a059e6573172250ed7b0f4284039f37003a2d8b072b446ee6",
+    "chars": 5106,
+    "recorded_on": "2026-12-24"
+  },
+  "T2": {
+    "status": "hashed",
+    "sha256": "6a10abad2bbf7911508cce50d280b6226b56b592a97b12ce57dc699b1b6d8126",
+    "chars": 7075,
+    "recorded_on": "2026-12-24"
+  },
+  "X1": {
+    "status": "hashed",
+    "sha256": "699a134b3779eaeb0484ffdc3ad6cf0c57948f0a896521438573383ddc46089e",
+    "chars": 332158,
+    "recorded_on": "2026-12-24"
+  },
+  "X2": {
+    "status": "unfetchable",
+    "reason": "HTTP 403",
+    "recorded_on": "2026-12-24"
+  }
+}

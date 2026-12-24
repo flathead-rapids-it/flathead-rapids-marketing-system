@@ -1,0 +1,17 @@
+{
+  "name": "@frys/ad-specs",
+  "version": "1.0.0",
+  "description": "Per-channel, per-placement ad creative specs as data (each rule tagged V/S/U/house with source and date), copy-fit, the universal safe box and the pure plan validator. No I/O. No crop maths. Does not import ads-core.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "jest --passWithNoTests",
+    "lint": "tsc --noEmit -p tsconfig.test.json"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "ts-jest": "^29.4.15",
+    "typescript": "^5.4.0"
+  }
+}

@@ -1,0 +1,26 @@
+name: Ad specs drift
+# Fetches the vendor ad-spec pages that packages/ad-specs cites and fails when a page's text changed
+# since packages/ad-specs/sources.lock.json was recorded. Read-only public fetches, no secrets.
+# A failure means: read the named page, update the rules, then run
+#   AD_SPECS_DRIFT=record npm test -w @frys/ad-specs -- drift
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Check source pages
+        env:
+          AD_SPECS_DRIFT: check
+        run: npm test -w @frys/ad-specs -- drift
