@@ -298,6 +298,52 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
+  /credentials:
+    get:
+      tags: [credentials]
+      summary: Every channel credential, metadata only (admin only)
+      description: Set or not, which fields are present, last changed, status (ok, needs_auth, unchecked). Never a value.
+      responses:
+        '200': { description: One entry per channel, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { type: object } } } } } } }
+        '403': { $ref: '#/components/responses/Error' }
+  /credentials/{id}:
+    get:
+      tags: [credentials]
+      summary: One channel credential, metadata only (admin only)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: The channel }
+        '404': { $ref: '#/components/responses/Error' }
+  /credentials/{id}/fields/{field}:
+    put:
+      tags: [credentials]
+      summary: Store a new value for one field (admin only, write-only)
+      description: The value goes to Secrets Manager and is never returned, logged or written to the audit log. The answer is the channel's metadata.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: field, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [value], properties: { value: { type: string, maxLength: 4096 } } }
+      responses:
+        '200': { description: The channel's metadata after the write }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /credentials/{id}/check:
+    post:
+      tags: [credentials]
+      summary: One read-only platform call that proves the credential works (admin only)
+      description: Answers with non-secret facts (granted scopes, visible accounts) and sets the status. needs_auth means the token is expired or revoked.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: The result and the channel's metadata }
+        '404': { $ref: '#/components/responses/Error' }
 
 components:
   securitySchemes:

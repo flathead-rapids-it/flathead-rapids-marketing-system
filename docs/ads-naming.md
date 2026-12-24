@@ -30,7 +30,7 @@ amazon `{client_id, client_secret, refresh_token, profile_id}`.
 
 | | DB (`frys_ads`) | Queue | Ad secrets | Kill Lambda |
 |---|---|---|---|---|
-| API | yes | send | **no** | invoke |
+| API | yes | send | describe, read, write the 8 credential secrets, for Settings > Credentials only (`ads-credentials.tf`); never returns a value | invoke |
 | Executor | yes | receive | read | no |
 | Kill | yes | no | read | n/a |
 

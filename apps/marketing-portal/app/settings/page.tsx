@@ -12,6 +12,9 @@ export default function SettingsPage() {
       <UploadSwitch />
       <UsersRoles />
       <p className="p-4">
+        <Link href="/settings/credentials/" className="inline-flex min-h-11 items-center font-medium underline">Credentials for every channel (admins)</Link>
+      </p>
+      <p className="p-4">
         <Link href={FEEDBACK_ADMIN_HREF} className="inline-flex min-h-11 items-center font-medium underline">Feedback from the team (admins)</Link>
       </p>
     </Shell>
