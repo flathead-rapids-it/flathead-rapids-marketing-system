@@ -130,7 +130,7 @@ resource "aws_iam_role_policy_attachment" "ads_logs" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
-# API: database, put jobs on the queue, invoke the kill Lambda. No secrets.
+# API: database, put jobs on the queue, invoke the kill Lambda. Secrets: only the Credentials page's, see ads-credentials.tf.
 data "aws_iam_policy_document" "ads_api" {
   statement {
     actions   = [local.dsql_connect_action]
@@ -217,6 +217,7 @@ resource "aws_lambda_function" "ads_api" {
       local.api_common_env,
       local.ads_flag_env,
       local.ads_db_user,
+      local.credentials_env, # Settings > Credentials (ads-credentials.tf)
       {
         DB_POOL_MAX          = "2"
         ADS_JOBS_QUEUE_URL   = aws_sqs_queue.ads_jobs.url
