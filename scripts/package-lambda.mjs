@@ -20,7 +20,8 @@ if (!service || !out) {
   process.exit(1);
 }
 
-if (!/^[a-z-]+$/.test(entryName)) {
+// "kill/index" is allowed for the ads kill Lambda (src/kill/index.ts -> dist/kill/index.js).
+if (!/^[a-z-]+(\/index)?$/.test(entryName)) {
   console.error(`Bad entry name: ${entryName}`);
   process.exit(1);
 }

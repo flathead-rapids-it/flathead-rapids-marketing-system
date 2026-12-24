@@ -89,6 +89,9 @@ jobs:
           for w in send events sweeper; do
             if [ -f services/12-mail/src/$w-lambda.ts ]; then node scripts/package-lambda.mjs 12-mail build/mail-$w.zip $w-lambda; fi
           done
+          # Ads executor and kill Lambdas (infra/terraform/ads.tf). The API is bundled by the loop below.
+          node scripts/package-lambda.mjs 13-ads-manager build/ads-executor.zip executor
+          node scripts/package-lambda.mjs 13-ads-manager build/ads-kill.zip kill/index
           # 06 to 08 are skipped until their src/api.ts exists.
           for s in 01-identity 02-media-ingest 03-media-guard 04-consent-rights 05-media-catalog 06-asset-studio 07-campaign-planner 08-channel-publisher 10-analytics 12-mail 13-ads-manager; do
             if [ -f services/$s/src/api.ts ]; then node scripts/package-lambda.mjs $s build/$s-api.zip api; fi

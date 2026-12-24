@@ -122,9 +122,9 @@ jobs:
             if [ -f services/12-mail/src/$w-lambda.ts ]; then node scripts/package-lambda.mjs 12-mail build/mail-$w.zip $w-lambda; fi
           done
           # Ads manager (infra/terraform/ads.tf): web API, executor, kill Lambda. Each is bundled once its entry file exists
-          # (src/api.ts, src/executor.ts, src/kill.ts; the kill entry is added by the K1 slice).
-          for e in api executor kill; do
-            if [ -f services/13-ads-manager/src/$e.ts ]; then node scripts/package-lambda.mjs 13-ads-manager build/ads-$e.zip $e; fi
+          # (src/api.ts, src/executor.ts, src/kill/index.ts, handler dist/kill/index.handler).
+          for e in api executor kill/index; do
+            if [ -f services/13-ads-manager/src/$e.ts ]; then node scripts/package-lambda.mjs 13-ads-manager build/ads-${e%/index}.zip $e; fi
           done
           # The five web APIs (src/api.ts)
           node scripts/package-lambda.mjs 01-identity build/identity-api.zip api
