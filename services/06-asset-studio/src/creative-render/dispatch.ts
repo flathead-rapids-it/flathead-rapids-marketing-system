@@ -3,12 +3,12 @@
 // for a bad input or a failed render (a repeat would redo a long ffmpeg run). It throws only when it cannot reach the database.
 import { CREATIVE_EVENT } from './jobs.js';
 import type { JobHandler, RenderDeps } from './common.js';
-import { videoVariantJob } from './video.js';
+import { videoRouterJob } from './video-reframe/index.js';
 import { imageVariantJob } from './images/index.js';
 import { isUuid } from '../creatives/master.js';
 
 export const JOBS: Record<string, JobHandler> = {
-  video_variant: videoVariantJob,
+  video_variant: videoRouterJob, // V3b: sends wide slots and clip or photo masters to the reframe job, the rest to V3a's videoVariantJob
   image_variant: imageVariantJob,
 };
 
