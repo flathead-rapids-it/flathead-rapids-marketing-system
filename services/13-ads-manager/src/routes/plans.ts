@@ -5,7 +5,7 @@
 //   PATCH  /plans/:id                              edit (draft only)          staff
 //   POST   /plans/:id/approve                      draft -> approved          staff, NOT the creator
 //   POST   /plans/:id/create                       queue "create PAUSED"      staff
-//   POST   /plans/:id/go-live  {confirm}           queue go-live              ADMIN, NOT the creator, typed short id
+//   POST   /plans/:id/go-live  {confirm}           queue go-live              ADMIN, NOT the creator or an editor, typed short id
 //   POST   /plans/:id/pause | /end | /reopen       pause job, paused->ended, back to draft
 //   POST   /plans/:id/readback                     the read-back recorded when the plan was created
 // All the state changes go through executor/state.ts and executor/golive.ts; nothing here talks to a platform.
@@ -33,6 +33,10 @@ export function createPlansRouter(deps: ApiDeps & { adapters: AdapterRegistry },
     const row = await fetchPlan(db, asId(idParam));
     if (!row) throw new HttpError(404, 'NOT_FOUND', 'No such plan');
     return row;
+  }
+  /** M2: the person who edited a plan (any row in ad_plan_versions) must not approve it or press Go live on it. */
+  async function hasEdited(db: Q, planId: string, personId: string): Promise<boolean> {
+    return (await db.query('SELECT 1 FROM ad_plan_versions WHERE plan_id = $1 AND changed_by = $2 LIMIT 1', [planId, personId])).rows.length > 0;
   }
   async function one(db: Q, id: string): Promise<any> { return (await presentPlans(db, [await load(db, id)]))[0]; }
 
@@ -148,6 +152,7 @@ export function createPlansRouter(deps: ApiDeps & { adapters: AdapterRegistry },
     const row = await load(db, req.params.id);
     if (row.status !== 'draft' && row.status !== 'pending_approval') throw new HttpError(409, 'BAD_STATE', 'Only a draft can be approved.');
     if (row.created_by === c.id) throw new HttpError(403, 'SELF_APPROVAL', 'A different person must approve this plan.');
+    if (await hasEdited(db, row.id, c.id)) throw new HttpError(403, 'EDITOR_CANNOT_APPROVE', 'You edited this plan, so a different person must approve it.');
     const issues = problems(row);
     if (issues.length) throw new HttpError(400, 'INVALID_PLAN', issues[0].message, { issues });
     const version = typeof req.body?.version === 'number' ? req.body.version : Number(row.version);
@@ -180,6 +185,7 @@ export function createPlansRouter(deps: ApiDeps & { adapters: AdapterRegistry },
     const row = await load(db, req.params.id);
     if (typeof req.body?.confirm !== 'string' || req.body.confirm.trim().toLowerCase() !== planShortId(row.id)) throw new HttpError(400, 'SHORT_ID', 'Type the first 8 characters of the plan id to confirm.');
     if (row.created_by === c.id) throw new HttpError(403, 'SELF_GO_LIVE', 'The person who made the plan cannot press Go live.');
+    if (await hasEdited(db, row.id, c.id)) throw new HttpError(403, 'EDITOR_CANNOT_GO_LIVE', 'You edited this plan, so a different person must press Go live.');
     if (!answeredOf(typeof row.creative === 'string' ? JSON.parse(row.creative) : row.creative)) throw new HttpError(409, 'SPECIAL_CATEGORIES_UNANSWERED', 'The special ad categories question is not answered.');
     if (!(await flagIsOn(db, 'ads_enabled'))) throw new HttpError(409, 'ADS_OFF', 'Ads are switched off.');
     if (!(await flagIsOn(db, 'live_allowed'))) throw new HttpError(409, 'LIVE_NOT_ALLOWED', 'Going live is not allowed right now (live_allowed is off).');

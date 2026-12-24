@@ -3,7 +3,7 @@
 // Event: { token: "<admin Entra JWT>", reason?: "text" }. Answer: see KillResult in run.ts.
 // Kept small and apart from the executor so a stuck job can never delay it. No ADS_ENABLED check on purpose.
 import { discoverAdapters } from '../adapters/index.js';
-import { runKill, type KillDeps, type KillRequest, type KillResult } from './run.js';
+import { runKill, runSetFlag, type KillDeps, type KillRequest, type KillResult, type SetFlagResult } from './run.js';
 
 let deps: Promise<KillDeps> | undefined;
 
@@ -40,7 +40,7 @@ async function realDeps(): Promise<KillDeps> {
   };
 }
 
-export const handler = async (event: KillRequest): Promise<KillResult> => {
+export const handler = async (event: KillRequest & { action?: unknown; key?: unknown; value?: unknown }): Promise<KillResult | SetFlagResult> => {
   deps ??= realDeps();
   let d: KillDeps;
   try { d = await deps; } catch (e) {
@@ -48,5 +48,6 @@ export const handler = async (event: KillRequest): Promise<KillResult> => {
     console.error('ads-kill start-up failed', e instanceof Error ? e.name : 'Error');
     throw e; // a direct invoker sees the failure; the alarm in ads-kill.tf fires
   }
+  if (event?.action === 'set_flag') return runSetFlag(d, event); // H3: the API's flag path
   return runKill(d, event ?? {});
 };

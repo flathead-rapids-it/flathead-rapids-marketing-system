@@ -103,18 +103,36 @@ export const SERVICE_GRANTS = {
       people_merges: RW,
     },
     extraRoles: ['mail-send', 'mail-events', 'mail-sweeper'].map((n) => `${n}-lambda`) },
-  // The ads manager (services/13-ads-manager, infra/terraform/ads.tf). Its API, executor and kill Lambdas all sign in as frys_ads.
+  // The ads manager (services/13-ads-manager, infra/terraform/ads.tf). Two roles (review H3):
+  //   frys_ads      the executor and kill Lambdas. They create, pause and settle, so they write refs, the money ledger and the flags.
+  //   frys_ads_api  the web API Lambda, the most exposed one. It reads accounts, flags, refs and spend and cannot write them.
   // Plans, accounts, refs, jobs and the place cache may be removed. The flags are switched, never removed.
   // Plan versions, the money ledger and the audit log only grow: no UPDATE, no DELETE. The rest is read-only.
   ads: {
     noApiRole: true,
-    extraRoles: ['ads-api-lambda', 'ads-executor-lambda', 'ads-kill-lambda'],
+    extraRoles: ['ads-executor-lambda', 'ads-kill-lambda'],
     tables: {
       ad_accounts: RWD, ad_plans: RWD, ad_geo_place: RWD, ad_platform_refs: RWD, ad_jobs: RWD,
       ad_flags: RW,
       ad_plan_versions: ['SELECT', 'INSERT'], ad_spend: ['SELECT', 'INSERT'], ad_audit: ['SELECT', 'INSERT'],
       objectives: ['SELECT'], media_items: ['SELECT'], media_item_assets: ['SELECT'], asset_variants: ['SELECT'],
       // Creative variants (Studio migration 017): the executor reads the rendered variants of a plan's master.
+      creative_masters: ['SELECT'], creative_variants: ['SELECT'],
+    },
+  },
+  // The ads web API. NO write on ad_flags, ad_accounts, ad_platform_refs or ad_spend, and no DELETE anywhere, so a hole in the
+  // API cannot flip a switch, change a cap or credential_ref, hide a ref from the kill sweep, or free its own reserve.
+  // Flag changes go through the kill Lambda (action set_flag, admin token, see kill/run.ts).
+  // shortcut: ad_plans keeps UPDATE (approve, go-live request and reopen change status and approved_by through the API). DSQL has no
+  // triggers, so draft-only columns cannot be enforced in the database yet. Upgrade: move those transitions behind the executor.
+  ads_api: {
+    noApiRole: true,
+    extraRoles: ['ads-api-lambda'],
+    tables: {
+      ad_flags: ['SELECT'], ad_accounts: ['SELECT'], ad_platform_refs: ['SELECT'], ad_spend: ['SELECT'], ad_geo_place: ['SELECT'],
+      ad_plans: RW, ad_jobs: ['SELECT', 'INSERT'],
+      ad_plan_versions: ['SELECT', 'INSERT'], ad_audit: ['SELECT', 'INSERT'],
+      objectives: ['SELECT'], media_items: ['SELECT'], media_item_assets: ['SELECT'], asset_variants: ['SELECT'],
       creative_masters: ['SELECT'], creative_variants: ['SELECT'],
     },
   },
@@ -161,6 +179,18 @@ export function planRoles({ accountId, prefix }) {
     }
   }
   return steps;
+}
+
+/**
+ * Cut-over step for H3, run ONLY after the API Lambda signs in as frys_ads_api (ads.tf deployed): takes the API's IAM role away
+ * from the shared frys_ads role. Kept out of planRoles so a plain db-roles run never removes a sign-in.
+ */
+export function planAdsApiCutover({ accountId, prefix }) {
+  if (!/^\d{12}$/.test(accountId)) throw new Error(`Bad AWS account id: ${accountId}`);
+  if (!/^[a-z0-9-]+$/.test(prefix)) throw new Error(`Bad name prefix: ${prefix}`);
+  const arn = `arn:aws:iam::${accountId}:role/${prefix}-ads-api-lambda`;
+  if (!ARN.test(arn)) throw new Error(`Bad IAM role ARN: ${arn}`);
+  return [{ sql: `AWS IAM REVOKE ${roleName('ads')} FROM '${arn}'`, okIfExists: false }];
 }
 
 const EXISTS = /already exists|duplicate|already (granted|mapped)/i;

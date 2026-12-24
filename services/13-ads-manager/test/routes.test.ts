@@ -124,6 +124,33 @@ describe('plans', () => {
     expect((await request(app).post(`/plans/${id}/approve`).set(bob).send({})).status).toBe(409);
   });
 
+  it('M2: a person who edited a plan cannot approve it or go live on it, even when not the creator', async () => {
+    const id = (await request(app).post('/plans').set(alice).send({})).body.data.id; // Alice only presses New
+    const p = futurePlan();
+    const edit = await request(app).patch(`/plans/${id}`).set(bob).send({
+      name: p.name, channels: p.channels, account_id: ACCOUNT_ID, objective_type: p.objective_type, geo: p.geo, special_ad_categories: [],
+      schedule: p.schedule, budget: p.budget, max_total_cents: p.max_total_cents, creative: p.creative,
+    });
+    expect(edit.status).toBe(200);
+    const no = await request(app).post(`/plans/${id}/approve`).set(bob).send({});
+    expect(no.status).toBe(403);
+    expect(no.body.code).toBe('EDITOR_CANNOT_APPROVE');
+    // Alice made the empty draft and never edited it: she is the creator, so she is refused as creator, not as editor.
+    expect((await request(app).post(`/plans/${id}/approve`).set(alice).send({})).body.code).toBe('SELF_APPROVAL');
+    // A third person approves.
+    const dana = as('d4d4d4d4-d4d4-4d4d-8d4d-d4d4d4d4d4d4', 'marketing_manager', 'Dana');
+    expect((await request(app).post(`/plans/${id}/approve`).set(dana).send({})).status).toBe(200);
+    // An admin who edited the plan may not press Go live either.
+    const adminEdit = await request(app).patch(`/plans/${await completeDraft()}`).set(carl).send({ name: 'x' });
+    expect(adminEdit.status).toBe(200);
+    const id2 = adminEdit.body.data.id;
+    await h.pg.query("UPDATE ad_plans SET status = 'approved' WHERE id = $1", [id2]);
+    await setFlags(h.pg, { ads_enabled: 'true', live_allowed: 'true' });
+    const live = await request(app).post(`/plans/${id2}/go-live`).set(carl).send({ confirm: id2.slice(0, 8) });
+    expect(live.status).toBe(403);
+    expect(live.body.code).toBe('EDITOR_CANNOT_GO_LIVE');
+  });
+
   it('a plan whose special ad question is unanswered cannot be approved', async () => {
     const id = await completeDraft();
     await request(app).patch(`/plans/${id}`).set(alice).send({ special_ad_answered: false });
@@ -230,6 +257,24 @@ describe('go live', () => {
 });
 
 describe('flags, accounts, spend', () => {
+  it('H3: with a flag invoker wired, the API never writes ad_flags itself; the admin token goes to the kill Lambda', async () => {
+    const calls: Array<{ token: string; key: string; value: string }> = [];
+    let answer: any = { ok: true };
+    const wired = createApp({ adapters, db: h.db, invokeSetFlag: async (token, key, value) => { calls.push({ token, key, value }); return answer; } });
+    expect((await request(wired).put('/flags/ads_enabled').set(bob).send({ value: true })).status).toBe(403);
+    expect((await request(wired).put('/flags/spend_lock').set(carl).send({ value: false })).status).toBe(404);
+    expect((await request(wired).put('/flags/monthly_cap_cents').set(carl).send({ value: -1 })).status).toBe(400);
+    expect(calls).toEqual([]);
+    expect((await request(wired).put('/flags/live_allowed').set(carl).send({ value: true })).status).toBe(200);
+    expect(calls).toEqual([{ token: 'x', key: 'live_allowed', value: 'true' }]);
+    expect((await h.pg.query("SELECT value FROM ad_flags WHERE key = 'live_allowed'")).rows.every((r: any) => r.value !== 'true')).toBe(true); // the API wrote nothing
+    expect((await h.pg.query("SELECT 1 FROM ad_audit WHERE action = 'flag_set'")).rows).toHaveLength(0);
+    answer = { ok: false, code: 'FORBIDDEN' };
+    expect((await request(wired).put('/flags/live_allowed').set(carl).send({ value: true })).status).toBe(403);
+    answer = { ok: false, code: 'BAD_REQUEST' };
+    expect((await request(wired).put('/flags/live_allowed').set(carl).send({ value: true })).status).toBe(502);
+  });
+
   it('reads flags; only an admin writes one; each write leaves an audit row', async () => {
     expect((await request(app).get('/flags').set(bob)).body.data).toMatchObject({ ads_enabled: false, live_allowed: false, monthly_cap_cents: 0, platforms: {} });
     expect((await request(app).put('/flags/ads_enabled').set(bob).send({ value: true })).status).toBe(403);

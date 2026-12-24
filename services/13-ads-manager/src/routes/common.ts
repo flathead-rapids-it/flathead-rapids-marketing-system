@@ -11,6 +11,8 @@ export interface ApiDeps {
   queue?: JobQueue;
   /** Calls the kill Lambda (RequestResponse) with the caller's own bearer token. Never throws the raw platform text. */
   invokeKill?: (token: string, reason: string) => Promise<any>;
+  /** Asks the kill Lambda to set one flag (H3: the API's database role cannot write ad_flags). Unset = write directly (tests, local runs). */
+  invokeSetFlag?: (token: string, key: string, value: string) => Promise<any>;
   now?: () => Date;
 }
 

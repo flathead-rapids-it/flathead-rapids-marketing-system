@@ -20,6 +20,25 @@ export interface CreativeIo {
   extraCredentials?(plan: AdPlan, variant: CreativeVariant): Promise<Record<string, string>>;
 }
 
+/** M6: the only S3 keys the executor may read. IAM says the same (infra/terraform/ads.tf: s3:GetObject on creatives/*). */
+export const CREATIVE_KEY_PREFIX = 'creatives/';
+
+/** True for a plain key under creatives/: no '..' or '.' part, no empty part, no leading slash, no backslash, no control character. */
+export function isCreativeKey(key: unknown): key is string {
+  if (typeof key !== 'string' || key.length > 1024 || !key.startsWith(CREATIVE_KEY_PREFIX) || key.length === CREATIVE_KEY_PREFIX.length) return false;
+  // eslint-disable-next-line no-control-regex
+  if (/[\\\u0000-\u001f]/.test(key) || key.includes('%')) return false;
+  return key.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
+}
+
+/** Wraps a CreativeIo.readObject so a key outside creatives/ is refused BEFORE any S3 call. variant.storage_key comes from a database row. */
+export function creativesOnly(read: CreativeIo['readObject']): CreativeIo['readObject'] {
+  return async (key: string) => {
+    if (!isCreativeKey(key)) throw new Error('readObject refused: the key is not a plain key under creatives/');
+    return read(key);
+  };
+}
+
 export interface ExecutorDeps extends KillDeps {
   creativeIo?: CreativeIo;
   /** Terraform switches (ADS_ENABLED, ADS_LIVE_ALLOWED). Both are needed IN ADDITION to the database flags. */

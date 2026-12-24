@@ -1,6 +1,6 @@
 // Kill switch (K1): fake adapters, a fake DB that understands only the statements the kill path sends. No network.
 import { AdsError, FakeAdsAdapter } from '@frys/ads-core';
-import { runKill, type KillDeps } from '../src/kill/run';
+import { runKill, runSetFlag, type KillDeps } from '../src/kill/run';
 
 class FakeDb {
   flags = new Map<string, string>([['ads_enabled', 'true']]);
@@ -213,3 +213,36 @@ describe('kill switch', () => {
   });
 });
 
+
+describe('set_flag (review H3: the API cannot write ad_flags, so this is the only path)', () => {
+  const admin = { oid: ADMIN.oid, email: 'a@x', roles: ['admin'] };
+  const mk = (caller: any = admin) => { const db = new FakeDb(); return { db, deps: { db: db as any, verify: async (t: string) => { if (t !== 'good') throw new Error('bad'); return caller; } } }; };
+
+  it('an admin token sets a flag and leaves the audit row', async () => {
+    const { db, deps } = mk();
+    expect(await runSetFlag(deps, { action: 'set_flag', token: 'good', key: 'live_allowed', value: 'true' })).toEqual({ ok: true, key: 'live_allowed', value: 'true' });
+    expect(db.flags.get('live_allowed')).toBe('true');
+    expect(db.audit).toHaveLength(1);
+    expect((await runSetFlag(deps, { token: 'good', key: 'monthly_cap_cents', value: '5000' })).ok).toBe(true);
+    expect(db.flags.get('monthly_cap_cents')).toBe('5000');
+  });
+
+  it('refuses a manager, a bad token, no token, and owner_cli (a source the API could forge)', async () => {
+    const m = mk(MANAGER);
+    expect(await runSetFlag(m.deps, { token: 'good', key: 'ads_enabled', value: 'true' })).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    const a = mk();
+    expect(await runSetFlag(a.deps, { token: 'nope', key: 'ads_enabled', value: 'true' })).toMatchObject({ ok: false, code: 'UNAUTHORIZED' });
+    expect(await runSetFlag(a.deps, { key: 'ads_enabled', value: 'true' })).toMatchObject({ ok: false, code: 'UNAUTHORIZED' });
+    expect(await runSetFlag(a.deps, { source: 'owner_cli', key: 'ads_enabled', value: 'true' } as any)).toMatchObject({ ok: false, code: 'UNAUTHORIZED' });
+    expect(a.db.flags.get('ads_enabled')).toBe('true'); // untouched seed
+    expect(a.db.order).toEqual([]);
+  });
+
+  it('refuses flags that are not switches and bad values', async () => {
+    const { db, deps } = mk();
+    for (const [key, value] of [['spend_lock', 'false'], ['enabled:nope', 'true'], ['ads_enabled', 'yes'], ['monthly_cap_cents', '-1'], ['monthly_cap_cents', '1.5']] as const) {
+      expect(await runSetFlag(deps, { token: 'good', key, value })).toMatchObject({ ok: false, code: 'BAD_REQUEST' });
+    }
+    expect(db.order).toEqual([]);
+  });
+});
