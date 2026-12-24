@@ -30,6 +30,8 @@ export interface AdPlanRow {
   status: PlanStatus;
   objective_id: string | null;
   objective_name: string | null;
+  /** The master creative (Asset Studio) this plan uses. null = none chosen yet. */
+  master_creative_id: string | null;
   /** Platform objective, e.g. traffic, awareness. */
   objective_type: string;
   geo: GeoTargeting;
@@ -54,7 +56,7 @@ export interface AdPlanRow {
 }
 
 /** What the editor may change. */
-export type PlanPatch = Partial<Pick<AdPlanRow, 'name' | 'platform' | 'channels' | 'account_id' | 'objective_id' | 'objective_type' | 'geo' | 'special_ad_categories' | 'special_ad_answered' | 'schedule' | 'budget' | 'max_total_cents' | 'creative'>>;
+export type PlanPatch = Partial<Pick<AdPlanRow, 'name' | 'platform' | 'channels' | 'account_id' | 'objective_id' | 'master_creative_id' | 'objective_type' | 'geo' | 'special_ad_categories' | 'special_ad_answered' | 'schedule' | 'budget' | 'max_total_cents' | 'creative'>>;
 
 export interface PlatformRef { id: string; ref_type: string; platform_id: string; unit_key: string | null; name: string | null; state: string }
 export interface AuditEntry { id: string; at: string; actor: string; action: string; phase: string; result: string | null }

@@ -22,7 +22,7 @@ const geoMt = (): GeoTargeting => ({ version: 1, audience_presence: 'people_in_o
 
 const iso = (d: string) => new Date(d).toISOString();
 const base = (o: Partial<AdPlanRow> & Pick<AdPlanRow, 'id' | 'name' | 'status'>): AdPlanRow => ({
-  platform: 'meta_ads', channels: ['facebook'], account_id: 'acct-meta-sbx', env: 'sandbox', objective_id: 'obj-spring', objective_name: 'Spring registration',
+  platform: 'meta_ads', channels: ['facebook'], account_id: 'acct-meta-sbx', env: 'sandbox', objective_id: 'obj-spring', objective_name: 'Spring registration', master_creative_id: null,
   objective_type: 'traffic', geo: geoLocal(), special_ad_categories: [], special_ad_answered: true,
   schedule: { start_at: iso('2027-02-01T00:00:00Z'), end_at: iso('2027-02-08T00:00:00Z') }, budget: { kind: 'lifetime', amount_cents: 5000 }, max_total_cents: 10000, spent_cents: 0,
   creative: { asset_variant_ids: ['v-1'], caption: 'Sign up for spring soccer in the Flathead.', landing_url: 'https://flatheadrapids.com/register' },
@@ -105,7 +105,7 @@ export function createFixtureClient(opt: FixtureOptions, seed?: { plans?: AdPlan
       const t = now();
       const acct = accounts[0];
       const p: AdPlanRow = {
-        id, name: '', platform: acct.platform, channels: [], account_id: acct.id, env: acct.env, status: 'draft', objective_id: null, objective_name: null, objective_type: 'traffic',
+        id, name: '', platform: acct.platform, channels: [], account_id: acct.id, env: acct.env, status: 'draft', objective_id: null, objective_name: null, master_creative_id: null, objective_type: 'traffic',
         geo: { version: 1, rules: [], audience_presence: 'people_in_area' }, special_ad_categories: [], special_ad_answered: false,
         schedule: { start_at: '', end_at: '' }, budget: { kind: 'lifetime', amount_cents: 0 }, max_total_cents: 0, spent_cents: 0,
         creative: { asset_variant_ids: [], caption: '', landing_url: '' }, version: 1, created_by: me, created_at: t, approved_by: null, approved_at: null,

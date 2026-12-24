@@ -14,7 +14,9 @@ import { SPECIAL_CATEGORIES, type AdPlanRow, type PlanDetail, type SpecialCatego
 import {
   CATEGORY_LABEL, dollarsText, geoSummary, localFanOut, money, OBJECTIVES, parseDollars, PLATFORM_NAME, planProblems, readStep, STEPS, worstCaseCents,
 } from '../_lib/plans';
+import { requiredSlotsFor, slotGate } from '../_lib/creative-slots';
 import { useAds, useLoad } from '../_lib/useAds';
+import MasterCreative, { useMasterState } from './MasterCreative';
 import { AdsPage, card, Field, field, muted } from './parts';
 
 /** What the later `<CreativeSlotsChecklist>` (components/creatives/**, V5) gets. Pass it as `creativeSlots`; until then a plain box is shown. */
@@ -22,6 +24,7 @@ export interface CreativeSlotsContext { planId: string; platform: AdPlanRow['pla
 
 const isoStart = (d: string) => (d ? `${d}T00:00:00.000Z` : '');
 const isoEnd = (d: string) => (d ? `${d}T23:59:00.000Z` : '');
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const dateOf = (iso: string) => (iso ? iso.slice(0, 10) : '');
 
 export default function PlanEditor({ detail, reload, creativeSlots }: { detail: PlanDetail; reload: () => void; creativeSlots?: (ctx: CreativeSlotsContext) => ReactNode }) {
@@ -32,6 +35,7 @@ export default function PlanEditor({ detail, reload, creativeSlots }: { detail: 
   const step = readStep(stepQ);
   const [gadd] = useQueryParam('gadd');
   const [gq] = useQueryParam('gq');
+  const [masterQ, , masterReady] = useQueryParam('master');
   const [form, setForm] = useState<AdPlanRow>(detail.plan);
   const [busy, setBusy] = useState<'next' | 'back' | 'send' | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -39,6 +43,10 @@ export default function PlanEditor({ detail, reload, creativeSlots }: { detail: 
   const top = useRef<HTMLElement>(null);
   useReveal(top, moved, { focus: true, block: 'start' });
   useEffect(() => setForm(detail.plan), [detail.plan.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A shared link carries the chosen master (?master=), so it wins over what was saved until the next save.
+  useEffect(() => {
+    if (masterReady && masterQ && UUID.test(masterQ)) setForm((f) => (f.master_creative_id === masterQ.toLowerCase() ? f : { ...f, master_creative_id: masterQ.toLowerCase() }));
+  }, [masterReady, masterQ, detail.plan.id]);
 
   const set = (p: Partial<AdPlanRow>) => setForm((f) => ({ ...f, ...p }));
   const ui: GeoUi = { add: GEO_KINDS.includes(gadd as GeoKind) ? (gadd as GeoKind) : null, q: gq ?? '' };
@@ -47,10 +55,19 @@ export default function PlanEditor({ detail, reload, creativeSlots }: { detail: 
   const fan = localFanOut(form);
   const worst = worstCaseCents(form, fan);
   const account = accounts.data?.find((a) => a.id === form.account_id);
+  const required = requiredSlotsFor(form);
+  const master = useMasterState(form.master_creative_id);
+  const gate = slotGate(required, master.state, PLATFORM_NAME[form.platform]);
+  const pickMaster = (id: string | null) => { set({ master_creative_id: id }); setParams({ master: id }, 'replace'); };
+  // The ad sizes that passed are the plan's creative: the same ids the executor uploads.
+  const passed = gate.variantIds.join(',');
+  useEffect(() => {
+    if (gate.ok) setForm((f) => (f.creative.asset_variant_ids.join(',') === passed ? f : { ...f, creative: { ...f.creative, asset_variant_ids: passed.split(',') } }));
+  }, [gate.ok, passed]);
 
   const save = async () => {
     const saved = await ads.savePlan(form.id, {
-      name: form.name, account_id: form.account_id, objective_type: form.objective_type, geo: form.geo, special_ad_categories: form.special_ad_categories,
+      name: form.name, account_id: form.account_id, master_creative_id: form.master_creative_id, objective_type: form.objective_type, geo: form.geo, special_ad_categories: form.special_ad_categories,
       special_ad_answered: form.special_ad_answered, schedule: form.schedule, budget: form.budget, max_total_cents: form.max_total_cents, creative: form.creative,
     });
     setForm(saved);
@@ -70,7 +87,7 @@ export default function PlanEditor({ detail, reload, creativeSlots }: { detail: 
 
   const err1 = (f: string) => problems.find((p) => p.field === f)?.message;
   return (
-    <AdsPage title={form.name || 'New ad plan'} id={form.id} idLabel="Plan ID" linkParams={{ id: form.id, step: String(step) }}>
+    <AdsPage title={form.name || 'New ad plan'} id={form.id} idLabel="Plan ID" linkParams={{ id: form.id, step: String(step), master: form.master_creative_id }}>
       <section ref={top} tabIndex={-1} aria-label={`Step ${step} of 4`} className={`grid gap-4 ${REVEAL_MARGIN}`}>
         <ol className="flex flex-wrap gap-2 text-sm" aria-label="Steps">
           {STEPS.map((s) => (
@@ -104,12 +121,7 @@ export default function PlanEditor({ detail, reload, creativeSlots }: { detail: 
             </fieldset>
             <h3 className="text-sm font-semibold">Pictures and video</h3>
             {creativeSlots ? creativeSlots({ planId: form.id, platform: form.platform, variantIds: form.creative.asset_variant_ids, onChange: (ids) => set({ creative: { ...form.creative, asset_variant_ids: ids } }) }) : (
-              <div className="grid gap-2 rounded-md border border-dashed border-neutral-400 p-3" data-slot="creative-slots-placeholder">
-                <p className={`text-sm ${muted}`}>The creative checklist (which picture sizes each platform needs) arrives with the creatives build. Until then, paste the variant IDs, separated by commas.</p>
-                <Field label="Variant IDs" error={form.creative.asset_variant_ids.length ? undefined : err1('creative')}>
-                  <input className={field} value={form.creative.asset_variant_ids.join(', ')} onChange={(e) => set({ creative: { ...form.creative, asset_variant_ids: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) } })} autoComplete="off" />
-                </Field>
-              </div>
+              <MasterCreative masterId={form.master_creative_id} onPick={pickMaster} required={required} state={master.state} retry={master.retry} platformName={PLATFORM_NAME[form.platform]} />
             )}
             <Field label="Words on the ad"><textarea className={`${field} min-h-24 py-2`} value={form.creative.caption} onChange={(e) => set({ creative: { ...form.creative, caption: e.target.value } })} /></Field>
             <Field label="Link people land on" hint="Must start with https://" error={form.creative.landing_url && !/^https:\/\//.test(form.creative.landing_url) ? err1('landing') : undefined}>
@@ -151,6 +163,8 @@ export default function PlanEditor({ detail, reload, creativeSlots }: { detail: 
               <div><dt className={muted}>Name</dt><dd className="font-medium">{form.name || '—'}</dd></div>
               <div><dt className={muted}>Account</dt><dd className="font-medium">{account ? `${account.display_name} (${account.env})` : '—'}</dd></div>
               <div><dt className={muted}>Where</dt><dd className="font-medium">{geoSummary(form.geo)}</dd></div>
+              <div><dt className={muted}>Master creative</dt><dd className="font-medium [overflow-wrap:anywhere]">{form.master_creative_id ? (master.state.status === 'ready' ? master.state.master.name : form.master_creative_id) : 'None chosen'}</dd></div>
+              <div><dt className={muted}>Ad sizes</dt><dd className="font-medium">{gate.ok ? `✓ All ${required.length} ready` : '✕ Not ready'}</dd></div>
               <div><dt className={muted}>Special categories</dt><dd className="font-medium">{!form.special_ad_answered ? 'Not answered' : form.special_ad_categories.length ? form.special_ad_categories.map((c) => CATEGORY_LABEL[c]).join(', ') : 'None'}</dd></div>
               <div><dt className={muted}>Runs</dt><dd className="font-medium">{dateOf(form.schedule.start_at) || '—'} to {dateOf(form.schedule.end_at) || '—'}</dd></div>
               <div><dt className={muted}>Worst case / limit</dt><dd className="font-medium">{money(worst)} / {money(form.max_total_cents)}</dd></div>
@@ -170,7 +184,8 @@ export default function PlanEditor({ detail, reload, creativeSlots }: { detail: 
       <div className="sticky bottom-[var(--tabbar-h,0px)] z-10 -mx-4 flex flex-wrap items-center gap-2 border-t border-neutral-300 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-950">
         <BusyButton variant="secondary" busy={busy === 'back'} busyLabel="Saving…" disabled={busy !== null || step === 1} onClick={() => go(step - 1, 'back')}>Back</BusyButton>
         {step < 4 ? <BusyButton busy={busy === 'next'} busyLabel="Saving…" disabled={busy !== null} onClick={() => go(step + 1, 'next')}>Next</BusyButton>
-          : <BusyButton busy={busy === 'send'} busyLabel="Saving…" disabled={busy !== null} onClick={send}>Send for approval</BusyButton>}
+          : <BusyButton busy={busy === 'send'} busyLabel="Saving…" disabled={busy !== null || !gate.ok} aria-describedby={gate.ok ? undefined : 'send-why'} onClick={send}>Send for approval</BusyButton>}
+        {step === 4 && !gate.ok && <p id="send-why" role="status" className={`min-w-0 flex-1 text-sm ${muted}`}>{gate.reason}</p>}
       </div>
     </AdsPage>
   );

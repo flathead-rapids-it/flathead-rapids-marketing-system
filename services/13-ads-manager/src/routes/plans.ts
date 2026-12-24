@@ -117,6 +117,7 @@ export function createPlansRouter(deps: ApiDeps & { adapters: AdapterRegistry },
     if (patch.name !== undefined) set('name', patch.name);
     if (patch.channels !== undefined) set('channels', JSON.stringify(patch.channels), '::jsonb');
     if (patch.objective_id !== undefined) set('objective_id', patch.objective_id);
+    if (patch.master_creative_id !== undefined) set('master_creative_id', patch.master_creative_id);
     if (patch.objective_type !== undefined) set('objective_type', patch.objective_type);
     if (patch.geo !== undefined) set('geo', JSON.stringify(patch.geo), '::jsonb');
     if (patch.special_ad_categories !== undefined) set('special_ad_categories', JSON.stringify(patch.special_ad_categories), '::jsonb');
