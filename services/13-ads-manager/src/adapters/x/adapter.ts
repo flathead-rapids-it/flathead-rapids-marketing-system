@@ -18,9 +18,11 @@ import {
 import type {
   ActiveObject, ActivateContext, AdapterCapabilities, AdPlan, AdsAdapter, BaseContext, CallOp, ClassifiedError, CostEstimate, CreateContext, CreatedAd,
   GeoMode, GeoRule, GeoTargeting, GuardedContext, KillContext, ObjectStatus, PauseResult, PlatformRef, ReadContext, ReplaceContext,
-  ResolvedGeo, ResolvedPlace, ResolvedRule, StoredGeo, SupportReport, ValidationReport, Fidelity,
+  ResolvedGeo, ResolvedPlace, ResolvedRule, StoredGeo, SupportReport, ValidationReport, Fidelity, CreativeVariant, SlotSpecRef, StoredCreative, UploadContext, UploadedCreative,
 } from '@frys/ads-core';
 import { XClient } from './http.js';
+import { readBackXCreative, uploadXCreative, xRequiredSlots } from './creative.js';
+import type { XCreativeEnv } from './creative.js';
 import type { RateCategory, XClientOptions, XRequest } from './http.js';
 
 export interface XAdapterOptions extends XClientOptions {
@@ -29,6 +31,11 @@ export interface XAdapterOptions extends XClientOptions {
    * Until then excludes resolve as 'approximated' and create() refuses them.
    */
   exclusionVerified?: boolean;
+  /**
+   * Origin of the media upload API. Default https://api.x.com (the servers entry of the v2 media OpenAPI, read 2026-12-24).
+   * UNVERIFIED: whether sandbox accounts upload there or elsewhere. Must be https.
+   */
+  mediaBaseUrl?: string;
 }
 
 const PLATFORM = 'x_ads' as const;
@@ -99,12 +106,33 @@ export class XAdsAdapter implements AdsAdapter {
   readonly capabilities: AdapterCapabilities;
   private readonly client: XClient;
   private readonly exclusionVerified: boolean;
+  private readonly mediaOrigin: string;
+  private readonly mediaExplicit: boolean;
   private languages?: { at: number; byValue: Map<string, string> };
 
   constructor(opts: XAdapterOptions = {}) {
     this.exclusionVerified = opts.exclusionVerified === true;
+    this.mediaExplicit = opts.mediaBaseUrl !== undefined;
+    this.mediaOrigin = (opts.mediaBaseUrl ?? 'https://api.x.com').replace(/\/+$/, '');
+    if (!/^https:\/\//.test(this.mediaOrigin)) throw new RangeError('media base URL must be https');
     this.capabilities = xCapabilities(this.exclusionVerified);
     this.client = new XClient(opts);
+  }
+
+  // ------------------------------------------------------------------ creatives (nullcast Tweets, never attached to a line item)
+
+  requiredSlots(plan: AdPlan): SlotSpecRef[] { return xRequiredSlots(plan); }
+
+  uploadCreative(plan: AdPlan, variant: CreativeVariant, ctx: UploadContext): Promise<UploadedCreative> {
+    return uploadXCreative(plan, variant, ctx, this.creativeEnv(ctx));
+  }
+
+  readBackCreative(up: UploadedCreative, ctx: ReadContext): Promise<StoredCreative> {
+    return readBackXCreative(up, ctx, this.creativeEnv(ctx));
+  }
+
+  private creativeEnv(ctx: BaseContext & { account: { platform_account_id: string; env: 'sandbox' | 'production' } }): XCreativeEnv {
+    return { call: (op, planId, r) => this.req(ctx, op, planId, r), mediaOrigin: this.mediaOrigin, mediaLaneOk: ctx.account.env === 'production' || this.mediaExplicit, account: this.acct };
   }
 
   // ------------------------------------------------------------------ plumbing

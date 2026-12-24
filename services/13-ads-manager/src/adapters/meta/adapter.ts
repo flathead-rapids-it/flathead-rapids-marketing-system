@@ -13,7 +13,7 @@ import {
 import type {
   ActivateContext, ActiveObject, AdPlan, AdsAdapter, BaseContext, CallOp, ClassifiedError, CostEstimate, CreateContext, CreatedAd, FanOutUnit,
   GuardedContext, KillContext, ObjectStatus, PauseResult, PlatformRef, ReadContext, ReplaceContext, ResolveContext, ResolvedGeo, StoredGeo,
-  SupportReport, ValidateContext, ValidationReport,
+  SupportReport, ValidateContext, ValidationReport, CreativeVariant, SlotSpecRef, StoredCreative, UploadContext, UploadedCreative,
 } from '@frys/ads-core';
 import {
   DEFAULT_PLACEMENTS, META_API_VERSION, META_CAPABILITIES, META_CHANNELS, META_TO_SPECIAL_CATEGORY, NAME_MAX, OBJECTIVES, PLACEMENTS,
@@ -24,6 +24,7 @@ import { buildGeoSpec, parseStoredTargeting, resolveGeo } from './geo.js';
 import { MetaGraph, accountPath, objectPath } from './graph.js';
 import type { Json } from './graph.js';
 import { UsageGate } from './rate.js';
+import { metaRequiredSlots, readBackMetaCreative, uploadMetaCreative } from './creative.js';
 
 const PLATFORM = 'meta_ads' as const;
 const toStatus = (s: unknown): ObjectStatus => (s === 'PAUSED' ? 'paused' : s === 'ACTIVE' ? 'active' : 'unknown');
@@ -86,6 +87,18 @@ export class MetaAdsAdapter implements AdsAdapter {
 
   classify(err: unknown): ClassifiedError {
     return classifyUnknown(err);
+  }
+
+  requiredSlots(plan: AdPlan): SlotSpecRef[] { return metaRequiredSlots(plan); }
+
+  // ------------------------------------------------------------ creatives (inert objects, never attached to an ad)
+
+  uploadCreative(plan: AdPlan, variant: CreativeVariant, ctx: UploadContext): Promise<UploadedCreative> {
+    return uploadMetaCreative(plan, variant, ctx, this.graph(ctx));
+  }
+
+  readBackCreative(up: UploadedCreative, ctx: ReadContext): Promise<StoredCreative> {
+    return readBackMetaCreative(up, ctx, this.graph(ctx));
   }
 
   // ------------------------------------------------------------ reads

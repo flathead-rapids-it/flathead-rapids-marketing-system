@@ -38,6 +38,7 @@ export class GoogleFixture {
   private budgets = new Map<string, J>();
   campaigns = new Map<string, J>();
   adGroups = new Map<string, J>();
+  assets = new Map<string, J>();
   criteria = new Map<string, J>(); // resourceName -> { level, parent, ...criterion }
 
   fetch: FetchFn = async (url, init) => {
@@ -105,6 +106,11 @@ export class GoogleFixture {
   private search(q: string): J {
     const from = /\bFROM (\w+)/.exec(q)?.[1];
     const ids = (() => { const m = /campaign\.id (?:= (\d+)|IN \(([\d, ]+)\))/.exec(q); return m ? (m[1] ?? m[2]).split(',').map((s) => s.trim()) : null; })();
+    if (from === 'asset') {
+      const name = /asset\.name = '((?:[^'\\]|\\.)*)'/.exec(q)?.[1]?.replace(/\\(.)/g, '$1');
+      const id = /asset\.id = (\d+)/.exec(q)?.[1];
+      return { results: [...this.assets.values()].filter((a) => (name === undefined || a.name === name) && (id === undefined || a.id === id)).map((a) => ({ asset: a })) };
+    }
     if (from === 'customer') return { results: [{ customer: { currencyCode: this.currency, timeZone: this.timeZone, testAccount: this.testAccount } }] };
     if (from === 'campaign') {
       const like = /campaign\.name LIKE '%(.+?)%'/.exec(q)?.[1];
@@ -192,6 +198,17 @@ export class GoogleFixture {
       if (!g) throw new Error('ad group not found');
       g.status = o.update.status;
       return { adGroupResult: { resourceName: o.update.resourceName } };
+    }
+    if (op.assetOperation) {
+      const c = op.assetOperation.create;
+      if (!c?.name) throw new Error('asset name is required');
+      if (c.imageAsset && !c.imageAsset.data) throw new Error('image data is required');
+      if (c.youtubeVideoAsset && !/^[A-Za-z0-9_-]{11}$/.test(c.youtubeVideoAsset.youtubeVideoId ?? '')) throw new Error('bad youtube video id');
+      if (!c.imageAsset && !c.youtubeVideoAsset) throw new Error('unsupported asset type');
+      const nid = id();
+      const a = { resourceName: `customers/${cid}/assets/${nid}`, id: nid, name: c.name, type: c.imageAsset ? 'IMAGE' : 'YOUTUBE_VIDEO', ...(c.youtubeVideoAsset ? { youtubeVideoAsset: { youtubeVideoId: c.youtubeVideoAsset.youtubeVideoId } } : {}), bytes: c.imageAsset ? Buffer.from(c.imageAsset.data, 'base64').length : undefined };
+      this.assets.set(nid, a);
+      return { assetResult: { resourceName: a.resourceName } };
     }
     for (const [key, level] of [['campaignCriterionOperation', 'campaign'], ['adGroupCriterionOperation', 'ad_group']] as const) {
       const o = op[key];

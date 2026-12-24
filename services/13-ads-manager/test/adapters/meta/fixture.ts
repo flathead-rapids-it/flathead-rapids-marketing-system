@@ -2,10 +2,11 @@
  * In-memory stand-in for the Meta Graph API: just enough shapes for the adapter. No network, no secrets.
  * Shapes follow Meta's docs (search results, campaign / ad set objects, error bodies, paging cursors).
  */
-import type { FetchFn, FetchResponse } from '@frys/ads-core';
+import { createHash } from 'node:crypto';
+import type { BytesFetchFn, FetchFn, FetchResponse } from '@frys/ads-core';
 
 export interface Call { method: string; path: string; query: Record<string, string>; form: Record<string, string>; headers: Record<string, string> }
-export interface Obj { id: string; kind: 'campaign' | 'adset'; account: string; name: string; status: string; [k: string]: unknown }
+export interface Obj { id: string; kind: 'campaign' | 'adset' | 'video' | 'creative'; account: string; name: string; status: string; [k: string]: unknown }
 
 const SEARCH: Record<string, Array<Record<string, unknown>>> = {
   country: [{ key: 'US', name: 'United States', type: 'country', country_code: 'US' }],
@@ -29,6 +30,11 @@ export class MetaFixture {
   private faults: Array<{ match: (c: Call) => boolean; respond: () => FetchResponse | Promise<FetchResponse>; times: number }> = [];
   headers: Record<string, string> = {};
   pageSize = 100;
+  /** Bytes the fixture's video upload asks for per chunk (the adapter must follow the offsets Meta returns). */
+  videoChunk = 4;
+  /** Video processing answer after finish. */
+  videoStatus = 'ready';
+  chunkSizes: number[] = [];
   /** When set, ad set targeting is stored through this (a way to model Meta changing what it was sent). */
   rewriteTargeting?: (t: Record<string, any>) => Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -38,6 +44,23 @@ export class MetaFixture {
     const form = init?.body ? Object.fromEntries(new URLSearchParams(init.body)) : {};
     const query = Object.fromEntries(u.searchParams);
     const call: Call = { method, path: u.pathname.replace(/^\/v[\d.]+\//, ''), query, form, headers: init?.headers ?? {} };
+    this.calls.push(call);
+    for (const f of this.faults) if (f.times > 0 && f.match(call)) { f.times -= 1; return f.respond(); }
+    return this.route(call);
+  };
+
+  /** Binary uploads (multipart): fields are parsed and the file part's length is recorded, then routed like fetch. */
+  fetchBytes: BytesFetchFn = async (url, init) => {
+    const text = Buffer.from(init.body).toString('latin1');
+    const boundary = /boundary=(.+)$/.exec(init.headers?.['Content-Type'] ?? '')?.[1] ?? '';
+    const form: Record<string, string> = {};
+    for (const part of text.split(`--${boundary}`)) {
+      const m = /name="([^"]+)"(; filename="[^"]*")?\r\n(?:Content-Type: [^\r]*\r\n)?\r\n([\s\S]*)\r\n$/.exec(part);
+      if (!m) continue;
+      if (m[2]) this.chunkSizes.push(m[3].length); else form[m[1]] = m[3];
+    }
+    const u = new URL(url);
+    const call: Call = { method: init.method, path: u.pathname.replace(/^\/v[\d.]+\//, ''), query: Object.fromEntries(u.searchParams), form, headers: init.headers ?? {} };
     this.calls.push(call);
     for (const f of this.faults) if (f.times > 0 && f.match(call)) { f.times -= 1; return f.respond(); }
     return this.route(call);
@@ -68,6 +91,8 @@ export class MetaFixture {
       const q = (c.query.q ?? '').toLowerCase();
       return this.reply(200, { data: (SEARCH[types[0]] ?? []).filter((r) => String(r.name).toLowerCase().includes(q) || String(r.key).toLowerCase() === q) });
     }
+    const media = /^(act_\d+)\/(adimages|advideos|adcreatives)$/.exec(c.path);
+    if (media) return this.media(media[1], media[2], c);
     if (accountM && c.method === 'POST') return accountM[2] === 'campaigns' ? this.makeCampaign(accountM[1], c) : this.makeAdSet(accountM[1], c);
     if (accountM && c.method === 'GET' && accountM[2] === 'campaigns') {
       return this.page(this.objects.filter((o) => o.kind === 'campaign' && o.account === accountM[1]), c);
@@ -84,6 +109,51 @@ export class MetaFixture {
       return this.reply(200, { success: true });
     }
     return this.error(400, 100, undefined, `fixture has no route for ${c.method} ${c.path}`);
+  }
+
+  private media(account: string, edge: string, c: Call): FetchResponse {
+    if (c.method === 'GET') return this.page(this.objects.filter((o) => o.account === account && o.kind === (edge === 'advideos' ? 'video' : 'creative')), c);
+    if (edge === 'adimages') {
+      if (!c.form.bytes) return this.error(400, 100, undefined, 'bytes is required');
+      const hash = createHash('md5').update(c.form.bytes).digest('hex');
+      return this.reply(200, { images: { [c.form.name ?? 'bytes']: { hash, url: `https://scontent.example/${hash}.jpg`, width: 1080, height: 1350 } } });
+    }
+    if (edge === 'adcreatives') {
+      const spec = c.form.object_story_spec ? JSON.parse(c.form.object_story_spec) : undefined;
+      if (!c.form.name || !spec?.page_id) return this.error(400, 100, undefined, 'name and object_story_spec.page_id are required');
+      const inner = spec.video_data ?? spec.link_data;
+      if (!inner) return this.error(400, 100, undefined, 'object_story_spec needs link_data or video_data');
+      if (spec.video_data) {
+        const v = this.objects.find((o) => o.kind === 'video' && o.id === spec.video_data.video_id);
+        if (!v || !spec.video_data.image_hash) return this.error(400, 100, undefined, 'video not found or no thumbnail');
+      }
+      const id = String(this.seq++);
+      this.objects.push({ id, kind: 'creative', account, name: c.form.name, status: 'ACTIVE', object_story_spec: spec });
+      return this.reply(200, { id });
+    }
+    // advideos, chunked
+    const phase = c.form.upload_phase;
+    if (phase === 'start') {
+      const size = Number(c.form.file_size);
+      if (!(size > 0)) return this.error(400, 100, undefined, 'file_size is required');
+      const id = String(this.seq++);
+      this.objects.push({ id, kind: 'video', account, name: c.form.title, title: c.form.title, status: { video_status: 'upload_pending' } as unknown as string, size, received: 0, session: `s${id}` });
+      return this.reply(200, { video_id: id, upload_session_id: `s${id}`, start_offset: '0', end_offset: String(Math.min(this.videoChunk, size)) });
+    }
+    const v = this.objects.find((o) => o.kind === 'video' && o.session === c.form.upload_session_id);
+    if (!v) return this.error(400, 100, undefined, 'unknown upload session');
+    if (phase === 'transfer') {
+      if (Number(c.form.start_offset) !== v.received) return this.error(400, 100, undefined, 'start_offset does not match');
+      v.received = (v.received as number) + (this.chunkSizes[this.chunkSizes.length - 1] ?? 0);
+      const size = v.size as number;
+      return this.reply(200, { start_offset: String(v.received), end_offset: String(Math.min((v.received as number) + this.videoChunk, size)) });
+    }
+    if (phase === 'finish') {
+      if (v.received !== v.size) return this.error(400, 100, undefined, 'upload is not complete');
+      v.status = { video_status: this.videoStatus } as unknown as string;
+      return this.reply(200, { success: true });
+    }
+    return this.error(400, 100, undefined, 'bad upload_phase');
   }
 
   private page(rows: Obj[], c: Call): FetchResponse {

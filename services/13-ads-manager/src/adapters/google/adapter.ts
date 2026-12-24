@@ -22,11 +22,14 @@ import {
 } from '@frys/ads-core';
 import type {
   ActivateContext, ActiveObject, AdapterCapabilities, AdPlan, AdsAdapter, CallOp, ClassifiedError, CostEstimate, CreateContext, CreatedAd, GeoTargeting, GuardedContext, KillContext,
-  PauseResult, PlatformRef, ReadContext, ReplaceContext, ResolveContext, ResolvedGeo, ResolvedRule, StoredGeo, StoredRule, SupportReport, ValidateContext, ValidationReport,
+  PauseResult, PlatformRef, ReadContext, CreativeVariant, SlotSpecRef, StoredCreative, UploadContext, UploadedCreative, ReplaceContext, ResolveContext, ResolvedGeo, ResolvedRule, StoredGeo, StoredRule, SupportReport, ValidateContext, ValidationReport,
 } from '@frys/ads-core';
 import { GoogleClient, failureErrors, gaql, type Json } from './api.js';
 import { addDays, criterionFor, localDate, lookupsFor, matchSuggestion, placeOfCriterion, radiusPlace, SUGGEST_BATCH, type Suggestion } from './geo.js';
 import { OpsBudget } from './ops.js';
+import { googleRequiredSlots, readBackGoogleCreative, uploadGoogleCreative } from './creative.js';
+import type { GoogleCreativeEnv } from './creative.js';
+import { YouTubeUploader } from './youtube/index.js';
 
 const PLATFORM = 'google_ads' as const;
 export const CHANNELS = ['demand_gen'] as const;
@@ -64,6 +67,8 @@ export const CAPABILITIES: AdapterCapabilities = {
 };
 
 export interface GoogleAdapterOptions {
+  /** YouTube unlisted uploader (own quota ledger). Default: in-memory quota of 90 inserts a day. */
+  youtube?: YouTubeUploader;
   /**
    * Where geo criteria live. 'campaign' sends upgradedTargeting=false on the campaign (campaign-level geo, one
    * atomic campaignCriteria change). 'ad_group' keeps Google's default (upgradedTargeting=true) and puts geo on the ad group.
@@ -99,11 +104,13 @@ export class GoogleAdsAdapter implements AdsAdapter {
   readonly capabilities = CAPABILITIES;
   private readonly client: GoogleClient;
   private readonly geoLevel: 'campaign' | 'ad_group';
+  private readonly youtube: YouTubeUploader;
   private readonly customers = new Map<string, CustomerInfo>();
 
   constructor(opts: GoogleAdapterOptions = {}) {
     this.client = new GoogleClient(opts.budget ?? new OpsBudget());
     this.geoLevel = opts.geoLevel ?? 'campaign';
+    this.youtube = opts.youtube ?? new YouTubeUploader();
   }
 
   // ---------------------------------------------------------------- pure
@@ -125,6 +132,27 @@ export class GoogleAdsAdapter implements AdsAdapter {
   }
 
   classify(e: unknown): ClassifiedError { return classifyUnknown(e); }
+
+  // ---------------------------------------------------------------- creatives (assets only, linked to no ad)
+
+  requiredSlots(plan: AdPlan): SlotSpecRef[] { return googleRequiredSlots(plan); }
+
+  uploadCreative(plan: AdPlan, variant: CreativeVariant, ctx: UploadContext): Promise<UploadedCreative> {
+    return uploadGoogleCreative(plan, variant, ctx, this.creativeEnv());
+  }
+
+  readBackCreative(up: UploadedCreative, ctx: ReadContext): Promise<StoredCreative> {
+    return readBackGoogleCreative(up, ctx, this.creativeEnv());
+  }
+
+  private creativeEnv(): GoogleCreativeEnv {
+    return {
+      call: (ctx, op, planId, path, body, ops, mutating) => this.guarded(ctx, op, planId, path, body, ops, mutating),
+      query: (ctx, op, planId, cid, q) => this.query(ctx, op, planId, cid, q),
+      customer: async (ctx, op, planId) => ({ cid: (await this.customer(ctx, op, planId)).cid }),
+      youtube: this.youtube,
+    };
+  }
 
   // ---------------------------------------------------------------- request helpers
 
