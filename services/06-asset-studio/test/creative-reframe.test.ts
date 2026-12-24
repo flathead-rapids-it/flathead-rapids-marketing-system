@@ -13,6 +13,7 @@ import { reframeArgs, reframeGraph, firstRate, floorRate } from '../src/creative
 import { durationLimits, fitPlan, overlayTimes, stillMs, trimPlan } from '../src/creative-render/video-reframe/fit.js';
 import { reframeVariantJob, videoRouterJob } from '../src/creative-render/video-reframe/job.js';
 import { parseMediaInfo } from '../src/reel-args.js';
+import { wantsSlideshowCanvas } from '../src/creative-canvas.js';
 
 const M = '6f1a2b3c-0000-4000-8000-000000000001';
 const V = '7a000000-0000-4000-8000-000000000001';
@@ -300,8 +301,20 @@ describe('reframeVariantJob', () => {
 });
 
 describe('router', () => {
-  it('is the dispatcher entry for video_variant', () => {
-    expect(JOBS.video_variant).toBe(videoRouterJob);
+  it('the dispatcher entry for video_variant is the router wrapped by the Tier B slideshow hook (#457)', async () => {
+    expect(JOBS.video_variant).not.toBe(videoRouterJob);
+    // A non-slideshow master goes through the wrapper to the router: the clip master is reframed, never sent to the canvas path.
+    setSlot('google.dg.video_16x9');
+    expect(await wantsSlideshowCanvas(mkDeps(), V)).toBe(false);
+    await JOBS.video_variant(mkDeps(), { variant_id: V });
+    expect(ffCalls.some((a) => a.includes('libx264') && a.includes('-filter_complex'))).toBe(true);
+    // A slideshow Reel master on a wide slot is taken by the canvas path, not by the router (which would say unsupported_until_tb).
+    calls = []; ffCalls = [];
+    master.source = { kind: 'reel', reel_render_id: REEL };
+    reelKind = 'slideshow';
+    expect(await wantsSlideshowCanvas(mkDeps(), V)).toBe(true);
+    await JOBS.video_variant(mkDeps(), { variant_id: V });
+    expect(status()).not.toBe('unsupported_until_tb');
   });
   it('9:16 slot from a Reel master stays with V3a; a wide slot or a clip master goes to the reframe job', async () => {
     master.source = { kind: 'reel', reel_render_id: REEL };
