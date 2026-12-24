@@ -417,6 +417,7 @@ components:
         status: { type: string, enum: [draft, approved, created_paused, active, paused, ended, failed] }
         db_status: { type: string, description: The exact state in the database }
         objective_id: { type: [string, 'null'] }
+        master_creative_id: { type: [string, 'null'], format: uuid, description: The master creative (Asset Studio) this plan uses. null = none chosen yet. Editable on a draft. }
         objective_type: { type: string }
         geo: { type: object }
         special_ad_categories: { type: array, items: { type: string } }

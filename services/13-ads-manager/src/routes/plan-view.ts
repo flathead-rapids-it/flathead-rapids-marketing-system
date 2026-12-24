@@ -34,7 +34,7 @@ export async function presentPlans(q: Q, rows: any[]): Promise<any[]> {
       id: r.id, name: r.name, platform: r.platform, channels: json(r.channels, []),
       account_id: r.account_id === NIL_UUID ? '' : r.account_id, env: r.account_env ?? 'sandbox',
       status: PORTAL_STATUS[r.status] ?? 'failed', db_status: r.status,
-      objective_id: r.objective_id ?? null, objective_name: null, objective_type: r.objective_type,
+      objective_id: r.objective_id ?? null, master_creative_id: r.master_creative_id ?? null, objective_name: null, objective_type: r.objective_type,
       geo: json(r.geo, {}), special_ad_categories: json(r.special_ad_categories, []), special_ad_answered: answeredOf(c),
       schedule: json(r.schedule, { start_at: '', end_at: '' }), budget: json(r.budget, { kind: 'lifetime', amount_cents: 0 }),
       max_total_cents: Number(r.max_total_cents), spent_cents: Number(r.spent ?? 0),
@@ -79,7 +79,7 @@ const cents = (v: unknown, what: string): number => {
 };
 
 export interface Patch {
-  name?: string; platform?: string; channels?: string[]; account_id?: string; objective_id?: string | null; objective_type?: string;
+  name?: string; platform?: string; channels?: string[]; account_id?: string; objective_id?: string | null; master_creative_id?: string | null; objective_type?: string;
   geo?: unknown; special_ad_categories?: string[]; special_ad_answered?: boolean;
   schedule?: { start_at: string; end_at: string }; budget?: { kind: 'daily' | 'lifetime'; amount_cents: number };
   max_total_cents?: number; creative?: { asset_variant_ids: string[]; caption: string; landing_url: string };
@@ -88,7 +88,7 @@ export interface Patch {
 /** Checks types and sizes only (the plan's meaning is checked by validatePlan when someone approves). Unknown keys are refused. */
 export function parsePatch(body: unknown): Patch {
   if (!isObj(body)) throw bad('Send a JSON object');
-  const allowed = ['name', 'platform', 'channels', 'account_id', 'objective_id', 'objective_type', 'geo', 'special_ad_categories', 'special_ad_answered', 'schedule', 'budget', 'max_total_cents', 'creative'];
+  const allowed = ['name', 'platform', 'channels', 'account_id', 'objective_id', 'master_creative_id', 'objective_type', 'geo', 'special_ad_categories', 'special_ad_answered', 'schedule', 'budget', 'max_total_cents', 'creative'];
   for (const k of Object.keys(body)) if (!allowed.includes(k)) throw bad(`${k} cannot be changed here`);
   const p: Patch = {};
   if ('name' in body) p.name = str(body.name, 200, 'name');
@@ -107,6 +107,10 @@ export function parsePatch(body: unknown): Patch {
   if ('objective_id' in body) {
     if (body.objective_id !== null && (typeof body.objective_id !== 'string' || !UUID_RE.test(body.objective_id))) throw bad('objective_id must be an id or null');
     p.objective_id = body.objective_id;
+  }
+  if ('master_creative_id' in body) {
+    if (body.master_creative_id !== null && (typeof body.master_creative_id !== 'string' || !UUID_RE.test(body.master_creative_id))) throw bad('master_creative_id must be an id or null');
+    p.master_creative_id = body.master_creative_id === null ? null : body.master_creative_id.toLowerCase();
   }
   if ('objective_type' in body) p.objective_type = str(body.objective_type, 60, 'objective_type');
   if ('geo' in body) {

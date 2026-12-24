@@ -302,3 +302,27 @@ describe('kill', () => {
     expect((await request(none).post('/kill').set(carl).send({ confirm: true })).status).toBe(503);
   });
 });
+
+describe('master creative on a plan', () => {
+  const MASTER = '7a000000-0000-4000-8000-000000000001';
+  it('starts empty, saves, returns, lists and clears it', async () => {
+    const id = await completeDraft();
+    expect((await request(app).get(`/plans/${id}`).set(alice)).body.data.plan.master_creative_id).toBeNull();
+    const set = await request(app).patch(`/plans/${id}`).set(alice).send({ master_creative_id: MASTER.toUpperCase() });
+    expect(set.status).toBe(200);
+    expect(set.body.data.master_creative_id).toBe(MASTER);
+    expect((await request(app).get('/plans').set(alice)).body.data.find((p: any) => p.id === id).master_creative_id).toBe(MASTER);
+    const clear = await request(app).patch(`/plans/${id}`).set(alice).send({ master_creative_id: null });
+    expect(clear.body.data.master_creative_id).toBeNull();
+  });
+  it('refuses a value that is not an id', async () => {
+    const id = await completeDraft();
+    for (const v of ['nope', 5, '']) expect((await request(app).patch(`/plans/${id}`).set(alice).send({ master_creative_id: v })).status).toBe(400);
+  });
+  it('cannot change after the plan leaves draft', async () => {
+    const id = await completeDraft();
+    expect((await request(app).post(`/plans/${id}/approve`).set(bob).send({})).status).toBe(200);
+    const res = await request(app).patch(`/plans/${id}`).set(alice).send({ master_creative_id: MASTER });
+    expect(res.body.code).toBe('NOT_DRAFT');
+  });
+});
