@@ -144,7 +144,7 @@ describe('creatives routes', () => {
     expect(sqls(/DELETE/)).toHaveLength(0);
   });
 
-  it('queues a render only for pending video rows, never for blocked or image rows, and survives a queue error', async () => {
+  it('queues a render only for pending video rows, never for blocked rows (image rows go to image_variant), and survives a queue error', async () => {
     const queued: any[] = [];
     const appQ = (fail = false) => {
       const a = express();
@@ -159,9 +159,10 @@ describe('creatives routes', () => {
     queued.length = 0;
     variantRow = { id: V, slot_id: vid.id, status: 'blocked', stale_reason: null }; // consent not clear
     await request(appQ()).post(`/creatives/${M}/variants`).set(MGR).send({ slot_ids: [vid.id] });
-    variantRow = { id: V, slot_id: SLOT, status: 'pending', stale_reason: null }; // an image slot has no renderer yet
+    variantRow = { id: V, slot_id: SLOT, status: 'pending', stale_reason: null }; // an image slot goes to the image renderer (V2)
     await request(appQ()).post(`/creatives/${M}/variants`).set(MGR).send({ slot_ids: [SLOT] });
-    expect(queued).toEqual([]);
+    expect(queued).toEqual([{ job: 'image_variant', variant_id: V }]);
+    queued.length = 0;
     variantRow = { id: V, slot_id: vid.id, status: 'pending', stale_reason: null };
     expect((await request(appQ(true)).post(`/creatives/${M}/variants`).set(MGR).send({ slot_ids: [vid.id] })).status).toBe(201);
   });

@@ -4,10 +4,12 @@
 import { CREATIVE_EVENT } from './jobs.js';
 import type { JobHandler, RenderDeps } from './common.js';
 import { videoVariantJob } from './video.js';
+import { imageVariantJob } from './images/index.js';
 import { isUuid } from '../creatives/master.js';
 
 export const JOBS: Record<string, JobHandler> = {
   video_variant: videoVariantJob,
+  image_variant: imageVariantJob,
 };
 
 export interface QueueRecord {
