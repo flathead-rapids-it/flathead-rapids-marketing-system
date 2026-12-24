@@ -9,7 +9,7 @@
 //   sum(L_i) - sum(f_k) = total, exactly.
 // Hard cuts (f = 0) never go through xfade: runs of clips joined by hard cuts are concatenated (frame exact), and xfade only joins the runs.
 import type { Ease, Hit, Motion, Plan } from '@frys/reel-plan';
-import { BASE, AUDIO_OUT, FPS, HEIGHT, MAX_REEL_MS, MAX_PHOTOS, MIN_REEL_MS, NORMALISE, PRESCALE, SILENCE, TAIL, VIDEO_OUT, WIDTH, seconds } from './reel-args';
+import { BASE, AUDIO_OUT, FPS, MAX_REEL_MS, MAX_PHOTOS, MIN_REEL_MS, NORMALISE, PRESCALE, REEL_CANVAS, SILENCE, TAIL, VIDEO_OUT, seconds, type Canvas } from './reel-args';
 import { type HitInput, flashExpr, limitHits, pulseExpr, tauFrames } from './reel-hits';
 import { lookFor, withLook } from './reel-looks';
 import { overlayInputArgs, overlayParts, type PreparedOverlay } from './reel-overlays';
@@ -146,6 +146,8 @@ export interface BeatOptions {
   /** The Reel's look, and a look per photo (variant id). Applied to each clip before the join, so overlays keep their colour. */
   look?: string;
   looks?: Record<string, string>;
+  /** Picture size. Default 1080x1920. */
+  canvas?: Canvas;
 }
 
 /** Hits that fall on clip i, in the clip's own frame numbers (its first frame is global frame c_i - pre_i). Hits on a cut frame belong to the incoming clip. */
@@ -159,6 +161,7 @@ export function clipHits(s: BeatSlideshow, tl: BeatTimeline, i: number): { hits:
 /** One filter chain per clip: prescale, zoompan with motion and pulses, optional flash, normalise. Output label [v<i>]. */
 export function clipChain(s: BeatSlideshow, tl: BeatTimeline, i: number, opts: BeatOptions = {}): string {
   const p = opts.prescale ?? PRESCALE;
+  const c = opts.canvas ?? REEL_CANVAS;
   const d = tl.lengths[i];
   const tau = tauFrames(opts.beatFrames ?? 15);
   const { hits } = clipHits(s, tl, i);
@@ -166,7 +169,7 @@ export function clipChain(s: BeatSlideshow, tl: BeatTimeline, i: number, opts: B
   const flash = flashExpr(hits);
   const eq = flash ? `eq=brightness='${flash}':eval=frame,` : '';
   // One still frame per input (no -loop): zoompan makes d frames from it.
-  return `[${i}:v]scale=${WIDTH * p}:${HEIGHT * p}:flags=lanczos,zoompan=z='${m.z}':x='${m.x}':y='${m.y}':d=${d}:s=${WIDTH}x${HEIGHT}:fps=${FPS},setsar=1,settb=AVTB,${eq}${withLook(lookFor(opts.look, opts.looks, s.clips[i].variant_id), NORMALISE)}[v${i}]`;
+  return `[${i}:v]scale=${c.w * p}:${c.h * p}:flags=lanczos,zoompan=z='${m.z}':x='${m.x}':y='${m.y}':d=${d}:s=${c.w}x${c.h}:fps=${FPS},setsar=1,settb=AVTB,${eq}${withLook(lookFor(opts.look, opts.looks, s.clips[i].variant_id), NORMALISE)}[v${i}]`;
 }
 
 /** The whole filter graph. Runs of hard cuts are concatenated; fades join the runs with xfade. */

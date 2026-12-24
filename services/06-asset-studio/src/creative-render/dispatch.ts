@@ -54,3 +54,7 @@ export async function handleCreativeMessages(d: RenderDeps, event: QueueEvent, j
   }
   return { batchItemFailures };
 }
+
+// Tier B: a slideshow Reel on a non-9:16 video slot is re-rendered from its photos (creative-canvas.ts). Other video jobs pass through.
+import { withSlideshowCanvas } from '../creative-canvas.js';
+JOBS.video_variant = withSlideshowCanvas(JOBS.video_variant);
