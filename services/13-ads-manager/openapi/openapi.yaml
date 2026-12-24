@@ -1,0 +1,411 @@
+openapi: 3.1.0
+info:
+  title: Ads Manager Service
+  version: 1.0.0
+  description: >-
+    Paid ads with geo targeting. Plans, approval, go-live, safety flags, spend and the kill switch.
+    Every answer is wrapped as { data }. Errors are { code, message }. Every route needs a signed-in marketing_manager
+    or admin unless it says admin only. Money is whole US cents. The API never returns a credential or its name.
+
+servers:
+  - url: https://api.flatheadrapids.com/ads/v1
+    description: Production
+  - url: https://api-staging.flatheadrapids.com/ads/v1
+    description: Staging
+
+tags:
+  - name: plans
+  - name: accounts
+  - name: flags
+  - name: spend
+  - name: kill
+  - name: geo
+
+security:
+  - BearerAuth: []
+
+paths:
+  /plans:
+    get:
+      tags: [plans]
+      summary: List plans
+      parameters:
+        - { name: platform, in: query, schema: { type: string, enum: [google_ads, meta_ads, tiktok_ads, x_ads, amazon_ads] } }
+        - { name: status, in: query, schema: { type: string, enum: [draft, approved, created_paused, active, paused, ended, failed] } }
+        - { name: objective, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200': { $ref: '#/components/responses/PlanList' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [plans]
+      summary: Make an empty draft
+      responses:
+        '201': { $ref: '#/components/responses/Plan' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /plans/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/PlanId' }
+    get:
+      tags: [plans]
+      summary: One plan with platform refs, audit, recorded read-back and cost
+      responses:
+        '200':
+          description: The plan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      plan: { $ref: '#/components/schemas/Plan' }
+                      refs: { type: array, items: { type: object } }
+                      audit: { type: array, items: { type: object } }
+                      readback: { type: [array, 'null'], items: { $ref: '#/components/schemas/ReadBackUnit' } }
+                      cost: { type: [object, 'null'] }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [plans]
+      summary: Edit a draft
+      description: Only a draft can be edited. A key that is not editable is refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        '200': { $ref: '#/components/responses/Plan' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /plans/{id}/approve:
+    parameters:
+      - { $ref: '#/components/parameters/PlanId' }
+    post:
+      tags: [plans]
+      summary: Approve a draft
+      description: The approver must not be the creator (403 SELF_APPROVAL). An invalid plan answers 400 INVALID_PLAN with issues.
+      responses:
+        '200': { $ref: '#/components/responses/Plan' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /plans/{id}/create:
+    parameters:
+      - { $ref: '#/components/parameters/PlanId' }
+    post:
+      tags: [plans]
+      summary: Queue the job that creates the objects at the platform, PAUSED
+      responses:
+        '200': { $ref: '#/components/responses/Plan' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /plans/{id}/go-live:
+    parameters:
+      - { $ref: '#/components/parameters/PlanId' }
+    post:
+      tags: [plans]
+      summary: Ask to go live (admin only)
+      description: >-
+        Admin only. The caller must not be the creator, must type the first 8 characters of the plan id, and ads_enabled,
+        live_allowed and an active account are required. The executor checks it all again before it activates anything.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm: { type: string, description: First 8 characters of the plan id }
+      responses:
+        '200': { $ref: '#/components/responses/Plan' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /plans/{id}/pause:
+    parameters:
+      - { $ref: '#/components/parameters/PlanId' }
+    post:
+      tags: [plans]
+      summary: Queue a pause for a live plan
+      responses:
+        '200': { $ref: '#/components/responses/Plan' }
+        '409': { $ref: '#/components/responses/Error' }
+  /plans/{id}/end:
+    parameters:
+      - { $ref: '#/components/parameters/PlanId' }
+    post:
+      tags: [plans]
+      summary: End a paused plan
+      responses:
+        '200': { $ref: '#/components/responses/Plan' }
+        '409': { $ref: '#/components/responses/Error' }
+  /plans/{id}/reopen:
+    parameters:
+      - { $ref: '#/components/parameters/PlanId' }
+    post:
+      tags: [plans]
+      summary: Send a plan back to draft (approval and go-live record become void)
+      responses:
+        '200': { $ref: '#/components/responses/Plan' }
+        '409': { $ref: '#/components/responses/Error' }
+  /plans/{id}/readback:
+    parameters:
+      - { $ref: '#/components/parameters/PlanId' }
+    post:
+      tags: [plans]
+      summary: The read-back recorded when the plan was created
+      description: The API holds no platform credentials, so this is the record the create job wrote, not a fresh read.
+      responses:
+        '200':
+          description: One entry per platform unit
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ReadBackUnit' } }
+        '409': { $ref: '#/components/responses/Error' }
+  /accounts:
+    get:
+      tags: [accounts]
+      summary: Ad accounts, caps and whether a credential is stored
+      responses:
+        '200':
+          description: Accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Account' } }
+  /flags:
+    get:
+      tags: [flags]
+      summary: The safety switches
+      responses:
+        '200': { $ref: '#/components/responses/Flags' }
+  /flags/{key}:
+    put:
+      tags: [flags]
+      summary: Set a switch (admin only)
+      description: Keys are ads_enabled, live_allowed, test_run (boolean), monthly_cap_cents (whole cents) and enabled:{platform} (boolean). Each write also writes an audit row in the same transaction.
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { oneOf: [{ type: boolean }, { type: integer, minimum: 0 }] }
+      responses:
+        '200': { $ref: '#/components/responses/Flags' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /spend:
+    get:
+      tags: [spend]
+      summary: This month's spend against the caps
+      responses:
+        '200':
+          description: Spend
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      month: { type: string, example: 2026-12 }
+                      total_cents: { type: integer }
+                      cap_cents: { type: integer }
+                      accounts: { type: array, items: { type: object } }
+                      plans: { type: array, items: { type: object } }
+  /kill:
+    post:
+      tags: [kill]
+      summary: Pause all ads now (admin only)
+      description: Calls the separate kill function with the caller's own token. 502 KILL_NOT_REACHED means ads may still be running.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm: { type: boolean, enum: [true] }
+      responses:
+        '200':
+          description: What was paused and what failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      paused: { type: integer }
+                      failed: { type: array, items: { type: object, properties: { account_id: { type: string }, reason: { type: string } } } }
+                      flag_written: { type: boolean }
+                      needs_auth: { type: array, items: { type: string } }
+                      plans_killed: { type: integer }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /geo/platforms:
+    get:
+      tags: [geo]
+      summary: What each platform adapter supports
+      responses:
+        '200': { description: Adapters }
+  /geo/validate:
+    post:
+      tags: [geo]
+      summary: Neutral geo checks, no platform call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { geo: { type: object } } }
+      responses:
+        '200': { description: Issues (empty when the geo is fine) }
+        '400': { $ref: '#/components/responses/Error' }
+  /geo/resolve:
+    post:
+      tags: [geo]
+      summary: One platform's places for a neutral geo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { platform: { type: string }, geo: { type: object } } }
+      responses:
+        '200': { description: Resolved places }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    PlanId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              code: { type: string }
+              message: { type: string }
+    Plan:
+      description: The plan
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Plan' }
+    PlanList:
+      description: Plans, newest change first (at most 500)
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { type: array, items: { $ref: '#/components/schemas/Plan' } }
+    Flags:
+      description: The switches
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: object
+                properties:
+                  ads_enabled: { type: boolean }
+                  live_allowed: { type: boolean }
+                  spend_lock: { type: boolean }
+                  test_run: { type: boolean }
+                  monthly_cap_cents: { type: integer }
+                  platforms: { type: object, additionalProperties: { type: boolean } }
+  schemas:
+    Person:
+      type: [object, 'null']
+      properties:
+        id: { type: string }
+        name: { type: string }
+    Plan:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        platform: { type: string }
+        channels: { type: array, items: { type: string } }
+        account_id: { type: string }
+        env: { type: string, enum: [sandbox, production] }
+        status: { type: string, enum: [draft, approved, created_paused, active, paused, ended, failed] }
+        db_status: { type: string, description: The exact state in the database }
+        objective_id: { type: [string, 'null'] }
+        objective_type: { type: string }
+        geo: { type: object }
+        special_ad_categories: { type: array, items: { type: string } }
+        special_ad_answered: { type: boolean }
+        schedule: { type: object }
+        budget: { type: object }
+        max_total_cents: { type: integer }
+        spent_cents: { type: integer }
+        creative: { type: object }
+        version: { type: integer }
+        created_by: { $ref: '#/components/schemas/Person' }
+        approved_by: { $ref: '#/components/schemas/Person' }
+        went_live_by: { $ref: '#/components/schemas/Person' }
+        last_error: { type: [string, 'null'] }
+    ReadBackUnit:
+      type: object
+      properties:
+        unit_key: { type: string }
+        name: { type: string }
+        checked_at: { type: string }
+        match: { type: boolean }
+        missing: { type: array, items: { type: string } }
+        unexpected: { type: array, items: { type: string } }
+        presence_mismatch: { type: boolean }
+        special_ad_categories_mismatch: { type: boolean }
+        not_paused: { type: array, items: { type: string } }
+    Account:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        platform: { type: string }
+        platform_account_id: { type: string }
+        display_name: { type: string }
+        env: { type: string }
+        status: { type: string, enum: [active, needs_auth, disabled] }
+        credential: { type: string, enum: [stored, missing] }
+        daily_cap_cents: { type: [integer, 'null'] }
+        monthly_cap_cents: { type: [integer, 'null'] }
