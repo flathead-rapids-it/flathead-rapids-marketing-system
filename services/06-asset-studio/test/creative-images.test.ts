@@ -113,6 +113,7 @@ const mkDeps = () => ({
       if (s.startsWith('SELECT') && s.includes('FROM creative_variants')) return { rows: variant ? [variant] : [] };
       if (s.startsWith('SELECT focal')) return { rows: [{ focal: master.focal ?? null, logo_asset_id: master.logo_asset_id ?? null }] };
       if (s.startsWith('SELECT') && s.includes('FROM creative_masters')) return { rows: master ? [master] : [] };
+      if (s.startsWith('UPDATE creative_variants SET status = $2')) return { rows: [{ id: V }] };
       if (s.includes("SET status = 'rendering'")) return { rows: variant.status === 'pending' ? [{ id: V }] : [] };
       if (s.includes('FROM media_assets')) return { rows: p[0] in files ? [{ id: p[0], media_type: 'photo', storage_key: `k/${p[0]}` }] : [] };
       return { rows: [] };

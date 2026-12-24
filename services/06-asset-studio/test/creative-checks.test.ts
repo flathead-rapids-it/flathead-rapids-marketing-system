@@ -2,7 +2,7 @@ import { readFileSync, mkdtempSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { getSlot, requiredFileChecks, slotStatus, type FileInfo } from '@frys/ad-specs';
+import { getSlot, requiredFileChecks, ruleApplies, slotStatus, type FileInfo } from '@frys/ad-specs';
 import { buildFileInfo, fileChecks, parseFrameCount, parseVfrdet, walkMp4 } from '../src/creative-checks/index.js';
 
 const FX = join(__dirname, 'fixtures', 'creative-checks');
@@ -91,7 +91,7 @@ describe('fileChecks', () => {
   it('evaluates exactly the slot rules that are file checks', () => {
     const s = slot('meta.ig_reels.video');
     const got = fileChecks({ slot: s, info: elst }).map((r) => r.rule);
-    expect(got).toEqual(requiredFileChecks(s).filter((r) => r.check !== 'audio_absent').map((r) => r.id));
+    expect(got).toEqual(requiredFileChecks(s).filter((r) => r.check !== 'audio_absent' && ruleApplies(r, elst)).map((r) => r.id));
   });
 
   it('no_edit_list is a warn: fails on an edit list, passes without', () => {

@@ -6,14 +6,12 @@
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import sharp from 'sharp';
 import { planChecks, slotStatus, type CheckResult, type SlotSpec } from '@frys/ad-specs';
-import { fileChecks } from '../../creative-checks/index.js';
+import { checkVariantWords, fileChecks, today } from '../../creative-checks/index.js';
 import { loadSource } from '../../render.js';
 import { block, claim, fail, finish, isLoaded, JobError, variantKey, type JobHandler, type RenderDeps } from '../common.js';
+import { focusCheck, focusUnknownCheck, gateStatus, resolveFocal } from '../focus.js';
 import { encodeLogo, encodePhoto } from './encode.js';
 import { focusPixels, plan } from './window.js';
-
-/** A focal box that is cut by the window fails this check: the subject must stay in the picture. */
-const KEPT_MIN = 0.98;
 
 const ruleValue = (slot: SlotSpec, check: string, severity = 'error'): any => slot.rules.find((r) => r.check === check && r.severity === severity)?.value;
 
@@ -55,7 +53,9 @@ export const imageVariantJob: JobHandler = async (d: RenderDeps, job) => {
 
     const src = await loadSource(d.s3, d.bucket, asset.storage_key);
     // A logo is fitted whole, never cropped, so it has no focal box.
-    const focus = isLogo ? null : focusPixels(extra.focal, src.width, src.height);
+    // H4: a stored or drawn box, else the confirmed faces of this photo. Faces with no usable box cannot be called valid.
+    const found2 = isLogo ? null : await resolveFocal(d, { ...master, ...extra });
+    const focus = found2 ? focusPixels(found2.focal, src.width, src.height) : null;
     const p = isLogo ? plan(src.width, src.height, slot.size, null) : plan(src.width, src.height, slot.size, focus?.box ?? null);
     // A logo window is the whole picture, fitted into the square by the encoder.
     const crop = isLogo ? { x: 0, y: 0, w: src.width, h: src.height } : p.crop;
@@ -68,30 +68,24 @@ export const imageVariantJob: JobHandler = async (d: RenderDeps, job) => {
     // Measure the file itself, not our plan for it.
     const meta = await sharp(enc.data).metadata();
     const info = { container: enc.ext, width: meta.width, height: meta.height, bytes: enc.data.length };
-    const checks: CheckResult[] = [...fileChecks({ slot, info, audio_policy: master.audio_policy })];
+    const checks: CheckResult[] = [...checkVariantWords(slot, master, { now: today() }), ...fileChecks({ slot, info, audio_policy: master.audio_policy })];
+    if (found2?.unverified) checks.push(focusUnknownCheck());
 
     if (focus) {
-      const ok = p.kept >= KEPT_MIN;
-      // Faces and a hand-drawn box are a promise to the person; a guess from labels is only a hint.
-      const strict = focus.source === 'faces' || focus.source === 'manual';
-      checks.push({
-        id: 'focus_kept' as CheckResult['id'], rule: null, level: strict ? 'error' : 'warn', ok, tag: 'house',
-        message: ok ? 'the main subject is inside the crop' : `the crop cuts the main subject (${Math.round(p.kept * 100)}% kept). Move the focal box or pick another photo`,
-        evidence: Math.round(p.kept * 100),
-      });
+      checks.push(focusCheck(p.kept, focus.source));
       if (p.focusInOut) {
         for (const c of planChecks(slot, { overlays: [p.focusInOut] }).filter((c) => c.id === 'overlay_in_safe')) {
           checks.push({ ...c, message: c.ok ? `the main subject is inside the ${c.rule?.split(':')[1] ?? 'safe'} zone` : `the main subject reaches outside the ${c.rule?.split(':')[1] ?? 'safe'} zone, where the app's own buttons sit` });
         }
       }
     }
-    const status = slotStatus(slot, checks);
+    const status = gateStatus(slotStatus(slot, checks), checks);
 
     const key = variantKey(master.id, variant.media_version, slot.id, meta.width ?? out.w, meta.height ?? out.h, slot.spec_hash, enc.ext);
     await d.s3.send(new PutObjectCommand({ Bucket: d.bucket, Key: key, Body: enc.data, ContentLength: enc.data.length, ContentType: enc.ext === 'png' ? 'image/png' : 'image/jpeg' }));
     await d.db.query('UPDATE creative_variants SET crop = $2::jsonb WHERE id = $1', [id, JSON.stringify({ window: crop, kept: Number(p.kept.toFixed(3)), focal: focus ? { source: focus.source } : null, encode: enc.how, under_cap: enc.underCap })]);
-    await finish(d, id, { status, profile: null, storage_key: key, poster_key: null, width: meta.width ?? null, height: meta.height ?? null, duration_ms: null, size_bytes: enc.data.length, checks });
-    return 'done';
+    const written = await finish(d, id, { status, profile: null, storage_key: key, poster_key: null, width: meta.width ?? null, height: meta.height ?? null, duration_ms: null, size_bytes: enc.data.length, checks });
+    return written ? 'done' : 'skipped';
   } catch (err) {
     // The same rule as video: a bad input is recorded on the row, not rethrown. A missing database is the one exception, and it lives in claim() and finish().
     if (err instanceof JobError) {

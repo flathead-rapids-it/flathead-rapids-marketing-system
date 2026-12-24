@@ -12,7 +12,7 @@ import { FPS, REEL_CANVAS, type Canvas } from './reel-args.js';
 export interface PxBox { x: number; y: number; w: number; h: number }
 
 /** An overlay ready for ffmpeg: its PNG, where the top-left corner goes (pixels), and its times. */
-export interface PreparedOverlay { file: string; x: number; y: number; start_ms: number; end_ms: number; fade_ms: number; /** pop-in: the PNG's size, so it can grow around its centre */ pop?: { w: number; h: number; motion: Overlay['motion'] } }
+export interface PreparedOverlay { file: string; x: number; y: number; /** size of the PNG, in pixels (a frame covers the picture) */ w?: number; h?: number; start_ms: number; end_ms: number; fade_ms: number; /** pop-in: the PNG's size, so it can grow around its centre */ pop?: { w: number; h: number; motion: Overlay['motion'] } }
 
 export const FONT_FAMILY: Record<TextFont, { family: string; weight: number }> = {
   bold: { family: 'Anton', weight: 400 },
@@ -90,7 +90,7 @@ export async function prepareOverlays(overlays: Overlay[] | undefined, dir: stri
     const d = await drawOverlay(o, o.kind === 'logo' ? await loadLogo(o.asset_id!) : undefined, canvas, box);
     const file = join(dir, `overlay-${k}.png`);
     writeFileSync(file, d.png);
-    out.push({ file, x: d.x, y: d.y, start_ms: o.start_ms, end_ms: o.end_ms, fade_ms: o.fade_ms, ...(o.motion === 'pop-in' && o.kind !== 'frame' ? { pop: { w: d.w, h: d.h, motion: o.motion } } : {}) });
+    out.push({ file, x: d.x, y: d.y, w: d.w, h: d.h, start_ms: o.start_ms, end_ms: o.end_ms, fade_ms: o.fade_ms, ...(o.motion === 'pop-in' && o.kind !== 'frame' ? { pop: { w: d.w, h: d.h, motion: o.motion } } : {}) });
   }
   return out;
 }

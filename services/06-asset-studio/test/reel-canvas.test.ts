@@ -186,6 +186,7 @@ describe('the creative job', () => {
         q.push(s);
         if (s.includes('FROM creative_variants WHERE id')) return { rows: [variant] };
         if (s.includes('FROM creative_masters WHERE id')) return { rows: [master] };
+        if (s.startsWith('UPDATE creative_variants SET status = $2')) return { rows: [{ id: V }] };
         if (s.startsWith("UPDATE creative_variants SET status = 'rendering'")) return { rows: [{ id: V }] };
         return { rows: [] };
       },

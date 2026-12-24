@@ -2,17 +2,16 @@
 // Input is the clip, the clean Reel file, or a photo. Output is one slot-sized, constant-frame-rate H.264 file with no audio
 // (Amazon gets a silent AAC track: its audio rule is an error). Same rules as V3a: no -use_editlist, metadata stripped, +faststart.
 import { BASE, FPS, SILENCE, TAIL, secondsMs } from '../../reel-args.js';
-import { AMAZON_AUDIO_KBPS, AMAZON_VIDEO_KBPS, PROFILE_FPS, type Profile } from '../encode.js';
+import { overlayInputArgs, overlayParts, type PreparedOverlay } from '../../reel-overlays.js';
+import { AMAZON_AUDIO_KBPS, AMAZON_VIDEO_KBPS, PROFILE_FPS, floorRate, videoOut, type Profile, type Rate } from '../encode.js';
 import type { FitPlan } from './fit.js';
 
-/** How the video bitrate is steered. crf = quality target (a still picture can come out under a vendor floor). cbr = near-constant, x264 pads to it. */
-export type Rate = { kind: 'crf'; crf: number } | { kind: 'cbr'; kbps: number };
+export type { Rate };
+export { floorRate };
 
 export const CRF_STANDARD = 21;
 /** For a slot with a bitrate floor (TikTok 516 kbps): a higher quality target first. A measured miss is re-encoded as cbr (see job.ts). */
 export const CRF_FLOOR = 16;
-/** cbr target as a multiple of the floor, so a small drift still passes. */
-export const FLOOR_HEADROOM = 1.3;
 
 export interface ReframeInput {
   src: string;
@@ -27,6 +26,8 @@ export interface ReframeInput {
   size: { w: number; h: number };
   /** Ignored for amazon2997, which is always cbr at 4.5 Mbps. */
   rate: Rate;
+  /** Overlay PNGs laid over the picture. None: the graph is unchanged. */
+  overlays?: PreparedOverlay[];
 }
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
@@ -53,14 +54,6 @@ export function reframeGraph(fit: FitPlan, size: { w: number; h: number }, still
   );
 }
 
-function videoOut(rate: Rate): string[] {
-  const common = ['-c:v', 'libx264', '-profile:v', 'high', '-preset', 'veryfast', '-g', '60', '-keyint_min', '60', '-sc_threshold', '0', '-pix_fmt', 'yuv420p'];
-  if (rate.kind === 'crf') return [...common, '-crf', String(rate.crf), '-maxrate', '8M', '-bufsize', '16M'];
-  const k = `${rate.kbps}k`;
-  // x264 does not pad a still picture up to a minimum by itself; nal-hrd=cbr writes filler so the file stays at the floor.
-  return [...common, '-b:v', k, '-minrate', k, '-maxrate', k, '-bufsize', `${rate.kbps * 2}k`, '-x264-params', 'nal-hrd=cbr:force-cfr=1'];
-}
-
 export function reframeArgs(i: ReframeInput): string[] {
   const args = [...BASE];
   if (i.input === 'image') args.push('-loop', '1', '-framerate', String(FPS));
@@ -68,7 +61,16 @@ export function reframeArgs(i: ReframeInput): string[] {
   args.push('-i', i.src);
   const amazon = i.profile === 'amazon2997';
   if (amazon) args.push('-f', 'lavfi', '-i', SILENCE);
-  args.push('-filter_complex', reframeGraph(i.fit, i.size, i.input === 'image'), '-map', '[v]');
+  const ov = i.overlays ?? [];
+  args.push(...overlayInputArgs(ov)); // inputs: 0 picture, [1 silence,] then the overlay PNGs
+  let graph = reframeGraph(i.fit, i.size, i.input === 'image');
+  let label = '[v]';
+  if (ov.length) {
+    const o = overlayParts(ov, 'v', amazon ? 2 : 1);
+    graph = [graph, ...o.parts, `[${o.out}]format=yuv420p[vout]`].join(';');
+    label = '[vout]';
+  }
+  args.push('-filter_complex', graph, '-map', label);
   if (amazon) args.push('-map', '1:a:0');
   args.push('-r', PROFILE_FPS[i.profile], '-fps_mode', 'cfr', '-frames:v', String(i.frames));
   args.push(...videoOut(amazon ? { kind: 'cbr', kbps: AMAZON_VIDEO_KBPS } : i.rate));
@@ -80,5 +82,3 @@ export function reframeArgs(i: ReframeInput): string[] {
 
 /** The first rate for a slot: a higher quality target when the slot has a bitrate floor, the Reel's own target otherwise. */
 export const firstRate = (floorKbps: number | null): Rate => ({ kind: 'crf', crf: floorKbps ? CRF_FLOOR : CRF_STANDARD });
-/** The retry rate after a measured miss. */
-export const floorRate = (floorKbps: number): Rate => ({ kind: 'cbr', kbps: Math.ceil(floorKbps * FLOOR_HEADROOM) });

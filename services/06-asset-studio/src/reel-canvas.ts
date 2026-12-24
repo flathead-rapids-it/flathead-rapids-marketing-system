@@ -4,6 +4,7 @@
 import { UNIVERSAL_SAFE_BOX } from '@frys/ad-specs';
 import type { Overlay } from '@frys/reel-plan';
 import { computeCrop, union, type Box } from './crop.js';
+import { coverage } from './creative-render/images/window.js';
 import { HEIGHT, WIDTH, type CanvasSpec, type FramesMove } from './reel-args.js';
 import type { PxBox } from './reel-overlays.js';
 import type { Motion } from '@frys/reel-plan';
@@ -61,10 +62,20 @@ export interface Face { left: number; top: number; width: number; height: number
  * else `story` itself. computeCrop keeps that focus inside the window when it fits.
  */
 export function photoWindow(imgW: number, imgH: number, canvas: { w: number; h: number }, story: Box, faces: Face[]): Box {
-  const inside = faces
+  return computeCrop(imgW, imgH, canvas.w, canvas.h, union(facesInStory(imgW, imgH, story, faces)) ?? story);
+}
+
+/** The faces (pixels) whose centre is inside the 9:16 window: the people this photo shows. */
+export function facesInStory(imgW: number, imgH: number, story: Box, faces: Face[]): Box[] {
+  return faces
     .map((f): Box => ({ x: f.left * imgW, y: f.top * imgH, w: f.width * imgW, h: f.height * imgH }))
     .filter((b) => b.w > 0 && b.h > 0 && b.x + b.w / 2 >= story.x && b.x + b.w / 2 <= story.x + story.w && b.y + b.h / 2 >= story.y && b.y + b.h / 2 <= story.y + story.h);
-  return computeCrop(imgW, imgH, canvas.w, canvas.h, union(inside) ?? story);
+}
+
+/** Share (0..1) of the people of this photo that the window keeps. 1 when no face is inside the 9:16 window. H4: a face wider than the window is cut, and this says so. */
+export function photoKept(imgW: number, imgH: number, story: Box, win: Box, faces: Face[]): number {
+  const f = union(facesInStory(imgW, imgH, story, faces));
+  return f ? coverage(win, f) : 1;
 }
 
 /** A point of the 9:16 picture (fractions) as a point of the window (fractions), clamped to the window. */

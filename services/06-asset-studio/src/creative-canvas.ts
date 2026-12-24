@@ -3,26 +3,28 @@
 // Lives outside creative-render/ so it does not touch the files V2 and V3b are changing. dispatch.ts has one line that wraps the
 // video job with `withSlideshowCanvas`: a slideshow Reel on a non-9:16 video slot comes here, everything else goes to the wrapped job.
 // Music is never added (audio_policy none only). The master's overlays are laid out inside the slot's safe box.
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdtemp, open, rm, stat, readFile } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
-import { getSlot, planChecks, slotStatus, type CheckResult, type SlotSpec } from '@frys/ad-specs';
-import { buildFileInfo, fileChecks } from './creative-checks/index.js';
-import { block, claim, fail, finish, isLoaded, JobError, variantKey, type JobHandler, type RenderDeps } from './creative-render/common.js';
+import { GetObjectCommand } from '@aws-sdk/client-s3';
+import { getSlot, type SlotSpec } from '@frys/ad-specs';
+import { buildFileInfo, checkVariantWords, fileChecks, today } from './creative-checks/index.js';
+import { block, claim, fail, head, HEAD_BYTES, isLoaded, JobError, publishVariant, type JobHandler, type RenderDeps } from './creative-render/common.js';
 import { cleanRenderId } from './creative-render/clean.js';
-import { encodeArgs, profileFor } from './creative-render/encode.js';
+import { bitrateFloor, encodeArgs, encodeMeasured, profileFor } from './creative-render/encode.js';
+import { focusCheck, focusUnknownCheck } from './creative-render/focus.js';
+import { placeOverlays, slotSafeBox } from './creative-render/overlays.js';
 import { isUuid } from './creatives/master.js';
-import { posterArgs, runFfmpeg } from './playback.js';
+import { runFfmpeg } from './playback.js';
 import { MAX_SOURCE_BYTES, type CanvasSpec } from './reel-args.js';
 import { canvasProblem } from './reel-canvas.js';
 import { checkOverlays } from './reel-overlays-check.js';
 import { renderReel, reelKey } from './reel-render.js';
 
+export { slotSafeBox };
 export const CANVAS_CREATOR = 'system:creative-canvas';
-const HEAD_BYTES = 2 * 1024 * 1024;
 
 export type CanvasDeps = RenderDeps & {
   /** Tests replace the Reel render. */
@@ -41,26 +43,18 @@ export async function wantsSlideshowCanvas(d: RenderDeps, variantId: string): Pr
   return r[0]?.kind === 'slideshow';
 }
 
-/** Where overlays may sit: the slot's own safe zones (all must hold, so the smallest overlap), else null and the render uses its default inset. */
-export function slotSafeBox(slot: SlotSpec): CanvasSpec['safe'] | undefined {
-  const zones = slot.safe_zones.map((z) => z.box);
-  if (!zones.length) return undefined;
-  const x1 = Math.max(...zones.map((b) => b.x));
-  const y1 = Math.max(...zones.map((b) => b.y));
-  const x2 = Math.min(...zones.map((b) => b.x + b.w));
-  const y2 = Math.min(...zones.map((b) => b.y + b.h));
-  return x2 > x1 && y2 > y1 ? { x: x1, y: y1, w: x2 - x1, h: y2 - y1 } : undefined;
-}
-
-/** The row id of this master's render at this size and media version. Same input, same row and same file (reels/<id>.mp4). */
-export const canvasRenderId = (masterId: string, mediaVersion: number, w: number, h: number): string => cleanRenderId(`${masterId}:${w}x${h}`, mediaVersion);
+/**
+ * The row id of this master's render at this slot and media version. Same input, same row and same file (reels/<id>.mp4).
+ * The slot's spec hash is in the id (M3): two slots of one size share a file only while their rules (safe box included) are the same.
+ */
+export const canvasRenderId = (masterId: string, mediaVersion: number, w: number, h: number, specHash: string): string => cleanRenderId(`${masterId}:${w}x${h}:${specHash}`, mediaVersion);
 
 /** Makes (or finds) the Reel render at the slot's size. Throws JobError for a problem a retry cannot fix. */
 export async function ensureCanvasRender(d: CanvasDeps, master: any, slot: SlotSpec): Promise<{ id: string; key: string }> {
   const src = master.source;
   if (!src || src.kind !== 'reel' || !isUuid(src.reel_render_id)) throw new JobError('Only a Reel can be made into ad videos so far');
   const canvas: CanvasSpec = { w: slot.size.w, h: slot.size.h, ...(slotSafeBox(slot) ? { safe: slotSafeBox(slot) } : {}) };
-  const id = canvasRenderId(master.id, Number(master.media_version), canvas.w, canvas.h);
+  const id = canvasRenderId(master.id, Number(master.media_version), canvas.w, canvas.h, slot.spec_hash);
 
   const have = await d.db.query('SELECT status FROM reel_renders WHERE id = $1', [id]);
   if (!have.rows.length) {
@@ -90,17 +84,6 @@ export async function ensureCanvasRender(d: CanvasDeps, master: any, slot: SlotS
   return { id, key: done.rows[0].storage_key ?? reelKey(id) };
 }
 
-async function head(path: string, n: number): Promise<Buffer> {
-  const f = await open(path, 'r');
-  try {
-    const buf = Buffer.alloc(n);
-    const { bytesRead } = await f.read(buf, 0, n, 0);
-    return buf.subarray(0, bytesRead);
-  } finally {
-    await f.close();
-  }
-}
-
 export const slideshowCanvasJob: JobHandler = async (d: CanvasDeps, job) => {
   const got = await claim(d, job.variant_id);
   if (!isLoaded(got)) return got;
@@ -123,34 +106,24 @@ export const slideshowCanvasJob: JobHandler = async (d: CanvasDeps, job) => {
     await pipeline(obj.Body as NodeJS.ReadableStream, createWriteStream(src));
 
     const profile = profileFor(slot.profile);
-    await ff(encodeArgs({ src, out, profile, size: slot.size }));
-
-    const bytes = (await stat(out)).size;
-    const stderr = await ff(['-hide_banner', '-nostdin', '-i', out], true);
-    const info = buildFileInfo({ stderr, bytes, head: await head(out, HEAD_BYTES), encodedCfr: true });
-    const plan: CheckResult[] = planChecks(slot, { audio_policy: master.audio_policy }).filter((c) => c.id === 'audio_rights');
-    const checks = [...plan, ...fileChecks({ slot, info, audio_policy: master.audio_policy })];
-    const status = slotStatus(slot, checks);
-
-    let hasPoster = true;
-    try {
-      await ff(posterArgs(out, poster, 1));
-      await stat(poster);
-    } catch (err) {
-      hasPoster = false;
-      console.error('creative canvas poster failed', { id, err: String(err) });
-    }
-    const w = info.width ?? slot.size.w;
-    const h = info.height ?? slot.size.h;
-    const key = variantKey(master.id, variant.media_version, slot.id, w, h, slot.spec_hash, 'mp4');
-    const posterKey = hasPoster ? variantKey(master.id, variant.media_version, slot.id, w, h, slot.spec_hash, 'jpg') : null;
-    if (posterKey) await d.s3.send(new PutObjectCommand({ Bucket: d.bucket, Key: posterKey, Body: await readFile(poster), ContentType: 'image/jpeg' }));
-    await d.s3.send(new PutObjectCommand({ Bucket: d.bucket, Key: key, Body: createReadStream(out), ContentLength: bytes, ContentType: 'video/mp4' }));
-    await finish(d, id, {
-      status, profile, storage_key: key, poster_key: posterKey, width: info.width ?? null, height: info.height ?? null,
-      duration_ms: info.durationMs ?? null, size_bytes: bytes, checks,
-    });
-    return 'done';
+    // The Reel render drew the overlays and logo. They are placed again here only to learn where they landed (overlay_in_safe).
+    const placed = await placeOverlays(d, master, slot, dir);
+    const { info } = await encodeMeasured(
+      bitrateFloor(slot), profile,
+      (rate) => ff(encodeArgs({ src, out, profile, size: slot.size, rate })).then(() => undefined),
+      async () => {
+        const bytes = (await stat(out)).size;
+        const stderr = await ff(['-hide_banner', '-nostdin', '-i', out], true);
+        return { info: buildFileInfo({ stderr, bytes, head: await head(out, HEAD_BYTES), encodedCfr: true }) };
+      }
+    );
+    const checks = [...checkVariantWords(slot, master, { overlayBoxes: placed.boxes, now: today() }), ...fileChecks({ slot, info, audio_policy: master.audio_policy })];
+    // H4: how much of the people the crops kept, written by the Reel render. A render with no report cannot vouch for it.
+    const { rows: rep } = await d.db.query('SELECT spec FROM reel_renders WHERE id = $1', [made.id]);
+    const kept = rep[0]?.spec?.canvas_report?.kept;
+    if (typeof kept === 'number') checks.push(focusCheck(kept, 'faces'));
+    else checks.push(focusUnknownCheck());
+    return await publishVariant(d, { variant, master, slot, ff, out, poster, info, checks, profile, label: 'creative canvas' });
   } catch (err) {
     console.error('creative canvas failed', { id, permanent: err instanceof JobError, err: String(err) });
     await fail(d, id, err instanceof JobError ? err.message : 'The video could not be made. Ask for the size again.');
