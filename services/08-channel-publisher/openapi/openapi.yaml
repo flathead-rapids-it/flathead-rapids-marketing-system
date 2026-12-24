@@ -664,6 +664,38 @@ components:
           minItems: 1
           items:
             $ref: '#/components/schemas/Channel'
+        audience:
+          type: object
+          description: |
+            Optional, free location limit for a Facebook Page photo post. Absent: nothing changes.
+            mode only sends Meta `targeting` (hard: only people in these places can see the post).
+            mode prefer sends `feed_targeting` (soft: they are more likely to see it, others still may).
+            Refused with 400 when targets include instagram or kind is reel (not supported, never silently ignored).
+            Needs at least one country, region or city.
+          required: [mode]
+          properties:
+            mode:
+              type: string
+              enum: [only, prefer]
+            countries:
+              type: array
+              maxItems: 25
+              items: { type: string, pattern: '^[A-Z]{2}$' }
+            regions:
+              type: array
+              maxItems: 200
+              description: Meta region keys (Targeting Search) as numeric strings.
+              items: { type: string, pattern: '^[0-9]{1,20}$' }
+            cities:
+              type: array
+              maxItems: 250
+              items:
+                type: object
+                required: [key]
+                properties:
+                  key: { type: string, pattern: '^[0-9]{1,20}$' }
+                  radius: { type: number, description: '10-50 miles or 17-80 kilometers' }
+                  distance_unit: { type: string, enum: [mile, kilometer], default: mile }
         dry_run:
           description: true (default) plans only. false posts. "container" (admin, Reels) creates an Instagram container and publishes nothing.
           oneOf:
