@@ -15,6 +15,7 @@
 import type { AdPlan, AdPlatform, Cents } from './plan.js';
 import type { AudiencePresence, Fidelity, GeoKind, GeoMode, GeoTargeting } from './geo.js';
 import type { ClassifiedError } from './errors.js';
+import type { CreativeVariant, SlotSpecRef, StoredCreative, UploadContext, UploadedCreative } from './creative.js';
 
 // ---------------------------------------------------------------- http / context
 
@@ -34,7 +35,7 @@ export interface BaseContext {
   credentials?: Readonly<Record<string, string>>;
 }
 
-export type CallOp = 'resolve' | 'validate' | 'create' | 'read_back' | 'replace_geo' | 'activate' | 'find_by_name';
+export type CallOp = 'resolve' | 'validate' | 'create' | 'read_back' | 'replace_geo' | 'activate' | 'find_by_name' | 'upload_creative' | 'read_back_creative';
 
 /**
  * Called before EVERY platform request. Throws AdsError('disabled') when ads are
@@ -278,4 +279,19 @@ export interface AdsAdapter {
   listActive(ctx: KillContext): Promise<ActiveObject[]>;
 
   classify(err: unknown): ClassifiedError;
+
+  // ---- creative upload (optional; slice U1). Opaque string refs, see creative.ts.
+
+  /** Pure, no network: slot ids this plan's channels and placements need. */
+  requiredSlots?(plan: AdPlan): SlotSpecRef[];
+
+  /**
+   * Upload one valid variant and make PAUSED platform creative objects. Starts with
+   * assertUploadable(). Idempotent by name (creativeName): a replay returns newly_created=false.
+   * Nothing is attached to a live ad and nothing spends.
+   */
+  uploadCreative?(plan: AdPlan, variant: CreativeVariant, ctx: UploadContext): Promise<UploadedCreative>;
+
+  /** What the platform holds for an uploaded creative. Read-only. */
+  readBackCreative?(up: UploadedCreative, ctx: ReadContext): Promise<StoredCreative>;
 }

@@ -12,6 +12,8 @@ import { AdsError, AdsErrorKind, AdsPartialCreateError, ClassifiedError, classif
 import { geoHash, GeoKind, GeoRule, ruleKey, sha256, Fidelity } from './geo.js';
 import { buildAdName, parseAdName, nameBelongsToPlan } from './naming.js';
 import type { AdPlan, AdPlatform } from './plan.js';
+import { assertUploadable, creativeName, creativeUnitKey } from './creative.js';
+import type { CreativeVariant, SlotSpecRef, StoredCreative, UploadContext, UploadedCreative } from './creative.js';
 import { assertCreatable, assertLane, evaluateCost, evaluateSupport, finishResolved, planFanOut, validateLocal } from './support.js';
 
 export function defaultFakeCapabilities(over: Partial<AdapterCapabilities> = {}): AdapterCapabilities {
@@ -49,6 +51,7 @@ export interface Fault {
 
 interface FakeObject {
   id: string; type: RefType; name: string; status: ObjectStatus; account_id: string; unit_key: string;
+  creative?: { creative: string; slot: string; media: 'image' | 'video'; size_bytes: number; copy: Record<string, string> };
   parent?: string; rule_ids?: string[]; rules: StoredRule[]; presence?: string; languages?: string[]; sac?: string[]; budget_cents?: number;
 }
 
@@ -61,6 +64,8 @@ export interface FakeOptions {
   /** Labels resolve() cannot find. */
   unresolvableLabels?: string[];
   faults?: Fault[];
+  /** Slots each channel needs. Default: `fake.<channel>.image`. */
+  slots?: Record<string, string[]>;
 }
 
 export class FakeAdsAdapter implements AdsAdapter {
@@ -103,6 +108,12 @@ export class FakeAdsAdapter implements AdsAdapter {
   supports(plan: AdPlan): SupportReport { return evaluateSupport(plan, this.capabilities, this.channels); }
   describeCost(plan: AdPlan): CostEstimate { return evaluateCost(plan, this.capabilities); }
   classify(err: unknown): ClassifiedError { return classifyUnknown(err); }
+
+  requiredSlots(plan: AdPlan): SlotSpecRef[] {
+    const out = new Set<string>();
+    for (const c of plan.channels) for (const s of this.opts.slots?.[c] ?? [`fake.${c}.image`]) out.add(s);
+    return [...out].sort();
+  }
 
   // ----------------------------------------------------------------- reads
 
@@ -205,6 +216,31 @@ export class FakeAdsAdapter implements AdsAdapter {
       const ae = e instanceof AdsError ? e : new AdsError('unknown', e instanceof Error ? e.message : String(e), { platform: this.platform });
       throw new AdsPartialCreateError(ae, done, refs);
     }
+  }
+
+  async uploadCreative(plan: AdPlan, v: CreativeVariant, ctx: UploadContext): Promise<UploadedCreative> {
+    assertUploadable(plan, v, ctx, this.requiredSlots(plan));
+    const name = creativeName(plan, v);
+    const have = [...this.objects.values()].find((o) => o.type === 'creative' && o.name === name && o.account_id === ctx.account.platform_account_id);
+    const base = { creative: v.creative, slot: v.slot, spec_hash: v.spec_hash, plan_id: plan.id, name, platform_refs: {} as Record<string, string> };
+    if (have) { const r = this.toRef(have); return { ...base, refs: [r], primary: r, newly_created: false }; }
+    const bytes = await ctx.readObject(v.storage_key);
+    const ref = await this.api('upload_creative', ctx, plan.id, () => {
+      const id = this.nextId('creative');
+      const o: FakeObject = { id, type: 'creative', name, status: 'paused', account_id: ctx.account.platform_account_id, unit_key: creativeUnitKey(v), rules: [],
+        creative: { creative: v.creative, slot: v.slot, media: v.media, size_bytes: bytes.byteLength, copy: { ...v.copy } } };
+      this.objects.set(id, o);
+      return this.toRef(o);
+    });
+    await ctx.onRef(ref);
+    return { ...base, refs: [ref], primary: ref, newly_created: true };
+  }
+
+  async readBackCreative(up: UploadedCreative, ctx: ReadContext): Promise<StoredCreative> {
+    await this.api('read_back_creative', ctx, up.plan_id, () => undefined);
+    const o = this.objects.get(up.primary.platform_id);
+    if (!o?.creative) throw new AdsError('permanent', 'creative not found', { platform: this.platform, code: 'not_found' });
+    return { creative: o.creative.creative, slot: o.creative.slot, platform_id: o.id, name: o.name, media: o.creative.media, status: o.status === 'paused' ? 'paused' : 'unknown', size_bytes: o.creative.size_bytes, copy: { ...o.creative.copy } };
   }
 
   async replaceGeo(ad: CreatedAd, plan: AdPlan, resolved: ResolvedGeo, ctx: ReplaceContext): Promise<void> {
