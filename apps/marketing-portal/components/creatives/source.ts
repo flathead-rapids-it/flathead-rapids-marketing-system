@@ -1,15 +1,20 @@
 /**
- * Where the Creatives pages get their data. ONE switch: USE_LIVE_ROUTES.
+ * Where the Creatives pages get their data. ONE switch, shared with the Ads pages: NEXT_PUBLIC_ADS_API=live (USE_LIVE_ROUTES = ADS_LIVE).
  *   false (now): fixtures in memory, with a pretend render that finishes after a second or two.
  *   true: the Asset Studio routes of slice V1 (/studio/v1/creatives...), through the signed-in API client.
- * Flip it in the PR that applies V1 (migration 017, grants, Lambda deploy). Nothing else in this folder changes.
+ * Set it in the build that applies V1 (migration 017, grants, Lambda deploy) and the ads plan routes. Nothing else in this folder changes.
  */
 import type { Api } from '../../lib/api';
+import { ADS_LIVE } from '../../lib/ads-api';
 import { CONTRACT_MASTERS, CONTRACT_URL, CONTRACT_VARIANTS } from './fixtures';
 import type { Check, Focal, Master, Variant, VariantFiles } from './model';
 import { slotInfo } from './slots';
 
-export const USE_LIVE_ROUTES = false;
+/** Same build switch as the Ads pages (NEXT_PUBLIC_ADS_API=live), so Ads and Creatives can never read different worlds. */
+export const USE_LIVE_ROUTES = ADS_LIVE;
+
+/** True when a source is not of the world the Ads pages use. Callers show a visible "sample data" state and do not trust the rows. */
+export const modeMismatch = (source: Pick<CreativesSource, 'mode'>, adsLive: boolean = ADS_LIVE): boolean => (source.mode === 'live') !== adsLive;
 
 export type PreviewMusic = { url: string | null; title: string } | null;
 export type Detail = { master: Master; variants: Variant[] };
@@ -84,7 +89,7 @@ export function createFixtureSource(now: () => number = Date.now): CreativesSour
       readyAt.delete(id);
       if (!v) continue;
       const s = slotInfo(v.slot_id);
-      const unverified = /unverified/.test(s?.label ?? '');
+      const unverified = !!s?.unverified;
       Object.assign(v, {
         status: unverified ? 'valid_unverified' : 'valid',
         profile: 'silent',
@@ -190,4 +195,4 @@ export function createLiveSource(api: Pick<Api, 'request' | 'reel' | 'audioTrack
   };
 }
 
-export const sourceFor = (api: Pick<Api, 'request' | 'reel' | 'audioTrack'>): CreativesSource => (USE_LIVE_ROUTES ? createLiveSource(api) : createFixtureSource());
+export const sourceFor = (api: Pick<Api, 'request' | 'reel' | 'audioTrack'>, live: boolean = USE_LIVE_ROUTES): CreativesSource => (live ? createLiveSource(api) : createFixtureSource());

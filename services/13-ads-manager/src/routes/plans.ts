@@ -15,6 +15,7 @@ import { planShortId, validatePlan } from '@frys/ads-core';
 import { flagIsOn, type Actor, type Q } from '../core/repo.js';
 import { enqueueJob } from '../executor/jobs.js';
 import { requestGoLive } from '../executor/golive.js';
+import { assertCreativesReady } from '../executor/preconditions.js';
 import { note } from '../executor/plans.js';
 import { approvePlan, reopenPlan, submitForApproval, transition, type PlanState } from '../executor/state.js';
 import type { AdapterRegistry } from '../adapters/index.js';
@@ -155,6 +156,8 @@ export function createPlansRouter(deps: ApiDeps & { adapters: AdapterRegistry },
     if (await hasEdited(db, row.id, c.id)) throw new HttpError(403, 'EDITOR_CANNOT_APPROVE', 'You edited this plan, so a different person must approve it.');
     const issues = problems(row);
     if (issues.length) throw new HttpError(400, 'INVALID_PLAN', issues[0].message, { issues });
+    // The same creative check the executor runs, so a plan with a missing, stale, unchecked or consent-blocked file cannot be approved.
+    await assertCreativesReady({ db }, planFromRow(row).creative.asset_variant_ids);
     const version = typeof req.body?.version === 'number' ? req.body.version : Number(row.version);
     await rememberCaller(db, c);
     await db.transaction(async (tx) => {

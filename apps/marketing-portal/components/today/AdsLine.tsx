@@ -3,8 +3,10 @@
 import { useEffect, useState } from 'react';
 import type { AdFlags, AdPlanRow } from '../../lib/ads-api';
 import { adsTodayLines, type AdsTodayLine } from '../../lib/ads-nav';
-import { planProblems } from '../../app/ads/_lib/plans';
+import { canSend } from '../../app/ads/_lib/creative-slots';
 import { useAds } from '../../app/ads/_lib/useAds';
+import { sourceFor } from '../creatives/source';
+import { useApi } from '../Shell';
 
 /** The lines themselves. Quiet: one small row each, no heading, nothing when empty. */
 export function AdsLineView({ lines }: { lines: AdsTodayLine[] }) {
@@ -21,16 +23,22 @@ export function AdsLineView({ lines }: { lines: AdsTodayLine[] }) {
   );
 }
 
-const isReady = (p: AdPlanRow) => planProblems(p).length === 0;
-
-/** Today's ads line. Fixture data until the ads routes are live (see useAds). A failed load shows nothing. */
+/** Today's ads line. Fixture data until the ads routes are live (see useAds). A failed load shows nothing.
+ * "Waiting for approval" counts only plans whose Send for approval is on in the editor (canSend), not just plans with no field problems. */
 export default function AdsLine() {
   const { ads } = useAds();
-  const [data, setData] = useState<{ plans: AdPlanRow[]; flags: AdFlags } | null>(null);
+  const api = useApi();
+  const [data, setData] = useState<{ plans: AdPlanRow[]; flags: AdFlags; ready: Set<string> } | null>(null);
   useEffect(() => {
     let live = true;
-    Promise.all([ads.listPlans(), ads.flags()]).then(([plans, flags]) => live && setData({ plans, flags }), () => undefined);
+    const source = sourceFor(api);
+    (async () => {
+      const [plans, flags] = await Promise.all([ads.listPlans(), ads.flags()]);
+      const ready = new Set<string>();
+      for (const p of plans) if (p.status === 'draft' && (await canSend(p, source))) ready.add(p.id);
+      if (live) setData({ plans, flags, ready });
+    })().catch(() => undefined);
     return () => { live = false; };
-  }, [ads]);
-  return <AdsLineView lines={data ? adsTodayLines(data.plans, data.flags, isReady) : []} />;
+  }, [ads, api]);
+  return <AdsLineView lines={data ? adsTodayLines(data.plans, data.flags, (p) => data.ready.has(p.id)) : []} />;
 }

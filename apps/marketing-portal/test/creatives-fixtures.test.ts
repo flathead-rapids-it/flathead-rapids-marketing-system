@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { SLOTS as PKG } from '../../../packages/ad-specs/src/index';
+import { SLOTS as PKG, slotConfidence } from '../../../packages/ad-specs/src/index';
 import { CONTRACT_MASTERS, CONTRACT_URL, CONTRACT_VARIANTS } from '../components/creatives/fixtures';
 import { createFixtureSource } from '../components/creatives/source';
 import { SLOTS } from '../components/creatives/slots';
@@ -21,8 +21,8 @@ describe('slot list matches @frys/ad-specs', () => {
     expect(SLOTS.map((s) => s.id)).toEqual(PKG.map((s) => s.id));
     for (const p of PKG) {
       const s = SLOTS.find((x) => x.id === p.id)!;
-      expect({ channel: s.channel, kind: s.kind, label: s.label, w: s.w, h: s.h, ratio: s.ratio, safe: s.safe, exportOnly: !!s.exportOnly, limitedSupply: !!s.limitedSupply }).toEqual({
-        channel: p.channel, kind: p.kind, label: p.label, w: p.size.w, h: p.size.h, ratio: [p.ratio.w, p.ratio.h], safe: p.safe_zones.map((z) => z.box), exportOnly: !!p.export_only, limitedSupply: !!p.limited_supply,
+      expect({ channel: s.channel, kind: s.kind, label: s.label, w: s.w, h: s.h, ratio: s.ratio, safe: s.safe, exportOnly: !!s.exportOnly, limitedSupply: !!s.limitedSupply, unverified: !!s.unverified }).toEqual({
+        channel: p.channel, kind: p.kind, label: p.label, w: p.size.w, h: p.size.h, ratio: [p.ratio.w, p.ratio.h], safe: p.safe_zones.map((z) => z.box), exportOnly: !!p.export_only, limitedSupply: !!p.limited_supply, unverified: slotConfidence(p) === 'unverified',
       });
     }
   });

@@ -41,7 +41,7 @@ export async function assertPreconditions(deps: ExecutorDeps, rec: PlanRecord): 
  * passed (status 'valid'). Anything else, a missing row, or a database error refuses (fail closed, review H3).
  * Reads creative_masters and creative_variants (Studio tables; the ads database role has SELECT on both).
  */
-export async function assertCreativesReady(deps: ExecutorDeps, variantIds: string[]): Promise<void> {
+export async function assertCreativesReady(deps: Pick<ExecutorDeps, 'db'>, variantIds: string[]): Promise<void> {
   for (const id of variantIds) {
     let row: any;
     try {

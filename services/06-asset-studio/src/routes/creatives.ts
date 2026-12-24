@@ -16,7 +16,11 @@ export const MAX_SLOTS_PER_REQUEST = 40;
 /** Most masters one list call returns. shortcut: no paging; add a cursor past ~200 masters. */
 export const CREATIVE_LIST_LIMIT = 200;
 
-/** The consent answer for a master's assets: 'clear' or 'blocked'. Anything else, or an error, is read as 'unknown' (fail closed). */
+/**
+ * The consent answer for a master's assets: 'clear' or 'blocked'. Anything else, or an error, is read as 'unknown' (fail closed).
+ * A real checker must look at consentInputFor(master, reelAssets).asset_ids (source, logo and asset_ids) and pass its answer through
+ * consentForInput, so an empty set is 'unknown' and never 'clear'. Not wired yet.
+ */
 export type ConsentChecker = (master: any) => Promise<'clear' | 'blocked' | 'unknown'>;
 
 export type CreativesDeps = Pick<Deps, 'db' | 'bucket' | 'sign' | 'auth'> & {
