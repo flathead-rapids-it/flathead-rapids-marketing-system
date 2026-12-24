@@ -28,7 +28,7 @@ const bad = (res: Response, status: number, code: string, message: string, probl
 const json = (v: unknown) => JSON.stringify(v);
 
 const MASTER_COLS = `id, objective_id, name, kind, media_version, copy_version, source, source_version, focal, logo_asset_id, overlays, copy,
-  audio_policy, audio_asset_id, asset_ids, ai_generated_assets, consent_state, consent_checked_at, status, created_by, created_at, updated_at`;
+  audio_policy, audio_asset_id, asset_ids, ai_generated_assets, consent_state, consent_verified_at, status, created_by, created_at, updated_at`;
 const VARIANT_COLS = `id, master_id, media_version, copy_version, slot_id, spec_version, spec_hash, status, blocked_reason, stale_reason, render_tier, profile,
   storage_key, poster_key, width, height, duration_ms, size_bytes, copy_used, crop, checks, platform_refs, error, created_at, updated_at`;
 const JSON_FIELDS = new Set(['source', 'focal', 'overlays', 'copy', 'asset_ids']);
@@ -121,7 +121,7 @@ export function createCreativesRouter(d: CreativesDeps): Router {
       sets.push(`${k} = $${p.length}${JSON_FIELDS.has(k) ? '::jsonb' : ''}`);
     }
     if (!sets.length) return res.json({ data: m });
-    if (mediaChanged) sets.push('media_version = media_version + 1', `consent_state = 'unknown'`, 'consent_checked_at = NULL');
+    if (mediaChanged) sets.push('media_version = media_version + 1', `consent_state = 'unknown'`, 'consent_verified_at = NULL');
     if (copyChanged) sets.push('copy_version = copy_version + 1');
     p.push(m.id);
     const { rows } = await d.db.query(`UPDATE creative_masters SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${p.length} RETURNING ${MASTER_COLS}`, p);
@@ -141,7 +141,7 @@ export function createCreativesRouter(d: CreativesDeps): Router {
       console.error('studio creatives consent check failed', { id: m.id, err: String(err) }); // fail closed
     }
     const state = consentFrom(answer);
-    const { rows } = await d.db.query(`UPDATE creative_masters SET consent_state = $1, consent_checked_at = NOW(), updated_at = NOW() WHERE id = $2 RETURNING ${MASTER_COLS}`, [state, m.id]);
+    const { rows } = await d.db.query(`UPDATE creative_masters SET consent_state = $1, consent_verified_at = NOW(), updated_at = NOW() WHERE id = $2 RETURNING ${MASTER_COLS}`, [state, m.id]);
     // Move variants that were waiting on consent (or are now under it).
     const { status, blocked_reason } = startState(state);
     if (status === 'pending') {

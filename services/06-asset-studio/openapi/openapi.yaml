@@ -1581,7 +1581,7 @@ components:
             consent_state:
               type: string
               enum: [unknown, clear, blocked]
-            consent_checked_at:
+            consent_verified_at:
               type: [string, 'null']
               format: date-time
             created_by:

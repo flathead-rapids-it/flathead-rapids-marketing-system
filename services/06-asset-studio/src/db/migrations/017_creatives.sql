@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS creative_masters (
   asset_ids       JSONB,                      -- Library assets in the master (NULL for a Reel: read from the Reel spec)
   ai_generated_assets BOOLEAN NOT NULL DEFAULT FALSE,
   consent_state   TEXT NOT NULL DEFAULT 'unknown',  -- unknown | clear | blocked
-  consent_checked_at TIMESTAMPTZ,
+  consent_verified_at TIMESTAMPTZ,
   status          TEXT NOT NULL DEFAULT 'draft',    -- draft | ready | archived
   created_by      TEXT NOT NULL,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
