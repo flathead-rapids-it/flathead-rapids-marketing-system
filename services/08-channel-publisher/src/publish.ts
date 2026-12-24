@@ -7,6 +7,7 @@ import { publishReel, type PollQueue } from './reel-publish.js';
 import { facebookFirst, FB_DID_NOT_POST, requireFacebookPublished, requireInstagramRoom } from './fb-first.js';
 import { checkInstagramRatio, ImageError, inspectImage } from './image.js';
 import { log, scrub } from './redact.js';
+import { parseAudience, AUDIENCE_NO_INSTAGRAM, AUDIENCE_NO_REEL, type Audience } from './audience.js';
 import * as store from './store.js';
 
 export class ValidationError extends Error {}
@@ -24,6 +25,8 @@ export interface PublishInput {
   variants: { variantId: string; imageUrl: string; storageKey: string }[]; // empty for a reel
   reel?: ReelInput;
   targets: Channel[];
+  /** Optional free location limit for the Facebook post. Unset: the post is unchanged. */
+  audience?: Audience;
   dryRun: boolean;
   /** dry_run "container": a Reel container is created at Meta but not published (admin only). */
   containerMode: boolean;
@@ -65,6 +68,9 @@ export function parseInput(body: any): PublishInput {
   if (!Array.isArray(body.targets) || body.targets.length < 1) bad('targets needs facebook and/or instagram');
   for (const t of body.targets) if (t !== 'facebook' && t !== 'instagram') bad(`Unknown target: ${String(t).slice(0, 20)}`);
   const targets = facebookFirst([...new Set<Channel>(body.targets)]);
+  const audience = parseAudience(body.audience, bad);
+  if (audience && kind === 'reel') bad(AUDIENCE_NO_REEL);
+  if (audience && targets.includes('instagram')) bad(AUDIENCE_NO_INSTAGRAM);
   const dryRun = body.dry_run !== false;
   const containerMode = body.dry_run === 'container';
   const key = body.idempotency_key;
@@ -80,6 +86,7 @@ export function parseInput(body: any): PublishInput {
     containerMode,
     variants: (body.variants ?? []).map((v: any) => ({ variantId: v.variant_id, imageUrl: v.image_url, storageKey: v.storage_key })),
     targets,
+    audience,
     dryRun,
     key,
   };
@@ -167,7 +174,7 @@ export async function publish(deps: PublishDeps, input: PublishInput, userOid: s
     const posts = [];
     const planned: PlannedRequest[] = [];
     for (const channel of input.targets) {
-      planned.push(...planFor(channel, deps.graphConfig, input.caption, url));
+      planned.push(...planFor(channel, deps.graphConfig, input.caption, url, input.audience));
       posts.push(await store.insertPost(db, { ...base, attemptId, channel, status: 'dry_run' }));
     }
     return { status: 200, body: { dry_run: true, posts, planned_requests: planned } };
@@ -216,17 +223,17 @@ export async function publish(deps: PublishDeps, input: PublishInput, userOid: s
       posts.push(await store.setPostResult(db, row.id, { status: 'failed', error: FB_DID_NOT_POST }));
       continue;
     }
-    posts.push(await postOne(deps, row, input.caption, url, container));
+    posts.push(await postOne(deps, row, input.caption, url, container, input.audience));
   }
   await store.finishAttempt(db, attemptId);
   return { status: 201, body: { dry_run: false, posts } };
 }
 
-async function postOne(deps: PublishDeps, row: any, caption: string, url: string, container: string | null) {
+async function postOne(deps: PublishDeps, row: any, caption: string, url: string, container: string | null, audience?: Audience) {
   const { db, graph } = deps;
   try {
     if (!graph) throw new GraphError('Meta token is not configured', 'api');
-    const id = row.channel === 'facebook' ? await graph.postFacebook(caption, url) : await graph.publishInstagram(container!);
+    const id = row.channel === 'facebook' ? await graph.postFacebook(caption, url, audience) : await graph.publishInstagram(container!);
     const permalink = await graph.permalink(row.channel, id);
     const done = await store.setPostResult(db, row.id, { status: 'published', channelPostId: id, permalink });
     try { await deps.onPublished?.(done); } catch { /* the post is already live: a failure here must not change the answer */ }

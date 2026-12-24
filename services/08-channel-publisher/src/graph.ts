@@ -1,6 +1,7 @@
 // Meta Graph API client. fetch is injected so tests use recorded responses.
 // The secret goes only in the Authorization header: never in a URL, a log or an error.
 import { addSecret, scrub } from './redact.js';
+import { audienceFields, type Audience } from './audience.js';
 import { rankAudio } from './audio-rank.js';
 
 export type FetchFn = typeof fetch;
@@ -49,13 +50,14 @@ export function planFor(
   channel: 'facebook' | 'instagram',
   c: { version: string; pageId: string; igUserId: string },
   caption: string,
-  imageUrl: string
+  imageUrl: string,
+  audience?: Audience
 ): PlannedRequest[] {
   const v = `/${c.version}`;
   if (channel === 'facebook') {
     return [
       { channel, step: 'upload_photo', method: 'POST', path: `${v}/${c.pageId}/photos`, body: { url: imageUrl, published: false } },
-      { channel, step: 'feed_post', method: 'POST', path: `${v}/${c.pageId}/feed`, body: { message: caption, attached_media: [{ media_fbid: '<photo_id>' }] } },
+      { channel, step: 'feed_post', method: 'POST', path: `${v}/${c.pageId}/feed`, body: { message: caption, attached_media: [{ media_fbid: '<photo_id>' }], ...audienceFields(audience) } },
     ];
   }
   return [
@@ -219,14 +221,14 @@ export function createGraph(cfg: GraphConfig) {
       return out;
     },
 
-    async postFacebook(caption: string, imageUrl: string): Promise<string> {
+    async postFacebook(caption: string, imageUrl: string, audience?: Audience): Promise<string> {
       const p = await pageToken();
       // A regular feed post with the photo attached (a plain /photos upload shows only under Photos in the
       // mobile app). Step 1 leaves an unpublished photo if step 2 fails: invisible and harmless.
       const up = await call('POST', `/${cfg.pageId}/photos`, p.token, { body: { url: imageUrl, published: false } });
       if (!up.id) throw new GraphError('Meta answered without a photo id', 'unknown');
       const j = await call('POST', `/${cfg.pageId}/feed`, p.token, {
-        body: { message: caption, attached_media: [{ media_fbid: String(up.id) }] },
+        body: { message: caption, attached_media: [{ media_fbid: String(up.id) }], ...audienceFields(audience) },
       });
       const id = j.id;
       if (!id) throw new GraphError('Meta answered without a post id', 'unknown');

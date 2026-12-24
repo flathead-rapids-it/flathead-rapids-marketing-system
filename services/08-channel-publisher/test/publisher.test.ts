@@ -778,3 +778,66 @@ describe('O4: media item of an objective (item_id)', () => {
     expect((await request(app).get('/posts').query({ item_id: 'nope' })).status).toBe(400);
   });
 });
+
+describe('G1: free audience location on a Facebook post', () => {
+  const MT = { mode: 'only', countries: ['US'], regions: ['3875'], cities: [{ key: '2430536', radius: 25, distance_unit: 'mile' }] };
+  const feedCall = () => metaWrites().find((c) => c.url.includes('/111/feed'))!;
+
+  it('sends nothing extra when no audience is given', async () => {
+    const res = await post(body({ targets: ['facebook'] }));
+    expect(res.status).toBe(201);
+    expect(feedCall().body).toEqual({ message: 'Go Rapids!', attached_media: [{ media_fbid: '900' }] });
+  });
+
+  it('only: sends the hard `targeting` with geo_locations on the feed call', async () => {
+    const res = await post(body({ targets: ['facebook'], audience: MT }));
+    expect(res.status).toBe(201);
+    expect(feedCall().body.targeting).toEqual({ geo_locations: { countries: ['US'], regions: [{ key: '3875' }], cities: [{ key: '2430536', radius: 25, distance_unit: 'mile' }] } });
+    expect(feedCall().body.feed_targeting).toBeUndefined();
+  });
+
+  it('prefer: sends the soft `feed_targeting` and no `targeting`', async () => {
+    const res = await post(body({ targets: ['facebook'], audience: { mode: 'prefer', countries: ['US', 'CA'] } }));
+    expect(res.status).toBe(201);
+    expect(feedCall().body.feed_targeting).toEqual({ geo_locations: { countries: ['US', 'CA'] } });
+    expect(feedCall().body.targeting).toBeUndefined();
+  });
+
+  it('dry run shows the targeting in the planned feed request and makes no Meta call', async () => {
+    const res = await post(body({ targets: ['facebook'], audience: MT, dry_run: undefined, idempotency_key: undefined }));
+    expect(res.status).toBe(200);
+    expect(metaCalls()).toHaveLength(0);
+    expect(res.body.planned_requests.find((r: any) => r.step === 'feed_post').body.targeting.geo_locations.countries).toEqual(['US']);
+  });
+
+  it('refuses a location with an Instagram target and posts nothing (unsupported, never silently ignored)', async () => {
+    const res = await post(body({ audience: MT }));
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/Facebook only/);
+    expect(metaCalls()).toHaveLength(0);
+  });
+
+  it('refuses a location on a Reel (unsupported)', async () => {
+    const res = await post({
+      campaign_id: CAMPAIGN, caption: 'x', kind: 'reel', targets: ['facebook'], audience: MT, dry_run: true,
+      reel: { render_id: ASSET, video_url: `${HOST}/reels/${ASSET}.mp4`, storage_key: `reels/${ASSET}.mp4` },
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/Reels/);
+  });
+
+  it.each([
+    ['unknown mode', { mode: 'maybe', countries: ['US'] }],
+    ['empty', { mode: 'only' }],
+    ['lower-case country', { mode: 'only', countries: ['us'] }],
+    ['26 countries', { mode: 'only', countries: Array.from({ length: 26 }, () => 'US') }],
+    ['non-numeric region', { mode: 'only', regions: ['MT'] }],
+    ['radius too small', { mode: 'only', cities: [{ key: '1', radius: 5 }] }],
+    ['unknown field', { mode: 'only', countries: ['US'], zips: [] }],
+    ['not an object', 'US'],
+  ])('rejects a bad audience: %s', async (_n, audience) => {
+    const res = await post(body({ targets: ['facebook'], audience }));
+    expect(res.status).toBe(400);
+    expect(metaCalls()).toHaveLength(0);
+  });
+});
