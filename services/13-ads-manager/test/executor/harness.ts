@@ -61,8 +61,9 @@ export const FILE_BYTES = 10;
 const day = 86_400_000;
 /** A plan whose dates are always in the future, whatever day the tests run. */
 export function futurePlan(over: Partial<AdPlan> = {}): AdPlan {
-  const start = new Date(Date.now() + day).toISOString();
-  const end = new Date(Date.now() + 3 * day).toISOString();
+  const now = Date.now(); // one reading: two readings a millisecond apart made a 2-day flight 3 days (flaky)
+  const start = new Date(now + day).toISOString();
+  const end = new Date(now + 3 * day).toISOString();
   const base = samplePlan();
   return samplePlan({ id: PLAN_ID, schedule: { start_at: start, end_at: end }, creative: { ...base.creative, asset_variant_ids: [VARIANT_ID] }, ...over });
 }
