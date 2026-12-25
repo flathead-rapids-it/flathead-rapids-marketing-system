@@ -1,16 +1,18 @@
 // Accounts, safety flags, spend and the kill button (slice R1).
 //   GET  /accounts          staff   accounts with caps; says only whether a credential is stored, never what it is
+//   POST /accounts          ADMIN   add an account (needs_auth, flags untouched); PATCH /accounts/:id ADMIN  name, caps, disable. Audit row each.
 //   GET  /flags             staff   the switches
 //   PUT  /flags/:key        ADMIN   {value}; one transaction writes the flag and its audit row (setFlag)
 //   GET  /spend             staff   this month: global cap, per account, per plan
 //   POST /kill {confirm:true}  ADMIN  invokes the separate kill Lambda with the caller's own token; it checks admin again
 import express from 'express';
 import { AD_PLATFORMS } from '@frys/ads-core';
+import { accountView, createAccount, updateAccount, type AccountWrite } from '../core/accounts.js';
 import { CAP_FLAG, checkFlag } from '../core/flag-rules.js';
 import { setFlag, type Actor } from '../core/repo.js';
 import { monthOf } from '../core/spend.js';
 import { note } from '../executor/plans.js';
-import { HttpError, adminOnly, caller, needDb, rememberCaller, route, type ApiDeps } from './common.js';
+import { HttpError, UUID_RE, adminOnly, caller, needDb, rememberCaller, route, type ApiDeps } from './common.js';
 
 const CAP = CAP_FLAG;
 
@@ -31,12 +33,37 @@ export function createAdminRouter(deps: ApiDeps, auth: express.RequestHandler): 
     const db = needDb(deps);
     const rows = (await db.query('SELECT id, platform, platform_account_id, display_name, env, status, credential_ref, daily_cap_cents, monthly_cap_cents FROM ad_accounts ORDER BY platform, platform_account_id')).rows;
     res.json({
-      data: rows.map((a: any) => ({
-        id: a.id, platform: a.platform, platform_account_id: a.platform_account_id, display_name: a.display_name, env: a.env, status: a.status,
-        credential: a.credential_ref ? 'stored' : 'missing',
-        daily_cap_cents: a.daily_cap_cents === null ? null : Number(a.daily_cap_cents), monthly_cap_cents: a.monthly_cap_cents === null ? null : Number(a.monthly_cap_cents),
-      })),
+      data: rows.map(accountView),
     });
+  }));
+
+  const HTTP_BY_CODE: Record<string, number> = { FORBIDDEN: 403, UNAUTHORIZED: 403, BAD_REQUEST: 400, NOT_FOUND: 404, DUPLICATE: 409, LIVE_PLAN: 409 };
+  /** One account write: through the kill Lambda when wired (the API role is read-only on ad_accounts), else directly (tests, local). */
+  async function writeAccount(req: any, action: 'account_create' | 'account_update', id: string | null): Promise<AccountWrite> {
+    const c = caller(req);
+    if (deps.invokeAccount) {
+      let out: any;
+      try { out = await deps.invokeAccount(c.token, action, id, req.body); } catch { console.error('ads account invoke failed'); throw new HttpError(502, 'ACCOUNT_NOT_SAVED', 'The account was not saved. Try again.'); }
+      if (out?.ok === true && out.account) return { ok: true, account: out.account, created: action === 'account_create' };
+      const status = HTTP_BY_CODE[String(out?.code)];
+      if (!status) throw new HttpError(502, 'ACCOUNT_NOT_SAVED', 'The account was not saved. Try again.');
+      throw new HttpError(status, status === 403 ? 'FORBIDDEN' : String(out.code), String(out.message ?? 'The account was not saved.').slice(0, 300));
+    }
+    const db = needDb(deps);
+    const who: Actor = { actor: c.id, actor_type: 'user' };
+    return action === 'account_create' ? createAccount(db, who, deps.secretNames ?? {}, req.body) : updateAccount(db, who, id!, req.body);
+  }
+  const answer = (res: any, out: AccountWrite, okStatus: number) => {
+    if (!out.ok) throw new HttpError(out.status, out.code, out.message);
+    res.status(okStatus).json({ data: out.account });
+  };
+
+  r.post('/accounts', auth, adminOnly, route(async (req, res) => { answer(res, await writeAccount(req, 'account_create', null), 201); }));
+
+  r.patch('/accounts/:id', auth, adminOnly, route(async (req, res) => {
+    const id = String(req.params.id);
+    if (!UUID_RE.test(id)) throw new HttpError(404, 'NOT_FOUND', 'No such account');
+    answer(res, await writeAccount(req, 'account_update', id.toLowerCase()), 200);
   }));
 
   r.get('/flags', auth, route(async (_req, res) => { res.json({ data: await readFlags(needDb(deps)) }); }));

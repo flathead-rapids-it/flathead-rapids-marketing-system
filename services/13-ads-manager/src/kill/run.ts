@@ -13,6 +13,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { scrub } from '@frys/ads-core';
 import type { FetchFn } from '@frys/ads-core';
 import { checkFlag } from '../core/flag-rules.js';
+import { createAccount, updateAccount, type AccountWrite, type AccountView } from '../core/accounts.js';
 import { setFlag } from '../core/repo.js';
 import { killSweep, type AccountOutcome, type AccountResult } from '../core/killswitch-logic.js';
 import type { Actor, QTx } from '../core/repo.js';
@@ -124,4 +125,26 @@ export async function runSetFlag(deps: Pick<KillDeps, 'db' | 'verify'>, req: Set
   if (!chk.ok) return { ok: false, code: 'BAD_REQUEST', message: chk.message };
   await setFlag(deps.db, req.key, chk.value, { actor: caller.oid, actor_type: 'user' });
   return { ok: true, key: req.key, value: chk.value };
+}
+
+// ---- account_create / account_update --------------------------------------------------------------------------------
+// Same reason as set_flag: the web API's database role cannot write ad_accounts, so the portal's Add account form comes here.
+// Event { action: 'account_create', token, body } or { action: 'account_update', token, id, body }. Admin Entra token only (never owner_cli).
+// The body names a secret, never holds one. Nothing is activated and no flag is touched: a new row is needs_auth.
+export interface AccountRequest { action?: unknown; token?: unknown; id?: unknown; body?: unknown }
+export type AccountWriteResult =
+  | { ok: true; account: AccountView; created: boolean }
+  | { ok: false; code: 'FORBIDDEN' | 'UNAUTHORIZED' | 'BAD_REQUEST' | 'NOT_FOUND' | 'DUPLICATE' | 'LIVE_PLAN'; message: string };
+
+export async function runAccountWrite(deps: Pick<KillDeps, 'db' | 'verify'> & { secretNames: Record<string, string> }, req: AccountRequest): Promise<AccountWriteResult> {
+  if (typeof req?.token !== 'string' || !req.token || req.token.length > TOKEN_MAX) return { ok: false, code: 'UNAUTHORIZED', message: 'Send the signed-in admin token' };
+  let caller: KillCaller;
+  try { caller = await deps.verify(req.token); } catch { return { ok: false, code: 'UNAUTHORIZED', message: 'Invalid or expired token' }; }
+  if (!caller.roles.includes('admin')) return { ok: false, code: 'FORBIDDEN', message: 'Only an admin can change ad accounts' };
+  const who: Actor = { actor: caller.oid, actor_type: 'user' };
+  let out: AccountWrite;
+  if (req.action === 'account_create') out = await createAccount(deps.db, who, deps.secretNames, req.body);
+  else if (req.action === 'account_update' && typeof req.id === 'string') out = await updateAccount(deps.db, who, req.id, req.body);
+  else return { ok: false, code: 'BAD_REQUEST', message: 'Unknown action' };
+  return out.ok ? out : { ok: false, code: out.code, message: out.message };
 }

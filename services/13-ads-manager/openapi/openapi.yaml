@@ -185,6 +185,68 @@ paths:
                 type: object
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/Account' } }
+    post:
+      tags: [accounts]
+      summary: Add an ad account (admin only)
+      description: >
+        Adds a row and one audit row. The row is always needs_auth; nothing is activated and no flag changes. credential_ref is the NAME of an ads secret
+        for this platform (see Settings > Credentials); a secret value is never sent. A sandbox account must use the sandbox secret where one exists,
+        a production account must not. A production account needs both caps above 0. In production the API forwards the admin's token to the kill
+        Lambda, which checks it again and writes the row (the API database role cannot write ad_accounts).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewAccount' }
+      responses:
+        '201':
+          description: The new account
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /accounts/{id}:
+    patch:
+      tags: [accounts]
+      summary: Change an account's name or caps, or disable it (admin only)
+      description: >
+        Only display_name, daily_cap_cents, monthly_cap_cents and status=disabled can change. Nothing here activates an account or changes its
+        credential, platform or env. Disabling is refused (409 LIVE_PLAN) while a plan on the account is creating, going live or live, because the
+        kill switch skips disabled accounts. Writes an audit row with the old and new values.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                display_name: { type: string, maxLength: 80 }
+                daily_cap_cents: { type: [integer, 'null'], minimum: 0 }
+                monthly_cap_cents: { type: [integer, 'null'], minimum: 0 }
+                status: { type: string, enum: [disabled] }
+      responses:
+        '200':
+          description: The account
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
   /flags:
     get:
       tags: [flags]
@@ -444,6 +506,20 @@ components:
         presence_mismatch: { type: boolean }
         special_ad_categories_mismatch: { type: boolean }
         not_paused: { type: array, items: { type: string } }
+    NewAccount:
+      type: object
+      additionalProperties: false
+      required: [platform, platform_account_id]
+      properties:
+        platform: { type: string, enum: [google_ads, meta_ads, tiktok_ads, x_ads, amazon_ads] }
+        platform_account_id: { type: string, description: 'The id the platform shows, for example act_123. 3 to 64 letters, digits, - and _.' }
+        env: { type: string, enum: [sandbox, production], default: sandbox }
+        display_name: { type: string, maxLength: 80 }
+        currency: { type: string, pattern: '^[A-Z]{3}$', default: USD }
+        timezone: { type: string, default: UTC }
+        credential_ref: { type: [string, 'null'], description: 'Name of an existing ads secret for this platform. Required for production.' }
+        daily_cap_cents: { type: [integer, 'null'], minimum: 0 }
+        monthly_cap_cents: { type: [integer, 'null'], minimum: 0 }
     Account:
       type: object
       properties:

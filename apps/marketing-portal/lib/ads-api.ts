@@ -77,6 +77,21 @@ export interface ReadBackUnit {
 export interface PlanCost { worst_case_total_cents: number; fan_out_count: number; warnings: string[] }
 export interface PlanDetail { plan: AdPlanRow; refs: PlatformRef[]; audit: AuditEntry[]; readback: ReadBackUnit[] | null; cost: PlanCost | null }
 
+/** What the Add account form sends. credential_ref is the NAME of a stored secret (Settings > Credentials), never a value. */
+export interface NewAccountInput {
+  platform: AdPlatform;
+  platform_account_id: string;
+  env: AdEnv;
+  display_name: string;
+  credential_ref: string | null;
+  daily_cap_cents: number | null;
+  monthly_cap_cents: number | null;
+  currency?: string;
+  timezone?: string;
+}
+/** The only changes the server allows. Disabling is one way: nothing here makes an account active. */
+export type AccountPatch = Partial<{ display_name: string; daily_cap_cents: number | null; monthly_cap_cents: number | null; status: 'disabled' }>;
+
 export interface AdAccount {
   id: string;
   platform: AdPlatform;
@@ -125,6 +140,9 @@ export interface AdsClient {
   reopen(id: string): Promise<AdPlanRow>;
   readBack(id: string): Promise<ReadBackUnit[]>;
   accounts(): Promise<AdAccount[]>;
+  /** Admin only. The new row is needs_auth; nothing is switched on. */
+  createAccount(input: NewAccountInput): Promise<AdAccount>;
+  updateAccount(id: string, patch: AccountPatch): Promise<AdAccount>;
   flags(): Promise<AdFlags>;
   setAdsEnabled(on: boolean): Promise<AdFlags>;
   kill(): Promise<KillResult>;
@@ -158,6 +176,8 @@ export function liveAdsClient(api: Pick<Api, 'request'>): AdsClient {
     reopen: async (id) => (await r<{ data: AdPlanRow }>('POST', plan(id, '/reopen'), {})).data,
     readBack: async (id) => (await r<{ data: ReadBackUnit[] }>('POST', plan(id, '/readback'), {})).data,
     accounts: async () => (await r<{ data: AdAccount[] }>('GET', `${P}/accounts`)).data,
+    createAccount: async (input) => (await r<{ data: AdAccount }>('POST', `${P}/accounts`, input)).data,
+    updateAccount: async (id, patch) => (await r<{ data: AdAccount }>('PATCH', `${P}/accounts/${enc(id)}`, patch)).data,
     flags: async () => (await r<{ data: AdFlags }>('GET', `${P}/flags`)).data,
     setAdsEnabled: async (on) => (await r<{ data: AdFlags }>('PUT', `${P}/flags/ads_enabled`, { value: on })).data,
     kill: async () => (await r<{ data: KillResult }>('POST', `${P}/kill`, { confirm: true })).data,
