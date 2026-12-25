@@ -1,6 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { HOME_HREF, TODAY_HREF, isActive, moreCount, navBadges, navFor, splitNav } from '../lib/nav';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { CREDENTIALS_HREF, HOME_HREF, TODAY_HREF, isActive, moreCount, navBadges, navFor, splitNav } from '../lib/nav';
 import { MoreSheet } from '../components/MobileNav';
 
 jest.mock('next/link', () => ({
@@ -16,7 +18,7 @@ describe('navFor (who sees what)', () => {
   });
   it('shows an admin Settings as well', () => {
     expect(labels(navFor(['admin']))).toContain('Settings');
-    expect(navFor(['admin'])).toHaveLength(14);
+    expect(navFor(['admin'])).toHaveLength(15);
   });
   it('shows a volunteer the same as a manager (the Shell blocks them before the menu)', () => {
     expect(navFor(['volunteer'])).toEqual(navFor(['marketing_manager']));
@@ -27,7 +29,7 @@ describe('splitNav (phone tabs)', () => {
   it('puts 4 pages in the bar and the rest under More', () => {
     const { tabs, more } = splitNav(navFor(['admin']));
     expect(labels(tabs)).toEqual(['Today', 'Moderation', 'Library', 'Reels']);
-    expect(labels(more)).toEqual(['Objectives', 'Calendar', 'Approvals', 'Posts', 'Measure', 'Ads', 'Creatives', 'People', 'Email', 'Settings']);
+    expect(labels(more)).toEqual(['Objectives', 'Calendar', 'Approvals', 'Posts', 'Measure', 'Ads', 'Creatives', 'People', 'Email', 'Settings', 'Credentials']);
   });
   it('keeps People and Email under More for a manager, not in the bar', () => {
     expect(labels(splitNav(navFor(['marketing_manager'])).more)).toEqual(['Objectives', 'Calendar', 'Approvals', 'Posts', 'Measure', 'Ads', 'Creatives', 'People', 'Email']);
@@ -138,5 +140,22 @@ describe('home page', () => {
     const src = require('fs').readFileSync(require('path').join(__dirname, '../app/page.tsx'), 'utf8') as string;
     expect(src).toContain('router.replace(HOME_HREF)');
     expect(src).not.toMatch(/replace\('\/moderation/);
+  });
+});
+
+describe('Credentials link', () => {
+  it('is in the menu for admins only, under More', () => {
+    expect(labels(navFor(['admin']))).toContain('Credentials');
+    expect(labels(navFor(['marketing_manager']))).not.toContain('Credentials');
+    expect(labels(splitNav(navFor(['admin'])).more)).toContain('Credentials');
+    expect(navFor(['admin']).find((n) => n.label === 'Credentials')?.href).toBe('/settings/credentials/');
+  });
+  it('sits above the upload switch on the Settings page, with no second link below', () => {
+    const page = readFileSync(join(__dirname, '../app/settings/page.tsx'), 'utf8');
+    expect(CREDENTIALS_HREF).toBe('/settings/credentials/');
+    expect(page).toContain('Credentials for every channel');
+    expect(page.indexOf('CREDENTIALS_HREF')).toBeGreaterThan(-1);
+    expect(page.indexOf('Credentials for every channel')).toBeLessThan(page.indexOf('<UploadSwitch'));
+    expect(page.match(/Credentials for every channel/g)).toHaveLength(1);
   });
 });

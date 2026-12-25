@@ -14,6 +14,7 @@ export const TODAY_HREF = '/today/';
 export const APPROVALS_HREF = '/approvals/';
 /** Where "/" goes, and where the logo links: Today. */
 export const HOME_HREF = TODAY_HREF;
+export const CREDENTIALS_HREF = '/settings/credentials/';
 
 // Today is first (UX plan Q4) and is the home page (app/page.tsx). Moderation stays a phone tab with its badge.
 // Phone bar: Today, Moderation, Library, Reels. Objectives moved under More to keep 4 tabs.
@@ -34,6 +35,8 @@ export const NAV: NavItem[] = [
   { href: '/people/', label: 'People', icon: '☺' },
   { href: '/mail/', label: 'Email', icon: '✉' },
   { href: '/settings/', label: 'Settings', icon: '⚙', adminOnly: true },
+  // Ad channel credentials. Admins only, like Settings (the page checks the admin role again). Under More on the phone.
+  { href: CREDENTIALS_HREF, label: 'Credentials', icon: '⚿', adminOnly: true },
 ];
 
 /** The items this person sees, in menu order. */
