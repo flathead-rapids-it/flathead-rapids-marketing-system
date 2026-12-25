@@ -84,6 +84,8 @@ jobs:
           NEXT_PUBLIC_ENTRA_API_SCOPE: ${{ vars.ENTRA_API_SCOPE }}
           NEXT_PUBLIC_INGEST_URL: ${{ vars.INGEST_URL }}
           NEXT_PUBLIC_API_URL: ${{ vars.API_URL }}
+          # Ads and Creatives pages read the live /ads/v1 API (not sample data). Ad flags stay off in the DB.
+          NEXT_PUBLIC_ADS_API: live
         run: npm run build
       - uses: aws-actions/configure-aws-credentials@v4
         with:
