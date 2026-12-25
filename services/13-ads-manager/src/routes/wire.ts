@@ -12,6 +12,7 @@ export function realApiDeps(env: NodeJS.ProcessEnv = process.env): ApiDeps {
   const out: ApiDeps = {};
   // No database settings (a local run): the routes answer 503 NOT_CONFIGURED.
   if (env.DATABASE_URL || env.DSQL_ENDPOINT) out.db = createDb({ ...env, DB_POOL_MAX: env.DB_POOL_MAX ?? '1' }) as unknown as QTx;
+  try { out.secretNames = JSON.parse(env.ADS_SECRET_NAMES ?? '{}'); } catch { out.secretNames = {}; } // local runs only: in production the kill Lambda checks the names
   const url = env.ADS_JOBS_QUEUE_URL;
   if (url) {
     const queue: JobQueue = {
@@ -34,6 +35,13 @@ export function realApiDeps(env: NodeJS.ProcessEnv = process.env): ApiDeps {
     out.invokeSetFlag = async (token, key, value) => {
       const mod = await runtimeImport('@aws-sdk/client-lambda');
       const res = await new mod.LambdaClient({}).send(new mod.InvokeCommand({ FunctionName: fn, InvocationType: 'RequestResponse', Payload: Buffer.from(JSON.stringify({ action: 'set_flag', token, key, value })) }));
+      if (res.FunctionError) throw new Error('kill function error');
+      return JSON.parse(Buffer.from(res.Payload ?? []).toString('utf8') || '{}');
+    };
+    // Add or change an ad account: same path, same token rule. The body names a secret, never holds one.
+    out.invokeAccount = async (token, action, id, body) => {
+      const mod = await runtimeImport('@aws-sdk/client-lambda');
+      const res = await new mod.LambdaClient({}).send(new mod.InvokeCommand({ FunctionName: fn, InvocationType: 'RequestResponse', Payload: Buffer.from(JSON.stringify({ action, token, id, body })) }));
       if (res.FunctionError) throw new Error('kill function error');
       return JSON.parse(Buffer.from(res.Payload ?? []).toString('utf8') || '{}');
     };

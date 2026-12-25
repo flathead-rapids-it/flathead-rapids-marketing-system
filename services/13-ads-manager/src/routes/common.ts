@@ -13,6 +13,10 @@ export interface ApiDeps {
   invokeKill?: (token: string, reason: string) => Promise<any>;
   /** Asks the kill Lambda to set one flag (H3: the API's database role cannot write ad_flags). Unset = write directly (tests, local runs). */
   invokeSetFlag?: (token: string, key: string, value: string) => Promise<any>;
+  /** Asks the kill Lambda to add or change an ad account (the API's database role cannot write ad_accounts). Unset = write directly (tests, local runs). */
+  invokeAccount?: (token: string, action: 'account_create' | 'account_update', id: string | null, body: unknown) => Promise<any>;
+  /** ADS_SECRET_NAMES: the secret names an account may point at. Used only when the API writes directly (no invoker). */
+  secretNames?: Record<string, string>;
   now?: () => Date;
 }
 

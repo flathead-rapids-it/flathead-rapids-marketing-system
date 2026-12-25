@@ -3,7 +3,7 @@
 // Event: { token: "<admin Entra JWT>", reason?: "text" } or { source: "owner_cli", owner_key: "<key>", reason? }. Answer: see KillResult in run.ts.
 // Kept small and apart from the executor so a stuck job can never delay it. No ADS_ENABLED check on purpose.
 import { discoverAdapters } from '../adapters/index.js';
-import { runKill, runSetFlag, type KillDeps, type KillRequest, type KillResult, type SetFlagResult } from './run.js';
+import { runAccountWrite, runKill, runSetFlag, type AccountWriteResult, type KillDeps, type KillRequest, type KillResult, type SetFlagResult } from './run.js';
 
 let deps: Promise<KillDeps> | undefined;
 
@@ -47,7 +47,7 @@ async function realDeps(): Promise<KillDeps> {
   };
 }
 
-export const handler = async (event: KillRequest & { action?: unknown; key?: unknown; value?: unknown }): Promise<KillResult | SetFlagResult> => {
+export const handler = async (event: KillRequest & { action?: unknown; key?: unknown; value?: unknown; id?: unknown; body?: unknown }): Promise<KillResult | SetFlagResult | AccountWriteResult> => {
   deps ??= realDeps();
   let d: KillDeps;
   try { d = await deps; } catch (e) {
@@ -56,5 +56,6 @@ export const handler = async (event: KillRequest & { action?: unknown; key?: unk
     throw e; // a direct invoker sees the failure; the alarm in ads-kill.tf fires
   }
   if (event?.action === 'set_flag') return runSetFlag(d, event); // H3: the API's flag path
+  if (event?.action === 'account_create' || event?.action === 'account_update') return runAccountWrite({ db: d.db, verify: d.verify, secretNames: JSON.parse(process.env.ADS_SECRET_NAMES ?? '{}') }, event); // admin form: add or change an ad account
   return runKill(d, event ?? {});
 };

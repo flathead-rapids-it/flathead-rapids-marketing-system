@@ -4,6 +4,7 @@
 import type {
   AdAccount, AdFlags, AdPlanRow, AdsClient, AuditEntry, PlanCost, PlanDetail, PlanFilters, PlanPatch, PlatformRef, ReadBackUnit, SpendView,
 } from '../../../lib/ads-api';
+import { accountProblem } from '../../../lib/ads-accounts';
 import { ApiError } from '../../../lib/api';
 import type { GeoTargeting } from '../../../components/ads/geo/types';
 import { applyFilters, localFanOut, planProblems, worstCaseCents } from './plans';
@@ -165,7 +166,22 @@ export function createFixtureClient(opt: FixtureOptions, seed?: { plans?: AdPlan
       log(id, 'readback');
       return u;
     },
-    async accounts() { return accounts; },
+    async accounts() { return [...accounts]; },
+    async createAccount(input) {
+      const bad = accountProblem(input);
+      if (bad) throw new ApiError(bad, 400, 'BAD_REQUEST');
+      if (accounts.some((a) => a.platform === input.platform && a.platform_account_id === input.platform_account_id.trim())) throw new ApiError('This account is already added', 409, 'DUPLICATE');
+      const a: AdAccount = { id: newId(), platform: input.platform, platform_account_id: input.platform_account_id.trim(), display_name: input.display_name.trim(), env: input.env, status: 'needs_auth', credential: input.credential_ref ? 'stored' : 'missing', daily_cap_cents: input.daily_cap_cents, monthly_cap_cents: input.monthly_cap_cents };
+      accounts.push(a); // sample mode: in memory only, nothing is sent anywhere
+      return a;
+    },
+    async updateAccount(id, patch) {
+      const i = accounts.findIndex((a) => a.id === id);
+      if (i < 0) throw new ApiError('Account not found', 404, 'NOT_FOUND');
+      if (patch.status === 'disabled' && [...plans.values()].some((p) => p.account_id === id && ['active', 'live_requested'].includes(p.status))) throw new ApiError('This account has a plan that is live. Stop it first.', 409, 'LIVE_PLAN');
+      accounts[i] = { ...accounts[i], ...patch };
+      return accounts[i];
+    },
     async flags() { return flags; },
     async setAdsEnabled(on) { flags = { ...flags, ads_enabled: on }; return flags; },
     async kill() {

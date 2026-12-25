@@ -23,7 +23,7 @@ const muted = 'text-neutral-600 dark:text-neutral-400';
 const card = 'grid gap-3 rounded-lg border border-neutral-300 p-4 dark:border-neutral-700';
 const fixtureStores = new Map<string, CredentialsClient>();
 
-function useCredentialsClient(): { client: CredentialsClient; fixtures: boolean; admin: boolean } {
+export function useCredentialsClient(): { client: CredentialsClient; fixtures: boolean; admin: boolean } {
   const api = useApi();
   const { account } = useAuth();
   const roles = rolesOf(account);
