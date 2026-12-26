@@ -1,7 +1,7 @@
 /**
  * X media upload (api.x.com v2) and the Ads media library / Tweet routes, shaped after docs.x.com (read 2026-12-24).
  * Wraps XFixture: every other path goes to it. Response bodies beyond the doc fields are guesses (UNVERIFIED).
- * Refuses a request without an OAuth 1.0a header. No network.
+ * Refuses a request without the test bearer token. No network.
  */
 import type { FetchFn, FetchResponse } from '@frys/ads-core';
 import { ACCOUNT, XFixture } from './x-fixture';
@@ -40,7 +40,7 @@ export class XMediaFixture {
     if (!isMedia && !m) return this.ads.fetch(url, init);
     const call: MediaCall = { method, host: u.host, path: isMedia ? u.pathname.replace(/^\//, '') : adsPath, query, body: init?.body ? JSON.parse(init.body) : undefined };
     this.calls.push(call);
-    if (!/^OAuth /.test(auth) || !/oauth_signature="[^"]+"/.test(auth)) return this.reply(401, { errors: [{ code: 'UNAUTHORIZED_ACCESS', message: 'no oauth' }] });
+    if (auth !== 'Bearer at_test_0003') return this.reply(401, { errors: [{ code: 'UNAUTHORIZED_ACCESS', message: 'no bearer token' }] });
     if (isMedia) return this.media(call);
     return this.adsRoute(m![1], call);
   };

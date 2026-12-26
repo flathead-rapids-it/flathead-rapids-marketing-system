@@ -170,6 +170,11 @@ data "aws_iam_policy_document" "ads_executor" {
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [for s in aws_secretsmanager_secret.ads : s.arn]
   }
+  # X OAuth 2.0 refresh tokens are single use: the adapter must save each new one (adapters/x/oauth2.ts). Only the two X secrets.
+  statement {
+    actions   = ["secretsmanager:PutSecretValue"]
+    resources = [for k, s in aws_secretsmanager_secret.ads : s.arn if startswith(k, "x")]
+  }
 }
 
 # M6: the executor may read creative files under creatives/ and nothing else in the bucket. The code refuses other keys too
@@ -202,6 +207,11 @@ data "aws_iam_policy_document" "ads_kill" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [for s in aws_secretsmanager_secret.ads : s.arn]
+  }
+  # X OAuth 2.0 refresh tokens are single use: the adapter must save each new one (adapters/x/oauth2.ts). Only the two X secrets.
+  statement {
+    actions   = ["secretsmanager:PutSecretValue"]
+    resources = [for k, s in aws_secretsmanager_secret.ads : s.arn if startswith(k, "x")]
   }
 }
 

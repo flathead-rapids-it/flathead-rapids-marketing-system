@@ -5,7 +5,7 @@ import { XAdsAdapter } from '../../src/adapters/x/adapter';
 import { ACCOUNT } from './x-fixture';
 import { XMediaFixture } from './x-media-fixture';
 
-const SECRETS = { consumer_key: 'ck_test_0001', consumer_secret: 'cs_test_SECRET_0002', access_token: 'at_test_0003', access_secret: 'as_test_SECRET_0004', funding_instrument_id: 'fi_test_1', promotable_user_id: '756201191646691328' };
+const SECRETS = { client_id: 'cid_test_0001', client_secret: 'csec_test_SECRET_0002', access_token: 'at_test_0003', refresh_token: 'rt_test_SECRET_0004', expires_at: '4102444800000', funding_instrument_id: 'fi_test_1', promotable_user_id: '756201191646691328' };
 const MEDIA = 'https://api.x.com';
 
 function withCreds<T extends AdsAdapter>(a: T, creds: Record<string, string> = SECRETS): T {

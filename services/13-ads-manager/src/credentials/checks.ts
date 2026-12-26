@@ -5,7 +5,6 @@
 import { scrub } from '@frys/ads-core';
 import { API_BASE as GOOGLE_API_BASE } from '../adapters/google/api.js';
 import { GRAPH_ORIGIN, META_API_VERSION } from '../adapters/meta/constants.js';
-import { authorizationHeader, newNonce } from '../adapters/x/oauth1.js';
 import { PRODUCTION_BASE as X_BASE, SANDBOX_BASE as X_SANDBOX_BASE } from '../adapters/x/http.js';
 
 export type CheckStatus = 'ok' | 'needs_auth' | 'error';
@@ -126,23 +125,22 @@ async function checkTikTok(c: Creds, fetchFn: Fetch): Promise<CheckResult> {
   return ok('Access token works.', facts);
 }
 
-// ---- X Ads: signed GET of the accounts list.
+// ---- X Ads (OAuth 2.0): GET of the accounts list with the stored access token. A Check never refreshes: a refresh rotates the
+// single-use refresh token, and only the adapter saves that safely. An expired access token is therefore not an error here.
 async function checkX(c: Creds, fetchFn: Fetch, sandbox: boolean): Promise<CheckResult> {
-  const gone = missing(c, ['consumer_key', 'consumer_secret', 'access_token', 'access_secret']);
-  if (gone.length) return bad(`Missing: ${gone.join(', ')}.`);
+  const gone = missing(c, ['client_id', 'refresh_token']);
+  if (gone.length) return bad(`Missing: ${gone.join(', ')}. Press Connect X.`);
+  if (!c.access_token || !(Number(c.expires_at) - 60_000 > Date.now())) {
+    return ok('Connected. The access token is renewed by itself when ads run, so there is nothing to test now.', [{ label: 'Refresh token stored', items: ['yes'] }]);
+  }
   const base = sandbox ? X_SANDBOX_BASE : X_BASE;
-  const url = `${base}/accounts`;
-  const authorization = authorizationHeader({
-    method: 'GET', baseUrl: url, params: [], timestamp: Math.floor(Date.now() / 1000), nonce: newNonce(),
-    creds: { consumer_key: c.consumer_key, consumer_secret: c.consumer_secret, access_token: c.access_token, access_secret: c.access_secret },
-  });
-  const r = await call(fetchFn, url, { headers: { authorization } });
-  if (r.status === 401) return needsAuth('X says the keys or access token are invalid or revoked. Regenerate them and store the new values.');
+  const r = await call(fetchFn, `${base}/accounts`, { headers: { authorization: `Bearer ${c.access_token}` } });
+  if (r.status === 401) return needsAuth('X says the access token is invalid or revoked. Press Connect X again.');
   if (r.status >= 400) return bad(`X did not accept the check (HTTP ${r.status}).`);
   const rows: any[] = Array.isArray(r.body?.data) ? r.body.data : [];
   const facts: CheckFact[] = [{ label: 'Ad accounts this token can use', items: rows.length ? list(rows.map((a) => `${text(a?.id, 30)}${a?.name ? ` (${text(a.name)})` : ''}`)) : ['none'] }];
   if (c.account_id) facts.push({ label: 'Stored ad account id is visible', items: [rows.some((a) => String(a?.id) === c.account_id) ? 'yes' : 'no'] });
-  return ok('Keys work.', facts);
+  return ok('Sign-in works.', facts);
 }
 
 // ---- Amazon Ads: exchange the refresh token, then list profiles (North America endpoint).

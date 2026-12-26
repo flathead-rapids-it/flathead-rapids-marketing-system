@@ -2,7 +2,7 @@
  * In-memory stand-in for the X Ads API (v12), SANDBOX-SHAPED: the endpoints, parameter names and response envelopes
  * follow docs.x.com. The location NAME formats, the NE behaviour on LOCATION and the batch error shapes are guesses
  * (UNVERIFIED); a real sandbox run replaces this file's assumptions with facts.
- * It refuses any host other than the expected one and any request without an OAuth 1.0a header, so a test that
+ * It refuses any host other than the expected one and any request without the test bearer token, so a test that
  * passes also proves the adapter signs and picks the right base URL. No real network.
  */
 import type { FetchFn, FetchResponse } from '@frys/ads-core';
@@ -61,7 +61,7 @@ export class XFixture {
     this.calls.push(call);
     if (u.host !== this.host) throw new Error(`fixture: unexpected host ${u.host}`);
     if (u.protocol !== 'https:') throw new Error('fixture: not https');
-    if (!/^OAuth /.test(call.auth) || !/oauth_signature="[^"]+"/.test(call.auth) || !/oauth_signature_method="HMAC-SHA1"/.test(call.auth)) return this.reply(401, { errors: [{ code: 'UNAUTHORIZED_ACCESS', message: 'no oauth' }] });
+    if (call.auth !== 'Bearer at_test_0003') return this.reply(401, { errors: [{ code: 'UNAUTHORIZED_ACCESS', message: 'no bearer token' }] });
     const fi = this.faults.findIndex((f) => f.match(call));
     if (fi >= 0) {
       const f = this.faults[fi];

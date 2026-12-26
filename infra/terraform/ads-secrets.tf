@@ -11,7 +11,7 @@
 #   meta    {system_user_token, ad_account_id}     token scope ads_management; a NEW system-user token
 #   google  {client_id, client_secret, refresh_token, login_customer_id, customer_id}   (no developer token, see review 1.2)
 #   tiktok  {app_id, secret, access_token, advertiser_id}
-#   x       {consumer_key, consumer_secret, access_token, access_secret, account_id, funding_instrument_id}
+#   x       {client_id, client_secret, refresh_token, access_token, expires_at, account_id, funding_instrument_id}  (OAuth 2.0; access_token and expires_at are written by the adapter)
 #           (the X adapter refuses to create or edit without funding_instrument_id)
 #   x-sandbox  same shape as x, with the X SANDBOX credentials. Sandbox and production credentials must never share a
 #           secret: set ad_accounts.credential_ref of the sandbox account to frys/ads/x-sandbox.
