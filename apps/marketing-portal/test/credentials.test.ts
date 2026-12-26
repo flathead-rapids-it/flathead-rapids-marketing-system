@@ -17,6 +17,20 @@ describe('liveCredentialsClient', () => {
   });
 });
 
+describe('platform sign-in', () => {
+  it('startGrant posts to the authorize route with an empty body and returns only the URL', async () => {
+    const calls: Array<[string, string, unknown]> = [];
+    const api = { request: async (m: string, p: string, b?: unknown) => { calls.push([m, p, b]); return { data: { url: 'https://www.amazon.com/ap/oa?x=1' } } as never; } };
+    expect(await liveCredentialsClient(api as never).startGrant('amazon')).toBe('https://www.amazon.com/ap/oa?x=1');
+    expect(calls).toEqual([['POST', '/ads/v1/credentials/amazon/authorize', {}]]);
+  });
+  it('the sample client cannot sign in, and no sample card shows a return URL', async () => {
+    const c = createFixtureCredentials();
+    await expect(c.startGrant('amazon')).rejects.toMatchObject({ status: 503 });
+    expect((await c.list()).every((r) => !r.grant)).toBe(true);
+  });
+});
+
 describe('sample-data client', () => {
   it('starts with one working, one expired and the rest not set, and covers every channel', async () => {
     const rows = await createFixtureCredentials().list();

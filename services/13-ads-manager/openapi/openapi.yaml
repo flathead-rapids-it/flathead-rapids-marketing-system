@@ -406,6 +406,33 @@ paths:
       responses:
         '200': { description: The result and the channel's metadata }
         '404': { $ref: '#/components/responses/Error' }
+  /credentials/{provider}/authorize:
+    post:
+      tags: [credentials]
+      summary: Start an OAuth grant (admin only). Only provider amazon exists
+      description: Answers only the platform's consent URL. The return URL, scope and host come from server config, never from the request. The `state` in it is single use, signed, bound to the caller and valid 10 minutes.
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [amazon] } }
+      responses:
+        '200': { description: 'The consent URL', content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { url: { type: string } } } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /credentials/{provider}/callback:
+    get:
+      tags: [credentials]
+      summary: Where the platform sends the browser back (PUBLIC, no sign-in; `state` is the proof)
+      description: Checks and consumes `state`, trades `code` for tokens on the server, stores only the refresh token, then redirects to the portal. A bad or used state gets a plain page (400). Never returns a code or token.
+      security: []
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [amazon] } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        '302': { description: Stored. Redirects to the portal Credentials page }
+        '400': { description: 'A plain page: the state is not valid or was used, or the platform said no' }
+        '502': { description: A plain page. The platform or Secrets Manager did not accept it }
 
 components:
   securitySchemes:

@@ -3,10 +3,12 @@
 //   GET  /credentials/:id                  one channel
 //   PUT  /credentials/:id/fields/:field    {value}  write-only: puts the value in Secrets Manager; the answer is the channel's metadata
 //   POST /credentials/:id/check            one read-only platform call; answers with non-secret facts and sets the status
+//   POST /credentials/:provider/authorize, GET /credentials/:provider/callback   OAuth grant, see credentials/oauth-grant.ts
 // Rules: a secret value is never returned, logged or put in an audit row. Every write and check writes an ad_audit row
 // (who, channel, field, when; no values). The status comes from the audit rows: a check sets it, a later write resets it to unchecked.
 import express from 'express';
 import { runCheck, type CheckResult, type Fetch } from '../credentials/checks.js';
+import { mountOAuthGrant, PROVIDERS, type GrantConfig } from '../credentials/oauth-grant.js';
 import { channelById, CHANNELS, MAX_VALUE, type ChannelDef } from '../credentials/catalog.js';
 import { note } from '../executor/plans.js';
 import { HttpError, adminOnly, caller, namesFor, needDb, person, rememberCaller, route, type ApiDeps } from './common.js';
@@ -23,6 +25,10 @@ export interface CredentialsDeps extends ApiDeps {
   /** channel id to Secrets Manager name (CREDENTIAL_SECRET_NAMES, set by Terraform). A channel not listed is not managed here. */
   secretNames?: Record<string, string>;
   fetch?: Fetch;
+  /** OAuth grant settings per provider id (credentials/oauth-grant.ts, set by Terraform). A provider not listed answers 503. */
+  grants?: Record<string, GrantConfig>;
+  /** Clock for the grant state; tests set it. */
+  now?: () => Date;
 }
 
 type Status = 'ok' | 'needs_auth' | 'unchecked';
@@ -32,7 +38,7 @@ const STALE_GRACE_MS = 60_000;
 const TWIN: Record<string, string> = { x_ads: 'x_sandbox', x_sandbox: 'x_ads' };
 
 /** Parses a stored value into its fields. Never throws; a value that is not what we expect reads as malformed. */
-function parseStored(def: ChannelDef, raw: string | null): { values: Record<string, string>; malformed: boolean } {
+export function parseStored(def: ChannelDef, raw: string | null): { values: Record<string, string>; malformed: boolean } {
   if (!raw) return { values: {}, malformed: false };
   if (def.format === 'plain') return { values: { token: raw.trim() }, malformed: false };
   try {
@@ -65,6 +71,18 @@ export function createCredentialsRouter(deps: CredentialsDeps, auth: express.Req
   const store = (): SecretStore => {
     if (!deps.secrets) throw new HttpError(503, 'NOT_CONFIGURED', 'Credentials are not connected to Secrets Manager here');
     return deps.secrets;
+  };
+
+  mountOAuthGrant(r, deps, auth, {
+    store, now: () => (deps.now ?? (() => new Date()))(), parse: (channel, raw) => parseStored(channelById(channel)!, raw),
+    secretName: (channel) => managed(channel).secretName,
+  });
+
+  const grantProvider = (channel: string) => Object.values(PROVIDERS).find((p) => p.channel === channel);
+  const grantFor = (channel: string) => {
+    const p = grantProvider(channel);
+    const c = p && deps.grants?.[p.id];
+    return p && c ? { provider: p.id, redirect_uri: c.redirectUri, region: c.region } : null;
   };
 
   async function auditState(): Promise<Map<string, { status: Status; checked_at: string | null; summary: string | null; changed_by: string | null; changed_at: string | null }>> {
@@ -107,6 +125,8 @@ export function createCredentialsRouter(deps: CredentialsDeps, auth: express.Req
       changed_at: meta.changedAt, changed_by: person(s?.changed_by, names),
       status: (set && !stale ? (s?.status ?? 'unchecked') : 'unchecked') as Status, status_stale: stale && set,
       last_check: s?.checked_at ? { at: s.checked_at, summary: s.summary ?? '' } : null,
+      // Not a secret: the return URL the owner registers with the platform. Only a channel with a grant provider has one.
+      ...(grantProvider(def.id) ? { grant: grantFor(def.id) } : {}),
     };
   }
 

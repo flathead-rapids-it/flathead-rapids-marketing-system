@@ -13,6 +13,22 @@
 #       --remove-from-version-id <current id>
 # Terraform makes no values. NOT applied by the pull request that added this file.
 
+variable "ads_portal_url" {
+  description = "Where the browser goes after a platform sign-in (the Credentials page lives under it). No trailing slash."
+  type        = string
+  default     = "https://marketing.flatheadrapids.com"
+}
+
+variable "amazon_lwa_region" {
+  description = "Login with Amazon region for the consent page: na, eu or fe (docs: create-authorization-grant). The tokens work in every region."
+  type        = string
+  default     = "na"
+  validation {
+    condition     = contains(["na", "eu", "fe"], var.amazon_lwa_region)
+    error_message = "amazon_lwa_region must be na, eu or fe."
+  }
+}
+
 locals {
   # Channel id (the portal's) to the secret that holds it. A channel missing here is not managed from the portal.
   credential_secrets = {
@@ -26,7 +42,18 @@ locals {
     youtube_oauth  = aws_secretsmanager_secret.youtube_oauth
   }
 
-  credentials_env = { CREDENTIAL_SECRET_NAMES = jsonencode({ for k, s in local.credential_secrets : k => s.name }) }
+  # OAuth grant (src/credentials/oauth-grant.ts, Amazon only). The return URL is the API gateway's own address: the gateway has no custom
+  # domain, and the existing route ANY /ads/v1/credentials/{proxy+} (ads-credentials-lambda.tf) already carries /amazon/callback to this Lambda,
+  # with no authorizer on the gateway (the browser coming from Amazon has no Authorization header). The owner adds this exact value under
+  # "Allowed Return URLs" in the Login with Amazon app. Changing the gateway address means changing it there too.
+  amazon_redirect_uri = "${aws_apigatewayv2_api.main.api_endpoint}/ads/v1/credentials/amazon/callback"
+
+  credentials_env = {
+    CREDENTIAL_SECRET_NAMES = jsonencode({ for k, s in local.credential_secrets : k => s.name })
+    AMAZON_REDIRECT_URI     = local.amazon_redirect_uri
+    AMAZON_LWA_REGION       = var.amazon_lwa_region
+    PORTAL_URL              = var.ads_portal_url
+  }
 }
 
 # The credentials Lambda's role only. The ads API role (ads.tf) gets nothing from here.
@@ -42,4 +69,9 @@ resource "aws_iam_role_policy" "ads_credentials_secrets" {
   name   = "ads-credentials-secrets"
   role   = aws_iam_role.ads_credentials.id
   policy = data.aws_iam_policy_document.ads_credentials_secrets.json
+}
+
+# The value to register under Allowed Return URLs in the Login with Amazon app (owner step).
+output "amazon_redirect_uri" {
+  value = local.amazon_redirect_uri
 }

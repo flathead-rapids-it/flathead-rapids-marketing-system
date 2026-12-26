@@ -16,7 +16,7 @@ export const MEAS_TABLES = [
 
 /** Tables of the ads manager (services/13-ads-manager migrations 001 to 003). A test keeps this list equal to the SQL. */
 export const ADS_TABLES = [
-  'ad_accounts', 'ad_plans', 'ad_plan_versions', 'ad_platform_refs', 'ad_jobs', 'ad_spend', 'ad_flags', 'ad_audit', 'ad_geo_place',
+  'ad_accounts', 'ad_plans', 'ad_plan_versions', 'ad_platform_refs', 'ad_jobs', 'ad_spend', 'ad_flags', 'ad_audit', 'ad_geo_place', 'ad_oauth_state',
 ];
 
 /**
@@ -115,6 +115,7 @@ export const SERVICE_GRANTS = {
       ad_accounts: RWD, ad_plans: RWD, ad_geo_place: RWD, ad_platform_refs: RWD, ad_jobs: RWD,
       ad_flags: RW,
       ad_plan_versions: ['SELECT', 'INSERT'], ad_spend: ['SELECT', 'INSERT'], ad_audit: ['SELECT', 'INSERT'],
+      ad_oauth_state: ['SELECT', 'INSERT'],
       objectives: ['SELECT'], media_items: ['SELECT'], media_item_assets: ['SELECT'], asset_variants: ['SELECT'],
       // Creative variants (Studio migration 017): the executor reads the rendered variants of a plan's master.
       creative_masters: ['SELECT'], creative_variants: ['SELECT'],
@@ -132,6 +133,7 @@ export const SERVICE_GRANTS = {
       ad_flags: ['SELECT'], ad_accounts: ['SELECT'], ad_platform_refs: ['SELECT'], ad_spend: ['SELECT'], ad_geo_place: ['SELECT'],
       ad_plans: RW, ad_jobs: ['SELECT', 'INSERT'],
       ad_plan_versions: ['SELECT', 'INSERT'], ad_audit: ['SELECT', 'INSERT'],
+      ad_oauth_state: ['SELECT', 'INSERT'], // the credentials Lambda (Amazon grant state): insert-only, the state is signed with a key the API role cannot read
       objectives: ['SELECT'], media_items: ['SELECT'], media_item_assets: ['SELECT'], asset_variants: ['SELECT'],
       creative_masters: ['SELECT'], creative_variants: ['SELECT'],
     },

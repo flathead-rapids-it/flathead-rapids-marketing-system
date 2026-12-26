@@ -4,6 +4,7 @@
 import { createDb } from '@frys/db';
 import type { QTx } from '../core/repo.js';
 import type { CredentialsDeps, SecretStore } from '../routes/credentials.js';
+import { grantConfigs } from './oauth-grant.js';
 import { createCredentialsApp } from './app.js';
 
 const runtimeImport = (name: string): Promise<any> => import(name);
@@ -37,6 +38,7 @@ export function realCredentialsDeps(env: NodeJS.ProcessEnv = process.env): Crede
   if (env.CREDENTIAL_SECRET_NAMES) {
     try { out.secretNames = JSON.parse(env.CREDENTIAL_SECRET_NAMES); out.secrets = realSecretStore(); } catch { console.error('CREDENTIAL_SECRET_NAMES is not valid JSON'); }
   }
+  out.grants = grantConfigs(env); // AMAZON_REDIRECT_URI, AMAZON_LWA_REGION, PORTAL_URL (Terraform). Not set: that provider's routes answer 503.
   // No database settings (a local run): the routes answer 503 NOT_CONFIGURED.
   if (env.DATABASE_URL || env.DSQL_ENDPOINT) out.db = createDb({ ...env, DB_POOL_MAX: env.DB_POOL_MAX ?? '1' }) as unknown as QTx;
   return out;
