@@ -48,6 +48,9 @@ locals {
   # "Allowed Return URLs" in the Login with Amazon app. Changing the gateway address means changing it there too.
   amazon_redirect_uri = "${aws_apigatewayv2_api.main.api_endpoint}/ads/v1/credentials/amazon/callback"
 
+  # Google grant: the owner adds this exact value under "Authorized redirect URIs" of the Web application OAuth client.
+  google_redirect_uri = "${aws_apigatewayv2_api.main.api_endpoint}/ads/v1/credentials/google/callback"
+
   # TikTok grant: same gateway route, owner sets this as the app's Redirect URL in the TikTok API for Business portal.
   tiktok_redirect_uri = "${aws_apigatewayv2_api.main.api_endpoint}/ads/v1/credentials/tiktok/callback"
 
@@ -56,6 +59,7 @@ locals {
     AMAZON_REDIRECT_URI     = local.amazon_redirect_uri
     AMAZON_LWA_REGION       = var.amazon_lwa_region
     TIKTOK_REDIRECT_URI     = local.tiktok_redirect_uri
+    GOOGLE_REDIRECT_URI     = local.google_redirect_uri
     PORTAL_URL              = var.ads_portal_url
   }
 }
@@ -83,4 +87,9 @@ output "amazon_redirect_uri" {
 # The value to set as the Redirect URL of the TikTok app (owner step).
 output "tiktok_redirect_uri" {
   value = local.tiktok_redirect_uri
+}
+
+# The value to register under Authorized redirect URIs in the Google OAuth client (owner step).
+output "google_redirect_uri" {
+  value = local.google_redirect_uri
 }

@@ -107,6 +107,7 @@ function CheckBox({ result }: { result: CheckResult }) {
 /** Per platform wording and the keys of the app's own id and secret. */
 const GRANT_COPY: Record<string, { name: string; keys: string[]; where: string; token: string }> = {
   amazon: { name: 'Amazon', keys: ['client_id', 'client_secret'], where: 'under Allowed Return URLs in the platform app (Login with Amazon console, your security profile, Web Settings)', token: 'refresh token' },
+  google: { name: 'Google', keys: ['client_id', 'client_secret'], where: 'under Authorized redirect URIs of your Web application client (Google Cloud console, Google Auth platform, Clients)', token: 'refresh token' },
   tiktok: { name: 'TikTok', keys: ['app_id', 'secret'], where: 'as the Redirect URL of your app (TikTok API for Business portal, My Apps, your app, Basic Information), and save the app', token: 'access token' },
 };
 

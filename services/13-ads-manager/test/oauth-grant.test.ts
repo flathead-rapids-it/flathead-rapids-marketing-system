@@ -118,7 +118,7 @@ describe('authorize', () => {
   it('shows the return URL on the Amazon card, and no other card has one', async () => {
     const list = (await request(app).get('/credentials').set(admin)).body.data;
     expect(list.find((c: any) => c.id === 'amazon_ads').grant).toEqual({ provider: 'amazon', redirect_uri: REDIRECT, region: 'na' });
-    expect(list.filter((c: any) => c.grant)).toHaveLength(1);
+    expect(list.filter((c: any) => c.grant)).toHaveLength(1); // only providers with config show a return URL
   });
 });
 
@@ -260,7 +260,7 @@ describe('callback', () => {
 
 describe('config', () => {
   it('reads Terraform settings per provider and ignores a non-https redirect', () => {
-    expect(Object.keys(PROVIDERS)).toEqual(['amazon', 'tiktok']);
+    expect(Object.keys(PROVIDERS)).toEqual(['amazon', 'tiktok', 'google']);
     expect(grantConfigs({ AMAZON_REDIRECT_URI: REDIRECT, AMAZON_LWA_REGION: 'eu', PORTAL_URL: `${PORTAL}/` })).toEqual({ amazon: { redirectUri: REDIRECT, region: 'eu', portalUrl: PORTAL } });
     expect(grantConfigs({ AMAZON_REDIRECT_URI: 'http://x.test/cb' })).toEqual({});
     expect(grantConfigs({ AMAZON_REDIRECT_URI: REDIRECT, AMAZON_LWA_REGION: 'zz' })).toEqual({});

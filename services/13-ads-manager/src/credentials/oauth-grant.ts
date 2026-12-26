@@ -2,7 +2,7 @@
 //   POST /credentials/:provider/authorize   admin only. Answers {data:{url}}: the platform's consent URL. Nothing else.
 //   GET  /credentials/:provider/callback    PUBLIC (the browser arrives from the platform with no Authorization header). Checks `state`,
 //                                           trades `code` for tokens, stores ONLY the token the adapter needs, redirects to the portal.
-// Amazon (Login with Amazon) and TikTok are wired.
+// Amazon (Login with Amazon), TikTok and Google (Ads + YouTube upload) are wired.
 // Rules: the redirect URI, the hosts and the portal address come from config, never from the request. The code, the tokens, the
 // client secret and the state are never logged, never put in an audit row and never returned. State: random, signed (HMAC with the
 // client secret, a key the web API role cannot read), kept in ad_oauth_state, bound to the admin, 10 minutes, single use.
@@ -69,8 +69,23 @@ export const TIKTOK: GrantProvider = {
   tokenRequest: (a) => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify({ app_id: a.clientId, secret: a.clientSecret, auth_code: a.code }) }),
   readToken: (b) => (b?.code === 0 ? b?.data?.access_token : undefined),
 };
-/** Only Amazon and TikTok are wired. shortcut: the other platforms differ (Google needs access_type=offline and prompt=consent, TikTok uses auth_code, X uses OAuth 1.0a), so they are separate decisions. */
-export const PROVIDERS: Record<string, GrantProvider> = { [AMAZON.id]: AMAZON, [TIKTOK.id]: TIKTOK };
+// Google. Docs (read 2026-12-26): https://developers.google.com/identity/protocols/oauth2/web-server (access_type=offline, prompt=consent, one token endpoint),
+// https://developers.google.com/youtube/v3/docs/videos/insert (youtube.upload allowed), .../videos/update (needs youtube or youtube.force-ssl, NOT youtube.upload).
+const GOOGLE_AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
+const GOOGLE_ADS_SCOPE = 'https://www.googleapis.com/auth/adwords';
+export const GOOGLE: GrantProvider = {
+  id: 'google', channel: 'google_ads', scope: `${GOOGLE_ADS_SCOPE} https://www.googleapis.com/auth/youtube.upload`,
+  authorizeUrl: { na: GOOGLE_AUTH, eu: GOOGLE_AUTH, fe: GOOGLE_AUTH },
+  tokenUrl: { na: GOOGLE_TOKEN, eu: GOOGLE_TOKEN, fe: GOOGLE_TOKEN },
+  clientIdKey: 'client_id', clientSecretKey: 'client_secret', tokenKey: 'refresh_token',
+  env: { redirectUri: 'GOOGLE_REDIRECT_URI', region: 'GOOGLE_OAUTH_REGION' }, // the region setting has no meaning for Google
+  authorizeParams: (a) => ({ access_type: 'offline', prompt: 'consent', client_id: a.clientId, scope: a.scope, response_type: 'code', redirect_uri: a.redirectUri, state: a.state }),
+  // The user may untick a box: if Google lists the granted scopes and Google Ads is missing, store nothing.
+  readToken: (b) => (typeof b?.scope === 'string' && !b.scope.split(' ').includes(GOOGLE_ADS_SCOPE) ? undefined : b?.refresh_token),
+};
+/** Wired: Amazon, TikTok, Google. shortcut: X uses OAuth 1.0a, so it is a separate decision. */
+export const PROVIDERS: Record<string, GrantProvider> = { [AMAZON.id]: AMAZON, [TIKTOK.id]: TIKTOK, [GOOGLE.id]: GOOGLE };
 
 const STATE_TTL_MS = 10 * 60_000;
 const TIMEOUT_MS = 10_000;
