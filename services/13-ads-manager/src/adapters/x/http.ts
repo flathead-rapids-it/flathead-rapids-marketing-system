@@ -1,11 +1,14 @@
 /**
- * X Ads API transport: base URL by lane, OAuth 1.0a signing, local rate limits, error mapping.
+ * X Ads API transport: base URL by lane, OAuth 2.0 bearer token (oauth2.ts), local rate limits, error mapping.
  * Uses ONLY the fetch injected through the context. Never imports a global fetch.
  */
 import { AdsError, scrub } from '@frys/ads-core';
 import type { AdsErrorKind, BaseContext } from '@frys/ads-core';
-import { authorizationHeader, newNonce, pctEncode } from './oauth1.js';
-import type { OAuth1Credentials } from './oauth1.js';
+import { XTokenManager } from './oauth2.js';
+import type { XTokenStore } from './oauth2.js';
+
+/** RFC 3986 percent-encoding (encodeURIComponent leaves !'()* unescaped). */
+const pctEncode = (s: string): string => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 export const PRODUCTION_BASE = 'https://ads-api.x.com/12';
 export const SANDBOX_BASE = 'https://ads-api-sandbox.x.com/12';
@@ -29,7 +32,7 @@ export interface XRequest {
   path: string;
   /** Query parameters. For POST/PUT the API takes its parameters here too. */
   query?: Record<string, string | number | boolean | undefined>;
-  /** JSON body (batch endpoints only). Not signed. */
+  /** JSON body (batch endpoints only). */
   json?: unknown;
   /** Absolute origin instead of the Ads base (the media upload host). Needs a path like `2/media/upload/initialize`. */
   origin?: string;
@@ -40,7 +43,9 @@ export interface XRequest {
 export interface XClientOptions {
   /** Sandbox base URL. Default SANDBOX_BASE. Must be https and must not be the production host. */
   sandboxBaseUrl?: string;
-  nonce?: () => string;
+  /** Where rotated OAuth 2.0 tokens are read and saved. Default: Secrets Manager by ADS_SECRET_NAMES. Tests inject one. */
+  tokenStore?: XTokenStore;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export function assertSandboxBase(url: string): string {
@@ -51,17 +56,9 @@ export function assertSandboxBase(url: string): string {
   return url.replace(/\/+$/, '');
 }
 
-export function credentialsOf(ctx: BaseContext): OAuth1Credentials {
-  const c = ctx.credentials;
-  const need = ['consumer_key', 'consumer_secret', 'access_token', 'access_secret'] as const;
-  const missing = need.filter((k) => !c?.[k]);
-  if (!c || missing.length) throw new AdsError('auth', `X credentials are missing: ${missing.join(', ')}`, { platform: 'x_ads', code: 'missing_credentials' });
-  return { consumer_key: c.consumer_key, consumer_secret: c.consumer_secret, access_token: c.access_token, access_secret: c.access_secret };
-}
-
 export class XClient {
   private readonly sandboxBase: string;
-  private readonly nonce: () => string;
+  private readonly tokens: XTokenManager;
   /** Request times per category (ms). Per process: the executor's rate policy is the shared one. */
   private readonly sent: Record<RateCategory, number[]> = { writes: [], targeting: [], reads: [] };
   /** Set from response headers when X says a window is used up. */
@@ -69,7 +66,7 @@ export class XClient {
 
   constructor(opts: XClientOptions = {}) {
     this.sandboxBase = assertSandboxBase(opts.sandboxBaseUrl ?? SANDBOX_BASE);
-    this.nonce = opts.nonce ?? newNonce;
+    this.tokens = new XTokenManager({ store: opts.tokenStore, sleep: opts.sleep });
   }
 
   baseFor(env: 'sandbox' | 'production'): string {
@@ -92,12 +89,12 @@ export class XClient {
   }
 
   /**
-   * One signed call. `limited:false` is the kill path: no local throttle and no blocked-until check.
+   * One call with a bearer token. `limited:false` is the kill path: no local throttle and no blocked-until check.
    * Returns parsed JSON (the `data` envelope is the caller's business).
    */
   async call(ctx: BaseContext & { account: { env: 'sandbox' | 'production' } }, req: XRequest, opts: { limited: boolean }): Promise<any> {
-    const creds = credentialsOf(ctx);
     const now = ctx.now();
+    const token = await this.tokens.accessToken(ctx); // before the throttle: a missing credential costs no rate budget
     const cats: RateCategory[] = req.method === 'GET' ? [req.category] : req.category === 'targeting' ? ['writes', 'targeting'] : ['writes'];
     if (opts.limited) this.throttle(cats, now.getTime());
 
@@ -107,7 +104,7 @@ export class XClient {
       .map(([k, v]) => [k, String(v)]);
     const qs = params.map(([k, v]) => `${pctEncode(k)}=${pctEncode(v)}`).join('&');
     const headers: Record<string, string> = {
-      Authorization: authorizationHeader({ method: req.method, baseUrl: base, params, creds, timestamp: Math.floor(now.getTime() / 1000), nonce: this.nonce() }),
+      Authorization: `Bearer ${token}`,
       Accept: 'application/json',
     };
     let body: string | undefined;

@@ -195,9 +195,26 @@ describe('check and status', () => {
     expect(r.body.data.credential.status).toBe('unchecked'); // not set, so never shown as ok
   });
 
+  it('X check: never refreshes (a refresh would rotate the single-use token); an expired access token is not an error', async () => {
+    const seen: Array<[string, any]> = [];
+    const f: any = async (u: string, init: any) => { seen.push([u, init?.headers]); return { status: 200, json: async () => ({ data: [{ id: 'abc', name: 'Acct' }] }) }; };
+    const base = { client_id: 'c', client_secret: 's', refresh_token: 'r', access_token: 'at', account_id: 'abc' };
+    const expired = await runCheck('x_ads', { ...base, expires_at: '1' }, f);
+    expect(expired.status).toBe('ok');
+    expect(seen).toEqual([]);
+    const live = await runCheck('x_ads', { ...base, expires_at: '4102444800000' }, f);
+    expect(live.status).toBe('ok');
+    expect(seen).toHaveLength(1);
+    expect(seen[0][0]).toContain('/accounts');
+    expect(seen[0][1].authorization).toBe('Bearer at');
+    const refused: any = async () => ({ status: 401, json: async () => ({}) });
+    expect((await runCheck('x_ads', { ...base, expires_at: '4102444800000' }, refused)).status).toBe('needs_auth');
+    expect((await runCheck('x_ads', { client_id: 'c' }, f)).status).toBe('error');
+  });
+
   it('every channel has a check that never throws on a dead network', async () => {
     const dead = async () => { throw new Error(`down ${SECRET}`); };
-    const full: Record<string, string> = Object.fromEntries(CHANNELS.flatMap((c) => c.fields.map((f) => [f.key, 'v'])));
+    const full: Record<string, string> = { ...Object.fromEntries(CHANNELS.flatMap((c) => c.fields.map((f) => [f.key, 'v']))), expires_at: '4102444800000' };
     for (const c of CHANNELS) {
       const r = await runCheck(c.id, full, dead as any);
       expect(r.status).toBe('error');
@@ -231,19 +248,19 @@ describe('the web API has no credentials routes and no secret access (H2)', () =
 
 describe('X production and sandbox keys must differ (M4)', () => {
   it('refuses to save a secret value that is already the other X channel, in both directions, and writes nothing', async () => {
-    await put('x_ads', 'consumer_key', SECRET);
+    await put('x_ads', 'client_secret', SECRET);
     puts.length = 0;
-    const r = await put('x_sandbox', 'consumer_key', SECRET);
+    const r = await put('x_sandbox', 'client_secret', SECRET);
     expect(r.status).toBe(409);
     expect(r.body.code).toBe('WRONG_LANE');
     expect(JSON.stringify(r.body)).not.toContain(SECRET);
     expect((await put('x_sandbox', 'account_id', '1234')).status).toBe(200); // an id may be shared
-    expect((await put('x_sandbox', 'consumer_key', 'sandbox-key')).status).toBe(200);
-    expect((await put('x_ads', 'consumer_key', 'sandbox-key')).status).toBe(409);
+    expect((await put('x_sandbox', 'client_secret', 'sandbox-key')).status).toBe(200);
+    expect((await put('x_ads', 'client_secret', 'sandbox-key')).status).toBe(409);
     expect(puts).toEqual(['test/x_sandbox', 'test/x_sandbox']);
   });
   it('a check refuses a sandbox secret that holds production keys, with no platform call', async () => {
-    for (const ch of ['x_ads', 'x_sandbox']) for (const k of ['consumer_key', 'consumer_secret', 'access_token', 'access_secret']) vault.set(`test/${ch}`, { value: JSON.stringify({ ...JSON.parse(vault.get(`test/${ch}`)?.value ?? '{}'), [k]: 'same-' + k }), at: new Date('2026-12-24T10:00:00Z') });
+    for (const ch of ['x_ads', 'x_sandbox']) for (const k of ['client_secret', 'refresh_token']) vault.set(`test/${ch}`, { value: JSON.stringify({ ...JSON.parse(vault.get(`test/${ch}`)?.value ?? '{}'), [k]: 'same-' + k }), at: new Date('2026-12-24T10:00:00Z') });
     const r = await request(app).post('/credentials/x_sandbox/check').set(admin);
     expect(r.body.data.result.status).toBe('error');
     expect(r.body.data.result.summary).toContain('other X channel');

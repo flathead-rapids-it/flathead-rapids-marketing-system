@@ -23,7 +23,7 @@ Store from your own terminal, never in chat or git:
 `aws secretsmanager put-secret-value --secret-id frys/ads/meta --secret-string file://meta.json`
 
 JSON shapes (names only): meta `{system_user_token, ad_account_id}`; google `{client_id, client_secret, refresh_token, login_customer_id, customer_id}`;
-tiktok `{app_id, secret, access_token, advertiser_id}`; x `{consumer_key, consumer_secret, access_token, access_secret, account_id}`;
+tiktok `{app_id, secret, access_token, advertiser_id}`; x `{client_id, client_secret, refresh_token, access_token, expires_at, account_id, funding_instrument_id}` (OAuth 2.0; the adapter rewrites refresh_token, access_token and expires_at);
 amazon `{client_id, client_secret, refresh_token, profile_id}`.
 
 ## Who may read what

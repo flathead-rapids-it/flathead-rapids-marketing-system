@@ -17,10 +17,9 @@ export interface ChannelDef {
 const f = (key: string, label: string, kind: FieldKind, required: boolean, help: string): FieldDef => ({ key, label, kind, required, help });
 
 const X_FIELDS = [
-  f('consumer_key', 'API key (consumer key)', 'secret', true, 'X developer console, your app, Keys and tokens.'),
-  f('consumer_secret', 'API key secret', 'secret', true, 'Shown once when the key is made. Regenerate if lost.'),
-  f('access_token', 'Access token', 'secret', true, 'For a user who has access to the ad account. Regenerate after the Ads API access is approved.'),
-  f('access_secret', 'Access token secret', 'secret', true, 'Comes with the access token.'),
+  f('client_id', 'OAuth 2.0 client id', 'id', true, 'X developer console, your app, Keys and tokens, OAuth 2.0 Client ID (turn OAuth 2.0 on in the app settings first).'),
+  f('client_secret', 'OAuth 2.0 client secret', 'secret', true, 'Same page. Shown once. The app type must be Web App or Automated App (a confidential client).'),
+  f('refresh_token', 'Refresh token', 'secret', true, 'Made by Connect X (or the one-time token exchange). It changes by itself every time the access token is renewed; do not paste an old one.'),
   f('account_id', 'Ad account id', 'id', true, 'The X Ads account id (a short code, not the @handle).'),
   f('funding_instrument_id', 'Funding instrument id', 'id', true, 'The payment method on the ad account. The X adapter refuses to create or edit ads without it.'),
 ];
@@ -58,7 +57,7 @@ export const CHANNELS: ChannelDef[] = [
   },
   {
     id: 'x_ads', label: 'X ads', group: 'ads', format: 'json',
-    help: 'X Ads API keys and a user access token.', fields: X_FIELDS,
+    help: 'X app (OAuth 2.0) and a refresh token from a user who has access to the ad account. Tokens renew themselves; the server saves each new one.', fields: X_FIELDS,
   },
   {
     id: 'x_sandbox', label: 'X ads (sandbox, test only)', group: 'ads', format: 'json',

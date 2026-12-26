@@ -9,7 +9,7 @@ import { createAdapter } from '../../src/adapters/x/index';
 import { RATE_WINDOWS, XClient, assertSandboxBase } from '../../src/adapters/x/http';
 import { ACCOUNT, XFixture } from './x-fixture';
 
-const SECRETS = { consumer_key: 'ck_test_0001', consumer_secret: 'cs_test_SECRET_0002', access_token: 'at_test_0003', access_secret: 'as_test_SECRET_0004', funding_instrument_id: 'fi_test_1' };
+const SECRETS = { client_id: 'cid_test_0001', client_secret: 'csec_test_SECRET_0002', access_token: 'at_test_0003', refresh_token: 'rt_test_SECRET_0004', expires_at: '4102444800000', funding_instrument_id: 'fi_test_1' };
 
 /** The testkit contexts carry no credentials; give every context the fake ones, like the executor would. */
 function withCreds<T extends AdsAdapter>(a: T, creds: Record<string, string> = SECRETS): T {
@@ -65,7 +65,7 @@ describe('X adapter: lane and base URL', () => {
     await adapter.create(plan, resolved, t.ctx);
     expect(f.calls.length).toBeGreaterThan(5);
     expect(new Set(f.calls.map((c) => c.host))).toEqual(new Set(['ads-api-sandbox.x.com']));
-    expect(f.calls.every((c) => /^OAuth /.test(c.auth))).toBe(true);
+    expect(f.calls.every((c) => /^Bearer at_test_0003$/.test(c.auth))).toBe(true);
     for (const c of f.calls) for (const s of Object.values(SECRETS)) if (s.includes('SECRET')) expect(c.auth).not.toContain(s);
   });
 
@@ -338,7 +338,7 @@ describe('X adapter: replaceGeo, activate, kill path', () => {
     expect(f.writes().slice(before).map((c) => [c.method, c.path.split('/')[2], c.query.entity_status])).toEqual([['PUT', 'line_items', 'ACTIVE'], ['PUT', 'campaigns', 'ACTIVE']]);
   });
 
-  it('the kill path is not throttled and does not need a guard or credentials beyond the OAuth keys', async () => {
+  it('the kill path is not throttled and does not need a guard or credentials beyond the OAuth 2.0 tokens', async () => {
     const { f, adapter, plan, resolved, t } = await prepared();
     const [ad] = await adapter.create(plan, resolved, t.ctx);
     await adapter.activate(ad, activateContext(t.ctx));
@@ -393,7 +393,7 @@ describe('X adapter: rate limits and errors', () => {
   it('401 is auth, 400 is permanent, and no message carries a credential', async () => {
     const mk = (status: number, message: string): FetchFn => async () => ({ status, headers: { get: () => null }, text: async () => JSON.stringify({ errors: [{ code: 'E', message }] }) });
     const c = new XClient();
-    const e1 = await c.call(ctx(mk(401, 'bad oauth_token=abcdefghijkl and Bearer abcdefghijklmnop')), { method: 'GET', path: 'a', category: 'reads' }, { limited: true }).catch((e) => e);
+    const e1 = await c.call(ctx(mk(401, 'bad access_token=abcdefghijkl and Bearer abcdefghijklmnop')), { method: 'GET', path: 'a', category: 'reads' }, { limited: true }).catch((e) => e);
     expect(e1).toBeInstanceOf(AdsError);
     expect(e1.kind).toBe('auth');
     expect(e1.message).not.toMatch(/abcdefghijkl/);

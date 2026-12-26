@@ -52,10 +52,9 @@ export function liveCredentialsClient(api: Pick<Api, 'request'>): CredentialsCli
 
 const F = (key: string, label: string, kind: 'secret' | 'id', required: boolean, help: string): CredField => ({ key, label, kind, required, help, present: false });
 const X = [
-  F('consumer_key', 'API key (consumer key)', 'secret', true, 'X developer console, your app, Keys and tokens.'),
-  F('consumer_secret', 'API key secret', 'secret', true, 'Shown once when the key is made.'),
-  F('access_token', 'Access token', 'secret', true, 'For a user who has access to the ad account.'),
-  F('access_secret', 'Access token secret', 'secret', true, 'Comes with the access token.'),
+  F('client_id', 'OAuth 2.0 client id', 'id', true, 'X developer console, your app, Keys and tokens.'),
+  F('client_secret', 'OAuth 2.0 client secret', 'secret', true, 'Same page. Shown once.'),
+  F('refresh_token', 'Refresh token', 'secret', true, 'Made by Connect X. It changes by itself.'),
   F('account_id', 'Ad account id', 'id', true, 'The X Ads account id.'),
   F('funding_instrument_id', 'Funding instrument id', 'id', true, 'The payment method on the ad account.'),
 ];
@@ -68,7 +67,7 @@ export function fixtureChannels(): CredChannel[] {
     ch('meta_ads', 'Meta ads (Facebook, Instagram)', 'ads', 'Used to create and manage paid ads.', [F('system_user_token', 'System user token', 'secret', true, 'Business Settings, System users, Generate token. Needs ads_management and ads_read.'), F('ad_account_id', 'Ad account id', 'id', false, 'act_ followed by digits.')], 'frys-staging/ads/meta'),
     ch('google_ads', 'Google Ads and YouTube', 'ads', 'OAuth client plus a refresh token.', [F('client_id', 'OAuth client id', 'id', true, 'Google Cloud console, Credentials.'), F('client_secret', 'OAuth client secret', 'secret', true, 'Same page as the client id.'), F('refresh_token', 'Refresh token', 'secret', true, 'From the consent step.'), F('customer_id', 'Customer id', 'id', true, 'The 10-digit customer id.'), F('login_customer_id', 'Manager (MCC) id', 'id', false, 'Only if reached through a manager account.'), F('developer_token', 'Developer token', 'secret', false, 'Not used today.')], 'frys-staging/ads/google'),
     ch('tiktok_ads', 'TikTok ads', 'ads', 'TikTok Business API app and access token.', [F('app_id', 'App id', 'id', true, 'TikTok developer portal.'), F('secret', 'App secret', 'secret', true, 'Same page as the app id.'), F('access_token', 'Access token', 'secret', true, 'Made from the auth_code (lasts one hour, works once).'), F('advertiser_id', 'Advertiser id', 'id', true, 'The TikTok Ads account id.')], 'frys-staging/ads/tiktok'),
-    ch('x_ads', 'X ads', 'ads', 'X Ads API keys and a user access token.', X.map((f) => ({ ...f })), 'frys-staging/ads/x'),
+    ch('x_ads', 'X ads', 'ads', 'X app (OAuth 2.0) and a refresh token.', X.map((f) => ({ ...f })), 'frys-staging/ads/x'),
     ch('x_sandbox', 'X ads (sandbox, test only)', 'ads', 'Same shape as X ads, with the sandbox keys.', X.map((f) => ({ ...f })), 'frys-staging/ads/x-sandbox'),
     ch('amazon_ads', 'Amazon ads', 'ads', 'Only needed if Amazon ads are turned on.', [F('client_id', 'Login with Amazon client id', 'id', true, 'Login with Amazon console.'), F('client_secret', 'Login with Amazon client secret', 'secret', true, 'Same page.'), F('refresh_token', 'Refresh token', 'secret', true, 'From the Amazon Ads authorization.'), F('profile_id', 'Profile id', 'id', true, 'The Amazon Ads profile id.')], 'frys-staging/ads/amazon'),
     ch('meta_publisher', 'Meta posting (Facebook Page, Instagram)', 'publisher', 'The token the Channel Publisher uses for organic posts.', [F('token', 'System user token', 'secret', true, 'Business Settings, System users, Generate token.')], 'frys-staging/channels/meta-system-user-token'),

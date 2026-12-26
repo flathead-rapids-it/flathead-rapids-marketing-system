@@ -55,7 +55,7 @@ describe('sample-data client', () => {
 
   it('keeps separate state per client and does not share fixtures between calls', async () => {
     const a = createFixtureCredentials(); const b = createFixtureCredentials();
-    await a.setField('x_ads', 'consumer_key', 'k');
+    await a.setField('x_ads', 'client_id', 'k');
     expect((await b.list()).find((r) => r.id === 'x_ads')!.fields[0].present).toBe(false);
     expect(fixtureChannels().find((r) => r.id === 'x_ads')!.fields[0].present).toBe(false);
   });
