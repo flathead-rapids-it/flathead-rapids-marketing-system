@@ -414,7 +414,7 @@ paths:
       parameters:
         - { name: provider, in: path, required: true, schema: { type: string, enum: [amazon] } }
       responses:
-        '200': { description: The consent URL, content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { url: { type: string } } } } } } } }
+        '200': { description: 'The consent URL', content: { application/json: { schema: { type: object, properties: { data: { type: object, properties: { url: { type: string } } } } } } } }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
@@ -431,7 +431,7 @@ paths:
         - { name: error, in: query, schema: { type: string } }
       responses:
         '302': { description: Stored. Redirects to the portal Credentials page }
-        '400': { description: A plain page. The state is not valid, was used, or the platform said no }
+        '400': { description: 'A plain page: the state is not valid or was used, or the platform said no' }
         '502': { description: A plain page. The platform or Secrets Manager did not accept it }
 
 components:
