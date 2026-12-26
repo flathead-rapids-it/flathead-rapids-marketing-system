@@ -2,7 +2,7 @@
 //   POST /credentials/:provider/authorize   admin only. Answers {data:{url}}: the platform's consent URL. Nothing else.
 //   GET  /credentials/:provider/callback    PUBLIC (the browser arrives from the platform with no Authorization header). Checks `state`,
 //                                           trades `code` for tokens, stores ONLY the token the adapter needs, redirects to the portal.
-// Amazon (Login with Amazon), TikTok and Google (Ads + YouTube upload) are wired.
+// Amazon (Login with Amazon), TikTok, Google (Ads + YouTube upload) and X (OAuth 2.0 with PKCE) are wired.
 // Rules: the redirect URI, the hosts and the portal address come from config, never from the request. The code, the tokens, the
 // client secret and the state are never logged, never put in an audit row and never returned. State: random, signed (HMAC with the
 // client secret, a key the web API role cannot read), kept in ad_oauth_state, bound to the admin, 10 minutes, single use.
@@ -43,9 +43,13 @@ export interface GrantProvider {
   /** Name of the query parameter that carries the code on the way back. Default `code`. */
   codeParam?: string;
   /** The token request. Default: a form body with grant_type, code, redirect_uri, client_id, client_secret. */
-  tokenRequest?: (a: { code: string; clientId: string; clientSecret: string; redirectUri: string }) => { headers: Record<string, string>; body: string };
+  tokenRequest?: (a: { code: string; clientId: string; clientSecret: string; redirectUri: string; codeVerifier?: string }) => { headers: Record<string, string>; body: string };
   /** Picks the token to store out of the platform's JSON answer. Default: `refresh_token`. */
   readToken?: (body: any) => unknown;
+  /** PKCE (S256). The verifier is never stored: it is derived from the signed state with the client secret, so the callback can rebuild it. */
+  pkce?: boolean;
+  /** More keys to store next to `tokenKey`, from the platform's answer (X: the access token and when it ends). Each value must be a short string. */
+  extraStore?: (body: any, nowMs: number) => Record<string, string>;
 }
 
 // Docs (read 2026-12-26): https://d3a0d0y2hgofx6.cloudfront.net/en-us/guides/get-started/create-authorization-grant.md and .../authorization-grants.md
@@ -84,8 +88,29 @@ export const GOOGLE: GrantProvider = {
   // The user may untick a box: if Google lists the granted scopes and Google Ads is missing, store nothing.
   readToken: (b) => (typeof b?.scope === 'string' && !b.scope.split(' ').includes(GOOGLE_ADS_SCOPE) ? undefined : b?.refresh_token),
 };
-/** Wired: Amazon, TikTok, Google. shortcut: X uses OAuth 1.0a, so it is a separate decision. */
-export const PROVIDERS: Record<string, GrantProvider> = { [AMAZON.id]: AMAZON, [TIKTOK.id]: TIKTOK, [GOOGLE.id]: GOOGLE };
+// X (Ads API, OAuth 2.0 user context). Docs read 2026-12-26: https://docs.x.com/fundamentals/authentication/oauth-2-0/user-access-token
+// Consent: https://x.com/i/oauth2/authorize with PKCE. Token: POST https://api.x.com/2/oauth2/token, form body, Basic auth for a confidential client.
+// The code must be traded within 30 seconds. `offline.access` is needed to get a refresh token. The Ads scope names ads.read/ads.write come from the
+// Ads API page; whether they appear on the consent screen for a new app is UNVERIFIED (see ads-x-oauth2-handover.md).
+export const X: GrantProvider = {
+  id: 'x', channel: 'x_ads', scope: 'ads.read ads.write media.write tweet.read users.read offline.access',
+  authorizeUrl: { na: 'https://x.com/i/oauth2/authorize', eu: 'https://x.com/i/oauth2/authorize', fe: 'https://x.com/i/oauth2/authorize' },
+  tokenUrl: { na: 'https://api.x.com/2/oauth2/token', eu: 'https://api.x.com/2/oauth2/token', fe: 'https://api.x.com/2/oauth2/token' },
+  clientIdKey: 'client_id', clientSecretKey: 'client_secret', tokenKey: 'refresh_token',
+  env: { redirectUri: 'X_REDIRECT_URI', region: 'X_REGION' },
+  pkce: true,
+  tokenRequest: (a) => ({
+    headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', authorization: `Basic ${Buffer.from(`${a.clientId}:${a.clientSecret}`).toString('base64')}` },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code: a.code, redirect_uri: a.redirectUri, code_verifier: a.codeVerifier ?? '' }).toString(),
+  }),
+  extraStore: (b, now): Record<string, string> => {
+    const at = b?.access_token;
+    const sec = Number(b?.expires_in);
+    return typeof at === 'string' && at && at.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(at) ? { access_token: at, expires_at: String(now + (Number.isFinite(sec) && sec > 0 ? sec : 7200) * 1000) } : {};
+  },
+};
+/** Wired: Amazon, TikTok, Google, X. */
+export const PROVIDERS: Record<string, GrantProvider> = { [AMAZON.id]: AMAZON, [TIKTOK.id]: TIKTOK, [GOOGLE.id]: GOOGLE, [X.id]: X };
 
 const STATE_TTL_MS = 10 * 60_000;
 const TIMEOUT_MS = 10_000;
@@ -104,6 +129,9 @@ export function grantConfigs(env: NodeJS.ProcessEnv): Record<string, GrantConfig
 
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 const sign = (secret: string, provider: string, nonce: string, exp: number, user: string): string => createHmac('sha256', secret).update(`${provider}.${nonce}.${exp}.${user}`).digest('base64url');
+/** PKCE verifier: 43 URL-safe characters that only this server can rebuild (it needs the client secret and the signed state). */
+const verifierOf = (secret: string, state: string): string => createHmac('sha256', secret).update(`pkce.${state}`).digest('base64url');
+const challengeOf = (verifier: string): string => createHash('sha256').update(verifier).digest('base64url');
 const same = (a: string, b: string): boolean => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** A short platform error code (access_denied, invalid_grant). Anything else is dropped, so free text never reaches a page or a row. */
@@ -150,6 +178,7 @@ export function mountOAuthGrant(r: express.Router, deps: CredentialsDeps, auth: 
     const url = new URL(p.authorizeUrl[c.region]);
     const params = p.authorizeParams?.({ clientId: k.id, redirectUri: c.redirectUri, state, scope: p.scope }) ?? { client_id: k.id, scope: p.scope, response_type: 'code', redirect_uri: c.redirectUri, state };
     for (const [key, v] of Object.entries(params)) url.searchParams.set(key, v);
+    if (p.pkce) { url.searchParams.set('code_challenge', challengeOf(verifierOf(k.secret, state))); url.searchParams.set('code_challenge_method', 'S256'); }
     res.json({ data: { url: url.toString() } });
   }));
 
@@ -200,6 +229,7 @@ export function mountOAuthGrant(r: express.Router, deps: CredentialsDeps, auth: 
 
     // Trade the code for tokens, server side, with the client secret. Only the refresh token is kept.
     let token = '';
+    let extra: Record<string, string> = {};
     let httpStatus = 0;
     let errCode = 'unknown';
     const ctl = new AbortController();
@@ -207,7 +237,7 @@ export function mountOAuthGrant(r: express.Router, deps: CredentialsDeps, auth: 
     try {
       const resp = await doFetch(p.tokenUrl[c.region], {
         method: 'POST', signal: ctl.signal,
-        ...(p.tokenRequest?.({ code, clientId: k.id, clientSecret: k.secret, redirectUri: c.redirectUri }) ?? {
+        ...(p.tokenRequest?.({ code, clientId: k.id, clientSecret: k.secret, redirectUri: c.redirectUri, codeVerifier: p.pkce ? verifierOf(k.secret, state) : undefined }) ?? {
           headers: { 'content-type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: c.redirectUri, client_id: k.id, client_secret: k.secret }).toString(),
         }),
@@ -216,7 +246,7 @@ export function mountOAuthGrant(r: express.Router, deps: CredentialsDeps, auth: 
       let body: any = null;
       try { body = await resp.json(); } catch { /* no JSON */ }
       const got = (p.readToken ?? ((b: any) => b?.refresh_token))(body);
-      if (resp.status === 200 && typeof got === 'string' && got) token = got;
+      if (resp.status === 200 && typeof got === 'string' && got) { token = got; extra = p.extraStore?.(body, h.now().getTime()) ?? {}; }
       else errCode = codeOf(body?.error);
     } catch { errCode = 'network'; } finally { clearTimeout(timer); }
     if (!token || token.length > 4096 || /[\u0000-\u001f\u007f]/.test(token)) {
@@ -232,7 +262,7 @@ export function mountOAuthGrant(r: express.Router, deps: CredentialsDeps, auth: 
     }
     // Same audit rows as a field write, so the card shows who changed it and the status goes back to “Not checked”.
     await note(db, actor(user), 'credential_write', undefined, { channel: p.channel, field: p.tokenKey, via: `${p.id}_grant` });
-    try { await k.s.write(k.name, JSON.stringify({ ...fresh.values, [p.tokenKey]: token })); } catch {
+    try { await k.s.write(k.name, JSON.stringify({ ...fresh.values, ...extra, [p.tokenKey]: token })); } catch {
       console.error('oauth grant: secret write failed'); // no detail: an SDK message may name the secret
       await note(db, actor(user), 'credential_write_failed', undefined, { channel: p.channel, field: p.tokenKey, via: `${p.id}_grant` }).catch(() => undefined);
       return page(res, 502, 'Could not store the token', 'Secrets Manager did not accept the change. Try again from Settings > Credentials.', p);
