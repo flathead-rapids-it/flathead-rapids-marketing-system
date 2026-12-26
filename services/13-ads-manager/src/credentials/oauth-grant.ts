@@ -103,7 +103,7 @@ export const X: GrantProvider = {
     headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', authorization: `Basic ${Buffer.from(`${a.clientId}:${a.clientSecret}`).toString('base64')}` },
     body: new URLSearchParams({ grant_type: 'authorization_code', code: a.code, redirect_uri: a.redirectUri, code_verifier: a.codeVerifier ?? '' }).toString(),
   }),
-  extraStore: (b, now) => {
+  extraStore: (b, now): Record<string, string> => {
     const at = b?.access_token;
     const sec = Number(b?.expires_in);
     return typeof at === 'string' && at && at.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(at) ? { access_token: at, expires_at: String(now + (Number.isFinite(sec) && sec > 0 ? sec : 7200) * 1000) } : {};

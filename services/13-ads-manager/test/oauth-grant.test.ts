@@ -260,7 +260,7 @@ describe('callback', () => {
 
 describe('config', () => {
   it('reads Terraform settings per provider and ignores a non-https redirect', () => {
-    expect(Object.keys(PROVIDERS)).toEqual(['amazon', 'tiktok', 'google']);
+    expect(Object.keys(PROVIDERS)).toEqual(['amazon', 'tiktok', 'google', 'x']);
     expect(grantConfigs({ AMAZON_REDIRECT_URI: REDIRECT, AMAZON_LWA_REGION: 'eu', PORTAL_URL: `${PORTAL}/` })).toEqual({ amazon: { redirectUri: REDIRECT, region: 'eu', portalUrl: PORTAL } });
     expect(grantConfigs({ AMAZON_REDIRECT_URI: 'http://x.test/cb' })).toEqual({});
     expect(grantConfigs({ AMAZON_REDIRECT_URI: REDIRECT, AMAZON_LWA_REGION: 'zz' })).toEqual({});
