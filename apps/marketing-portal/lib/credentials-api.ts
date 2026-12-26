@@ -25,6 +25,8 @@ export interface CredChannel {
   changed_by: { id: string; name: string } | null;
   status: CredStatus;
   last_check: { at: string; summary: string } | null;
+  /** Only a channel with a platform sign-in (OAuth grant): the return URL to register with the platform. Null when the server is not set up for it. */
+  grant?: { provider: string; redirect_uri: string; region: string } | null;
 }
 export interface CheckFact { label: string; items: string[] }
 export interface CheckResult { status: 'ok' | 'needs_auth' | 'error'; summary: string; facts: CheckFact[] }
@@ -34,6 +36,8 @@ export interface CredentialsClient {
   /** Write-only. The answer is the channel's metadata, never the value. */
   setField(channel: string, field: string, value: string): Promise<CredChannel>;
   check(channel: string): Promise<{ result: CheckResult; credential: CredChannel }>;
+  /** Starts a platform sign-in. The answer is the platform's consent URL (no token); the page then goes there. */
+  startGrant(provider: string): Promise<string>;
 }
 
 export function liveCredentialsClient(api: Pick<Api, 'request'>): CredentialsClient {
@@ -42,6 +46,7 @@ export function liveCredentialsClient(api: Pick<Api, 'request'>): CredentialsCli
     list: async () => (await r<{ data: CredChannel[] }>('GET', P)).data,
     setField: async (c, f, value) => (await r<{ data: CredChannel }>('PUT', `${P}/${enc(c)}/fields/${enc(f)}`, { value })).data,
     check: async (c) => (await r<{ data: { result: CheckResult; credential: CredChannel } }>('POST', `${P}/${enc(c)}/check`, {})).data,
+    startGrant: async (p) => (await r<{ data: { url: string } }>('POST', `${P}/${enc(p)}/authorize`, {})).data.url,
   };
 }
 
@@ -96,6 +101,7 @@ export function createFixtureCredentials(who = { id: 'sample-admin', name: 'Samp
       c.changed_at = now().toISOString(); c.changed_by = who; c.status = 'unchecked';
       return copy(c);
     },
+    startGrant: async () => { throw Object.assign(new Error('Sample data: no platform sign-in is available.'), { status: 503 }); },
     check: async (id) => {
       const c = get(id);
       const at = now().toISOString();

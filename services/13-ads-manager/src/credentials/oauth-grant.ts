@@ -1,0 +1,202 @@
+// OAuth 2.0 authorization-code grant for a platform credential, driven from Settings > Credentials. One flow, one provider table (PROVIDERS).
+//   POST /credentials/:provider/authorize   admin only. Answers {data:{url}}: the platform's consent URL. Nothing else.
+//   GET  /credentials/:provider/callback    PUBLIC (the browser arrives from the platform with no Authorization header). Checks `state`,
+//                                           trades `code` for tokens, stores ONLY the refresh token, redirects to the portal.
+// Only Amazon (Login with Amazon) is wired today.
+// Rules: the redirect URI, the hosts and the portal address come from config, never from the request. The code, the tokens, the
+// client secret and the state are never logged, never put in an audit row and never returned. State: random, signed (HMAC with the
+// client secret, a key the web API role cannot read), kept in ad_oauth_state, bound to the admin, 10 minutes, single use.
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import express from 'express';
+import { note } from '../executor/plans.js';
+import { HttpError, adminOnly, caller, needDb, rememberCaller, route } from '../routes/common.js';
+import type { CredentialsDeps, SecretStore } from '../routes/credentials.js';
+import type { Fetch } from './checks.js';
+
+export type Region = 'na' | 'eu' | 'fe';
+export interface GrantConfig {
+  /** The one return URL registered with the platform: <API base>/ads/v1/credentials/<provider>/callback. Fixed by Terraform. */
+  redirectUri: string;
+  region: Region;
+  /** Where the browser goes after a good grant (no trailing slash). Fixed by Terraform. */
+  portalUrl: string;
+}
+
+/** What differs per platform. Add one entry to PROVIDERS (and its env in Terraform) to reuse the flow; the routes, state store and tests stay. */
+export interface GrantProvider {
+  /** The route segment: /credentials/<id>/authorize and /credentials/<id>/callback. */
+  id: string;
+  /** The catalog channel whose secret receives the token. */
+  channel: string;
+  authorizeUrl: Record<Region, string>;
+  tokenUrl: Record<Region, string>;
+  scope: string;
+  /** Keys of the stored secret JSON: the app's client id and secret (read), and where the refresh token goes (written, alone). */
+  clientIdKey: string;
+  clientSecretKey: string;
+  tokenKey: string;
+  /** Environment variable names Terraform sets for this provider. */
+  env: { redirectUri: string; region: string };
+}
+
+// Docs (read 2026-12-26): https://d3a0d0y2hgofx6.cloudfront.net/en-us/guides/get-started/create-authorization-grant.md and .../authorization-grants.md
+export const AMAZON: GrantProvider = {
+  id: 'amazon', channel: 'amazon_ads', scope: 'advertising::campaign_management',
+  authorizeUrl: { na: 'https://www.amazon.com/ap/oa', eu: 'https://eu.account.amazon.com/ap/oa', fe: 'https://apac.account.amazon.com/ap/oa' },
+  tokenUrl: { na: 'https://api.amazon.com/auth/o2/token', eu: 'https://api.amazon.co.uk/auth/o2/token', fe: 'https://api.amazon.co.jp/auth/o2/token' },
+  clientIdKey: 'client_id', clientSecretKey: 'client_secret', tokenKey: 'refresh_token',
+  env: { redirectUri: 'AMAZON_REDIRECT_URI', region: 'AMAZON_LWA_REGION' },
+};
+/** Only Amazon is wired. shortcut: the other platforms differ (Google needs access_type=offline and prompt=consent, TikTok uses auth_code, X uses OAuth 1.0a), so they are separate decisions. */
+export const PROVIDERS: Record<string, GrantProvider> = { [AMAZON.id]: AMAZON };
+
+const STATE_TTL_MS = 10 * 60_000;
+const TIMEOUT_MS = 10_000;
+
+/** Reads the settings Terraform sets, per provider. A provider with no https redirect URI is left out: its routes answer 503. */
+export function grantConfigs(env: NodeJS.ProcessEnv): Record<string, GrantConfig> {
+  const out: Record<string, GrantConfig> = {};
+  for (const p of Object.values(PROVIDERS)) {
+    const redirectUri = env[p.env.redirectUri]?.trim();
+    const region = (env[p.env.region]?.trim() || 'na') as Region;
+    if (!redirectUri || !/^https:\/\//.test(redirectUri) || !(region in p.authorizeUrl)) continue;
+    out[p.id] = { redirectUri, region, portalUrl: (env.PORTAL_URL?.trim() || 'https://marketing.flatheadrapids.com').replace(/\/+$/, '') };
+  }
+  return out;
+}
+
+const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
+const sign = (secret: string, provider: string, nonce: string, exp: number, user: string): string => createHmac('sha256', secret).update(`${provider}.${nonce}.${exp}.${user}`).digest('base64url');
+const same = (a: string, b: string): boolean => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
+const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** A short platform error code (access_denied, invalid_grant). Anything else is dropped, so free text never reaches a page or a row. */
+const codeOf = (v: unknown): string => (typeof v === 'string' && /^[a-z_]{1,40}$/.test(v) ? v : 'unknown');
+
+export interface GrantHelpers {
+  store(): SecretStore;
+  secretName(channel: string): string;
+  parse(channel: string, raw: string | null): { values: Record<string, string>; malformed: boolean };
+  now(): Date;
+}
+
+export function mountOAuthGrant(r: express.Router, deps: CredentialsDeps, auth: express.RequestHandler, h: GrantHelpers): void {
+  const doFetch: Fetch = deps.fetch ?? ((url, init) => (globalThis.fetch as any)(url, init));
+  const provider = (req: any): { p: GrantProvider; c: GrantConfig } => {
+    const p = Object.hasOwn(PROVIDERS, String(req.params.provider)) ? PROVIDERS[String(req.params.provider)] : undefined;
+    if (!p) throw new HttpError(404, 'NOT_FOUND', 'No such sign-in');
+    const c = deps.grants?.[p.id];
+    if (!c) throw new HttpError(503, 'NOT_CONFIGURED', 'This sign-in is not set up on the server yet');
+    return { p, c };
+  };
+  const actor = (id: string) => ({ actor: id, actor_type: 'user' as const });
+  /** The client id and secret, or why they are not usable. */
+  async function appKeys(p: GrantProvider) {
+    const s = h.store();
+    const name = h.secretName(p.channel);
+    const cur = (await s.describe(name)).hasValue ? h.parse(p.channel, await s.read(name)) : { values: {} as Record<string, string>, malformed: false };
+    return { s, name, malformed: cur.malformed, id: cur.values[p.clientIdKey], secret: cur.values[p.clientSecretKey] };
+  }
+
+  r.post('/credentials/:provider/authorize', auth, adminOnly, route(async (req, res) => {
+    const db = needDb(deps);
+    const { p, c } = provider(req);
+    const k = await appKeys(p);
+    if (k.malformed) throw new HttpError(409, 'WRONG_STATE', 'The stored value is not the expected JSON. Replace it from your own terminal (see the handover doc).');
+    if (!k.id || !k.secret) throw new HttpError(409, 'WRONG_STATE', 'Store the client id and client secret first.');
+    const who = caller(req);
+    await rememberCaller(db, who);
+    const nonce = randomBytes(24).toString('base64url');
+    const exp = Math.floor((h.now().getTime() + STATE_TTL_MS) / 1000);
+    const state = `${nonce}.${exp}.${sign(k.secret, p.id, nonce, exp, who.id)}`;
+    await db.query('INSERT INTO ad_oauth_state (key, channel, user_id, expires_at) VALUES ($1, $2, $3, $4)', [`i:${sha(state)}`, p.channel, who.id, new Date(exp * 1000).toISOString()]);
+    await note(db, actor(who.id), 'oauth_grant_started', undefined, { channel: p.channel, provider: p.id });
+    const url = new URL(p.authorizeUrl[c.region]);
+    for (const [key, v] of Object.entries({ client_id: k.id, scope: p.scope, response_type: 'code', redirect_uri: c.redirectUri, state })) url.searchParams.set(key, v);
+    res.json({ data: { url: url.toString() } });
+  }));
+
+  // ---- The browser comes back from the platform. No sign-in is possible here, so `state` is the only proof; it is checked first.
+  const page = (res: express.Response, status: number, title: string, text: string, p?: GrantProvider) => {
+    res.status(status);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer'); // the URL may hold the code
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const base = (p && deps.grants?.[p.id]?.portalUrl) || 'https://marketing.flatheadrapids.com';
+    const link = `<p><a href="${esc(`${base}/settings/credentials/${p ? `?open=${p.channel}` : ''}`)}">Back to Settings &gt; Credentials</a></p>`;
+    res.type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:2rem auto;padding:0 1rem}a{display:inline-block;padding:.75rem 0}</style></head><body><h1>${esc(title)}</h1><p>${esc(text)}</p>${link}</body></html>`);
+  };
+  const stale = 'This link is not valid, has expired or was already used. Go back to Settings > Credentials and start again.';
+
+  r.get('/credentials/:provider/callback', route(async (req, res) => {
+    const { p, c } = provider(req);
+    const db = needDb(deps);
+    const q = req.query ?? {};
+    const state = typeof q.state === 'string' ? q.state : '';
+    if (!state || state.length > 300) return page(res, 400, 'Link not valid', stale, p);
+    const row = (await db.query('SELECT user_id, channel, expires_at FROM ad_oauth_state WHERE key = $1', [`i:${sha(state)}`])).rows[0];
+    if (!row || row.channel !== p.channel || new Date(row.expires_at).getTime() <= h.now().getTime()) return page(res, 400, 'Link not valid', stale, p);
+    const user = String(row.user_id);
+    const k = await appKeys(p);
+    // The signature proves the server made this state, for this provider and this admin. Without the client secret nothing can be checked: stop.
+    const [nonce, expText, mac] = state.split('.');
+    if (k.malformed || !k.id || !k.secret || !nonce || !mac || !/^\d+$/.test(expText ?? '') || !same(sign(k.secret, p.id, nonce, Number(expText), user), mac)) {
+      return page(res, 400, 'Link not valid', stale, p);
+    }
+    // Consume it: the second insert of the same key does nothing, so a replay (or a race) gets no further.
+    const used = await db.query('INSERT INTO ad_oauth_state (key, channel, user_id, expires_at) VALUES ($1, $2, $3, $4) ON CONFLICT (key) DO NOTHING RETURNING key', [`u:${sha(state)}`, p.channel, user, new Date(row.expires_at).toISOString()]);
+    if (!used.rows.length) return page(res, 400, 'Link not valid', stale, p);
+
+    const fail = (reason: string, extra: Record<string, unknown> = {}) => note(db, actor(user), 'oauth_grant_failed', undefined, { channel: p.channel, provider: p.id, reason, ...extra });
+    if (q.error !== undefined) {
+      const why = codeOf(q.error);
+      await note(db, actor(user), 'oauth_grant_denied', undefined, { channel: p.channel, provider: p.id, error: why });
+      return page(res, 400, 'Access was not given', `The platform answered “${why}”. Nothing was stored. You can try again from Settings > Credentials.`, p);
+    }
+    const code = typeof q.code === 'string' ? q.code : '';
+    if (!code || code.length > 2048) {
+      await fail('no_code');
+      return page(res, 400, 'No code was sent', 'Nothing was stored. Try again from Settings > Credentials.', p);
+    }
+
+    // Trade the code for tokens, server side, with the client secret. Only the refresh token is kept.
+    let token = '';
+    let httpStatus = 0;
+    let errCode = 'unknown';
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+    try {
+      const resp = await doFetch(p.tokenUrl[c.region], {
+        method: 'POST', signal: ctl.signal,
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: c.redirectUri, client_id: k.id, client_secret: k.secret }).toString(),
+      });
+      httpStatus = resp.status;
+      let body: any = null;
+      try { body = await resp.json(); } catch { /* no JSON */ }
+      if (resp.status === 200 && typeof body?.refresh_token === 'string' && body.refresh_token) token = body.refresh_token;
+      else errCode = codeOf(body?.error);
+    } catch { errCode = 'network'; } finally { clearTimeout(timer); }
+    if (!token || token.length > 4096 || /[\u0000-\u001f\u007f]/.test(token)) {
+      await fail('exchange', { http: httpStatus, error: errCode });
+      return page(res, 502, 'The platform did not accept the code', 'Nothing was stored. Codes work once and are short lived. Try again from Settings > Credentials.', p);
+    }
+
+    // Keep every other key: read the secret again right before the write.
+    const fresh = h.parse(p.channel, await k.s.read(k.name));
+    if (fresh.malformed) {
+      await fail('stored_value_damaged');
+      return page(res, 409, 'Could not store the token', 'The stored value is not the expected JSON. Nothing was changed.', p);
+    }
+    // Same audit rows as a field write, so the card shows who changed it and the status goes back to “Not checked”.
+    await note(db, actor(user), 'credential_write', undefined, { channel: p.channel, field: p.tokenKey, via: `${p.id}_grant` });
+    try { await k.s.write(k.name, JSON.stringify({ ...fresh.values, [p.tokenKey]: token })); } catch {
+      console.error('oauth grant: secret write failed'); // no detail: an SDK message may name the secret
+      await note(db, actor(user), 'credential_write_failed', undefined, { channel: p.channel, field: p.tokenKey, via: `${p.id}_grant` }).catch(() => undefined);
+      return page(res, 502, 'Could not store the token', 'Secrets Manager did not accept the change. Try again from Settings > Credentials.', p);
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.redirect(302, `${c.portalUrl}/settings/credentials/?open=${p.channel}&connected=${p.id}`);
+  }));
+}
