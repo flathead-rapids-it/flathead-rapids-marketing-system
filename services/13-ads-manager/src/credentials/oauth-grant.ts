@@ -1,8 +1,8 @@
 // OAuth 2.0 authorization-code grant for a platform credential, driven from Settings > Credentials. One flow, one provider table (PROVIDERS).
 //   POST /credentials/:provider/authorize   admin only. Answers {data:{url}}: the platform's consent URL. Nothing else.
 //   GET  /credentials/:provider/callback    PUBLIC (the browser arrives from the platform with no Authorization header). Checks `state`,
-//                                           trades `code` for tokens, stores ONLY the refresh token, redirects to the portal.
-// Only Amazon (Login with Amazon) is wired today.
+//                                           trades `code` for tokens, stores ONLY the token the adapter needs, redirects to the portal.
+// Amazon (Login with Amazon) and TikTok are wired.
 // Rules: the redirect URI, the hosts and the portal address come from config, never from the request. The code, the tokens, the
 // client secret and the state are never logged, never put in an audit row and never returned. State: random, signed (HMAC with the
 // client secret, a key the web API role cannot read), kept in ad_oauth_state, bound to the admin, 10 minutes, single use.
@@ -37,6 +37,15 @@ export interface GrantProvider {
   tokenKey: string;
   /** Environment variable names Terraform sets for this provider. */
   env: { redirectUri: string; region: string };
+  /** Only for platforms that differ from the standard code flow. Each defaults to the standard (Amazon) behaviour. */
+  /** Query parameters of the consent URL. Default: client_id, scope, response_type=code, redirect_uri, state. */
+  authorizeParams?: (a: { clientId: string; redirectUri: string; state: string; scope: string }) => Record<string, string>;
+  /** Name of the query parameter that carries the code on the way back. Default `code`. */
+  codeParam?: string;
+  /** The token request. Default: a form body with grant_type, code, redirect_uri, client_id, client_secret. */
+  tokenRequest?: (a: { code: string; clientId: string; clientSecret: string; redirectUri: string }) => { headers: Record<string, string>; body: string };
+  /** Picks the token to store out of the platform's JSON answer. Default: `refresh_token`. */
+  readToken?: (body: any) => unknown;
 }
 
 // Docs (read 2026-12-26): https://d3a0d0y2hgofx6.cloudfront.net/en-us/guides/get-started/create-authorization-grant.md and .../authorization-grants.md
@@ -47,8 +56,21 @@ export const AMAZON: GrantProvider = {
   clientIdKey: 'client_id', clientSecretKey: 'client_secret', tokenKey: 'refresh_token',
   env: { redirectUri: 'AMAZON_REDIRECT_URI', region: 'AMAZON_LWA_REGION' },
 };
-/** Only Amazon is wired. shortcut: the other platforms differ (Google needs access_type=offline and prompt=consent, TikTok uses auth_code, X uses OAuth 1.0a), so they are separate decisions. */
-export const PROVIDERS: Record<string, GrantProvider> = { [AMAZON.id]: AMAZON };
+// TikTok Marketing API. Docs are client-rendered and could not be fetched; the shapes below come from search excerpts and are UNVERIFIED (see ads-tiktok-grant-handover.md).
+// The consent page is the app's "Advertiser authorization URL"; TikTok sends the browser to the redirect URL set on the app with `auth_code` (valid 1 hour, once) and `state`.
+export const TIKTOK: GrantProvider = {
+  id: 'tiktok', channel: 'tiktok_ads', scope: '',
+  authorizeUrl: { na: 'https://business-api.tiktok.com/portal/auth', eu: 'https://business-api.tiktok.com/portal/auth', fe: 'https://business-api.tiktok.com/portal/auth' },
+  tokenUrl: { na: 'https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/', eu: 'https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/', fe: 'https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/' },
+  clientIdKey: 'app_id', clientSecretKey: 'secret', tokenKey: 'access_token',
+  env: { redirectUri: 'TIKTOK_REDIRECT_URI', region: 'TIKTOK_REGION' },
+  authorizeParams: (a) => ({ app_id: a.clientId, state: a.state, redirect_uri: a.redirectUri }),
+  codeParam: 'auth_code',
+  tokenRequest: (a) => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify({ app_id: a.clientId, secret: a.clientSecret, auth_code: a.code }) }),
+  readToken: (b) => (b?.code === 0 ? b?.data?.access_token : undefined),
+};
+/** Only Amazon and TikTok are wired. shortcut: the other platforms differ (Google needs access_type=offline and prompt=consent, TikTok uses auth_code, X uses OAuth 1.0a), so they are separate decisions. */
+export const PROVIDERS: Record<string, GrantProvider> = { [AMAZON.id]: AMAZON, [TIKTOK.id]: TIKTOK };
 
 const STATE_TTL_MS = 10 * 60_000;
 const TIMEOUT_MS = 10_000;
@@ -111,7 +133,8 @@ export function mountOAuthGrant(r: express.Router, deps: CredentialsDeps, auth: 
     await db.query('INSERT INTO ad_oauth_state (key, channel, user_id, expires_at) VALUES ($1, $2, $3, $4)', [`i:${sha(state)}`, p.channel, who.id, new Date(exp * 1000).toISOString()]);
     await note(db, actor(who.id), 'oauth_grant_started', undefined, { channel: p.channel, provider: p.id });
     const url = new URL(p.authorizeUrl[c.region]);
-    for (const [key, v] of Object.entries({ client_id: k.id, scope: p.scope, response_type: 'code', redirect_uri: c.redirectUri, state })) url.searchParams.set(key, v);
+    const params = p.authorizeParams?.({ clientId: k.id, redirectUri: c.redirectUri, state, scope: p.scope }) ?? { client_id: k.id, scope: p.scope, response_type: 'code', redirect_uri: c.redirectUri, state };
+    for (const [key, v] of Object.entries(params)) url.searchParams.set(key, v);
     res.json({ data: { url: url.toString() } });
   }));
 
@@ -153,7 +176,8 @@ export function mountOAuthGrant(r: express.Router, deps: CredentialsDeps, auth: 
       await note(db, actor(user), 'oauth_grant_denied', undefined, { channel: p.channel, provider: p.id, error: why });
       return page(res, 400, 'Access was not given', `The platform answered “${why}”. Nothing was stored. You can try again from Settings > Credentials.`, p);
     }
-    const code = typeof q.code === 'string' ? q.code : '';
+    const rawCode = q[p.codeParam ?? 'code'];
+    const code = typeof rawCode === 'string' ? rawCode : '';
     if (!code || code.length > 2048) {
       await fail('no_code');
       return page(res, 400, 'No code was sent', 'Nothing was stored. Try again from Settings > Credentials.', p);
@@ -168,13 +192,16 @@ export function mountOAuthGrant(r: express.Router, deps: CredentialsDeps, auth: 
     try {
       const resp = await doFetch(p.tokenUrl[c.region], {
         method: 'POST', signal: ctl.signal,
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: c.redirectUri, client_id: k.id, client_secret: k.secret }).toString(),
+        ...(p.tokenRequest?.({ code, clientId: k.id, clientSecret: k.secret, redirectUri: c.redirectUri }) ?? {
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: c.redirectUri, client_id: k.id, client_secret: k.secret }).toString(),
+        }),
       });
       httpStatus = resp.status;
       let body: any = null;
       try { body = await resp.json(); } catch { /* no JSON */ }
-      if (resp.status === 200 && typeof body?.refresh_token === 'string' && body.refresh_token) token = body.refresh_token;
+      const got = (p.readToken ?? ((b: any) => b?.refresh_token))(body);
+      if (resp.status === 200 && typeof got === 'string' && got) token = got;
       else errCode = codeOf(body?.error);
     } catch { errCode = 'network'; } finally { clearTimeout(timer); }
     if (!token || token.length > 4096 || /[\u0000-\u001f\u007f]/.test(token)) {

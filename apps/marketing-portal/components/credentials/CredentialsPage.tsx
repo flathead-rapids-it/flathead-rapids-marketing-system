@@ -104,13 +104,20 @@ function CheckBox({ result }: { result: CheckResult }) {
   );
 }
 
+/** Per platform wording and the keys of the app's own id and secret. */
+const GRANT_COPY: Record<string, { name: string; keys: string[]; where: string; token: string }> = {
+  amazon: { name: 'Amazon', keys: ['client_id', 'client_secret'], where: 'under Allowed Return URLs in the platform app (Login with Amazon console, your security profile, Web Settings)', token: 'refresh token' },
+  tiktok: { name: 'TikTok', keys: ['app_id', 'secret'], where: 'as the Redirect URL of your app (TikTok API for Business portal, My Apps, your app, Basic Information), and save the app', token: 'access token' },
+};
+
 /** Platform sign-in (OAuth grant). Shows the return URL to register, and a button that goes to the platform's consent page. */
 function GrantBox({ ch, client }: { ch: CredChannel; client: CredentialsClient }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const g = ch.grant;
   if (!g) return null;
-  const idsStored = ch.fields.filter((f) => f.key === 'client_id' || f.key === 'client_secret').every((f) => f.present);
+  const t = GRANT_COPY[g.provider] ?? GRANT_COPY.amazon;
+  const idsStored = ch.fields.filter((f) => t.keys.includes(f.key)).every((f) => f.present);
   async function go() {
     setBusy(true); setErr(null);
     try {
@@ -121,13 +128,13 @@ function GrantBox({ ch, client }: { ch: CredChannel; client: CredentialsClient }
   return (
     <div className="grid gap-2 rounded-md border border-neutral-300 p-3 dark:border-neutral-700">
       <p className="font-medium">Connect with a sign-in</p>
-      <p className={`text-sm ${muted}`}>Instead of pasting the refresh token: sign in at the platform and allow access. The token is stored here by the server and is never shown.</p>
-      <p className="text-sm">Register this exact address under <strong>Allowed Return URLs</strong> in the platform app (Login with Amazon console, your security profile, Web Settings), once, before you press Connect:</p>
+      <p className={`text-sm ${muted}`}>Instead of pasting the {t.token}: sign in at the platform and allow access. The token is stored here by the server and is never shown.</p>
+      <p className="text-sm">Register this exact address <strong>{t.where}</strong>, once, before you press Connect:</p>
       <code className="block break-all rounded bg-neutral-100 p-2 text-xs dark:bg-neutral-900">{g.redirect_uri}</code>
       <div><CopyButton text={g.redirect_uri} label="Copy return URL" what="the return URL" /></div>
       <div className="flex flex-wrap items-center gap-2">
-        <BusyButton busy={busy} busyLabel="Opening…" disabled={!idsStored} onClick={go}>Connect Amazon</BusyButton>
-        {!idsStored && <span className={`text-sm ${muted}`}>Store the client id and client secret first.</span>}
+        <BusyButton busy={busy} busyLabel="Opening…" disabled={!idsStored} onClick={go}>Connect {t.name}</BusyButton>
+        {!idsStored && <span className={`text-sm ${muted}`}>Store the app's id and secret first.</span>}
       </div>
       {err && <Alert>{err}</Alert>}
     </div>
