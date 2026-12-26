@@ -118,7 +118,7 @@ describe('authorize', () => {
   it('shows the return URL on the Amazon card, and no other card has one', async () => {
     const list = (await request(app).get('/credentials').set(admin)).body.data;
     expect(list.find((c: any) => c.id === 'amazon_ads').grant).toEqual({ provider: 'amazon', redirect_uri: REDIRECT, region: 'na' });
-    expect(list.filter((c: any) => 'grant' in c)).toHaveLength(1);
+    expect(list.filter((c: any) => c.grant)).toHaveLength(1);
   });
 });
 
@@ -260,10 +260,87 @@ describe('callback', () => {
 
 describe('config', () => {
   it('reads Terraform settings per provider and ignores a non-https redirect', () => {
-    expect(Object.keys(PROVIDERS)).toEqual(['amazon']);
+    expect(Object.keys(PROVIDERS)).toEqual(['amazon', 'tiktok']);
     expect(grantConfigs({ AMAZON_REDIRECT_URI: REDIRECT, AMAZON_LWA_REGION: 'eu', PORTAL_URL: `${PORTAL}/` })).toEqual({ amazon: { redirectUri: REDIRECT, region: 'eu', portalUrl: PORTAL } });
     expect(grantConfigs({ AMAZON_REDIRECT_URI: 'http://x.test/cb' })).toEqual({});
     expect(grantConfigs({ AMAZON_REDIRECT_URI: REDIRECT, AMAZON_LWA_REGION: 'zz' })).toEqual({});
     expect(grantConfigs({})).toEqual({});
+  });
+});
+
+describe('TikTok (auth_code, JSON token call, access token stored)', () => {
+  const TT_REDIRECT = 'https://api.example.test/ads/v1/credentials/tiktok/callback';
+  const TT_NAME = 'test/tiktok_ads';
+  const TT_SECRET = 'SENTINEL-tt-secret-5';
+  const TT_CODE = 'SENTINEL-tt-auth-code-6';
+  const TT_TOKEN = 'SENTINEL-tt-access-7';
+  let tt: ReturnType<typeof createCredentialsApp>;
+  beforeEach(() => {
+    vault.set(TT_NAME, { value: JSON.stringify({ app_id: '777', secret: TT_SECRET, advertiser_id: '999' }), at: clock });
+    answer = { status: 200, body: { code: 0, message: 'OK', data: { access_token: TT_TOKEN, advertiser_ids: ['999'], scope: [1, 2] } } };
+    tt = createCredentialsApp({
+      db: h.db, secrets: store, secretNames: names, now: () => clock,
+      grants: { tiktok: { redirectUri: TT_REDIRECT, region: 'na', portalUrl: PORTAL } },
+      fetch: async (url, init) => { fetchLog.push({ url, body: String(init?.body ?? '') }); return { status: answer.status, json: async () => answer.body }; },
+    });
+  });
+  const go = async () => {
+    const r = await request(tt).post('/credentials/tiktok/authorize').set(admin).send({});
+    expect(r.status).toBe(200);
+    const url = new URL(r.body.data.url);
+    return { url, state: url.searchParams.get('state')! };
+  };
+  const ret = (q: Record<string, string>) => request(tt).get('/credentials/tiktok/callback').query(q).redirects(0);
+
+  it('is admin only and builds the consent URL from config, with no secret in it', async () => {
+    expect((await request(tt).post('/credentials/tiktok/authorize').set(manager).send({})).status).toBe(403);
+    const { url, state } = await go();
+    expect(url.origin + url.pathname).toBe('https://business-api.tiktok.com/portal/auth');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ app_id: '777', state, redirect_uri: TT_REDIRECT });
+    expect(url.toString()).not.toContain(TT_SECRET);
+  });
+
+  it('trades auth_code with a JSON body, stores only access_token (other keys kept), leaks nothing', async () => {
+    const { state } = await go();
+    const r = await ret({ state, auth_code: TT_CODE });
+    expect(r.status).toBe(302);
+    expect(r.headers.location).toBe(`${PORTAL}/settings/credentials/?open=tiktok_ads&connected=tiktok`);
+    expect(JSON.parse(vault.get(TT_NAME)!.value)).toEqual({ app_id: '777', secret: TT_SECRET, advertiser_id: '999', access_token: TT_TOKEN });
+    expect(fetchLog).toHaveLength(1);
+    expect(fetchLog[0].url).toBe('https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/');
+    expect(JSON.parse(fetchLog[0].body)).toEqual({ app_id: '777', secret: TT_SECRET, auth_code: TT_CODE });
+    const all = await everything() + JSON.stringify(r.headers) + r.text;
+    for (const s of [TT_CODE, TT_TOKEN, TT_SECRET, state]) expect(all).not.toContain(s);
+  });
+
+  it('REPLAY: the same state twice trades once', async () => {
+    const { state } = await go();
+    expect((await ret({ state, auth_code: TT_CODE })).status).toBe(302);
+    const again = await ret({ state, auth_code: TT_CODE });
+    expect(again.status).toBe(400);
+    expect(fetchLog).toHaveLength(1);
+  });
+
+  it('FORGED state: none, made up, tampered, or for another user do nothing', async () => {
+    const { state } = await go();
+    const [n, e] = state.split('.');
+    for (const bad of ['', 'abc', `${n}.${e}.AAAA`, `${n}.${Number(e) + 60}.${state.split('.')[2]}`, `x${state}`]) {
+      const r = await ret({ state: bad, auth_code: TT_CODE });
+      expect(r.status).toBe(400);
+    }
+    expect(fetchLog).toHaveLength(0);
+    expect(JSON.parse(vault.get(TT_NAME)!.value).access_token).toBeUndefined();
+    expect((await ret({ state, auth_code: TT_CODE })).status).toBe(302); // a bad try did not burn the real state
+  });
+
+  it('a plain `code` parameter is not taken for the auth_code; TikTok refusing stores nothing', async () => {
+    const a = await go();
+    expect((await ret({ state: a.state, code: TT_CODE })).status).toBe(400);
+    const b = await go();
+    answer = { status: 200, body: { code: 40001, message: `bad ${TT_CODE}` } };
+    const r = await ret({ state: b.state, auth_code: TT_CODE });
+    expect(r.status).toBe(502);
+    expect(r.text).not.toContain(TT_CODE);
+    expect(JSON.parse(vault.get(TT_NAME)!.value).access_token).toBeUndefined();
   });
 });
