@@ -142,7 +142,7 @@ resource "aws_iam_role_policy" "face_scan_video_queue" {
 resource "aws_lambda_function" "face_video" {
   function_name = local.face_video_name
   role          = aws_iam_role.face_video.arn
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   handler       = "dist/face-video-lambda.handler"
   architectures = ["arm64"]
   timeout       = 900

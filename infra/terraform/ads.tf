@@ -232,7 +232,7 @@ resource "aws_cloudwatch_log_group" "ads" {
 resource "aws_lambda_function" "ads_api" {
   function_name = local.ads_api_name
   role          = aws_iam_role.ads_api.arn
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   handler       = "dist/api.handler"
   architectures = ["arm64"]
   timeout       = 29 # API Gateway gives up at 30 seconds
@@ -265,7 +265,7 @@ resource "aws_lambda_function" "ads_api" {
 resource "aws_lambda_function" "ads_executor" {
   function_name = local.ads_executor_name
   role          = aws_iam_role.ads_executor.arn
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   handler       = "dist/executor.handler"
   architectures = ["arm64"]
   timeout       = 120
@@ -296,7 +296,7 @@ resource "aws_lambda_function" "ads_executor" {
 resource "aws_lambda_function" "ads_kill" {
   function_name = local.ads_kill_name
   role          = aws_iam_role.ads_kill.arn
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   handler       = "dist/kill.handler"
   architectures = ["arm64"]
   timeout       = 120

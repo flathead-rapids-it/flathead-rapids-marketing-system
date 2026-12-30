@@ -78,7 +78,7 @@ resource "aws_lambda_function" "api" {
   for_each      = local.services
   function_name = "${local.name}-${each.key}-api"
   role          = aws_iam_role.api[each.key].arn
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   handler       = "dist/api.handler"
   architectures = ["arm64"]
   timeout       = 29 # API Gateway gives up at 30 seconds

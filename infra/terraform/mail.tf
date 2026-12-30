@@ -327,7 +327,7 @@ resource "aws_lambda_function" "mail_worker" {
   for_each      = local.mail_workers
   function_name = "${local.mail_name}-${each.key}"
   role          = aws_iam_role.mail_worker[each.key].arn
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   handler       = "dist/${each.key}-lambda.handler"
   architectures = ["arm64"]
   timeout       = each.value.timeout
