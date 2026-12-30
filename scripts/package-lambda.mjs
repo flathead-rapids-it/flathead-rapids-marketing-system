@@ -3,7 +3,7 @@
 //   e.g. node scripts/package-lambda.mjs 03-media-guard build/guard.zip          (event handler, src/lambda.ts)
 //        node scripts/package-lambda.mjs 02-media-ingest build/ingest-api.zip api (web API, src/api.ts)
 // The zip holds one file, dist/<entry>.js (the handler Terraform points at).
-// The AWS SDK v3 ships inside the nodejs22 Lambda runtime, so it is left out.
+// The AWS SDK v3 ships inside the nodejs26 Lambda runtime, so it is left out.
 // Native packages (sharp) are left out of the bundle too and installed for linux/arm64
 // into the zip's node_modules (see lib/native-deps.mjs).
 import { build } from 'esbuild';
@@ -60,7 +60,7 @@ await build({
   outfile: join(stage, 'dist', `${entryName}.js`),
   bundle: true,
   platform: 'node',
-  target: 'node22',
+  target: 'node26',
   format: 'cjs',
   external: ['@aws-sdk/*', 'pg-native', ...NATIVE_PACKAGES],
   sourcemap: false,

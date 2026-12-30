@@ -119,7 +119,7 @@ resource "aws_iam_role_policy" "creative_render" {
 resource "aws_lambda_function" "creative_render" {
   function_name = local.creative_render_name
   role          = aws_iam_role.creative_render.arn
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   handler       = "dist/creative-lambda.handler"
   architectures = ["arm64"]
   timeout       = 900

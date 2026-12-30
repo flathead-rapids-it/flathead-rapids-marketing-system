@@ -126,7 +126,7 @@ resource "aws_iam_role_policy" "analytics_collector" {
 resource "aws_lambda_function" "analytics_collector" {
   function_name = local.analytics_collector_name
   role          = aws_iam_role.analytics_collector.arn
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   handler       = "dist/collector-lambda.handler"
   architectures = ["arm64"]
   timeout       = 300 # the tick stops starting objects after 240 s

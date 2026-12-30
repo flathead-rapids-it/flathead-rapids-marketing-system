@@ -64,7 +64,7 @@ resource "aws_sqs_queue" "reel_render_dlq" {
 resource "aws_lambda_function" "reel_render" {
   function_name = local.reel_render_name
   role          = aws_iam_role.reel_render.arn
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   handler       = "dist/reel-lambda.handler"
   architectures = ["arm64"]
   timeout       = 900
@@ -252,7 +252,7 @@ resource "aws_iam_role_policy" "reel_poller" {
 resource "aws_lambda_function" "reel_poller" {
   function_name = local.reel_poller_name
   role          = aws_iam_role.reel_poller.arn
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   handler       = "dist/reel-poller-lambda.handler"
   architectures = ["arm64"]
   timeout       = 60

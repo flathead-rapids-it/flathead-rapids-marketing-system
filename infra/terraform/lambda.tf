@@ -60,7 +60,7 @@ resource "aws_cloudwatch_log_group" "lambda" {
 resource "aws_lambda_function" "guard" {
   function_name = "${local.name}-guard"
   role          = aws_iam_role.lambda["guard"].arn
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   handler       = "dist/lambda.handler"
   architectures = ["arm64"] # about 20% cheaper than x86
   timeout       = local.lambdas.guard.timeout
@@ -83,7 +83,7 @@ resource "aws_lambda_function" "guard" {
 resource "aws_lambda_function" "catalog" {
   function_name = "${local.name}-catalog"
   role          = aws_iam_role.lambda["catalog"].arn
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   handler       = "dist/lambda.handler"
   architectures = ["arm64"]
   timeout       = local.lambdas.catalog.timeout

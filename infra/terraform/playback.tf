@@ -17,14 +17,14 @@ resource "aws_lambda_layer_version" "ffmpeg" {
   description              = "Static ffmpeg for Linux arm64 at /opt/bin/ffmpeg"
   filename                 = var.ffmpeg_layer_zip
   source_code_hash         = filebase64sha256(var.ffmpeg_layer_zip)
-  compatible_runtimes      = ["nodejs22.x"]
+  compatible_runtimes      = ["nodejs26.x"]
   compatible_architectures = ["arm64"]
 }
 
 resource "aws_lambda_function" "playback" {
   function_name = "${local.name}-playback"
   role          = aws_iam_role.lambda["playback"].arn
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   handler       = "dist/playback-lambda.handler"
   architectures = ["arm64"]
   timeout       = local.lambdas.playback.timeout
