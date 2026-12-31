@@ -244,6 +244,18 @@ variable "mail_public_base_url" {
   default     = ""
 }
 
+variable "mail_unsubscribe_domain" {
+  description = "Host for the unsubscribe link in mail, for example unsubscribe.flatheadrapids.com (mail-unsubscribe.tf). Step 1 creates its certificate and CloudFront site. Empty means none."
+  type        = string
+  default     = ""
+}
+
+variable "mail_unsubscribe_certificate_validated" {
+  description = "Step 2. Set true after the owner added the certificate DNS record, so the domain goes on the CloudFront site."
+  type        = bool
+  default     = false
+}
+
 variable "mail_public_routes_enabled" {
   description = "The public (no sign-in) unsubscribe routes under /mail/v1/public. Turn off to disable them alone."
   type        = bool
