@@ -124,7 +124,7 @@ resource "aws_lambda_function" "creative_render" {
   architectures = ["arm64"]
   timeout       = 900
   memory_size   = 3008                                       # this account caps Lambda memory at 3008 MB (see reels.tf); raise after the quota increase and a measured render
-  layers        = [data.aws_lambda_layer_version.ffmpeg.arn] # declared in face-video.tf; the same layer the Reel render uses
+  layers        = [aws_lambda_layer_version.ffmpeg.arn] # declared in playback.tf; the same layer the Reel render uses
 
   # The clean master, the encoded variant and the poster sit in /tmp while ffmpeg runs. A new function does not inherit reel-render's 6 GB.
   ephemeral_storage {
