@@ -87,7 +87,8 @@ data "aws_iam_policy_document" "portal_bucket" {
     condition {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
-      values   = [aws_cloudfront_distribution.portal[each.key].arn]
+      # The upload bucket also serves the unsubscribe page through the unsubscribe host (mail-unsubscribe.tf).
+      values = concat([aws_cloudfront_distribution.portal[each.key].arn], each.key == "upload" ? aws_cloudfront_distribution.mail_unsub[*].arn : [])
     }
   }
 }

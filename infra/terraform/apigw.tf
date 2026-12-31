@@ -6,7 +6,8 @@ resource "aws_apigatewayv2_api" "main" {
   protocol_type = "HTTP"
 
   cors_configuration {
-    allow_origins = split(",", var.allowed_redirect_uris)
+    # The unsubscribe page (served at the unsubscribe host) calls /mail/v1/public from the browser.
+    allow_origins = concat(split(",", var.allowed_redirect_uris), var.mail_unsubscribe_domain == "" ? [] : ["https://${var.mail_unsubscribe_domain}"])
     allow_methods = ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"]
     allow_headers = ["authorization", "content-type"]
     max_age       = 3600
