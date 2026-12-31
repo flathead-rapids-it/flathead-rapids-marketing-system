@@ -99,6 +99,8 @@ export function mailApi(api: Pick<Api, 'request'>) {
     archiveContent: (id: string, archived: boolean) => r<{ data: Content }>('PATCH', `${P}/contents/${enc(id)}`, { archived }),
     saveContentVersion: (id: string, b: object) => r<{ data: ContentVersion }>('POST', `${P}/contents/${enc(id)}/versions`, b),
     senders: () => r<List<Sender>>('GET', `${P}/senders`),
+    /** reply_to: one address, or null to clear. Admin only. */
+    saveSenderReplyTo: (id: string, reply_to: string | null) => r<{ data: Sender }>('PATCH', `${P}/senders/${enc(id)}`, { reply_to }),
 
     sends: (f: { status?: string | null; page?: number } = {}) => r<List<Send>>('GET', `${P}/sends${qs({ status: f.status, limit: SEND_PAGE, offset: Math.max(0, f.page ?? 0) * SEND_PAGE })}`),
     send: (id: string) => r<{ data: Send & SendCounts }>('GET', `${P}/sends/${enc(id)}`),

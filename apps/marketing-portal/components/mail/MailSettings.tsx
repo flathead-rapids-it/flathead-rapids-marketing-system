@@ -62,7 +62,43 @@ function Row({ s, admin, api, onSaved }: { s: SettingRow; admin: boolean; api: M
   );
 }
 
-export function Senders({ rows }: { rows: Sender[] }) {
+/** Same rule as the mail service (normEmail): one address, no spaces, no list. Empty is allowed and means none. Returns the error text or null. */
+export function replyToError(v: string): string | null {
+  const e = v.trim();
+  if (!e) return null;
+  return e.length > 254 || !/^[^\s@,;<>()"]+@[^\s@,;<>()"]+\.[^\s@,;<>()"]+$/.test(e) ? 'Enter one email address, like reply@flatheadrapids.com.' : null;
+}
+
+function ReplyToEdit({ s, api, onSaved }: { s: Sender; api: MailApi; onSaved: () => void }) {
+  const [value, setValue] = useState(s.reply_to ?? '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const bad = replyToError(value);
+  const same = value.trim().toLowerCase() === (s.reply_to ?? '');
+  async function save(next: string | null) {
+    setBusy(true); setErr(null); setSaved(false);
+    try { await api.saveSenderReplyTo(s.id, next); setValue(next ?? ''); setSaved(true); pushToast({ text: next ? 'Reply-to saved.' : 'Reply-to cleared.' }); onSaved(); }
+    catch (e) { setErr(msg(e, 'Could not save the reply-to address.')); } finally { setBusy(false); }
+  }
+  return (
+    <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (!bad && !same) void save(value.trim() ? value.trim() : null); }}>
+      <Labeled label="Reply-to address">
+        <input id={`reply-to-${s.id}`} type="email" inputMode="email" autoComplete="off" className={field} value={value} placeholder="None" aria-invalid={bad ? true : undefined}
+          onChange={(e) => { setValue(e.target.value); setSaved(false); }} />
+      </Labeled>
+      {bad && value.trim() && <p className="text-sm text-red-700 dark:text-red-400" role="alert">{bad}</p>}
+      {err && <Alert>{err}</Alert>}
+      {saved && !err && <p className="text-sm text-green-700 dark:text-green-400" role="status">Saved.</p>}
+      <div className="flex flex-wrap gap-2">
+        <BusyButton type="submit" busy={busy} busyLabel="Saving…" disabled={!!bad || same}>Save</BusyButton>
+        {s.reply_to && <BusyButton variant="secondary" busy={busy} busyLabel="Clearing…" onClick={() => void save(null)}>Clear</BusyButton>}
+      </div>
+    </form>
+  );
+}
+
+export function Senders({ rows, admin = false, api, onSaved = () => {} }: { rows: Sender[]; admin?: boolean; api?: MailApi; onSaved?: () => void }) {
   return (
     <section className={card} aria-label="Senders">
       <h2 className="text-lg font-semibold">Who mail comes from</h2>
@@ -70,12 +106,13 @@ export function Senders({ rows }: { rows: Sender[] }) {
       {rows.length === 0 && <p>No senders yet.</p>}
       <ul className="grid gap-2">
         {rows.map((s) => (
-          <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-neutral-300 p-3 dark:border-neutral-700">
+          <li key={`${s.id}-${s.reply_to ?? ''}`} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-neutral-300 p-3 dark:border-neutral-700">
             <div className="grid min-w-0 gap-1">
               <span className="font-medium">{s.display_name} &lt;{s.from_address}&gt;</span>
               <span className={`text-sm ${muted}`}>{s.reply_to ? `Replies go to ${s.reply_to}` : 'No reply-to address'}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2"><Badge tone="plain">{KIND_LABEL[s.kind]}</Badge>{!s.active && <Badge tone="warn">Switched off</Badge>}<IdChip id={s.id} label="Sender ID" /></div>
+            {admin && api && <div className="w-full"><ReplyToEdit s={s} api={api} onSaved={onSaved} /></div>}
           </li>
         ))}
       </ul>
@@ -126,7 +163,7 @@ export default function MailSettings() {
     if (tab === 'senders') return (
       <>
         <LoadState busy={senders.busy} error={senders.error} onRetry={senders.reload} message="Loading the senders" />
-        {senders.data && <Senders rows={senders.data.data} />}
+        {senders.data && <Senders rows={senders.data.data} admin={admin} api={api} onSaved={senders.reload} />}
       </>
     );
     if (tab === 'sending') return (

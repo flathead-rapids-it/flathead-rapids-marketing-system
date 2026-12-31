@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { SendingCard } from '../components/mail/StatusBar';
-import { AdminTools, LAYOUTS_HREF, ROLES_LINE, SENDING_KEYS, Senders, parseSettingsTab } from '../components/mail/MailSettings';
+import { AdminTools, LAYOUTS_HREF, ROLES_LINE, SENDING_KEYS, Senders, parseSettingsTab, replyToError } from '../components/mail/MailSettings';
 import { LIVE_CHECK, SETTINGS } from '../lib/mail-routes';
 import { mailApi, modeWarning, orderSettings } from '../lib/mail-api';
 import { html } from './helpers/mail';
@@ -83,6 +83,30 @@ describe('settings tabs, roles and links', () => {
     expect(out).toContain('Replies go to reply@x.org');
     expect(out).not.toContain('mailto:');
     expect(out).not.toContain('<a ');
+  });
+  it('shows the reply-to field only to an admin, with Save and Clear', () => {
+    const row = { id: 'sender-1', kind: 'marketing', active: true, display_name: 'News', from_address: 'news@x.org', reply_to: 'reply@x.org' } as never;
+    const api = mailApi({ request: (async () => ({})) as never });
+    const user = html(createElement(Senders, { rows: [row], admin: false, api }));
+    expect(user).not.toContain('Reply-to address');
+    const admin = html(createElement(Senders, { rows: [row], admin: true, api }));
+    expect(admin).toContain('Reply-to address');
+    expect(admin).toContain('value="reply@x.org"');
+    expect(admin).toContain('Save');
+    expect(admin).toContain('Clear');
+  });
+  it('checks the reply-to address like the mail service', () => {
+    expect(replyToError('')).toBeNull();
+    expect(replyToError(' reply@flatheadrapids.com ')).toBeNull();
+    for (const bad of ['nope', 'a@b', 'a@b.org, c@d.org', 'Name <a@b.org>', 'a b@c.org']) expect(replyToError(bad)).not.toBeNull();
+  });
+  it('sends the reply-to as a PATCH, null to clear', async () => {
+    const calls: unknown[][] = [];
+    const api = mailApi({ request: (async (...a: unknown[]) => { calls.push(a); return {}; }) as never });
+    await api.saveSenderReplyTo('s 1', null);
+    expect(JSON.stringify(calls[0])).toContain('PATCH');
+    expect(JSON.stringify(calls[0])).toContain('/senders/s%201');
+    expect(JSON.stringify(calls[0])).toContain('"reply_to":null');
   });
   it('keeps the settings and live check routes as constants', () => {
     expect(SETTINGS).toBe('/mail/settings/');
