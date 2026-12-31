@@ -37,6 +37,7 @@ locals {
     MAIL_CONFIG_SET_GUARANTEED = local.mail_config_sets.guaranteed
     MAIL_SEND_QUEUE_URL        = aws_sqs_queue.mail_send.url
     MAIL_FROM_ADDRESSES        = join(",", var.mail_from_addresses)
+    MAIL_ALLOWED_RECIPIENTS    = join(",", var.mail_allowed_recipients)
     MAIL_TOKEN_KID             = var.mail_token_kid
     MAIL_PUBLIC_BASE_URL       = var.mail_public_base_url
     MAIL_SES_REGION            = var.aws_region
