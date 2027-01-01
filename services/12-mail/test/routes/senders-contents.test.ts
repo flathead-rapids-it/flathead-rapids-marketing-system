@@ -115,6 +115,13 @@ describe('contents', () => {
     expect((await post('/contents', {})).status).toBe(400);
   });
 
+  it('lists the kind of each content: that of its layout, null until a version is saved', async () => {
+    const { t, c } = await mk();
+    expect((await api().get('/contents').set(manager())).body.data[0].kind).toBeNull();
+    await post(`/contents/${c.id}/versions`, { ...FULL, email_template_version_id: t.version.id });
+    expect((await api().get('/contents').set(manager())).body.data[0].kind).toBe('marketing');
+  });
+
   it('lists, renames and archives contents', async () => {
     const { c } = await mk();
     expect((await api().get('/contents').set(manager())).body.data).toHaveLength(1);

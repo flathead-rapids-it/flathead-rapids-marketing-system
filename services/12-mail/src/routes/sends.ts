@@ -15,7 +15,7 @@ import { buildMail, getSender, loadContent } from '../lib/send-message.js';
 import { LIVE_STATUSES } from '../lib/send-state.js';
 import { blockers, editDraft, enqueueSend, freezeSend, getSend, inputBlockers, moveSend, parseAudienceBody, planAudience, sentToday, SEND_COLS, type Blocker, type Send } from '../lib/sends.js';
 import { getSetting } from '../lib/settings.js';
-import { getTemplateVersion, assertApproved } from '../lib/templates.js';
+import { getTemplateVersion, assertApproved, typeMismatchText } from '../lib/templates.js';
 import { inTransaction } from '../lib/tx.js';
 import { bodyObject, int, normEmail, oneOf, onlyKeys, text } from '../lib/validate.js';
 
@@ -58,7 +58,7 @@ router.post('/sends', staff(), h(async (req, res) => {
   const cv = (await q.query(`SELECT id, subject, preheader, email_template_version_id FROM message_content_versions WHERE id = $1`, [versionId])).rows[0];
   if (!cv) throw unprocessable('UNKNOWN_CONTENT_VERSION', 'content_version_id does not exist');
   const { v, kind } = await getTemplateVersion(q, cv.email_template_version_id);
-  if (kind !== type) throw unprocessable('TYPE_MISMATCH', `This content uses a ${kind} layout, so it can only be a ${kind} send`);
+  if (kind !== type) throw unprocessable('TYPE_MISMATCH', typeMismatchText(kind, type));
   assertApproved(kind, v);
   const sender = await getSender(q, senderId);
   if (!sender) throw unprocessable('UNKNOWN_SENDER', 'sender_id does not exist');

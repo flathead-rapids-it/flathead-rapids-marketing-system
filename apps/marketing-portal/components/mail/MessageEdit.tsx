@@ -10,7 +10,8 @@ import { pushToast } from '../../lib/toast';
 import IdChip from '../IdChip';
 import { Badge, LoadState, Labeled, NotFoundPanel, PeoplePage, card, field, muted, useLoad, when } from '../people/parts';
 import { BusyButton, LintPanel, PreviewFrame, SizeToggle, useIsAdmin } from './parts';
-import { KIND_LABEL, contentBody, mailApi, namesFor, needsApproval, parseSize, slotField, type ContentVersion, type Lint, type Preview } from '../../lib/mail-api';
+import { KindPicker } from './KindPicker';
+import { KIND_LABEL, contentBody, mailApi, namesFor, needsApproval, parseSize, slotField, type ContentVersion, type Kind, type Lint, type Preview } from '../../lib/mail-api';
 import { contentVersions, isDirty, templateUseHref } from '../../lib/mail-api-templates';
 import { TEMPLATES, layoutHref } from '../../lib/mail-routes';
 
@@ -31,7 +32,7 @@ export default function MessageEdit() {
   const [previewParam, setPreviewParam] = useQueryParam('preview');
   const size = parseSize(sizeParam);
   const fullPreview = previewParam === '1';
-  const layoutList = useLoad(() => (admin ? api.templates({ archived: false }) : Promise.resolve(null)), [api, admin]);
+  const layoutList = useLoad(() => api.templates({ archived: false }), [api]);
   const msgLoad = useLoad(() => (id ? api.content(id) : Promise.resolve(null)), [api, id]);
   const layoutLoad = useLoad(() => (layoutId ? api.template(layoutId) : Promise.resolve(null)), [api, layoutId]);
   const versions = useLoad(() => (id ? contentVersions(shared, id) : Promise.resolve(null)), [shared, id]);
@@ -112,6 +113,13 @@ export default function MessageEdit() {
   const missing = ready && !id;
   const notFound = msgLoad.error instanceof ApiError && (msgLoad.error.status === 404 || msgLoad.error.status === 400) && !!msgLoad.error.code;
   const dirty = isDirty({ subject, preheader, slots }, saved, names);
+  const kindNow: Kind | null = layout?.template.kind ?? content?.kind ?? null;
+  const [noneFor, setNoneFor] = useState<Kind | null>(null);
+  function changeKind(k: Kind) {
+    const to = usable.find((t) => t.kind === k);
+    setNoneFor(to ? null : k);
+    if (to) setLayoutId(to.id);
+  }
   const usable = (layoutList.data?.data ?? []).filter((t) => !t.archived && !needsApproval(t));
   const previewPane = (
     <section className={card} aria-label="Preview">
@@ -134,8 +142,12 @@ export default function MessageEdit() {
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone="plain">{content.current_version ? `Saved version ${content.current_version}` : 'Nothing saved yet'}</Badge>
           {content.archived && <Badge tone="plain">Archived</Badge>}
-          {layout && <Badge tone="plain">{KIND_LABEL[layout.template.kind]}</Badge>}
         </div>
+        <section className={card} aria-label="Kind of email">
+          <KindPicker value={kindNow} onChange={changeKind} />
+          {noneFor && <Alert>There is no {KIND_LABEL[noneFor]} layout ready to use yet. An admin must add and approve one first.</Alert>}
+          {!noneFor && kindNow && kindNow !== (content.kind ?? null) && <p className={`text-sm ${muted}`}>Save to move this template to &quot;{KIND_LABEL[kindNow]}&quot;. The words stay.</p>}
+        </section>
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="grid content-start gap-4">
             <form id="message-form" ref={formRef} className={card} aria-label="Write the template" onSubmit={(e) => { e.preventDefault(); void save(); }}>

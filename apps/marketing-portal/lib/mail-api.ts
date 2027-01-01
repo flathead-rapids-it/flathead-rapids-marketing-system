@@ -20,7 +20,7 @@ export interface TemplateVersion {
   id: string; template_id: string; version: number; mjml?: string; text_override?: string | null; note: string | null; lint: Lint | null;
   approved_by: string | null; approved_at: string | null; created_by: string | null; created_at: string;
 }
-export interface Content { id: string; name: string; archived: boolean; current_version: number; created_by: string | null; created_at: string; updated_at: string }
+export interface Content { id: string; name: string; kind?: Kind | null; archived: boolean; current_version: number; created_by: string | null; created_at: string; updated_at: string }
 export interface ContentBody { slots?: Record<string, string>; images?: unknown[] }
 export interface ContentVersion {
   id: string; content_id: string; version: number; subject: string; preheader: string; body: ContentBody; email_template_version_id: string;
@@ -137,7 +137,7 @@ export type MailApi = ReturnType<typeof mailApi>;
 
 // ---- Plain words ----
 
-export const KIND_LABEL: Record<Kind, string> = { marketing: 'News and updates', guaranteed: 'Service message' };
+export const KIND_LABEL: Record<Kind, string> = { marketing: 'News and updates', guaranteed: 'Service' };
 export const KIND_MEANS: Record<Kind, string> = {
   marketing: 'Has an unsubscribe link. People who opted out do not get it.',
   guaranteed: 'No unsubscribe link. Goes to everyone in the audience except bounced or spam-reported addresses. An admin must approve the layout.',

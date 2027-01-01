@@ -16,7 +16,7 @@ import { DbSuppressions } from './send-suppressions.js';
 import { getSetting } from './settings.js';
 import { loadKeys } from './token.js';
 import { inTransaction } from './tx.js';
-import { assertApproved, getTemplateVersion } from './templates.js';
+import { assertApproved, getTemplateVersion, kindName, typeMismatchText } from './templates.js';
 import { bodyObject, date, oneOf, onlyKeys, text } from './validate.js';
 
 export const SEND_COLS = 'id, name, type, status, purpose, sender_id, content_version_id, email_template_version_id, subject, preheader, audience, channels, recipient_count, frozen_at, scheduled_at, started_at, finished_at, test_sent_at, pause_reason, paused_by, error, created_by, updated_by, created_at, updated_at';
@@ -201,7 +201,7 @@ export async function inputBlockers(q: Queryable, send: Send, env: NodeJS.Proces
   if (!sender) out.push(B('UNKNOWN_SENDER', 'The sender does not exist', 422));
   else {
     if (!sender.active) out.push(B('SENDER_INACTIVE', 'The sender is switched off', 422));
-    if (sender.kind !== send.type) out.push(B('SENDER_TYPE_MISMATCH', `This is a ${send.type} send and the sender is for ${sender.kind} mail`, 422));
+    if (sender.kind !== send.type) out.push(B('SENDER_TYPE_MISMATCH', `This email is a "${kindName(send.type)}" email, but the From address is for "${kindName(sender.kind)}" emails. Pick a "${kindName(send.type)}" From address.`, 422));
     if (sender.channel !== 'email') out.push(B('CHANNEL_NOT_ENABLED', 'That sender is not an email sender', 422));
     if (!fromAddresses(env).includes(sender.from_address.toLowerCase())) out.push(B('FROM_NOT_ALLOWED', 'The sender address is not in MAIL_FROM_ADDRESSES'));
   }
@@ -251,7 +251,7 @@ export async function editDraft(q: Store, id: string, raw: unknown, actor: strin
     const cv = (await q.query(`SELECT id, subject, preheader, email_template_version_id FROM message_content_versions WHERE id = $1`, [versionId])).rows[0];
     if (!cv) throw unprocessable('UNKNOWN_CONTENT_VERSION', 'content_version_id does not exist');
     const { v, kind } = await getTemplateVersion(q, cv.email_template_version_id);
-    if (kind !== send.type) throw unprocessable('TYPE_MISMATCH', `This content uses a ${kind} layout, so it cannot be used in a ${send.type} send`);
+    if (kind !== send.type) throw unprocessable('TYPE_MISMATCH', typeMismatchText(kind, send.type));
     assertApproved(kind, v);
     set('content_version_id', versionId);
     set('email_template_version_id', cv.email_template_version_id);

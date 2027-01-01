@@ -6,7 +6,7 @@ import { joinNames } from './merge.js';
 import { forRecipient, renderEmail, type Rendered } from './render.js';
 import type { OutMail } from './ses.js';
 import { signToken } from './token.js';
-import { assertApproved, getTemplateVersion } from './templates.js';
+import { assertApproved, getTemplateVersion, typeMismatchText } from './templates.js';
 import { UUID_RE } from './ids.js';
 
 /** A token that resolves to no address. Test sends and previews use it, so trying the link changes nothing (plan review U6). */
@@ -26,7 +26,7 @@ export async function loadContent(q: Queryable, send: SendLike): Promise<Rendere
   if (!cv) throw unprocessable('UNKNOWN_CONTENT_VERSION', 'The pinned content version does not exist');
   const { v, kind } = await getTemplateVersion(q, cv.email_template_version_id);
   assertApproved(kind, v);
-  if (kind !== send.type) throw conflict('TYPE_MISMATCH', `This is a ${send.type} send but the layout is a ${kind} layout`);
+  if (kind !== send.type) throw conflict('TYPE_MISMATCH', typeMismatchText(kind, send.type));
   const rendered = await renderEmail(v.mjml, { subject: cv.subject, preheader: cv.preheader, slots: cv.body?.slots ?? {} }, v.text_override);
   const out = { rendered, subject: cv.subject as string, kind };
   cache.set(send.content_version_id, out);

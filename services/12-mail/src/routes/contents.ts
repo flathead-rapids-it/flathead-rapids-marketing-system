@@ -20,7 +20,13 @@ const VCOLS = 'id, content_id, version, subject, preheader, body, email_template
 router.get('/contents', staff(), h(async (req, res) => {
   const { limit, offset } = paging(req, 100, 500);
   const { rows } = await getStore().query(
-    `SELECT ${COLS} FROM message_contents ${req.query.archived === 'true' ? '' : 'WHERE archived = FALSE'} ORDER BY updated_at DESC, id LIMIT $1 OFFSET $2`, [limit, offset]);
+    // kind is the kind of the layout the current version sits on (NULL while nothing is saved). It is not stored on the content.
+    `SELECT ${COLS.split(', ').map((c) => 'c.' + c).join(', ')}, t.kind
+     FROM message_contents c
+     LEFT JOIN message_content_versions v ON v.content_id = c.id AND v.version = c.current_version
+     LEFT JOIN mail_template_versions tv ON tv.id = v.email_template_version_id
+     LEFT JOIN mail_templates t ON t.id = tv.template_id
+     ${req.query.archived === 'true' ? '' : 'WHERE c.archived = FALSE'} ORDER BY c.updated_at DESC, c.id LIMIT $1 OFFSET $2`, [limit, offset]);
   res.json({ data: rows, limit, offset });
 }));
 
@@ -36,7 +42,8 @@ router.get('/contents/:id', staff(), h(async (req, res) => {
   const { rows } = await getStore().query(`SELECT ${COLS} FROM message_contents WHERE id = $1`, [id]);
   if (!rows[0]) throw notFound('Content');
   const { rows: v } = await getStore().query(`SELECT ${VCOLS} FROM message_content_versions WHERE content_id = $1 AND version = $2`, [id, rows[0].current_version]);
-  res.json({ data: { content: rows[0], version: v[0] ?? null } });
+  const kind = v[0] ? (await getTemplateVersion(getStore(), v[0].email_template_version_id)).kind : null;
+  res.json({ data: { content: { ...rows[0], kind }, version: v[0] ?? null } });
 }));
 
 router.patch('/contents/:id', staff(), h(async (req, res) => {
