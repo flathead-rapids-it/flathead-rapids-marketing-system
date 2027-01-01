@@ -88,6 +88,12 @@ describe('checklist rows', () => {
     expect(missingText(rows)).toBe('Missing: Test');
     expect(missingText(checklistRows({ ...base, send: { ...SEND, test_sent_at: '2026-12-14T08:00:00Z' } }))).toBe('');
   });
+  it('says why nobody would get it', () => {
+    const v = checklistRows({ ...base, count: 0, skipped: { bounced: 1 }, noAddress: 1, deliverTo: 'contacts' })[0].value;
+    expect(v).toContain('nobody would get this (skipped: 1 bounced');
+    expect(v).toContain('1 person has no address to mail, and this audience sends to the parents');
+    expect(checklistRows({ ...base, count: 0, skipped: undefined })[0].value).toBe('Group "U12": nobody would get this');
+  });
   it('shows problems in the row they belong to', () => {
     expect(states({ count: 0 })).toContain('to:problem');
     expect(states({ count: null })).toContain('to:todo');
