@@ -53,7 +53,7 @@ export interface Blocker { code: string; message: string; status?: number }
 export interface Capped<T> { items: T[]; total: number; truncated: boolean }
 export interface Review {
   send: { id: string; name: string; type: Kind; status: SendStatus; purpose: string | null; subject: string; preheader: string; frozen_at: string | null; test_sent_at: string | null };
-  sender: { from_address: string; display_name: string; reply_to: string | null } | null; mode: string; kill_switch: KillState; frozen: boolean; as_of?: string;
+  sender: { from_address: string; display_name: string; reply_to: string | null } | null; mode: string; kill_switch: KillState; frozen: boolean; as_of?: string; deliver_to?: string;
   counts: { subjects?: number; addresses_to_mail: number; addresses_skipped?: number; skipped_by_reason?: Record<string, number>; players_reached?: number; no_reachable_address?: number; only_suppressed?: number; by_status?: Record<string, number> };
   allowlist?: { enabled: boolean; would_send: number; of: number }; daily_cap?: { cap: number; used: number };
   skipped?: Capped<{ address: string; reason: string }>; warnings?: { code: string; message: string }[]; empty?: boolean;

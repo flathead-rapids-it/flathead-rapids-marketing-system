@@ -31,6 +31,9 @@ export interface RowInput {
   /** Addresses that would be mailed (from the review), null while it loads. */
   count: number | null;
   skipped: Record<string, number> | undefined;
+  /** People in the audience with no address to mail, and who the audience sends to (contacts, subjects, both). */
+  noAddress?: number;
+  deliverTo?: string;
   /** "Rapids News <news@...>" or null when the sender is unknown or switched off. */
   sender: string | null;
   senderBlocked: boolean;
@@ -53,11 +56,15 @@ export function checklistRows(i: RowInput): Row[] {
   const subjectBad = !!lint?.errors.some((e) => isSubject(e.code));
   const otherErrors = lint ? lint.errors.filter((e) => !isSubject(e.code)) : [];
   const skip = Object.entries(i.skipped ?? {}).map(([k, n]) => `${n} ${skipReasonText(k).toLowerCase()}`).join(', ');
+  const zeroWhy = [
+    skip ? `skipped: ${skip}` : '',
+    i.noAddress ? `${i.noAddress} ${i.noAddress === 1 ? 'person has' : 'people have'} no address to mail${i.deliverTo === 'contacts' ? ', and this audience sends to the parents and guardians linked to players, not to the people themselves' : ''}` : '',
+  ].filter(Boolean).join('; ').replace(/^(.)/, ' ($1') .replace(/(.)$/, '$1)');
   const to: Row = i.count === null
     ? { key: 'to', label: STEP_LABEL.to, state: 'todo', value: i.audience ? `${i.audience}, counting…` : 'Counting…' }
     : i.count > 0
       ? { key: 'to', label: STEP_LABEL.to, state: 'done', value: `${i.audience ?? 'Audience'}: ${i.count} ${i.count === 1 ? 'address' : 'addresses'}${skip ? ` (skipped: ${skip})` : ''}` }
-      : { key: 'to', label: STEP_LABEL.to, state: 'problem', value: `${i.audience ?? 'Audience'}: nobody would get this` };
+      : { key: 'to', label: STEP_LABEL.to, state: 'problem', value: `${i.audience ?? 'Audience'}: nobody would get this${zeroWhy}` };
   const from: Row = i.sender && !i.senderBlocked
     ? { key: 'from', label: STEP_LABEL.from, state: 'done', value: i.sender }
     : { key: 'from', label: STEP_LABEL.from, state: i.sender ? 'problem' : 'todo', value: i.sender ? `${i.sender}: this From address cannot be used for this kind of email` : 'Pick a From address' };

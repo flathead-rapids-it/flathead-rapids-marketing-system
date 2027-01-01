@@ -169,7 +169,7 @@ export default function EmailChecklist() {
   const sd = (senders.data?.data ?? []).find((x) => x.id === s?.sender_id);
   const noWords = !!s && !words.busy && !words.error && words.data === null;
   const rows: Row[] = s ? checklistRows({
-    send: s, audience: audName, count: r ? r.counts.addresses_to_mail : null, skipped: r?.counts.skipped_by_reason,
+    send: s, audience: audName, count: r ? r.counts.addresses_to_mail : null, skipped: r?.counts.skipped_by_reason, noAddress: r?.counts.no_reachable_address, deliverTo: r?.deliver_to,
     sender: sd ? `${sd.display_name} <${sd.from_address}>` : null, senderBlocked: senderBlocked(r, problems),
     lint: preview?.lint ?? v?.lint ?? null, testCleared, date: dateParam, noWords,
   }) : [];
