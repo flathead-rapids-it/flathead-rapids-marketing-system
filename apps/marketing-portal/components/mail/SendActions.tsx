@@ -11,6 +11,7 @@ import { ApiError } from '../../lib/api';
 import { setParams } from '../../lib/deeplink';
 import { pushToast } from '../../lib/toast';
 import { Alert, msg, secondary } from '../ui';
+import { testFailureText } from '../../lib/mail-test-reason';
 import { useReveal } from '../useReveal';
 import { Badge, Labeled, card, field, muted, when } from '../people/parts';
 import { BusyButton, ButtonRow, Confirm } from './parts';
@@ -213,7 +214,8 @@ export default function SendActions({ send, api, admin, review = false, onChange
   const test = () => run('test', async () => {
     const r = await api.testSend(send.id);
     const sent = r.data.results.filter((x) => x.outcome === 'sent').length;
-    if (!r.data.test_recorded) throw new Error(r.data.results.map((x) => x.reason ?? x.error ?? x.outcome).join(', ') || 'The test was not sent.');
+    // Not an ApiError, so msg() would hide it behind "That did not work." Show the real reason.
+    if (!r.data.test_recorded) { setErr(testFailureText(r.data.results)); return; }
     return sent ? 'Test sent to you. Check your inbox.' : 'Test checked. Sending is in practice mode, so nothing was mailed.';
   });
   const duplicate = () => run('duplicate', async () => {
