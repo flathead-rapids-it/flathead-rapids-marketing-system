@@ -46,13 +46,19 @@ paths:
         '200': { description: The group, content: { application/json: { schema: { type: object } } } }
         '404': { $ref: '#/components/responses/Error' }
     patch:
-      summary: Rename, change deliver_to, or archive. Groups are never deleted.
+      summary: Rename, change description or deliver_to (contacts, subjects, both), archive or unarchive.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/GroupPatch' } } }
       responses:
         '200': { description: Updated, content: { application/json: { schema: { type: object } } } }
         '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+    delete:
+      summary: Delete a group and its member rows. 409 GROUP_IN_USE when a send (any status) or a segment rule points at it; archive it instead.
+      responses:
+        '200': { description: 'Deleted, { deleted: true }', content: { application/json: { schema: { type: object } } } }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
   /groups/{id}/members:

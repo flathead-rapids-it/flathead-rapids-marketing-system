@@ -115,6 +115,29 @@ router.patch('/groups/:id', staff(), h(async (req, res) => {
   res.json({ data: row });
 }));
 
+const MAX_DELETE_MEMBERS = 2500; // one DSQL transaction holds at most 3,000 changed rows
+
+// DELETE /groups/:id  Removes the group and its member rows. There are no foreign keys, so the service checks for itself:
+// a send (any status, a sent one is history) or a segment rule that points at the group blocks the delete (409 GROUP_IN_USE). Archive it instead.
+router.delete('/groups/:id', staff(), h(async (req, res) => {
+  const id = uuid(req.params.id, 'id');
+  await inTransaction(getStore(), async (q) => {
+    await getGroup(q, id);
+    const sends = await q.query(
+      `SELECT COUNT(*)::int AS n FROM mail_sends WHERE audience->'source'->>'group_id' = $1 OR audience->'rule'->>'group_id' = $1`, [id]);
+    const segs = await q.query(`SELECT COUNT(*)::int AS n FROM mail_segments WHERE rule->>'group_id' = $1`, [id]);
+    const s = Number(sends.rows[0].n), g = Number(segs.rows[0].n);
+    if (s || g) {
+      const used = [s ? `${s} send${s === 1 ? '' : 's'}` : '', g ? `${g} segment${g === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
+      throw conflict('GROUP_IN_USE', `This group is used by ${used}. Archive it instead of deleting it.`);
+    }
+    if ((await memberCount(q, id)) > MAX_DELETE_MEMBERS) throw conflict('GROUP_TOO_BIG', 'Remove most of the members first, then delete the group');
+    await q.query('DELETE FROM mail_group_members WHERE group_id = $1', [id]);
+    await q.query('DELETE FROM mail_groups WHERE id = $1', [id]);
+  });
+  res.json({ deleted: true });
+}));
+
 router.get('/groups/:id/members', staff(), h(async (req, res) => {
   const id = uuid(req.params.id, 'id');
   const { limit, offset } = paging(req, 100, 500);

@@ -19,7 +19,7 @@ import { AddressRow, PhoneTab, PostalRow, PostalTab, RelationshipRow, RosterList
 import { SeasonForm, SeasonRow } from '../components/people/SeasonsPage';
 import { TeamRows } from '../components/people/TeamsPage';
 import { CopySummary, RosterRows } from '../components/people/TeamView';
-import { PreviewBox } from '../components/people/GroupsPage';
+import { ItemEditor, PreviewBox } from '../components/people/GroupsPage';
 import { Counts, DuplicateCard, IssueList, decisionsFrom } from '../components/people/ImportPage';
 import { DOWN_TEXT, PHONE_NOTE, type PersonDetail, type PostalAddress, type Address, type Person, type Relationship } from '../lib/people-api';
 
@@ -268,5 +268,24 @@ describe('owner rules, checked in the source', () => {
   });
   it('every page file uses Shell', () => {
     for (const f of src.filter((x) => /app[\\/].*page\.tsx$/.test(x))) expect(readFileSync(f, 'utf8')).toContain('<Shell>');
+  });
+});
+
+describe('ItemEditor', () => {
+  const g = { id: ID, name: 'Test', description: null, deliver_to: 'contacts' as const, archived: false };
+  const props = { kind: 'group' as const, save: async () => ({}), onChanged: () => {} };
+  it('offers every Send to option (values the mail service accepts), Save off until a change, Archive and Delete', () => {
+    const out = html(createElement(ItemEditor, { ...props, item: g, remove: async () => ({}) }));
+    for (const l of ['The adults (parents and guardians)', 'The players themselves', 'Both']) expect(out).toContain(l);
+    for (const v of ['contacts', 'subjects', 'both']) expect(out).toContain(`value="${v}"`);
+    expect(out).not.toContain('value="players"');
+    expect(out).toMatch(/<button[^>]*disabled=""[^>]*>[^<]*<span[^>]*>Save changes/);
+    expect(out).toContain('>Archive<');
+    expect(out).toContain('Delete…');
+  });
+  it('an archived item offers Unarchive; a segment has no Delete', () => {
+    const out = html(createElement(ItemEditor, { ...props, kind: 'segment', item: { ...g, archived: true } as any }));
+    expect(out).toContain('Unarchive');
+    expect(out).not.toContain('Delete…');
   });
 });
