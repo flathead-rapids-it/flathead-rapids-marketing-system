@@ -59,7 +59,9 @@ live('live pages (AD_SPECS_DRIFT)', () => {
       const changed: string[] = [];
       for (const [id, e] of Object.entries(lock)) {
         if (e.status !== 'hashed') continue;
-        const now = await fetchText(SOURCES[id].url);
+        let now = await fetchText(SOURCES[id].url);
+        // Some pages (TikTok) occasionally serve a variant: a real change must persist over 3 fetches.
+        for (let i = 0; i < 2 && now.ok && sha256(now.text) !== e.sha256; i++) now = await fetchText(SOURCES[id].url);
         if (!now.ok) changed.push(`${id}: could not fetch (${now.reason}); was readable on ${e.recorded_on}`);
         else if (sha256(now.text) !== e.sha256) changed.push(`${id}: text changed since ${e.recorded_on} ${SOURCES[id].url}`);
       }

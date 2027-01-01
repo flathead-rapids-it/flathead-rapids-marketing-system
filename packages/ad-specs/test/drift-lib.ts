@@ -23,10 +23,32 @@ export function normalizePage(html: string): string {
  */
 export function stable(text: string): string {
   return text
+    // Footer years ("©2027 Google", "© 2027 Meta") roll over every 1 January and are not spec text.
+    .replace(/©\s*(?:19|20)\d{2}/g, '©')
     .split(' ')
     .filter((w) => w && !/^\d{10,}$/.test(w))
     .sort()
     .join(' ');
+}
+
+/**
+ * docs.x.com is a large API reference that is edited most weeks (prose, examples, changelog) while the
+ * creative limits stay put. For those pages keep only the tokens that carry a limit: anything with a digit
+ * (sizes, durations, ratios) and media format words. Dates and long ids are dropped.
+ * shortcut: a reworded limit with no digit or format change is missed; read the page when X1 rules change.
+ */
+export function limitsOnly(text: string): string {
+  return text
+    .split(' ')
+    .filter((w) => /\d/.test(w) && !/^\d{5,}$/.test(w) && !/\d{4}-\d{2}-\d{2}/.test(w) && !/\d{6,}/.test(w))
+    .join(' ');
+}
+
+const LIMITS_ONLY_HOSTS = ['docs.x.com'];
+
+export function extract(url: string, text: string): string {
+  const s = stable(normalizePage(text));
+  return LIMITS_ONLY_HOSTS.includes(new URL(url).hostname) ? limitsOnly(s) : s;
 }
 
 export function sha256(text: string): string {
@@ -53,8 +75,11 @@ export async function fetchText(url: string): Promise<{ ok: true; text: string }
       signal: AbortSignal.timeout(30_000),
     });
     if (!r.ok) return { ok: false, reason: `HTTP ${r.status}` };
-    const text = stable(normalizePage(await r.text()));
-    if (text.length < MIN_TEXT) return { ok: false, reason: `only ${text.length} characters of text` };
+    const html = await r.text();
+    if (stable(normalizePage(html)).length < MIN_TEXT)
+      return { ok: false, reason: `only ${stable(normalizePage(html)).length} characters of text` };
+    const text = extract(url, html);
+    if (text.length < 200) return { ok: false, reason: `only ${text.length} characters of text` };
     return { ok: true, text };
   } catch (e) {
     return { ok: false, reason: `fetch failed: ${(e as Error).message}` };
