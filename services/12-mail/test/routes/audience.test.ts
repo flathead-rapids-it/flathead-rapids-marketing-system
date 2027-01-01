@@ -68,6 +68,32 @@ describe('groups', () => {
     expect((await post(`/groups/${g.id}/members`, { person_ids: [p.id] })).body.code).toBe('GROUP_ARCHIVED');
   });
 
+  it('DELETE removes an unused group and its members; a send or a segment that uses it blocks the delete (archive instead)', async () => {
+    const p = await mkPerson({ first_name: 'Joey', last_name: 'Doe' });
+    const g = (await post('/groups', { name: 'Gone', person_ids: [p.id] })).body.data;
+    expect((await api().delete(`/groups/${NOWHERE}`).set(manager())).status).toBe(404);
+    expect((await api().delete(`/groups/${g.id}`).set(manager())).body).toEqual({ deleted: true });
+    expect((await get(`/groups/${g.id}`)).status).toBe(404);
+    expect(await countRows(db.store(), 'mail_group_members')).toBe(0);
+
+    const used = (await post('/groups', { name: 'Used by segment' })).body.data;
+    await post('/segments', { name: 'S', rule: { group_id: used.id } });
+    const blocked = await api().delete(`/groups/${used.id}`).set(manager());
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.code).toBe('GROUP_IN_USE');
+    expect((await get(`/groups/${used.id}`)).status).toBe(200);
+
+    const sent = (await post('/groups', { name: 'Used by send' })).body.data;
+    const id = '11111111-1111-4111-8111-111111111111';
+    await db.store().query(
+      `INSERT INTO mail_sends (name, type, status, sender_id, content_version_id, email_template_version_id, subject, preheader, audience)
+       VALUES ('old', 'marketing', 'sent', $1, $1, $1, 's', 'p', $2)`,
+      [id, JSON.stringify({ deliver_to: 'contacts', rule: { group_id: sent.id }, source: { group_id: sent.id } })]);
+    const b2 = await api().delete(`/groups/${sent.id}`).set(manager());
+    expect(b2.status).toBe(409);
+    expect(b2.body.message).toContain('1 send');
+  });
+
   it('too many ids in one request are refused', async () => {
     const g = (await post('/groups', { name: 'G' })).body.data;
     expect((await post(`/groups/${g.id}/members`, { person_ids: Array(201).fill(NOWHERE) })).status).toBe(400);

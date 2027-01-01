@@ -41,7 +41,7 @@ export interface RosterRow {
 }
 export interface CopySkip { person_id: string; role: string; reason: string }
 export interface CopyResult { data: RosterRow[]; skipped: CopySkip[]; as_of: string; started_on: string; dry_run: boolean }
-export type DeliverTo = 'contacts' | 'players' | 'both';
+export type DeliverTo = 'contacts' | 'subjects' | 'both';
 export interface Group { id: string; name: string; description: string | null; deliver_to: DeliverTo; archived: boolean; member_count?: number }
 export interface GroupMember { person_id: string; first_name: string; last_name: string; status: string; is_player: boolean }
 export interface Rule { team_id?: string; season_id?: string; age_group?: string; role?: string; is_player?: boolean; group_id?: string }
@@ -109,12 +109,15 @@ export function peopleApi(api: Pick<Api, 'request'>) {
     endRoster: (id: string) => r<{ data: RosterRow }>('POST', `${P}/roster/${enc(id)}/end`, {}),
     copyRoster: (teamId: string, b: { from_team_id: string; dry_run: boolean }) => r<CopyResult>('POST', `${P}/teams/${enc(teamId)}/copy-roster`, b),
 
-    groups: () => r<List<Group>>('GET', `${P}/groups`),
+    groups: (all = false) => r<List<Group>>('GET', `${P}/groups${all ? '?archived=all&limit=500' : ''}`),
+    deleteGroup: (id: string) => r<{ deleted: boolean }>('DELETE', `${P}/groups/${enc(id)}`),
+    updateGroup: (id: string, b: object) => r<{ data: Group }>('PATCH', `${P}/groups/${enc(id)}`, b),
+    updateSegment: (id: string, b: object) => r<{ data: Segment }>('PATCH', `${P}/segments/${enc(id)}`, b),
     createGroup: (b: object) => r<{ data: Group }>('POST', `${P}/groups`, b),
     groupMembers: (id: string) => r<List<GroupMember>>('GET', `${P}/groups/${enc(id)}/members`),
     addGroupMembers: (id: string, person_ids: string[]) => r<unknown>('POST', `${P}/groups/${enc(id)}/members`, { person_ids }),
     removeGroupMember: (id: string, personId: string) => r<unknown>('DELETE', `${P}/groups/${enc(id)}/members/${enc(personId)}`),
-    segments: () => r<List<Segment>>('GET', `${P}/segments`),
+    segments: (all = false) => r<List<Segment>>('GET', `${P}/segments${all ? '?archived=all&limit=500' : ''}`),
     createSegment: (b: object) => r<{ data: Segment }>('POST', `${P}/segments`, b),
     preview: (b: object) => r<{ data: AudiencePreview }>('POST', `${P}/audience/preview`, b),
 
@@ -270,7 +273,7 @@ export const RELATION_LABEL: Record<string, string> = { parent: 'Parent', step_p
 export const END_REASONS: [string, string][] = [['changed', 'Things changed'], ['no_longer_involved', 'No longer involved'], ['requested', 'They asked'], ['data_fix', 'Fixing a mistake'], ['deceased', 'Deceased'], ['other', 'Other']];
 export const REMOVE_REASONS: [string, string][] = [['changed', 'They changed address'], ['not_theirs', 'Not their address'], ['requested', 'They asked'], ['bounced', 'It bounced'], ['data_fix', 'Fixing a mistake']];
 export const ROLE_LABEL: Record<string, string> = { player: 'Player', coach: 'Coach', assistant_coach: 'Assistant coach', manager: 'Manager', other: 'Other' };
-export const DELIVER_LABEL: Record<DeliverTo, string> = { contacts: 'The adults (parents and guardians)', players: 'The players themselves', both: 'Both' };
+export const DELIVER_LABEL: Record<DeliverTo, string> = { contacts: 'The adults (parents and guardians)', subjects: 'The players themselves', both: 'Both' };
 
 export const SKIP_LABEL: Record<string, string> = {
   ROSTER_ALREADY_OPEN: 'Already on the team', ROSTER_OVERLAP: 'Dates overlap a row on this team', NOT_A_PLAYER: 'Is no longer marked as a player', PERSON_NOT_USABLE: 'Merged or deceased',
