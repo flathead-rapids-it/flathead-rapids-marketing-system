@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { LayoutRows, MessageRows } from '../components/mail/TemplatesPage';
 import { LintPanel, PreviewFrame } from '../components/mail/parts';
+import { KindPicker } from '../components/mail/KindPicker';
 import { contentBody, lintSummary, namesFor, needsApproval, slotField, slotNames, type Content, type ContentVersion } from '../lib/mail-api';
 import { LIBRARY_PAGE, isDirty, limiter, matchName, oldView, pageOf, parseStart, startValue, templateUseHref } from '../lib/mail-api-templates';
 import * as routes from '../lib/mail-routes';
@@ -115,6 +116,23 @@ describe('library helpers', () => {
     expect(isDirty({ subject: 'S2', preheader: 'P', slots: { a: 'x' } }, saved, ['a'])).toBe(true);
     expect(isDirty({ subject: '', preheader: '', slots: {} }, null, ['a'])).toBe(false);
     expect(isDirty({ subject: 'x', preheader: '', slots: {} }, null, ['a'])).toBe(true);
+  });
+});
+
+describe('template kind', () => {
+  it('shows News and updates or Service on each card, and "No kind yet" before a save', () => {
+    const out = html(createElement(MessageRows, { rows: [msgRow('a1', 'One', { kind: 'marketing' }), msgRow('b2', 'Two', { kind: 'guaranteed' }), msgRow('c3', 'Three', { current_version: 0 })] }));
+    expect(out).toContain('News and updates');
+    expect(out).toContain('Service');
+    expect(out).toContain('No kind yet');
+  });
+  it('the picker has two required plain choices and marks the chosen one', () => {
+    const out = html(createElement(KindPicker, { value: 'guaranteed', onChange: () => {} }));
+    expect(out).toContain('News and updates');
+    expect((out.match(/type="radio"/g) ?? []).length).toBe(2);
+    expect((out.match(/required/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(out).toMatch(/checked[^>]*>/);
+    expect(html(createElement(KindPicker, { value: null, onChange: () => {} }))).not.toMatch(/checked=""/);
   });
 });
 

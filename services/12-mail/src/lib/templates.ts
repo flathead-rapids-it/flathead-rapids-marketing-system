@@ -5,6 +5,13 @@ import { lintEmail, type ImageMeta, type LintResult, type TemplateKind } from '.
 import { renderEmail, sampleContent, type Content } from './render.js';
 import { bodyObject } from './validate.js';
 
+/** Plain words for the two kinds, the same as the portal shows. marketing = "News and updates", guaranteed = "Service". */
+export const kindName = (k: string): string => (k === 'guaranteed' ? 'Service' : 'News and updates');
+
+/** Plain text for a template of one kind used in a send of the other kind. */
+export const typeMismatchText = (kind: string, type: string): string =>
+  `This template is for "${kindName(kind)}" emails, but this email is a "${kindName(type)}" email. Pick a "${kindName(type)}" template, or change the email type.`;
+
 export const VERSION_COLS = 'id, template_id, version, mjml, text_override, note, lint, approved_by, approved_at, created_by, created_at';
 
 /**

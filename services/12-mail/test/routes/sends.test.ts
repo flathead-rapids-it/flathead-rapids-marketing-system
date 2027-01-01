@@ -50,6 +50,7 @@ describe('create', () => {
     expect((await api().post('/sends').set(manager()).send({ ...base, purpose: 'Practice time changed' })).status).toBe(201);
     // a marketing send cannot use a service-message layout, and the other way round
     expect((await api().post('/sends').set(manager()).send({ ...base, type: 'marketing' })).body.code).toBe('TYPE_MISMATCH');
+    expect((await api().post('/sends').set(manager()).send({ ...base, type: 'marketing' })).body.message).toBe('This template is for "Service" emails, but this email is a "News and updates" email. Pick a "News and updates" template, or change the email type.');
     expect((await api().post('/sends').set(manager()).send({ ...base, purpose: 'Practice time changed', sender_id: '99999999-9999-4999-8999-999999999999' })).body.code).toBe('UNKNOWN_SENDER');
     expect((await api().post('/sends').set(manager()).send({ ...base, purpose: 'Practice time changed', content_version_id: '99999999-9999-4999-8999-999999999999' })).body.code).toBe('UNKNOWN_CONTENT_VERSION');
     expect((await api().post('/sends').set(manager()).send({ ...base, purpose: 'Practice time changed', audience: { segment_id: '99999999-9999-4999-8999-999999999999' } })).body.code).toBe('UNKNOWN_SEGMENT');

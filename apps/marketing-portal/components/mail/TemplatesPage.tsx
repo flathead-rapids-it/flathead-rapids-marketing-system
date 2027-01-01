@@ -12,7 +12,8 @@ import { Alert, msg, primary, secondary } from '../ui';
 import { pushToast } from '../../lib/toast';
 import { Badge, LoadState, Labeled, PeoplePage, card, field, muted, useLoad, when } from '../people/parts';
 import { BusyButton, ButtonRow, useIsAdmin } from './parts';
-import { KIND_LABEL, KIND_MEANS, lintSummary, mailApi, needsApproval, type Content, type MailApi, type Starter, type Template } from '../../lib/mail-api';
+import { KindPicker } from './KindPicker';
+import { KIND_LABEL, KIND_MEANS, lintSummary, mailApi, needsApproval, type Content, type Kind, type MailApi, type Starter, type Template } from '../../lib/mail-api';
 import { LIBRARY_PAGE, limiter, matchName, oldView, pageOf, parseStart, startValue, templateUseHref, type StartFrom } from '../../lib/mail-api-templates';
 import { TEMPLATES, TEMPLATE_LAYOUTS, layoutHref, messageHref, stubTarget } from '../../lib/mail-routes';
 
@@ -128,6 +129,7 @@ export function MessageRows({ rows, api, onChanged }: { rows: Content[]; api?: M
               {wide && api && <Thumb api={api} id={c.id} name={c.name} />}
               <div className="grid min-w-0 content-start gap-1">
                 <a href={messageHref(c.id)} className={`${link} break-words text-lg`}>{c.name}</a>
+                <div className="flex flex-wrap items-center gap-2">{c.kind ? <Badge tone="plain">{KIND_LABEL[c.kind]}</Badge> : <Badge tone="plain">No kind yet</Badge>}</div>
                 <span className={`text-sm ${muted}`}>{c.current_version ? `Version ${c.current_version}` : 'Nothing saved yet'} · edited {when(c.updated_at)}</span>
                 <div className="flex flex-wrap items-center gap-2">{c.archived && <Badge tone="plain">Archived</Badge>}<IdChip id={c.id} label="Template ID" /></div>
               </div>
@@ -186,8 +188,16 @@ function NewLayout({ api, starters, onDone }: { api: MailApi; starters: Starter[
 function NewTemplate({ api, starters, layouts, start, onStart, onClose }: { api: MailApi; starters: Starter[]; layouts: Template[]; start: StartFrom | null; onStart: (s: StartFrom) => void; onClose: () => void }) {
   const router = useRouter();
   const usable = layouts.filter((t) => !t.archived && !needsApproval(t));
-  const first: StartFrom | null = starters[0] ? { kind: 'starter', key: starters[0].key } : usable[0] ? { kind: 'layout', id: usable[0].id } : null;
-  const from = start ?? first;
+  const kindOf = (s: StartFrom | null): Kind | null => (s ? (s.kind === 'starter' ? starters.find((x) => x.key === s.key)?.kind : layouts.find((x) => x.id === s.id)?.kind) ?? null : null);
+  // Nothing is chosen until the person picks (or arrives from a layout, which already has a kind).
+  const [kind, setKind] = useState<Kind | null>(kindOf(start));
+  const ofKind = (k: Kind | null): StartFrom | null => {
+    const st = starters.find((x) => x.kind === k);
+    const ly = usable.find((x) => x.kind === k);
+    return st ? { kind: 'starter', key: st.key } : ly ? { kind: 'layout', id: ly.id } : null;
+  };
+  const from = kind && start && kindOf(start) === kind ? start : ofKind(kind);
+  function pick(k: Kind) { setKind(k); const f = ofKind(k); if (f) onStart(f); }
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -204,6 +214,12 @@ function NewTemplate({ api, starters, layouts, start, onStart, onClose }: { api:
         if (from.kind === 'starter') {
           const r = (await api.createTemplate({ name: name.trim(), starter_key: from.key })).data as { template: { id: string }; version: { id: string } };
           m.layout = { id: r.template.id, version: r.version.id };
+          if (kind === 'guaranteed') {
+            // A service layout cannot hold words until an admin approves it, so stop at the layout.
+            pushToast({ text: 'Service layout made. An admin must approve it before you can write the template.' });
+            router.push(layoutHref(r.template.id));
+            return;
+          }
         } else {
           const r = await api.template(from.id);
           if (!r.data.version) throw new Error('This layout has no saved version.');
@@ -220,23 +236,26 @@ function NewTemplate({ api, starters, layouts, start, onStart, onClose }: { api:
   }
   const chosenStarter = from?.kind === 'starter' ? starters.find((s) => s.key === from.key) : null;
   return (
-    <form className={card} aria-label="New template" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void create(); }}>
+    <form className={card} aria-label="New template" onSubmit={(e) => { e.preventDefault(); if (name.trim() && kind) void create(); }}>
       <h2 className="text-lg font-semibold">New template</h2>
+      <KindPicker value={kind} onChange={pick} />
       <div className="grid gap-3 sm:grid-cols-2">
         <Labeled label="Name (only staff see it)"><input className={field} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} /></Labeled>
         <Labeled label="Start from">
           <select className={field} value={from ? startValue(from) : ''} onChange={(e) => { const s = parseStart(e.target.value); if (s) onStart(s); }}>
-            {starters.length > 0 && <optgroup label="Empty starting points">{starters.map((s) => <option key={s.key} value={`starter:${s.key}`}>{s.name}</option>)}</optgroup>}
-            {usable.length > 0 && <optgroup label="Layouts I already have">{usable.map((t) => <option key={t.id} value={`layout:${t.id}`}>{t.name} ({KIND_LABEL[t.kind]})</option>)}</optgroup>}
+            {starters.some((s) => s.kind === kind) && <optgroup label="Empty starting points">{starters.filter((s) => s.kind === kind).map((s) => <option key={s.key} value={`starter:${s.key}`}>{s.name}</option>)}</optgroup>}
+            {usable.some((t) => t.kind === kind) && <optgroup label="Layouts I already have">{usable.filter((t) => t.kind === kind).map((t) => <option key={t.id} value={`layout:${t.id}`}>{t.name} ({KIND_LABEL[t.kind]})</option>)}</optgroup>}
           </select>
         </Labeled>
       </div>
       {chosenStarter?.description && <p className={`text-sm ${muted}`}>{chosenStarter.description}</p>}
-      {!from && <p className={`text-sm ${muted}`}>There is no starting point yet.</p>}
+      {!kind && <p className={`text-sm ${muted}`}>Choose what kind of email this is first.</p>}
+      {kind && !from && <p className={`text-sm ${muted}`}>There is no starting point for this kind yet.</p>}
+      {kind === 'guaranteed' && from?.kind === 'starter' && <p className={`text-sm ${muted}`}>This makes a service layout. An admin approves it, then you write the template.</p>}
       {err && <Alert>{err}</Alert>}
       <ButtonRow
         back={<button type="button" className={secondary} onClick={onClose}>Back</button>}
-        main={<BusyButton type="submit" busy={busy} busyLabel="Making…" disabled={!name.trim() || !from}>Make template</BusyButton>}
+        main={<BusyButton type="submit" busy={busy} busyLabel="Making…" disabled={!name.trim() || !from || !kind}>Make template</BusyButton>}
       />
     </form>
   );
@@ -277,6 +296,7 @@ export default function TemplatesPage() {
   const layouts = useLoad(() => api.templates({ archived: false }), [api]);
   const starters = useLoad(() => api.starters(), [api]);
   const marketing = (starters.data?.data ?? []).filter((s) => s.kind === 'marketing');
+  const allStarters = starters.data?.data ?? [];
   const open = newParam === '1';
   const start = startParam ? parseStart(startParam) : null;
   const closeNew = () => setParams({ new: null, start: null, layout: null });
@@ -291,7 +311,7 @@ export default function TemplatesPage() {
       {open && (
         <div ref={newBox} className={REVEAL_MARGIN}>
           {starters.data && layouts.data
-            ? <NewTemplate api={api} starters={marketing} layouts={layouts.data.data} start={start ?? (layoutParam ? { kind: 'layout', id: layoutParam } : null)} onStart={(s) => setParams({ start: startValue(s) })} onClose={closeNew} />
+            ? <NewTemplate api={api} starters={allStarters} layouts={layouts.data.data} start={start ?? (layoutParam ? { kind: 'layout', id: layoutParam } : null)} onStart={(s) => setParams({ start: startValue(s) })} onClose={closeNew} />
             : <LoadState busy={starters.busy || layouts.busy} error={starters.error ?? layouts.error} onRetry={() => { starters.reload(); layouts.reload(); }} message="Loading the starting points" />}
         </div>
       )}
