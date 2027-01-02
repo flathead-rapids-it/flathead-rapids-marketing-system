@@ -2,8 +2,8 @@
 // A new file on purpose. Pure parts test in node.
 
 import type { Api } from './api';
-import type { Content, ContentVersion } from './mail-api';
-import { EMAIL_NEW } from './mail-routes';
+import { KIND_LABEL, needsApproval, type Content, type ContentVersion, type Kind, type Template } from './mail-api';
+import { EMAIL_NEW, TEMPLATE_LAYOUTS, layoutHref } from './mail-routes';
 
 const P = '/mail/v1';
 
@@ -67,5 +67,19 @@ export function limiter(limit: number) {
       waiting.push(() => { job().then(resolve, reject).finally(() => { active -= 1; next(); }); });
       next();
     });
+  };
+}
+
+/** What to tell a person when no layout of a kind is ready: what is missing, the exact clicks, and where to go. */
+export function noLayoutHelp(kind: Kind, layouts: Pick<Template, 'id' | 'name' | 'kind' | 'archived' | 'approved_by'>[]): { text: string; href: string; link: string } {
+  const label = KIND_LABEL[kind];
+  const waiting = layouts.find((t) => t.kind === kind && !t.archived && needsApproval(t));
+  if (waiting) return {
+    text: `The ${label} layout "${waiting.name}" is waiting for an admin. An admin opens it, clicks Approve next to the newest version, then Yes, approve. Then come back here.`,
+    href: layoutHref(waiting.id), link: `Open "${waiting.name}"`,
+  };
+  return {
+    text: `There is no ${label} layout yet. An admin clicks Add a layout, picks a ${label} starting point, clicks Add layout, opens it and clicks Approve. Then come back here.`,
+    href: TEMPLATE_LAYOUTS, link: 'Go to Layouts',
   };
 }
