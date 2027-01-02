@@ -12,7 +12,7 @@ import { Badge, LoadState, Labeled, NotFoundPanel, PeoplePage, card, field, mute
 import { BusyButton, LintPanel, PreviewFrame, SizeToggle, useIsAdmin } from './parts';
 import { KindPicker } from './KindPicker';
 import { KIND_LABEL, contentBody, mailApi, namesFor, needsApproval, parseSize, slotField, type ContentVersion, type Kind, type Lint, type Preview } from '../../lib/mail-api';
-import { contentVersions, isDirty, templateUseHref } from '../../lib/mail-api-templates';
+import { contentVersions, isDirty, noLayoutHelp, templateUseHref } from '../../lib/mail-api-templates';
 import { TEMPLATES, layoutHref } from '../../lib/mail-routes';
 
 const PREVIEW_DELAY_MS = 500;
@@ -145,7 +145,7 @@ export default function MessageEdit() {
         </div>
         <section className={card} aria-label="Kind of email">
           <KindPicker value={kindNow} onChange={changeKind} />
-          {noneFor && <Alert>There is no {KIND_LABEL[noneFor]} layout ready to use yet. An admin must add and approve one first.</Alert>}
+          {noneFor && (() => { const h = noLayoutHelp(noneFor, layoutList.data?.data ?? []); return <Alert>{h.text} <a href={h.href} className="underline underline-offset-2">{h.link}</a></Alert>; })()}
           {!noneFor && kindNow && kindNow !== (content.kind ?? null) && <p className={`text-sm ${muted}`}>Save to move this template to &quot;{KIND_LABEL[kindNow]}&quot;. The words stay.</p>}
         </section>
         <div className="grid gap-4 lg:grid-cols-2">

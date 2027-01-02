@@ -221,3 +221,17 @@ describe('owner rules, checked in the source', () => {
     expect(t.indexOf('Use in a new email')).toBeLessThan(t.indexOf('form="message-form"'));
   });
 });
+
+describe('noLayoutHelp', () => {
+  const { noLayoutHelp } = require('../lib/mail-api-templates');
+  it('says where to add a Service layout when none exists', () => {
+    const h = noLayoutHelp('guaranteed', []);
+    expect(h.text).toContain('no Service layout yet');
+    expect(h.href).toBe(routes.TEMPLATE_LAYOUTS);
+  });
+  it('points at the layout waiting for approval', () => {
+    const h = noLayoutHelp('guaranteed', [{ id: 'abc', name: 'Office', kind: 'guaranteed', archived: false, approved_by: null }]);
+    expect(h.text).toContain('waiting for an admin');
+    expect(h.href).toBe(routes.layoutHref('abc'));
+  });
+});
